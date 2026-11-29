@@ -3,6 +3,33 @@
 현재 Sandbox의 초기화부터 프레임 처리, 정점 데이터 전달, 성능 측정, 종료까지의 실행 흐름을 정리한다.
 다이어그램의 `RHI` 호출은 내부에서 Vulkan 백엔드로 연결된다.
 
+## 목차
+
+### 1단계: 시스템 개요
+- [1. 전체 호출 관계](#1-전체-호출-관계) — main부터 종료까지 전체 흐름
+- [2. 엔진 초기화](#2-엔진-초기화) — 잡 런타임 포함 서브시스템 조립 순서
+
+### 2단계: 렌더링 파이프라인
+- [3. 정점 버퍼와 파이프라인 준비](#3-정점-버퍼와-파이프라인-준비) — TrianglePass 초기화
+- [4. 이벤트 처리와 프레임 진입](#4-이벤트-처리와-프레임-진입) — pollEvents → frame()
+- [5. 한 프레임의 명령 기록과 제출](#5-한-프레임의-명령-기록과-제출) — acquire → record → submit → present
+- [6. 컬링과 물체별 그리기 명령](#6-컬링과-물체별-그리기-명령) — **병렬 컬링 상세 포함**
+- [7. 이미지와 Render Pass 준비](#7-이미지와-render-pass-준비) — 깊이 이미지, Framebuffer, RenderPass
+
+### 3단계: 성능 측정과 생명주기
+- [8. 프레임 성능 표본 수집](#8-프레임-성능-표본-수집) — Profiler, FrameStats, p50/p95
+- [9. 리사이즈와 종료](#9-리사이즈와-종료) — recreate, 역순 해제, Scheduler stop/join
+
+### 4단계: 잡 런타임 심화
+- [10. 잡 런타임과 병렬 컬링 상세](#10-잡-런타임과-병렬-컬링-상세)
+  - [10.1 아키텍처 개요](#101-아키텍처-개요) — Scheduler→WorkerPool→Worker→JobCounter 시퀀스
+  - [10.2 핵심 컴포넌트](#102-핵심-컴포넌트) — 9개 컴포넌트 표와 스레드 안전성
+  - [10.3 병렬 컬링 흐름 (1-B8)](#103-병렬-컬링-흐름-1-b8) — parallelFor→chunk→병합
+  - [10.4 계약과 불변식](#104-계약과-불변식) — 8개 불변식 검증 위치
+  - [10.5 검증 (1-B9)](#105-검증-1-b9) — 결정적/스트레스/TSan 결과
+
+---
+
 ## 1. 전체 호출 관계
 
 ```text
@@ -11,18 +38,26 @@ main()
   ├─ Engine::create()
   │   ├─ Window 생성
   │   └─ Engine 생성자
+  │       ├─ StdThreadSource 생성
+  │       ├─ Scheduler(worker 수, 큐 용량) 생성
   │       ├─ Instance → Surface → Device → Swapchain 생성
-  │       ├─ Renderer 생성자 → TrianglePass 생성자
+  │       ├─ Renderer(device, scheduler, ...) 생성 → TrianglePass 생성자
+  │       ├─ Scheduler::start(threadSource)  ← worker 스레드 시작
   │       └─ FrameLoop 생성 및 record 람다 등록
   ├─ buildWorld() → WorldObject들의 변환·경계·색상 저장
   ├─ Engine::run()
   │   └─ pumpFrame() 반복
   │       └─ FrameLoop::frame()
   │           └─ record_ 람다
-  │               ├─ buildDrawList()
+  │               ├─ Renderer::cull(world, frustum, culling, drawList)  ← 병렬 컬링
+  │               │   └─ parallelFor(scheduler, ...) → 각 worker 청크 처리
   │               └─ Renderer::record()
   │                   └─ TrianglePass::record()
   └─ Engine 소멸 및 자원 해제
+  │   ├─ FrameLoop 해제 (fence 대기, waitIdle)
+  │   ├─ Scheduler::stop() → Scheduler::join()  ← worker 스레드 종료
+  │   ├─ Renderer 해제
+  │   └─ ... (Vulkan 자원 역순 해제)
 ```
 
 핵심 코드: [main.cpp](../../apps/sandbox/main.cpp), [engine.cpp](../../src/nxt/engine/engine.cpp).
@@ -38,19 +73,23 @@ sequenceDiagram
     participant Renderer
     participant Pass as TrianglePass
     participant FrameRunner as FrameLoop
+    participant Jobs as Scheduler
     Main->>Main: loadSpirv(vertex, fragment)
     Main->>Engine: Engine::create(desc)
     Engine->>Window: createWindow(desc.window)
     Window-->>Engine: Window
     Engine->>Engine: Engine(desc, window)
+    Engine->>Engine: StdThreadSource 생성 (threadSource_)
+    Engine->>Jobs: Scheduler(workerCount, 64) 생성 (scheduler_)
     Engine->>RHI: Instance::create()
     Engine->>RHI: instance.createSurface(window.native())
     Engine->>RHI: instance.createDevice(surface)
     Note over RHI: GPU와 graphics·present 지원 큐 패밀리 선택
     Engine->>RHI: Swapchain::create(device, surface)
-    Engine->>Renderer: Renderer(device, formats, shaders)
+    Engine->>Renderer: Renderer(device, scheduler, formats, shaders)
     Renderer->>Pass: 멤버 pass_ 생성
     Pass->>Pass: 파이프라인 생성 및 createUnitTriangle()
+    Engine->>Jobs: scheduler_.start(threadSource_)  ← worker 스레드 시작
     Engine->>FrameRunner: FrameLoop::create(device, swapchain, record 람다)
     FrameRunner->>FrameRunner: createDepthTarget()
     FrameRunner->>FrameRunner: createFrames()
@@ -59,6 +98,8 @@ sequenceDiagram
     Main->>Engine: run()
 ```
 
+- `StdThreadSource`: 실제 `std::thread`를 만들어 worker에 넘긴다. 테스트용 `FakeThreadSource`와 교체 가능.
+- `Scheduler`: `WorkerPool`을 소유하고 라운드 로빈 제출·`waitIdle()`을 제공한다. `workerCount=0`이면 `hardware_concurrency()`(0→1 보정)를 쓴다.
 - `Instance`: Vulkan 사용의 시작점이다.
 - `Surface`: 운영체제 창과 Vulkan의 화면 표시 경로를 연결한다.
 - `Device`: 선택한 GPU를 사용하기 위한 논리 장치다.
@@ -66,7 +107,7 @@ sequenceDiagram
 - `FrameLoop`: 공유 깊이 이미지와 프레임 슬롯별 command buffer, encoder, fence, acquire semaphore, timestamp query pool을 준비한다. Present용 semaphore는 Swapchain 이미지별로 사용한다.
 
 `record` 람다는 등록할 때 실행되지 않는다. `FrameLoop::frame()`이 나중에 호출한다.
-캡처한 Renderer·World·DrawList 포인터는 객체를 복사하지 않으며, 참조 대상은 프레임 루프보다 오래 살아야 한다.
+캡처한 Renderer·World·DrawList 포인터는 객체를 복사하지 않으므로, 참조 대상은 프레임 루프보다 오래 살아야 한다.
 
 ## 3. 정점 버퍼와 파이프라인 준비
 
@@ -229,12 +270,20 @@ sequenceDiagram
     participant Record as record 람다
     participant World
     participant Renderer
+    participant Jobs as Scheduler/Worker
     participant Pass as TrianglePass
     participant Encoder as CommandEncoder
     FrameRunner->>Record: record_(encoder, FrameTarget)
-    Record->>World: buildDrawList로 물체 순회
-    Note over Record,World: 컬링 활성 시 AABB와 clip-space Frustum 교차 검사
-    Record->>Record: 보이는 WorldObject 포인터들을 DrawList에 저장
+    Record->>Renderer: cull(world, frustum, culling, drawList)  ← 병렬 컬링 진입점
+    Renderer->>Jobs: parallelFor(scheduler, 0, world.size(), chunkFn)
+    Note over Jobs: worker 수 × 4 청크 상한으로 분할
+    par 각 worker (청크마다)
+        Jobs->>Worker: 잡 제출 (begin, end 범위)
+        Worker->>World: 해당 범위 AABB-프러스텀 교차 검사
+        Worker->>Worker: 보이는 포인터를 DrawListChunk에 push_back
+    end
+    Jobs->>Renderer: waitIdle()  ← 모든 청크 완료 대기
+    Renderer->>Renderer: 청크 순서대로 DrawList에 병합 (월드 순서 보존)
     Record->>Renderer: record(encoder, FrameContext, world)
     Renderer->>Pass: record(encoder, RenderPassDesc, drawList)
     Pass->>Encoder: beginRenderPass(target)
@@ -255,6 +304,13 @@ sequenceDiagram
 `FrameTarget`은 프레임 루프가 호출 시 만들어 넘기는 출력 대상 정보다.
 람다는 이를 `FrameContext`로 옮기고 DrawList를 추가해 Renderer에 전달한다.
 물체가 없어도 패스는 열고 닫아 화면을 초기화한다.
+
+**병렬 컬링(1-B8)**:
+- `Renderer::cull()`이 `Scheduler`를 통해 `parallelFor`로 청크를 worker에 제출한다.
+- 각 worker는 자기 청크만 훑고 `DrawListChunk`(64바이트 정렬, 캐시 라인 분리)에 쓴다.
+- `waitIdle()`로 모든 청크 완료를 기다린 뒤, 청크 순서(=월드 순서)로 `DrawList`에 병합한다.
+- 컬링이 꺼져 있으면(`cullingEnabled=false`) 교차 검사 없이 모든 오브젝트를 담는다.
+- 결과는 순차 `buildDrawList()`와 draw 순서·개수까지 같다.
 
 명령 기록과 GPU 실행은 서로 다른 시점이다. 다음 데이터 흐름은 submit 후 GPU가 실행한다.
 
@@ -411,6 +467,8 @@ FrameLoop 해제
   → 지연 삭제 목록 처리
   → 프레임 자원 해제
   → 깊이 View / Image / Memory 해제
+Scheduler::stop()  ← worker에 종료 요청
+Scheduler::join()  ← worker 스레드 join (큐 드레인 포함)
 Renderer 해제
   → TrianglePass의 정점 버퍼·메모리와 파이프라인·레이아웃 해제
 Swapchain 해제
@@ -421,4 +479,112 @@ Window 해제
 ```
 
 프레임 루프에 저장된 람다가 Renderer·World를 참조하므로 FrameLoop가 먼저 사라진다.
+`Scheduler`는 `Renderer`보다 오래 살아야 한다 — `Renderer::cull()`이 마지막 프레임에서 제출한 잡이
+worker 큐에 남아 있을 수 있고, `join()`이 끝날 때까지 `Renderer`의 `chunkLists_`가 유효해야 하기 때문이다.
 GPU 사용 종료를 확인한 뒤 각 자원을 해제하는 것이 공통 원칙이다.
+
+---
+
+## 10. 잡 런타임과 병렬 컬링 상세
+
+### 10.1 아키텍처 개요
+
+```mermaid
+sequenceDiagram
+    participant Scheduler
+    participant WorkerPool
+    participant Worker0 as Worker 0
+    participant WorkerN as Worker N
+    participant JobCounter
+    Scheduler->>WorkerPool: 생성 (worker 수, 큐 용량)
+    WorkerPool->>Worker0: Worker(64) 생성 × N
+    Scheduler->>WorkerPool: start(threadSource)
+    WorkerPool->>Worker0: start(source) → threadSource.start(loop)
+    WorkerN->>WorkerN: loop() 대기 (atomic::wait)
+    Note over Scheduler: 프레임마다 record 람다에서
+    Scheduler->>Scheduler: submit(job) × 청크 수
+    Note over Scheduler: 1. counter_.add()  2. worker[next_].trySubmit()
+    par 각 Worker
+        Worker->>Worker: signal_.wait() → 깨어남
+        Worker->>Worker: queue_.try_pop(job)
+        Worker->>Job: job.run()
+        Worker->>JobCounter: job.counter->complete()
+        JobCounter->>JobCounter: fetch_sub(1) + notify_one()
+    end
+    Scheduler->>JobCounter: waitIdle() → wait() 블록
+    JobCounter-->>Scheduler: count == 0 → 반환
+    Note over Scheduler: 다음 배치 또는 stop()
+    Scheduler->>WorkerPool: stop() → 모든 worker stop_.store(true)
+    WorkerPool->>Worker0: stop() → signal_.notify_all()
+    Worker0->>Worker0: 남은 큐 드레인 → 루프 종료
+    Scheduler->>WorkerPool: join() → 모든 worker join()
+```
+
+### 10.2 핵심 컴포넌트
+
+| 컴포넌트 | 역할 | 스레드 안전성 |
+|---|---|---|
+| `ThreadSource` | 스레드 생성 추상화 (`start(std::function)`) | 단일 호출자 |
+| `StdThreadSource` | 실제 `std::thread` 생성 | 단일 호출자 |
+| `FakeThreadSource` | body 저장만, 테스트용 결정적 실행 | 단일 호출자 |
+| `Job` | `JobFunction` + `JobCounter*` (비소유) | 불변, 이동만 |
+| `JobCounter` | 원자적 카운트 + mutex/condvar 대기 | add/wait: 소유자 1개, complete: 다중 |
+| `SpscQueue<T>` | 단일 생산자/소비자 링 버퍼 | push: 1개, pop: 1개 스레드만 |
+| `Worker` | 전용 큐 1개 소비, `atomic::wait` 시그널 | 큐: 전용, trySubmit: 생산자 1개 |
+| `WorkerPool` | N개 `Worker` 수명 관리 | 소유 스레드 1개 |
+| `Scheduler` | 라운드 로빈 제출, 단일 `JobCounter` 재사용 | submit/waitIdle: 소유자 1개 |
+| `parallelFor` | 범위→청크 분할, `scheduler.submit`×청크, `waitIdle` | 호출자 스레드만 |
+
+### 10.3 병렬 컬링 흐름 (1-B8)
+
+```mermaid
+sequenceDiagram
+    participant Renderer
+    participant Scheduler
+    participant parallelFor
+    participant Worker
+    participant DrawListChunk
+    Renderer->>Scheduler: cull(world, frustum, on, output)
+    Scheduler->>parallelFor: parallelFor(scheduler, 0, N, chunkFn)
+    parallelFor->>Scheduler: chunkCount = min(N, workers×4) 계산
+    parallelFor->>Scheduler: submit(lambda) × chunkCount
+    Note over Scheduler: counter_.add() × chunkCount, 라운드 로빈 큐 푸시
+    par 각 Worker (청크 수만큼)
+        Scheduler->>Worker: trySubmit(job) → 큐 푸시 + signal++
+        Worker->>Worker: wait() 복귀 → pop → run
+        Worker->>World: [begin, end) AABB-프러스텀 검사
+        Worker->>DrawListChunk: 보이는 포인터 push_back (락 없음)
+        Worker->>JobCounter: complete() → count--, 마지막이면 notify
+    end
+    parallelFor->>Scheduler: waitIdle() → counter.wait()
+    Scheduler-->>Renderer: 반환 (모든 청크 쓰기 완료)
+    Renderer->>Renderer: chunk 순서대로 DrawList에 병합
+```
+
+- **청크 분할**: `parallelForChunkCount(workers, items) = min(items, max(workers,1) × 4)`. 나머지는 앞쪽 청크에 분배.
+- **False Sharing 방지**: `struct alignas(64) DrawListChunk { DrawList list; }` — 인접 청크의 `vector` 헤더가 같은 캐시 라인을 쓰지 않게 함.
+- **슬롯 재사용**: `Renderer::chunkLists_`는 프레임 간 유지. `chunks.resize(chunkCount)`만 늘리고 줄이지 않음. capacity가 누적돼 할당 제거.
+- **순서 보존**: 청크는 월드 순서의 연속 구간. 병합 시 `chunk 0 → chunk 1 → ...` 순서로 합치므로 draw 순서 = 월드 순서.
+
+### 10.4 계약과 불변식
+
+| 불변식 | 위치 | 확인 |
+|---|---|---|
+| 큐 용량 ≥ 1, `capacity+1` 오버플로 없음 | `SpscQueue::checkedBufferSize` | 1-B9 추가 |
+| `JobCounter` 기대 완료 수가 `uint32` 초과 안 함 | `JobCounter::add` | 1-B9 추가 |
+| `complete`가 제출 수 초과 안 함 | `JobCounter::complete` | 1-B2 |
+| 대기 없이 카운터 파괴 안 함 | `JobCounter::~JobCounter` | 1-B2 |
+| 잡은 함수·카운터 모두 보유 | `Worker::runJob` | 1-B4 |
+| `stop()` 뒤 `trySubmit`/`submit` 금지 | `Worker`/`Scheduler` | 1-B4, 1-B6 |
+| 제출·대기는 소유 스레드만 | `Scheduler::owner_` | 1-B6 |
+| `start`→`stop`→`join` 순서 | 각 소멸자 | 1-B4~1-B6 |
+| `stop()` 후에도 큐 남은 잡 실행 | `Worker::loop` | 1-B4 |
+
+### 10.5 검증 (1-B9)
+
+- **결정적 테스트** (`FakeThreadSource`): 3워커 라운드로빈, 가득 찬 큐 stop 후 드레인 — 스레드 없이 통과
+- **100회 스트레스** (실제 스레드): 스케줄러 배치, 단일 워커 FIFO, `parallelFor` 커버리지, SPSC 용량 1~64, 렌더러 컬링 100회 동등성
+- **ThreadSanitizer**: `gcc-tsan` 프리셋 (`setarch -R` 필요), `nxt::` 코드에서 레이스 0건
+- 테스트 라벨 분리: `default`(기본, `setarch` 불필요) / `stress,tsan`(스트레스, `setarch` 필요)
+
+핵심 코드: [scheduler.hpp/cpp](../../src/nxt/core/jobs/scheduler.hpp), [worker.hpp/cpp](../../src/nxt/core/jobs/worker.hpp), [parallel.hpp](../../src/nxt/core/jobs/parallel.hpp), [draw_list.cpp](../../src/nxt/renderer/draw_list.cpp), [engine.cpp](../../src/nxt/engine/engine.cpp).

@@ -1,127 +1,372 @@
-<div align="center">
+# NXT Engine
 
-# NXT-Engine [권한 테스트]
+> A modern, data-oriented rendering engine built for learning and experimentation.
 
-[![C++20](https://img.shields.io/badge/C%2B%2B-20-00599C?logo=cplusplus&logoColor=white)](https://isocpp.org/)
-[![Vulkan](https://img.shields.io/badge/Vulkan-1.4-A41E22?logo=vulkan&logoColor=white)](https://www.vulkan.org/)
-[![CMake](https://img.shields.io/badge/CMake-3.25%2B-064F8C?logo=cmake&logoColor=white)](https://cmake.org/)
-[![Windows](https://img.shields.io/badge/Platform-Windows%20x64-0078D6?logo=windows&logoColor=white)](#요구-사항)
-[![License](https://img.shields.io/badge/License-MIT-3DA639)](LICENSE)
-
-Vulkan 위에 직접 올린 RHI를 축으로, 계층 경계와 수명 규칙을 코드로 강제하는 엔진입니다.
-
-</div>
+[![C++20](https://img.shields.io/badge/C%2B%2B-20-blue.svg)](https://en.cppreference.com/w/cpp/20)
+[![CMake](https://img.shields.io/badge/CMake-3.25+-green.svg)](https://cmake.org/)
+[![Vulkan](https://img.shields.io/badge/Vulkan-1.3-red.svg)](https://www.vulkan.org/)
+[![License](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![Platform](https://img.shields.io/badge/Platform-Linux%20%7C%20Windows-lightgrey.svg)]()
 
 ---
 
-## ✨ 특징
+## Table of Contents
 
-| | |
-|---|---|
-| **RHI 경계** | `vk::` 타입은 `graphics/backends/vulkan` 안에만 존재합니다. 렌더러와 엔진은 Vulkan을 모릅니다. |
-| **측정 우선** | 측정되지 않은 병목에는 최적화를 넣지 않습니다. CPU 런타임도 Phase 1의 측정 결과가 근거입니다. |
-| **명시적 수명** | GPU 리소스는 fence 기반으로 지연 파괴합니다. use-after-free를 구조로 막습니다. |
-| **의존 단방향** | `core → platform → graphics → renderer → engine → app`. 역방향 의존을 만들지 않습니다. |
-| **얇은 추상화** | 소비자가 없는 추상화는 만들지 않습니다. 지금 필요한 만큼만 계층을 둡니다. |
+- [Overview](#overview)
+- [Architecture](#architecture)
+  - [Core Subsystems](#core-subsystems)
+- [Features](#features)
+  - [Job System (1-B1 → 1-B7)](#job-system-1-b1--1-b7)
+  - [Parallel Culling (1-B8)](#parallel-culling-1-b8)
+  - [Concurrency Verification (1-B9)](#concurrency-verification-1-b9)
+- [Building](#building)
+  - [Requirements](#requirements)
+  - [Quick Start (Linux / WSL2)](#quick-start-linux--wsl2)
+  - [ThreadSanitizer (WSL2 / Linux)](#threadsanitizer-wsl2--linux)
+  - [Windows (MSVC)](#windows-msvc)
+  - [Build Presets](#build-presets)
+- [Sandbox Options](#sandbox-options)
+  - [Example: Baseline Measurement](#example-baseline-measurement)
+- [Documentation](#documentation)
+- [Project Structure](#project-structure)
+- [Testing](#testing)
+  - [Test Labels](#test-labels)
+- [Performance Baseline (Phase 1)](#performance-baseline-phase-1)
+- [Contributing](#contributing)
+- [License](#license)
+- [Status](#status)
 
-## 🏗️ 아키텍처
+---
+
+## Overview
+
+NXT Engine is a **CPU-first** rendering engine written in modern C++20. It focuses on:
+
+- **Explicit concurrency** — Thread pool, job system, and parallel algorithms built from scratch
+- **Data-oriented design** — Cache-friendly layouts, minimal allocations, predictable memory patterns
+- **Vulkan 1.3** — Low-level graphics with validation layers, synchronization primitives
+- **Instrumentation** — Frame profiling (p50/p95), structured logging, deterministic testing
+
+The engine is developed in phases. **Phase 1** (current) establishes the CPU runtime and validates parallel culling at 100k objects. **Phase 2** adds glTF scene loading and resource management.
+
+---
+
+## Architecture
 
 ```mermaid
-flowchart TD
-    app["apps/sandbox<br/>데모 애플리케이션"]
-    engine["nxt_engine<br/>Engine · FrameLoop"]
-    renderer["nxt_renderer<br/>Renderer · Pass · FrameContext"]
-    graphics["nxt_graphics<br/>RHI 공개 계약"]
-    vulkan["backends/vulkan<br/>vk:: 를 아는 유일한 코드"]
-    platform["nxt_platform<br/>Window · Input · Log Sink"]
-    core["nxt_core · nxt_math<br/>Log · Assert · Time · Memory · Handle · Jobs"]
-
-    app --> engine --> renderer --> graphics
-    graphics -. 구현 .-> vulkan
-    graphics --> platform --> core
+flowchart TB
+    subgraph Engine["Engine"]
+        direction TB
+        
+        subgraph Init["Initialization"]
+            Window["Window\n(Win32/Wayland)"]
+            Instance["Instance\n(Vulkan entry)"]
+            Surface["Surface\n(window ↔ GPU)"]
+            Device["Device\n(logical GPU)"]
+            Swapchain["Swapchain\n(present images)"]
+        end
+        
+        subgraph JobSystem["Scheduler (Job System)"]
+            direction LR
+            Scheduler["Scheduler\n(round-robin · waitIdle · parallelFor)"]
+            
+            subgraph Workers["Worker Pool"]
+                direction TB
+                W0["Worker 0\nSPSC Queue (64)"]
+                W1["Worker 1\nSPSC Queue (64)"]
+                W2["Worker 2\nSPSC Queue (64)"]
+                WN["Worker N\nSPSC Queue (64)"]
+            end
+            
+            JobCounter["JobCounter\n(atomic + mutex/condvar)"]
+        end
+        
+        subgraph Runtime["Per-Frame Runtime"]
+            direction TB
+            Renderer["Renderer\nCull · Record"]
+            FrameLoop["FrameLoop\nacquire → record → submit → present"]
+        end
+        
+        StdThreadSource["StdThreadSource\n(std::thread factory)"]
+        ThreadSource["ThreadSource\n(abstraction)"]
+    end
+    
+    %% Initialization flow
+    Window --> Instance
+    Instance --> Surface
+    Surface --> Device
+    Device --> Swapchain
+    
+    %% Job system setup
+    StdThreadSource --> ThreadSource
+    ThreadSource --> Scheduler
+    Scheduler --> Workers
+    Scheduler --> JobCounter
+    
+    %% Per-frame connections
+    Scheduler -.->|"submit / waitIdle"| Renderer
+    Scheduler -.->|"submit / waitIdle"| FrameLoop
+    Renderer -->|"Cull()\nparallelFor"| Scheduler
+    Renderer -->|"DrawList"| FrameLoop
+    FrameLoop -->|"acquire/present"| Swapchain
+    
+    %% Styling
+    classDef init fill:#e3f2fd,stroke:#1565c0,stroke-width:2px
+    classDef job fill:#fff3e0,stroke:#ef6c00,stroke-width:2px
+    classDef runtime fill:#e8f5e9,stroke:#2e7d32,stroke-width:2px
+    classDef worker fill:#fff8e1,stroke:#f9a825,stroke-width:1px
+    
+    class Window,Instance,Surface,Device,Swapchain init
+    class Scheduler,JobCounter,ThreadSource,StdThreadSource job
+    class Renderer,FrameLoop runtime
+    class W0,W1,W2,WN worker
 ```
 
-프레임은 `acquire → record → submit → present` 순서로 흐르고, 엔진이 present 시점을 소유합니다.
+### Core Subsystems
 
-## 📁 프로젝트 구조
+| Module | Purpose | Key Types |
+|--------|---------|-----------|
+| `nxt_core` | Diagnostics, memory, concurrency, time | `LogManager`, `Arena`, `Scheduler`, `Profiler` |
+| `nxt_math` | Linear algebra, geometry, culling | `Vec3`, `Mat4`, `Frustum`, `AABB` |
+| `nxt_platform` | Window abstraction (Win32/Wayland) | `Window`, `EventLoop` |
+| `nxt_graphics` | RHI + Vulkan backend | `Device`, `Swapchain`, `CommandEncoder` |
+| `nxt_renderer` | Scene rendering, culling, passes | `Renderer`, `World`, `DrawList`, `TrianglePass` |
+| `nxt_engine` | Composition, frame orchestration | `Engine`, `FrameLoop`, `EngineDesc` |
+| `nxt_assets` | Resource loading (planned) | — |
 
-```text
-NXT-Engine/
-├─ apps/sandbox/      데모 앱 — 창을 열고 삼각형을 그린다
-├─ src/nxt/
-│  ├─ core/           로그 · assert · 시간 · 메모리 · 핸들 · 동시성 · 잡
-│  ├─ math/           vec3 · mat4
-│  ├─ platform/       Window(HWND) · 입력 · 로그 sink — Win32
-│  ├─ graphics/       RHI 계약 + Vulkan 백엔드
-│  ├─ renderer/       Renderer · Pass · Mesh · FrameContext
-│  ├─ engine/         Engine · FrameLoop
-│  └─ assets/         애셋 매니저 — Phase 2
-├─ shaders/           GLSL 소스 (빌드 시 SPIR-V로 컴파일)
-├─ tests/             doctest 기반 단위 테스트
-├─ docs/              설계 문서 · 로드맵 · 코딩 규칙
-└─ cmake/             셰이더 컴파일 헬퍼
+---
+
+## Features
+
+### Job System (1-B1 → 1-B7)
+- **SPSC queue** — Lock-free, cache-line padded, fixed capacity
+- **Worker threads** — Dedicated queue per worker, `atomic::wait` signaling
+- **Scheduler** — Round-robin submission, single `JobCounter` per batch, owner-thread enforcement
+- **parallelFor** — Range splitting (`workers × 4` chunks), remainder distribution, order-preserving merge
+
+### Parallel Culling (1-B8)
+- World split into contiguous chunks (`min(objects, workers × 4)`)
+- Each worker writes to cache-line-aligned `DrawListChunk` (64-byte aligned)
+- Chunks merged in submission order → draw order = world order
+- Slot reuse across frames — no reallocation after first frame
+
+### Concurrency Verification (1-B9)
+- **Deterministic tests** — `FakeThreadSource`, no threads, exact scheduling
+- **100-round stress** — Real threads, variable workloads, FIFO order, capacity sweeps
+- **ThreadSanitizer** — `gcc-tsan` preset, 0 data races in `nxt::` code
+- **Test labels** — `default` (fast, no setarch) vs `stress,tsan` (requires `setarch -R`)
+
+---
+
+## Building
+
+### Requirements
+- CMake 3.25+
+- C++20 compiler (GCC 13+, Clang 16+, MSVC 19.40+)
+- Vulkan SDK 1.3+
+- Wayland protocols / libdecor (Linux)
+- Python 3 (shader compilation)
+
+### Quick Start (Linux / WSL2)
+
+```bash
+# Configure (Debug + tests)
+cmake --preset gcc
+
+# Build
+cmake --build --preset gcc-debug
+
+# Run tests
+ctest --preset gcc
+
+# Run sandbox (100k objects, culling on, 4 workers)
+./build/gcc/apps/sandbox/sandbox --objects 100000 --culling on --workers 4 --log-level info
 ```
 
-## 🚀 시작하기
+### ThreadSanitizer (WSL2 / Linux)
 
-### 요구 사항
+```bash
+# Configure TSan build
+cmake --preset gcc-tsan
+cmake --build --preset gcc-tsan
 
-- **Windows 10/11 x64** — 현재 대상 플랫폼 (Linux는 백엔드 자리만 있음)
-- **Visual Studio 2026** 또는 **MinGW + Ninja**
-- **CMake 3.25+**
-- **Vulkan SDK 1.4+** — `find_package(Vulkan)`과 `glslangValidator`를 사용합니다
+# Run with ASLR disabled (required on WSL2)
+./tools/linux/tsan_test_runner.sh ctest --preset gcc-tsan
 
-### 빌드
+# Or manually
+setarch "$(uname -m)" -R ctest --preset gcc-tsan
+```
+
+### Windows (MSVC)
 
 ```powershell
-# MSVC (Visual Studio)
+# Configure
 cmake --preset msvc
 cmake --build --preset msvc-debug
 
-# 또는 MinGW + Ninja
-cmake --preset mingw
-cmake --build --preset mingw-debug
+# Run tests
+ctest --preset msvc
+
+# Benchmark build (RelWithDebInfo)
+cmake --preset msvc-bench
+cmake --build --preset msvc-bench
 ```
 
-셰이더는 빌드 과정에서 자동으로 SPIR-V로 컴파일되어 실행 파일 옆 `shaders/`로 복사됩니다.
+### Build Presets
 
-### 실행
+| Preset | Config | Tests | Sanitizer | Purpose |
+|--------|--------|-------|-----------|---------|
+| `gcc` | Debug | ✅ | ❌ | Development |
+| `gcc-release` | RelWithDebInfo | ✅ | ❌ | Performance testing |
+| `gcc-tsan` | Debug | ✅ | ✅ | Data race detection |
+| `gcc-bench` | RelWithDebInfo | ❌ | ❌ | Benchmarks |
+| `msvc` | Debug | ✅ | ❌ | Windows dev |
+| `msvc-bench` | RelWithDebInfo | ❌ | ❌ | Windows benchmarks |
 
-```powershell
-./build/msvc/apps/sandbox/Debug/sandbox.exe
-# MinGW: ./build/mingw/apps/sandbox/sandbox.exe
+---
+
+## Sandbox Options
+
+```bash
+./sandbox [options]
+
+Options:
+  --objects N          Object count (default: 100000)
+  --culling on|off     Enable frustum culling (default: on)
+  --workers N          Worker threads (0 = auto, default: 0)
+  --present MODE       fifo | mailbox | immediate (default: fifo)
+  --log-level LEVEL    trace | debug | info | warn | error | fatal
 ```
 
-깊이 테스트가 적용된 삼각형 두 개가 표시됩니다.
+### Example: Baseline Measurement
 
-### 테스트
+```bash
+# Culling OFF
+./sandbox --objects 100000 --culling off --present immediate --log-level info
 
-```powershell
-ctest --preset msvc --output-on-failure
+# Culling ON (4 workers)
+./sandbox --objects 100000 --culling on --workers 4 --present immediate --log-level info
 ```
 
-## 🗺️ 로드맵
+Output includes per-frame `cpu p50/p95`, `gpu p50/p95`, `fence p50/p95`, `draws`, and segment breakdown (`record`, `cull`, `submit`).
 
-| 단계 | 목표 | 상태 |
-|---|---|---|
-| **Phase 0** | 삼각형 — RHI 경계와 프레임 루프 검증 | ✅ 완료 |
-| **Phase 1** | 10만 삼각형과 CPU 런타임, 병목 측정 | 🚧 예정 |
-| **Phase 2** | 실제 데이터 — glTF 로딩과 GPU 업로드 | 📋 계획 |
+---
 
-각 Phase는 기능 목록이 아니라 **아키텍처를 검증하는 순서**로 설계되어 있습니다.
+## Documentation
 
-## 📚 문서
+| Document | Description |
+|----------|-------------|
+| [Design: Sequences](docs/design/sequences.md) | Engine initialization, frame loop, culling, job system, shutdown |
+| [Roadmap Phase 1](docs/roadmap/phase1.md) | 100k triangles, CPU runtime, gates A/B |
+| [Benchmark: Phase 1 Baseline](docs/benchmarks/phase1-baseline.md) | 100k objects, culling on/off, immediate/FIFO |
+| [Benchmark: Concurrency](docs/benchmarks/phase1-concurrency.md) | 100-round stress, TSan results, invariants |
+| [Coding Rules](docs/CODING_RULES.md) | Naming, formatting, API, concurrency conventions |
 
-- [설계 문서](docs/design/rhi.md) — RHI 경계, 프레임 수명, Scene/World 분리
-- [로드맵](docs/README.md) — Phase별 목표와 완료 기준
-- [코딩 규칙](docs/CODING_RULES.md) — 명명, 포맷팅, 소유권, 동시성 규약
+---
 
-## 🤝 기여
+## Project Structure
 
-- 코드를 수정하기 전에 [CODING_RULES.md](docs/CODING_RULES.md)를 읽어주세요.
-- 커밋은 `feat(scope):`, `fix(scope):`, `docs(scope):` 형태의 Conventional Commits를 따릅니다.
-- 제출 전 `clang-format`과 테스트를 통과해야 합니다.
+```
+NXT-Engine/
+├── apps/
+│   └── sandbox/              # Demo application
+├── docs/
+│   ├── benchmarks/           # Performance baselines, concurrency results
+│   ├── design/               # Architecture sequences
+│   ├── roadmap/              # Phase 0/1/2 planning
+│   └── issues/               # Platform-specific workarounds
+├── shaders/                  # GLSL → SPIR-V
+├── src/
+│   └── nxt/
+│       ├── core/             # Diagnostics, memory, jobs, time
+│       ├── math/             # Linear algebra, geometry
+│       ├── platform/         # Window abstraction
+│       ├── graphics/         # RHI + Vulkan backend
+│       ├── renderer/         # Scene, culling, passes
+│       ├── engine/           # Composition, frame loop
+│       └── assets/           # Resource loading (planned)
+├── tests/
+│   └── nxt/                  # Unit + stress tests (doctest)
+├── tools/
+│   ├── linux/                # tsan_test_runner.sh
+│   └── win32/                # measure-baseline.ps1
+├── CMakeLists.txt
+├── CMakePresets.json
+└── README.md
+```
 
-## 📄 라이선스
+---
 
-[MIT License](LICENSE) © 2026 바벨드는자
+## Testing
+
+```bash
+# Default tests only (fast, no setarch)
+ctest --preset gcc -L default
+
+# Stress tests (requires setarch -R on WSL2 for TSan)
+./tools/linux/tsan_test_runner.sh ctest --preset gcc-tsan -L stress
+
+# All tests
+ctest --preset gcc
+```
+
+### Test Labels
+
+| Label | Targets | Description |
+|-------|---------|-------------|
+| `default` | `nxt_core_tests`, `nxt_renderer_tests` | Fast functional tests |
+| `stress` | `nxt_core_stress_tests`, `nxt_renderer_stress_tests` | 100-round concurrency |
+| `tsan` | Same as `stress` | ThreadSanitizer compatible |
+
+---
+
+## Performance Baseline (Phase 1)
+
+| Config | Objects | Workers | CPU p50 | GPU p50 | Draws |
+|--------|---------|---------|---------|---------|-------|
+| Culling OFF | 100,000 | 1 | 3.85 ms | 1.04 ms | 100,000 |
+| Culling ON | 100,000 | 1 | 2.89 ms | 0.68 ms | 65,025 |
+| Culling ON | 100,000 | 8 | ~2.3 ms | ~0.6 ms | 65,025 |
+
+> Measured on AMD Ryzen 7 9800X3D / RTX 4060 / Windows 11 / MSVC RelWithDebInfo.
+> See [phase1-baseline.md](docs/benchmarks/phase1-baseline.md) for full methodology.
+
+---
+
+## Contributing
+
+We welcome contributions! This is a learning-focused engine — clarity and correctness over velocity.
+
+**See [GETTING_STARTED.md](GETTING_STARTED.md) for complete setup, testing, and contribution guidelines.**
+
+### Quick Reference
+
+| Topic | Location |
+|-------|----------|
+| Prerequisites & Install | [GETTING_STARTED.md#prerequisites](GETTING_STARTED.md#prerequisites) |
+| IDE Setup (VS Code, CLion, VS) | [GETTING_STARTED.md#ide-setup](GETTING_STARTED.md#ide-setup) |
+| Build & Test Commands | [GETTING_STARTED.md#quick-start](GETTING_STARTED.md#quick-start) |
+| Code Style & Conventions | [GETTING_STARTED.md#code-style](GETTING_STARTED.md#code-style) |
+| Commit / PR Guidelines | [GETTING_STARTED.md#commit-style](GETTING_STARTED.md#commit-style) |
+| Architecture Guidelines | [GETTING_STARTED.md#architecture-guidelines](GETTING_STARTED.md#architecture-guidelines) |
+| Debugging Common Issues | [GETTING_STARTED.md#common-issues](GETTING_STARTED.md#common-issues) |
+
+---
+
+## License
+
+MIT License — see [LICENSE](LICENSE) for details.
+
+---
+
+## Status
+
+**Phase 1: Complete** ✅  
+CPU runtime, parallel culling, concurrency verification all passing.
+
+**Phase 2: Planning** 📋  
+glTF loading, resource system, descriptor management.
+
+---
+
+*Built for learning. Not a production engine.*

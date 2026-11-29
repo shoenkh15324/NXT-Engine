@@ -1,0 +1,393 @@
+# Getting Started with NXT Engine
+
+Complete setup guide for building, running, and developing with NXT Engine.
+
+---
+
+## Prerequisites
+
+### Required Tools
+
+| Tool | Minimum Version | Windows | Linux (Ubuntu/Debian) | macOS |
+|------|-----------------|---------|----------------------|-------|
+| **CMake** | 3.25 | `winget install Kitware.CMake` | `sudo apt install cmake` | `brew install cmake` |
+| **Compiler** | GCC 13 / Clang 16 / MSVC 19.40 | VS 2022 17.8+ | `sudo apt install g++-13 clang-16` | Xcode 15+ |
+| **Vulkan SDK** | 1.3 | [Lunarg Installer](https://vulkan.lunarg.com/) | `sudo apt install vulkan-sdk` | `brew install vulkan-sdk` |
+| **Ninja** | 1.11 | `winget install Ninja-build.Ninja` | `sudo apt install ninja-build` | `brew install ninja` |
+| **Python** | 3.8 | Included in VS / `winget install Python.Python` | `sudo apt install python3` | `brew install python` |
+| **Git** | 2.30 | `winget install Git.Git` | `sudo apt install git` | `brew install git` |
+
+### GPU & Driver Requirements
+
+| Platform | Requirement |
+|----------|-------------|
+| **Windows** | NVIDIA 550+ / AMD 24.3+ / Intel 31.0+ (Vulkan 1.3 support) |
+| **Linux** | Mesa 23.3+ (AMD/Intel), NVIDIA 550+ proprietary |
+| **WSL2** | Windows 11 22H2+, WSLg, GPU driver in Windows host |
+
+### Verify Installation
+
+```bash
+# All platforms
+cmake --version          # 3.25+
+ninja --version          # 1.11+
+python3 --version        # 3.8+
+vulkaninfo --summary     # Shows GPU + Vulkan 1.3
+
+# Linux only
+g++ --version            # 13+
+clang --version          # 16+
+
+# Windows (PowerShell)
+cl                       # MSVC version
+```
+
+---
+
+## Quick Start
+
+### 1. Clone Repository
+
+```bash
+git clone https://github.com/your-org/NXT-Engine.git
+cd NXT-Engine
+
+# Configure line endings (important for cross-platform)
+git config core.autocrlf input
+```
+
+### 2. Configure & Build
+
+#### Linux / WSL2 (GCC)
+
+```bash
+# Debug + Tests (development)
+cmake --preset gcc
+cmake --build --preset gcc-debug
+
+# Release + Tests (performance)
+cmake --preset gcc-release
+cmake --build --preset gcc-release
+```
+
+#### Windows (MSVC)
+
+```powershell
+# Debug + Tests
+cmake --preset msvc
+cmake --build --preset msvc-debug
+
+# Release + Tests
+cmake --preset msvc
+cmake --build --preset msvc-release
+```
+
+### 3. Run Tests
+
+```bash
+# Fast: functional tests only (~2 sec)
+ctest --preset gcc -L default
+
+# Full: includes 100-round stress tests (~2 min)
+ctest --preset gcc
+
+# ThreadSanitizer (Linux/WSL2 only)
+./tools/linux/tsan_test_runner.sh ctest --preset gcc-tsan -L stress
+```
+
+### 4. Run Sandbox
+
+```bash
+# Basic run (100k objects, culling on, auto workers)
+./build/gcc/apps/sandbox/sandbox --log-level info
+
+# Baseline measurement (culling OFF)
+./build/gcc/apps/sandbox/sandbox --objects 100000 --culling off --present immediate --log-level info
+
+# Baseline measurement (culling ON, 4 workers)
+./build/gcc/apps/sandbox/sandbox --objects 100000 --culling on --workers 4 --present immediate --log-level info
+```
+
+---
+
+## Build Presets Reference
+
+| Preset | Generator | Config | Tests | Sanitizer | Use Case |
+|--------|-----------|--------|-------|-----------|----------|
+| `gcc` | Ninja | Debug | ✅ | ❌ | Daily development |
+| `gcc-release` | Ninja | RelWithDebInfo | ✅ | ❌ | Performance testing |
+| `gcc-tsan` | Ninja | Debug | ✅ | ✅ | Data race detection |
+| `gcc-bench` | Ninja | RelWithDebInfo | ❌ | ❌ | Benchmarks |
+| `msvc` | Ninja | Debug | ✅ | ❌ | Windows dev |
+| `msvc-release` | Ninja | Release | ✅ | ❌ | Windows perf |
+| `msvc-bench` | Ninja | RelWithDebInfo | ❌ | ❌ | Windows bench |
+| `mingw` | Ninja | Debug | ✅ | ❌ | MinGW cross-compile |
+
+### Manual Configuration (Advanced)
+
+```bash
+# Custom build directory
+cmake -B build/custom \
+  -DCMAKE_BUILD_TYPE=Debug \
+  -DNXT_BUILD_TESTS=ON \
+  -DCMAKE_CXX_COMPILER=g++-13 \
+  -GNinja
+
+cmake --build build/custom
+```
+
+---
+
+## Sandbox Options
+
+```bash
+./sandbox [options]
+
+Options:
+  --objects N           Object count (default: 100000, min: 1)
+  --culling on|off      Frustum culling (default: on)
+  --workers N           Worker threads, 0 = auto (default: 0)
+  --present MODE        fifo | mailbox | immediate (default: fifo)
+  --log-level LEVEL     trace | debug | info | warn | error | fatal
+```
+
+### Preset Examples
+
+```bash
+# Minimum: verify it runs
+./sandbox --objects 1000 --log-level warn
+
+# Development: see frame breakdown
+./sandbox --objects 50000 --culling on --workers 4 --log-level info
+
+# Benchmark: consistent measurement
+./sandbox --objects 100000 --culling on --workers 4 --present immediate --log-level info
+```
+
+### Understanding Output
+
+```
+frame: n=60 cpu p50=2.89 p95=3.12ms gpu p50=0.68 p95=0.74ms fence p50=0.01 p95=0.02ms draws=65025
+cpu : record p50=2.10 p95=2.45ms cull p50=0.39 p95=0.51ms submit p50=0.04 p95=0.05ms
+```
+
+| Field | Meaning |
+|-------|---------|
+| `n` | Frames in this summary window |
+| `cpu p50/p95` | CPU frame time (median / 95th percentile) |
+| `gpu p50/p95` | GPU frame time (from timestamp queries) |
+| `fence p50/p95` | CPU wait for GPU (should be ~0) |
+| `draws` | Draw calls submitted |
+| `record` | Command recording total |
+| `cull` | Parallel culling time (subset of record) |
+| `submit` | Vulkan submit + present |
+
+---
+
+## Running with ThreadSanitizer (Linux/WSL2)
+
+TSan detects data races. On WSL2, ASLR must be disabled.
+
+### Using Wrapper Script (Recommended)
+
+```bash
+# Configure TSan build
+cmake --preset gcc-tsan
+cmake --build --preset gcc-tsan
+
+# Run stress tests with ASLR disabled
+./tools/linux/tsan_test_runner.sh ctest --preset gcc-tsan -L stress
+```
+
+### Manual Execution
+
+```bash
+# Set ASLR off for this session
+setarch "$(uname -m)" -R bash
+
+# Then run tests
+ctest --preset gcc-tsan -L stress
+```
+
+### Expected Results
+
+- **All tests pass** — No data races in `nxt::` code
+- **0 TSan reports** — `nxt_core_tests` (130 tests), `nxt_renderer_tests` (5 tests)
+- **Timeouts** — `nxt_core_stress_tests` 180s, `nxt_renderer_stress_tests` 120s
+
+---
+
+## IDE Setup
+
+### VS Code (Recommended)
+
+**Extensions:**
+- `ms-vscode.cpptools` (C/C++ IntelliSense)
+- `ms-vscode.cmake-tools` (CMake integration)
+- `llvm-vs-code-extensions.vscode-clangd` (Clangd LSP)
+- `bierner.markdown-mermaid` (Mermaid diagrams in README)
+
+**Settings (`.vscode/settings.json`):**
+```json
+{
+  "cmake.configureSettings": {
+    "CMAKE_BUILD_TYPE": "Debug",
+    "NXT_BUILD_TESTS": "ON"
+  },
+  "cmake.buildBeforeRun": true,
+  "clangd.arguments": ["--compile-commands-dir=build/gcc"]
+}
+```
+
+**Tasks (`.vscode/tasks.json`):**
+```json
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Build Debug",
+      "type": "shell",
+      "command": "cmake --build --preset gcc-debug",
+      "group": { "kind": "build", "isDefault": true },
+      "problemMatcher": ["$gcc"]
+    },
+    {
+      "label": "Test Default",
+      "type": "shell",
+      "command": "ctest --preset gcc -L default --output-on-failure",
+      "group": "test"
+    }
+  ]
+}
+```
+
+### CLion
+
+1. **File → Open** → Select `CMakeLists.txt`
+2. **Toolchains**: GCC 13 / Clang 16 / MSVC
+3. **CMake Profiles**: Add `gcc`, `gcc-release`, `gcc-tsan` from `CMakePresets.json`
+4. **Run Configurations**: `ctest` with `--preset gcc -L default`
+
+### Visual Studio 2022
+
+1. **Open → CMake** → Select folder
+2. **CMake Settings**: Auto-detects `CMakePresets.json`
+3. **Select Target**: `sandbox` or `nxt_core_tests`
+4. **Debug → Start** (F5)
+
+---
+
+## Project Structure
+
+```
+NXT-Engine/
+├── apps/sandbox/           # Demo application
+├── docs/
+│   ├── benchmarks/         # Performance data
+│   ├── design/             # Architecture sequences
+│   ├── roadmap/            # Phase planning
+│   └── issues/             # Platform workarounds
+├── shaders/                # GLSL source
+├── src/nxt/
+│   ├── core/               # Diagnostics, memory, jobs, time
+│   ├── math/               # Linear algebra, geometry
+│   ├── platform/           # Window abstraction
+│   ├── graphics/           # RHI + Vulkan backend
+│   ├── renderer/           # Scene, culling, passes
+│   ├── engine/             # Composition, frame loop
+│   └── assets/             # Resource loading (planned)
+├── tests/nxt/              # Unit + stress tests
+├── tools/
+│   ├── linux/              # tsan_test_runner.sh
+│   └── win32/              # measure-baseline.ps1
+├── CMakeLists.txt
+├── CMakePresets.json
+├── GETTING_STARTED.md
+└── README.md
+```
+
+---
+
+## Common Issues
+
+### TSan: "unexpected memory mapping"
+
+**Cause:** WSL2 ASLR conflicts with TSan's reserved memory region.
+
+**Fix:** Use `./tools/linux/tsan_test_runner.sh` or `setarch "$(uname -m)" -R`.
+
+---
+
+### Vulkan: "No suitable GPU found"
+
+**Cause:** No Vulkan 1.3 compatible GPU/driver.
+
+**Fix:**
+- Windows: Update GPU driver
+- Linux: `sudo apt install mesa-vulkan-drivers` (AMD/Intel) or NVIDIA proprietary
+- WSL2: Ensure Windows host has Vulkan driver, WSLg enabled
+
+---
+
+### Build: "CMAKE_CXX_COMPILER not found"
+
+**Cause:** Compiler not in PATH or wrong preset.
+
+**Fix:**
+```bash
+# Linux: install g++-13
+sudo apt install g++-13
+
+# Use explicit compiler
+cmake -B build -DCMAKE_CXX_COMPILER=g++-13 -GNinja
+```
+
+---
+
+### Test Hang / Timeout
+
+**Cause:** Job submitted after `scheduler.stop()`, or `JobCounter` destroyed early.
+
+**Debug:**
+```bash
+# Run single test with verbose output
+./build/gcc/tests/nxt/core/nxt_core_tests --test-case="Scheduler*" --log-level trace
+
+# Check for missing waitIdle()
+grep -rn "scheduler.stop()" src/
+```
+
+---
+
+### Link Error: "undefined reference to doctest::..."
+
+**Cause:** Test target missing `main.cpp` (which has `DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN`).
+
+**Fix:** Ensure test CMakeLists includes `main.cpp`:
+```cmake
+add_executable(nxt_core_stress_tests
+    main.cpp          # ← required
+    job_stress_test.cpp
+)
+```
+
+---
+
+## Next Steps
+
+1. **Explore Architecture** → [docs/design/sequences.md](docs/design/sequences.md)
+2. **Read Roadmap** → [docs/roadmap/phase1.md](docs/roadmap/phase1.md)
+3. **Run Baseline** → [docs/benchmarks/phase1-baseline.md](docs/benchmarks/phase1-baseline.md)
+4. **Contribute** → See [CONTRIBUTING](README.md#contributing) in README
+
+---
+
+## Support
+
+- **Issues**: GitHub Issues for bugs/features
+- **Discussions**: GitHub Discussions for questions
+- **Documentation**: `/docs` folder for design docs
+
+---
+
+*Last updated: 2026-11-29*
