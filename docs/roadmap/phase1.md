@@ -206,7 +206,7 @@ Phase 2의 비동기 로딩도 이 런타임을 전제로 한다.
   - worker 수는 `hardware_concurrency()`로 정하고 0이면 1로 보정한다.
 - **완료 조건:** N개 worker가 생성·정지·join되고, 0코어 보정 테스트가 통과한다.
 
-### 1-B6 — Scheduler와 wait_idle
+### 1-B6 — Scheduler와 wait_idle (완료)
 
 - **목표:** 제출 정책과 프레임 동기점을 제공한다.
 - **작업 내용:**
