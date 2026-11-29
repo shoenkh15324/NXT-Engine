@@ -12,6 +12,7 @@ add_library(nxt_core STATIC
     jobs/worker.cpp
     jobs/worker_pool.cpp
     jobs/scheduler.cpp
+    jobs/parallel.hpp
 )
 
 target_sources(nxt_core

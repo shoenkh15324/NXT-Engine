@@ -16,6 +16,7 @@ add_executable(nxt_core_tests
     worker_test.cpp
     worker_pool_test.cpp
     scheduler_test.cpp
+    parallel_test.cpp
 )
 
 target_link_libraries(nxt_core_tests PRIVATE
