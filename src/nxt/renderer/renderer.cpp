@@ -1,4 +1,5 @@
 #include <nxt/core/diagnostics/log.hpp>
+#include <nxt/renderer/draw_list.hpp>
 #include <nxt/renderer/renderer.hpp>
 
 namespace nxt::renderer {
@@ -14,11 +15,18 @@ constexpr rhi::ClearColor kClearColor{0.10f, 0.20f, 0.30f, 1.0f};
 
 } // namespace
 
-Renderer::Renderer(const rhi::Device& device, rhi::Format colorFormat, rhi::Format depthFormat,
-                   std::span<const std::uint32_t> vertexShader, std::span<const std::uint32_t> fragmentShader)
-    : pass_(device, colorFormat, depthFormat, vertexShader, fragmentShader) {}
+Renderer::Renderer(const rhi::Device& device, jobs::Scheduler& scheduler, rhi::Format colorFormat,
+                   rhi::Format depthFormat, std::span<const std::uint32_t> vertexShader,
+                   std::span<const std::uint32_t> fragmentShader)
+    : scheduler_(scheduler), pass_(device, colorFormat, depthFormat, vertexShader, fragmentShader) {}
 
 Renderer::~Renderer() = default;
+
+void Renderer::cull(const World& world, const math::Frustum& frustum, bool cullingEnabled, DrawList& output) {
+    // 청크 나누기 · 제출 · 대기 · 합치기는 draw_list가 맡는다. Renderer는 청크 슬롯을
+    // 프레임 사이에 들고 있는 것만 책임진다.
+    buildDrawList(world, frustum, cullingEnabled, scheduler_, chunkLists_, output);
+}
 
 std::uint32_t Renderer::record(rhi::CommandEncoder& encoder, const FrameContext& context, const World& world) const {
     // 오브젝트 수나 visible 수가 바뀔 때만 남긴다. 매 프레임 로그를 찍으면 측정을 방해한다.

@@ -18,6 +18,28 @@ namespace {
 /// @brief 프레임 요약을 로그로 남기는 주기(밀리초)이다.
 constexpr std::uint64_t kReportIntervalMs = 1000;
 
+/**
+ * @brief 프레임 요약을 로그로 남기는 주기(밀리초)이다.
+ *
+ * 컬링 한 배치는 worker마다 kChunksPerWorker(4)개를 넘지 않는다. 여유를 두어
+ * 앞으로 잡 종류가 늘어도 제출이 큐 대기로 멈추지 않게 한다.
+ */
+constexpr std::size_t kJobQueueCapacity = 64;
+
+/**
+ * @brief EngineDesc의 worker 수를 실제 worker 수로 바꾼다.
+ *
+ * 0은 "자동"이다. hardware_concurrency()가 0을 돌려주는 환경은
+ * defaultWorkerCount()가 1로 보정한다.
+ *
+ * @param[in] requested EngineDesc에 적힌 값.
+ * @return 1 이상의 worker 수.
+ */
+[[nodiscard]]
+std::size_t resolveWorkerCount(std::size_t requested) noexcept {
+    return (requested == 0) ? jobs::defaultWorkerCount() : requested;
+}
+
 } // namespace
 
 std::unique_ptr<Engine> Engine::create(const EngineDesc& desc) {
@@ -32,7 +54,8 @@ std::unique_ptr<Engine> Engine::create(const EngineDesc& desc) {
     return std::unique_ptr<Engine>{new Engine(desc, std::move(window))};
 }
 
-Engine::Engine(const EngineDesc& desc, std::unique_ptr<platform::window::Window> window) : window_(std::move(window)) {
+Engine::Engine(const EngineDesc& desc, std::unique_ptr<platform::window::Window> window)
+    : window_(std::move(window)), scheduler_(resolveWorkerCount(desc.workerCount), kJobQueueCapacity) {
     // surface는 창의 핸들을 참조하므로 창을 만든 뒤에 만든다. device와 swapchain은
     // surface를 거쳐 창에 묶인다.
     instance_ = rhi::Instance::create(rhi::InstanceDesc{.appName = desc.appName});
@@ -43,10 +66,16 @@ Engine::Engine(const EngineDesc& desc, std::unique_ptr<platform::window::Window>
                                      .presentMode = desc.presentMode,
                                      .extent = rhi::Extent2D{window_->width(), window_->height()}});
 
+    // 컬링은 첫 프레임부터 병렬로 돈다. worker를 미리 세워 두어 프레임 중간에
+    // 스레드를 만들지 않는다. 스레드 생성 실패는 복구하지 않는다 (ThreadSource 계약)
+    scheduler_.start(threadSource_);
+    NXT_LOG_INFO(Engine, Jobs, "worker pool ready: workers={}", scheduler_.workerCount());
+
     // 파이프라인이 두 부착물의 형식을 알아야 하므로 swapchain 뒤에 만든다. 깊이 형식은
-    // 프레임 루프가 이미지를 만들 때 쓰는 값과 같아야 한다.
-    renderer_ = std::make_unique<renderer::Renderer>(*device_, swapchain_->format(), FrameLoop::kDepthFormat,
-                                                     desc.vertexShader, desc.fragmentShader);
+    // 프레임 루프가 이미지를 만들 때 쓰는 값과 같아야 한다. 렌더러는 컬링을 스케줄러에
+    // 맡기므로 스케줄러보다 먼저 파괴되어야 한다 (멤버 선언 순서).
+    renderer_ = std::make_unique<renderer::Renderer>(*device_, scheduler_, swapchain_->format(),
+                                                     FrameLoop::kDepthFormat, desc.vertexShader, desc.fragmentShader);
 
     // 프레임 루프는 렌더러와 월드를 참조로 잡는다. 둘 다 프레임 루프보다 오래
     // 살아야 하므로 멤버 선언 순서도 그에 맞춘다.
@@ -78,10 +107,12 @@ Engine::Engine(const EngineDesc& desc, std::unique_ptr<platform::window::Window>
 }
 
 Engine::~Engine() {
-    // 소유 관계의 역순이다. 프레임 루프가 fence를 기다리고 waitIdle까지 마치므로 그
-    // 뒤에 렌더러의 버퍼를 버린다. swapchain이 이미지와 view를 소유하고, surface는
-    // instance가 파괴한다 (frame.md §9).
+    // 소유 관계의 역순이다. 프레임 루프가 마지막 cull을 끝내고 fence와 waitIdle까지
+    // 마친 뒤에 worker를 세운다. 그 다음 렌더러를 버린다 — 렌더러가 든 청크 목록을
+    // worker가 더 이상 만지지 않는 시점이어야 한다.
     frameLoop_.reset();
+    scheduler_.stop();
+    scheduler_.join();
     renderer_.reset();
     swapchain_.reset();
     device_.reset();
