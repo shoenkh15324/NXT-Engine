@@ -90,6 +90,23 @@
                 "CMAKE_BUILD_TYPE": "RelWithDebInfo",
                 "NXT_BUILD_TESTS": "OFF"
             }
+        },
+        {
+            "name": "gcc-tsan",
+            "displayName": "GCC ThreadSanitizer (Linux)",
+            "generator": "Ninja",
+            "binaryDir": "${sourceDir}/build/gcc-tsan",
+            "cacheVariables": {
+                "CMAKE_C_COMPILER": "gcc",
+                "CMAKE_CXX_COMPILER": "g++",
+                "CMAKE_CXX_STANDARD": "20",
+                "CMAKE_CXX_STANDARD_REQUIRED": "ON",
+                "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
+                "CMAKE_BUILD_TYPE": "Debug",
+                "NXT_BUILD_TESTS": "ON",
+                "NXT_BUILD_SANDBOX": "OFF",
+                "NXT_SANITIZE_THREAD": "ON"
+            }
         }
     ],
     "buildPresets": [
@@ -137,6 +154,11 @@
             "name": "gcc-bench",
             "displayName": "GCC RelWithDebInfo (Linux)",
             "configurePreset": "gcc-bench"
+        },
+        {
+            "name": "gcc-tsan",
+            "displayName": "GCC ThreadSanitizer (Linux)",
+            "configurePreset": "gcc-tsan"
         }
     ],
     "testPresets": [
@@ -162,6 +184,15 @@
             "name": "gcc",
             "displayName": "GCC Tests (Linux)",
             "configurePreset": "gcc",
+            "output": {
+                "outputOnFailure": true
+            }
+        },
+        {
+            "name": "gcc-tsan",
+            "displayName": "GCC ThreadSanitizer (Linux)",
+            "configurePreset": "gcc-tsan",
+            "description": "WSL2에서는 스트레스 테스트(`-L stress`) 실행 시 ASLR 충돌로 setarch -R이 필요하다. tools/linux/tsan_test_runner.sh로 감싸서 실행: './tools/linux/tsan_test_runner.sh ctest --preset gcc-tsan -L stress'. 기본 테스트(`-L default`)는 setarch 불필요.",
             "output": {
                 "outputOnFailure": true
             }

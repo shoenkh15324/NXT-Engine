@@ -159,3 +159,31 @@ TEST_CASE("청크 슬롯은 프레임 사이에 재사용되고 줄지 않는다
     CHECK(chunks.size() == slots);
     CHECK(output.size() == 3);
 }
+
+TEST_CASE("병렬 컬링은 100회 반복해도 순차 컬링과 같다.") {
+    const math::Frustum frustum = math::Frustum::clipSpace();
+    TestScheduler test{3};
+
+    for (std::size_t round = 0; round < 100; ++round) {
+        // 0(빈 월드)부터 5천 개까지 크기를 바꿔 청크 수 상한과 나머지 분배를 모두 지난다.
+        const std::size_t count = (round * 53) % 5'000;
+        const renderer::World world = makeWorld(count);
+        const bool cullingEnabled = (round % 3) != 0;
+
+        renderer::DrawList expected;
+        renderer::buildDrawList(world, frustum, cullingEnabled, expected);
+
+        renderer::DrawList actual;
+        std::vector<renderer::DrawListChunk> chunks;
+        renderer::buildDrawList(world, frustum, cullingEnabled, test.get(), chunks, actual);
+
+        CAPTURE(round);
+        CAPTURE(count);
+        CAPTURE(cullingEnabled);
+        REQUIRE(actual.size() == expected.size());
+
+        const std::vector<const renderer::WorldObject*> actualPointers = pointersOf(actual);
+        const std::vector<const renderer::WorldObject*> expectedPointers = pointersOf(expected);
+        CHECK(actualPointers == expectedPointers);
+    }
+}

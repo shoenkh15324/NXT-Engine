@@ -22,6 +22,11 @@
 - [roadmap/phase1.md](roadmap/phase1.md) — 10만 삼각형, CPU 런타임
 - [roadmap/phase2.md](roadmap/phase2.md) — 실제 데이터 (glTF)
 
+## 검증과 측정
+
+- [benchmarks/phase1-baseline.md](benchmarks/phase1-baseline.md) — 1-A6 기준선과 게이트 A 판정
+- [benchmarks/phase1-concurrency.md](benchmarks/phase1-concurrency.md) — 1-B9 동시성 스트레스와 TSan 결과 (TSan 0건, 스트레스 100회 통과)
+
 ## 이슈
 
 환경이나 드라이버 때문에 생긴 문제를 원인·재현·회피와 함께 남긴다.

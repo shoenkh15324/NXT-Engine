@@ -15,6 +15,10 @@ using nxt::core::jobs::parallelForChunkCount;
 using nxt::core::jobs::Scheduler;
 using nxt::core::jobs::StdThreadSource;
 
+// parallelFor는 내부에서 waitIdle()을 부르므로 FakeThreadSource로는 결정적 실행을
+// 만들 수 없다. body를 꺼내기 전에 waitIdle()이 이미 멈추기 때문이다. 결정적 계약
+// 검증은 Worker와 Scheduler에서 하고, parallelFor는 실제 스레드로 반복 검증한다(1-B9).
+
 } // namespace
 
 TEST_CASE("parallelForChunkCount는 workers x 4와 원소 수 중 작은 값을 쓴다.") {

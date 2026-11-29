@@ -1,3 +1,4 @@
+#include <limits>
 #include <nxt/core/diagnostics/assert.hpp>
 #include <nxt/core/jobs/job_counter.hpp>
 
@@ -17,6 +18,12 @@ void JobCounter::add(std::uint32_t count) noexcept {
     // add()와 complete()가 같은 mutex를 쓰므로 감소와 증가가 섞이지 않는다.
     // 값을 올리는 것으로는 wait()의 조건이 참이 되지 않으므로 notify는 필요 없다.
     const std::lock_guard<std::mutex> lock(mutex_);
+
+    // add()가 넘치면 카운터가 작은 값으로 돌아가 wait()가 일찍 반환한다. 그러면
+    // 소유자가 아직 실행 중인 잡의 결과를 읽는다.
+    const std::uint32_t pending = count_.load(std::memory_order_relaxed);
+    NXT_ASSERT_MSG(pending <= std::numeric_limits<std::uint32_t>::max() - count, "JobCounter의 기대 완료 수가 넘친다.");
+
     count_.fetch_add(count, std::memory_order_relaxed);
 }
 

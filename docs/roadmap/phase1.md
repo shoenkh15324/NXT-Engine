@@ -232,13 +232,17 @@ Phase 2의 비동기 로딩도 이 런타임을 전제로 한다.
   - `Renderer`가 `Scheduler`를 통해 컬링을 병렬화한다.
 - **완료 조건:** draw 순서와 수가 1-A4와 같고 `cull` 시간이 줄어든다. 게이트 A가 CPU-bound일 때만 수행한다.
 
-### 1-B9 — 동시성 검증
+### 1-B9 — 동시성 검증 (완료)
 
 - **목표:** 동시성 계약을 반복 실행으로 검증한다.
 - **작업 내용:**
   - 스트레스 100회, fake source 결정적 실행, 불변식 assert를 둔다.
   - 가능한 환경에서 TSan을 돌린다. MSVC에는 TSan이 없으므로 WSL/Linux 경로를 먼저 정한다.
 - **완료 조건:** 스트레스 실패 0. TSan 경로가 없으면 대체 검증과 한계를 기록한다.
+- **결과:** [phase1-concurrency.md](../benchmarks/phase1-concurrency.md) — GCC 13.3 TSan
+  (`gcc-tsan` preset + `setarch -R`)으로 스트레스 100회와 전체 테스트 통과.
+  `nxt_core_tests` 130/130, `nxt_renderer_tests` 5/5, TSan 데이터 레이스 보고 0건.
+  MSVC에는 TSan이 없어 Windows는 스트레스까지만 검증했다.
 
 **게이트 B — 이벤트를 얹을 것인가**
 
