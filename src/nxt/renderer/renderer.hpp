@@ -2,14 +2,20 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <nxt/core/jobs/scheduler.hpp>
 #include <nxt/graphics/rhi/rhi.hpp>
+#include <nxt/math/frustum.hpp>
+#include <nxt/renderer/draw_list.hpp>
 #include <nxt/renderer/frame_context.hpp>
 #include <nxt/renderer/passes/triangle_pass.hpp>
 #include <nxt/renderer/world/world.hpp>
+#include <span>
+#include <vector>
 
 namespace nxt::renderer {
 
 namespace rhi = ::nxt::graphics::rhi;
+namespace jobs = ::nxt::core::jobs;
 
 /**
  * @brief 한 프레임에 그릴 것을 조립해 encoder에 기록한다.
@@ -22,9 +28,14 @@ namespace rhi = ::nxt::graphics::rhi;
  * 소유하지 않고 매 프레임 참조로 받는다. 셰이더 · 파이프라인 · 정점 버퍼 같은
  * 삼각형에 대한 지식은 TrianglePass가 소유한다.
  *
- * @note 수명을 가진 객체다. 디바이스보다 먼저 만들어지고 디바이스보다 먼저
+ * 1-B8은 컬링을 cull()로 분리해 Scheduler의 worker에 나눠 맡긴다. 기록은 여전히
+ * 한 스레드가 한다.
+ *
+ * @note 수명을 가진 객체다. 디바이스와 Scheduler보다 나중에 만들어지고 둘보다 먼저
  *       파괴되어야 한다.
- * @note Thread safety: thread-safe하지 않다. 렌더 스레드 하나에서만 쓴다.
+ * @note Thread safety: thread-safe하지 않다. 렌더 스레드 하나에서만 쓴다. cull()은
+ *       내부에서 worker에 잡을 제출하지만 반환 전에 모두 기다리므로 호출자에게는
+ *       단일 스레드 계약이 그대로다.
  */
 class Renderer {
 public:
@@ -36,12 +47,13 @@ public:
      * draw 시점에 거부한다.
      *
      * @param[in] device         패스를 만들 디바이스. 이 객체보다 오래 산다.
+     * @param[in] scheduler      컬링 잡을 제출할 스케줄러. 이 객체보다 오래 산다.
      * @param[in] colorFormat    색 부착물의 형식. 보통 swapchain.format()이다.
      * @param[in] depthFormat    깊이 부착물의 형식. FrameLoop::kDepthFormat이다.
      * @param[in] vertexShader   버텍스 단계 SPIR-V 워드 배열.
      * @param[in] fragmentShader 프래그먼트 단계 SPIR-V 워드 배열.
      */
-    Renderer(const rhi::Device& device, rhi::Format colorFormat, rhi::Format depthFormat,
+    Renderer(const rhi::Device& device, jobs::Scheduler& scheduler, rhi::Format colorFormat, rhi::Format depthFormat,
              std::span<const std::uint32_t> vertexShader, std::span<const std::uint32_t> fragmentShader);
 
     /**
@@ -55,6 +67,22 @@ public:
     Renderer& operator=(const Renderer&) = delete;
     Renderer(Renderer&&) = delete;
     Renderer& operator=(Renderer&&) = delete;
+
+    /**
+     * @brief 이번 프레임의 visible 목록을 worker에 나눠 만든다.
+     *
+     * World를 청크로 나눠 각 worker가 자기 청크만 훑고, 반환 전에 청크 순서대로
+     * 합친다. 결과는 buildDrawList()의 순차 결과와 같다 — draw 순서는 월드 순서다.
+     *
+     * @param[in]  world          훑을 월드.
+     * @param[in]  frustum        판정에 쓸 프러스텀. 보통 Frustum::clipSpace()이다.
+     * @param[in]  cullingEnabled false면 컬링을 건너뛰고 모든 오브젝트를 담는다.
+     * @param[out] output         채울 목록. 먼저 비운다. capacity는 유지한다.
+     *
+     * @note scheduler의 소유 스레드에서만 부른다. 반환하면 모든 청크의 쓰기가
+     *       끝나 있다.
+     */
+    void cull(const World& world, const math::Frustum& frustum, bool cullingEnabled, DrawList& output);
 
     /**
      * @brief 이번 프레임의 visible 목록을 기록한다.
@@ -72,6 +100,12 @@ public:
     std::uint32_t record(rhi::CommandEncoder& encoder, const FrameContext& context, const World& world) const;
 
 private:
+    /// @brief 컬링 잡을 제출할 스케줄러이다. 이 객체보다 오래 산다.
+    jobs::Scheduler& scheduler_;
+
+    /// @brief 청크별 visible 목록이다. 프레임 사이에 재사용해 할당을 줄인다.
+    std::vector<DrawListChunk> chunkLists_;
+
     /// @brief 메시를 그리는 패스이다. 셰이더 · 파이프라인 · 정점 버퍼를 소유한다.
     TrianglePass pass_;
 

@@ -1,7 +1,10 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <nxt/core/jobs/scheduler.hpp>
+#include <nxt/core/jobs/std_thread_source.hpp>
 #include <nxt/engine/frame_loop.hpp>
 #include <nxt/graphics/rhi/rhi.hpp>
 #include <nxt/platform/window/window.hpp>
@@ -14,6 +17,7 @@
 namespace nxt::engine {
 
 namespace rhi = ::nxt::graphics::rhi;
+namespace jobs = ::nxt::core::jobs;
 
 /**
  * @brief Engine을 만들 때 필요한 설정이다.
@@ -39,6 +43,9 @@ struct EngineDesc {
 
     /// @brief 프러스텀 컬링을 켤지 여부이다. false면 모든 오브젝트를 그린다.
     bool culling = true;
+
+    /// @brief 컬링 잡을 실행할 worker 수이다. 0이면 hardware_concurrency()를 쓴다.
+    std::size_t workerCount = 0;
 
     /// @brief 화면 제시 방식이다. Fifo는 vsync로 프레임을 주사율에 묶는다.
     ///
@@ -150,6 +157,12 @@ private:
 
     /// @brief swapchain을 소유한다. 프레임 루프가 이 객체를 빌려 쓴다.
     std::unique_ptr<rhi::Swapchain> swapchain_;
+
+    /// @brief worker 스레드를  만드는 source이다. scheduler_보다 오래 산다.
+    jobs::StdThreadSource threadSource_;
+
+    /// @brief 컬링 잡을 실행하는 worker 풀이다. renderer_보다 오래 산다.
+    jobs::Scheduler scheduler_;
 
     /// @brief 씬을 기록하는 렌더러를 소유한다.
     std::unique_ptr<renderer::Renderer> renderer_;

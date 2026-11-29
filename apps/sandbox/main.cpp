@@ -56,6 +56,9 @@ struct CommandLineOptions {
     /// @brief 프러스텀 컬링을 켤지 여부이다.
     bool culling = true;
 
+    /// @brief 컬링 잡을 실행할 worker 수이다. 0이면 하드웨어 코어 수를 쓴다.
+    std::uint32_t workerCount = 0;
+
     /**
      * @brief 로그 최소 레벨이다.
      *
@@ -91,7 +94,34 @@ const char* presentModeName(nxt::graphics::rhi::PresentMode mode) noexcept {
 }
 
 /**
- * @brief 명령행에서 --objects N · --culling on|off · --log-level LEVEL · --present MODE를 읽는다.
+ * @brief "1 이상의 십진수" 인자를 읽는다.
+ *
+ * from_chars는 부호를 받아들이므로 "-1"이 아주 큰 값으로 감싸인다. 빈 문자열과
+ * '-'로 시작하는 값을 함께 걸러 1 이상의 십진수만 통과시킨다.
+ *
+ * @param[in]  text   읽을 문자열.
+ * @param[in]  option 옵션 이름. 오류 메시지에 쓴다.
+ * @param[out] value  읽은 값.
+ * @return 유효하면 true.
+ */
+bool parsePositiveCount(std::string_view text, const char* option, std::uint32_t& value) {
+    std::uint32_t parsed = 0;
+    const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), parsed);
+
+    const bool invalid = text.empty() || (text.front() == '-') || (error != std::errc{}) ||
+                         (end != text.data() + text.size()) || (parsed == 0);
+    if (invalid) {
+        std::fprintf(stderr, "invalid %s: %.*s\n", option, static_cast<int>(text.size()), text.data());
+        return false;
+    }
+
+    value = parsed;
+    return true;
+}
+
+/**
+ * @brief 명령행에서 --objects N · --workers N · --culling on|off · --log-level LEVEL ·
+ *        --present MODE를 읽는다.
  *
  * 잘못된 값이나 모르는 인자는 오류로 처리해, 벤치마크가 조용히 다른 설정으로
  * 도는 일을 막는다.
@@ -111,20 +141,21 @@ bool parseArguments(int argc, char* argv[], CommandLineOptions& options) {
                 return false;
             }
 
-            const std::string_view text{argv[++index]};
-            std::uint32_t parsed = 0;
-            const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), parsed);
+            if (!parsePositiveCount(argv[++index], "--objects", options.objectCount)) {
+                return false;
+            }
+            continue;
+        }
 
-            // from_chars는 부호를 받아들이므로 "-1"이 아주 큰 값으로 감싸인다. 빈 문자열과
-            // 함께 먼저 걸러 1 이상의 십진수만 통과시킨다.
-            const bool invalid = text.empty() || (text.front() == '-') || (error != std::errc{}) ||
-                                 (end != text.data() + text.size()) || (parsed == 0);
-            if (invalid) {
-                std::fprintf(stderr, "invalid --objects: %.*s\n", static_cast<int>(text.size()), text.data());
+        if (argument == "--workers") {
+            if ((index + 1) >= argc) {
+                std::fprintf(stderr, "--workers requires a value\n");
                 return false;
             }
 
-            options.objectCount = parsed;
+            if (!parsePositiveCount(argv[++index], "--workers", options.workerCount)) {
+                return false;
+            }
             continue;
         }
 
@@ -351,6 +382,7 @@ int main(int argc, char* argv[]) {
         .vertexShader = vertexShader,
         .fragmentShader = fragmentShader,
         .culling = options.culling,
+        .workerCount = options.workerCount,
         .presentMode = options.presentMode,
     });
     if (!engineInstance) {
