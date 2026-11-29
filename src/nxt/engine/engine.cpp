@@ -91,7 +91,7 @@ Engine::Engine(const EngineDesc& desc, std::unique_ptr<platform::window::Window>
             // 1-B8(병렬 컬링)의 이득을 재려면 이 구간이 따로 있어야 한다 (phase1.md §3).
             {
                 NXT_PROFILE_SCOPE("cull");
-                renderer::buildDrawList(*sceneWorld, math::Frustum::clipSpace(), culling, *sceneDrawList);
+                sceneRenderer->cull(*sceneWorld, math::Frustum::clipSpace(), culling, *sceneDrawList);
             }
             return sceneRenderer->record(encoder,
                                          renderer::FrameContext{
