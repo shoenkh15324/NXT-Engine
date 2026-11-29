@@ -41,6 +41,23 @@ option(NXT_BUILD_SANDBOX "Build NXT sandbox application" ON)
 option(NXT_BUILD_TESTS "Build NXT tests" OFF)
 
 # ============================================================
+# Build options
+# ============================================================
+
+# 동시성 검증(1-B9)은 ThreadSanitizer로 한다. MSVC에는 TSan이 없으므로 WSL/Linux의
+# GCC/Clang에서만 켠다.
+option(NXT_SANITIZE_THREAD "Build with ThreadSanitizer (GCC/Clang only)" OFF)
+
+if(NXT_SANITIZE_THREAD)
+    if(MSVC)
+        message(FATAL_ERROR "ThreadSanitizer is not available with MSVC. Use the gcc-tsan preset in WSL.")
+    endif()
+
+    add_compile_options(-fsanitize=thread -fno-omit-frame-pointer -g)
+    add_link_options(-fsanitize=thread)
+endif()
+
+# ============================================================
 # External dependencies
 # ============================================================
 

@@ -1,5 +1,6 @@
 # tests/nxt/core/CMakeLists.txt
 
+# 기본 테스트 (setarch -R 없이도 통과)
 add_executable(nxt_core_tests
     main.cpp
     handle_test.cpp
@@ -25,3 +26,19 @@ target_link_libraries(nxt_core_tests PRIVATE
 )
 
 add_test(NAME nxt_core_tests COMMAND nxt_core_tests)
+set_tests_properties(nxt_core_tests PROPERTIES TIMEOUT 60 LABELS "core;default")
+
+# 스트레스/TSan 테스트 (WSL2에서는 setarch -R 필요)
+# main.cpp(DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN)를 포함해 doctest 구현을 제공
+add_executable(nxt_core_stress_tests
+    main.cpp
+    job_stress_test.cpp
+)
+
+target_link_libraries(nxt_core_stress_tests PRIVATE
+    nxt_core
+    doctest::doctest
+)
+
+add_test(NAME nxt_core_stress_tests COMMAND nxt_core_stress_tests)
+set_tests_properties(nxt_core_stress_tests PROPERTIES TIMEOUT 180 LABELS "core;stress;tsan")

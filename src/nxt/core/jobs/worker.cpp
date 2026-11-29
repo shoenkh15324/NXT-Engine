@@ -78,7 +78,7 @@ void Worker::loop() noexcept {
         }
 
         if (stop_.load(std::memory_order_acquire)) {
-            // 종료 요청이 와도 이미 큐에 들어온 잡은 버리지 않는다. 버리면 그 잡으
+            // 종료 요청이 와도 이미 큐에 들어온 잡은 버리지 않는다. 버리면 그 잡의
             // JobCounter가 영원히 0이 되지 않아 소유자의 wait()가 멈춘다.
             while (queue_.try_pop(job)) {
                 runJob(job);

@@ -107,3 +107,28 @@ TEST_CASE("Worker는 실제 스레드에서 제출한 잡 N개를 모두 실행�
     worker.join();
     CHECK_FALSE(worker.running());
 }
+
+TEST_CASE("Worker는 stop 뒤에도 가득 찬 큐를 모두 실행하고 비운다.") {
+    FakeThreadSource source;
+    Worker worker(4);
+    JobCounter counter;
+    int runs = 0;
+
+    worker.start(source);
+    counter.add(4);
+    for (int i = 0; i < 4; ++i) {
+        CHECK(worker.trySubmit(Job{[&runs] { ++runs; }, &counter}));
+    }
+
+    // 용량 4가 가득 찼다. 이 잡은 move되지 않고 버려지고, 카운터도 올리지 않는다.
+    CHECK_FALSE(worker.trySubmit(Job{[&runs] { runs += 100; }, &counter}));
+
+    // stop()이 먼저여도 루프는 큐를 다 비운 뒤 끝난다.
+    worker.stop();
+    source.body(0)();
+
+    CHECK(runs == 4);
+    CHECK(counter.pending() == 0);
+
+    worker.join();
+}

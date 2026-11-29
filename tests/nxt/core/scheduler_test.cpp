@@ -82,3 +82,28 @@ TEST_CASE("Scheduler는 waitIdle로 배치 경계를 지킨다.") {
     scheduler.stop();
     scheduler.join();
 }
+
+TEST_CASE("Scheduler는 worker 3개에 잡을 라운드 로빈으로 나눈다.") {
+    FakeThreadSource source;
+    Scheduler scheduler(3, 8);
+    std::vector<int> order;
+
+    scheduler.start(source);
+    for (int i = 0; i < 7; ++i) {
+        scheduler.submit([&order, i] { order.push_back(i); });
+    }
+    scheduler.stop();
+
+    // 0·3·6 → worker 0, 1·4 → worker 1, 2·5 → worker 2
+    source.body(2)();
+    CHECK(order == std::vector<int>{2, 5});
+
+    source.body(1)();
+    CHECK(order == std::vector<int>{2, 5, 1, 4});
+
+    source.body(0)();
+    CHECK(order == std::vector<int>{2, 5, 1, 4, 0, 3, 6});
+
+    scheduler.waitIdle();
+    scheduler.join();
+}

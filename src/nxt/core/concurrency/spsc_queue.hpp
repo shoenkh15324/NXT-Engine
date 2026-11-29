@@ -2,6 +2,7 @@
 
 #include <atomic>
 #include <cstddef>
+#include <limits>
 #include <nxt/core/diagnostics/assert.hpp>
 #include <type_traits>
 #include <utility>
@@ -38,9 +39,7 @@ public:
      *
      * @parma[in] capacity 저장할 수 있는 최대 원소 수. 1 이상이어야 한다.
      */
-    explicit SpscQueue(std::size_t capacity) : buffer_(capacity + 1) {
-        NXT_ASSERT(capacity > 0);
-    }
+    explicit SpscQueue(std::size_t capacity) : buffer_(checkedBufferSize(capacity)) {}
 
     SpscQueue(const SpscQueue&) = delete;
     SpscQueue& operator=(const SpscQueue&) = delete;
@@ -104,6 +103,19 @@ public:
     }
 
 private:
+    /**
+     * @brief 링 버퍼 크기를 검증하고 capacity + 1을 돌려준다.
+     *
+     * capacity가 0이면 full/empty를 구분할 수 없고, capacity + 1이 넘치면 엉뚱한
+     * 크기를 할당한다. 할당 전에 둘 다 막는다.
+     */
+    [[nodiscard]]
+    static std::size_t checkedBufferSize(std::size_t capacity) noexcept {
+        NXT_ASSERT_MSG(capacity > 0, "SpscQueue의 capacity는 1 이상이어야 한다.");
+        NXT_ASSERT_MSG(capacity < std::numeric_limits<std::size_t>::max(), "SpscQueue의 capacity가 너무 크다.");
+        return capacity + 1;
+    }
+
     /// @brief index 다음 칸. 마지막 칸이면 0으로 돌아간다.
     [[nodiscard]]
     std::size_t nextIndex(std::size_t index) const noexcept {
