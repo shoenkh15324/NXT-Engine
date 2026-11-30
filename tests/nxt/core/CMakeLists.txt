@@ -19,6 +19,7 @@ add_executable(nxt_core_tests
     scheduler_test.cpp
     parallel_test.cpp
     event_test.cpp
+    mpsc_queue_test.cpp
 )
 
 target_link_libraries(nxt_core_tests PRIVATE
@@ -34,6 +35,7 @@ set_tests_properties(nxt_core_tests PROPERTIES TIMEOUT 60 LABELS "core;default")
 add_executable(nxt_core_stress_tests
     main.cpp
     job_stress_test.cpp
+    mpsc_queue_stress_test.cpp
 )
 
 target_link_libraries(nxt_core_stress_tests PRIVATE
