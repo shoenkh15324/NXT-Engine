@@ -21,6 +21,7 @@ target_sources(nxt_core
         BASE_DIRS "${PROJECT_SOURCE_DIR}/src"
         FILES
             concurrency/spsc_queue.hpp
+            event/event.hpp
             handle/handle.hpp
             handle/handle_manager.hpp
             diagnostics/assert.hpp

@@ -23,6 +23,7 @@ void JobCounter::add(std::uint32_t count) noexcept {
     // 소유자가 아직 실행 중인 잡의 결과를 읽는다.
     const std::uint32_t pending = count_.load(std::memory_order_relaxed);
     NXT_ASSERT_MSG(pending <= std::numeric_limits<std::uint32_t>::max() - count, "JobCounter의 기대 완료 수가 넘친다.");
+    (void)pending;
 
     count_.fetch_add(count, std::memory_order_relaxed);
 }
