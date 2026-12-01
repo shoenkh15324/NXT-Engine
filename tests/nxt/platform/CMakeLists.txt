@@ -26,4 +26,9 @@ target_link_libraries(nxt_platform_tests PRIVATE
     doctest::doctest
 )
 
-add_test(NAME nxt_platform_tests COMMAND nxt_platform_tests)
+nxt_discover_tests_by_source(nxt_platform_tests
+    PREFIX "platform"
+    TIMEOUT 60
+    LABELS default
+    SOURCES ${NXT_PLATFORM_TEST_SOURCES}
+)

@@ -10,4 +10,9 @@ target_link_libraries(nxt_engine_tests PRIVATE
     doctest::doctest
 )
 
-add_test(NAME nxt_engine_tests COMMAND nxt_engine_tests)
+nxt_discover_tests_by_source(nxt_engine_tests
+    PREFIX "engine"
+    TIMEOUT 60
+    LABELS default
+    SOURCES frame_stats_test.cpp
+)

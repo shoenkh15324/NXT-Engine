@@ -93,7 +93,23 @@ ctest --preset gcc
 
 # ThreadSanitizer (Linux/WSL2 only)
 ./tools/linux/tsan_test_runner.sh ctest --preset gcc-tsan -L stress
+
+# List individual test cases
+ctest --preset gcc -N
+
+# Run one test case by name
+ctest --preset gcc -R '^core::event_queue::EventQueue는 capacity를 보존'
+
+# Run every test case of one module (source file)
+ctest --preset gcc -R '^core::mpsc_queue::'
+
+# Run every test case of one suite
+ctest --preset gcc -R '^core::'
 ```
+
+Each doctest `TEST_CASE` is registered as a separate CTest test. Names have the
+form `<suite>::<module>::<test case>`, so the suite and source-file groups can
+be selected with a regex.
 
 ### 4. Run Sandbox
 
@@ -212,8 +228,8 @@ ctest --preset gcc-tsan -L stress
 ### Expected Results
 
 - **All tests pass** — No data races in `nxt::` code
-- **0 TSan reports** — `nxt_core_tests` (130 tests), `nxt_renderer_tests` (5 tests)
-- **Timeouts** — `nxt_core_stress_tests` 180s, `nxt_renderer_stress_tests` 120s
+- **0 TSan reports** — every `default` test case
+- **Timeouts** — `core_stress/*` 180s, `renderer_stress/*` 120s
 
 ---
 
@@ -235,9 +251,14 @@ ctest --preset gcc-tsan -L stress
     "NXT_BUILD_TESTS": "ON"
   },
   "cmake.buildBeforeRun": true,
+  "cmake.ctest.testSuiteDelimiter": "::",
   "clangd.arguments": ["--compile-commands-dir=build/gcc"]
 }
 ```
+
+`cmake.ctest.testSuiteDelimiter` makes the VS Code Testing view group CTest names
+by `::`, so a name like `core::mpsc_queue::MpscQueue는 ...` appears as
+`core` → `mpsc_queue` → test case in the tree.
 
 **Tasks (`.vscode/tasks.json`):**
 ```json
@@ -351,6 +372,9 @@ cmake -B build -DCMAKE_CXX_COMPILER=g++-13 -GNinja
 **Debug:**
 ```bash
 # Run single test with verbose output
+ctest --preset gcc -R '^core::scheduler::Scheduler' -V
+
+# Or run the binary directly
 ./build/gcc/tests/nxt/core/nxt_core_tests --test-case="Scheduler*" --log-level trace
 
 # Check for missing waitIdle()

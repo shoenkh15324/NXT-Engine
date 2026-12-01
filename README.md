@@ -287,6 +287,7 @@ NXT-Engine/
 │       └── assets/           # Resource loading (planned)
 ├── tests/
 │   └── nxt/                  # Unit + stress tests (doctest)
+│       └── core/             # Mirrors src/nxt/core subdirectories
 ├── tools/
 │   ├── linux/                # tsan_test_runner.sh
 │   └── win32/                # measure-baseline.ps1
@@ -308,15 +309,30 @@ ctest --preset gcc -L default
 
 # All tests
 ctest --preset gcc
+
+# List every doctest TEST_CASE registered with CTest
+ctest --preset gcc -N
+
+# Run one test case by name
+ctest --preset gcc -R '^core::event_queue::EventQueue는 capacity를 보존'
+
+# Run every test case of one module (source file)
+ctest --preset gcc -R '^core::mpsc_queue::'
+
+# Run every test case of one suite
+ctest --preset gcc -R '^core::'
 ```
+
+Each doctest `TEST_CASE` is registered as its own CTest test, named
+`<suite>::<module>::<test case>`, so a failure does not require running the
+rest of the suite.
 
 ### Test Labels
 
 | Label | Targets | Description |
 |-------|---------|-------------|
-| `default` | `nxt_core_tests`, `nxt_renderer_tests` | Fast functional tests |
-| `stress` | `nxt_core_stress_tests`, `nxt_renderer_stress_tests` | 100-round concurrency |
-| `tsan` | Same as `stress` | ThreadSanitizer compatible |
+| `default` | default test cases of every suite | Fast functional tests |
+| `stress` | stress test cases of `nxt_core_stress_tests`, `nxt_renderer_stress_tests` | 100-round concurrency, ThreadSanitizer compatible |
 
 ---
 

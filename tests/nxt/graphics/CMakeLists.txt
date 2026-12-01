@@ -11,4 +11,11 @@ target_link_libraries(nxt_graphics_tests PRIVATE
     doctest::doctest
 )
 
-add_test(NAME nxt_graphics_tests COMMAND nxt_graphics_tests)
+nxt_discover_tests_by_source(nxt_graphics_tests
+    PREFIX "graphics"
+    TIMEOUT 60
+    LABELS default
+    SOURCES
+        enums_test.cpp
+        handle_test.cpp
+)
