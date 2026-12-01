@@ -168,6 +168,24 @@ public:
     [[nodiscard]]
     FrameStats& stats() noexcept;
 
+    /**
+     * @brief CPU 구간 계측을 켜고 끈다.
+     *
+     * 끄면 `NXT_PROFILE_SCOPE`가 시각을 읽지 않고 돌아간다. 켜면 record · submit
+     * 구간이 FrameStats의 구간 통계에 다시 들어간다. 1-C5는 같은 워크로드에서
+     * 켜고 끈 실행의 cpu frame p50을 비교해 오버헤드를 잰다.
+     *
+     * @param[in] enabled true면 다음 beginFrame()부터 표본을 남긴다.
+     *
+     * @note 프레임 루프 스레드에서만 부른다. 끄는 것은 즉시 적용되고, 켜는 것은
+     *       다음 프레임의 beginFrame()부터 적용된다.
+     */
+    void setProfilerEnabled(bool enabled) noexcept;
+
+    /// @brief CPU 구간 계측이 켜져 있는지 반환한다.
+    [[nodiscard]]
+    bool profilerEnabled() const noexcept;
+
 private:
     FrameLoop(const rhi::Device& device, rhi::Swapchain& swapchain, RecordFunction record);
 

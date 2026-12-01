@@ -57,7 +57,7 @@ The engine is developed in phases. **Phase 1** (current) establishes the CPU run
 flowchart TB
     subgraph Engine["Engine"]
         direction TB
-        
+
         subgraph Init["Initialization"]
             Window["Window\n(Win32/Wayland)"]
             Instance["Instance\n(Vulkan entry)"]
@@ -65,11 +65,11 @@ flowchart TB
             Device["Device\n(logical GPU)"]
             Swapchain["Swapchain\n(present images)"]
         end
-        
+
         subgraph JobSystem["Scheduler (Job System)"]
             direction LR
             Scheduler["Scheduler\n(round-robin · waitIdle · parallelFor)"]
-            
+
             subgraph Workers["Worker Pool"]
                 direction TB
                 W0["Worker 0\nSPSC Queue (64)"]
@@ -77,45 +77,45 @@ flowchart TB
                 W2["Worker 2\nSPSC Queue (64)"]
                 WN["Worker N\nSPSC Queue (64)"]
             end
-            
+
             JobCounter["JobCounter\n(atomic + mutex/condvar)"]
         end
-        
+
         subgraph Runtime["Per-Frame Runtime"]
             direction TB
             Renderer["Renderer\nCull · Record"]
             FrameLoop["FrameLoop\nacquire → record → submit → present"]
         end
-        
+
         StdThreadSource["StdThreadSource\n(std::thread factory)"]
         ThreadSource["ThreadSource\n(abstraction)"]
     end
-    
+
     %% Initialization flow
     Window --> Instance
     Instance --> Surface
     Surface --> Device
     Device --> Swapchain
-    
+
     %% Job system setup
     StdThreadSource --> ThreadSource
     ThreadSource --> Scheduler
     Scheduler --> Workers
     Scheduler --> JobCounter
-    
+
     %% Per-frame connections
     Scheduler -.->|"submit / waitIdle"| Renderer
     Scheduler -.->|"submit / waitIdle"| FrameLoop
     Renderer -->|"Cull()\nparallelFor"| Scheduler
     Renderer -->|"DrawList"| FrameLoop
     FrameLoop -->|"acquire/present"| Swapchain
-    
+
     %% Styling
     classDef init fill:#e3f2fd,stroke:#1565c0,stroke-width:2px
     classDef job fill:#fff3e0,stroke:#ef6c00,stroke-width:2px
     classDef runtime fill:#e8f5e9,stroke:#2e7d32,stroke-width:2px
     classDef worker fill:#fff8e1,stroke:#f9a825,stroke-width:1px
-    
+
     class Window,Instance,Surface,Device,Swapchain init
     class Scheduler,JobCounter,ThreadSource,StdThreadSource job
     class Renderer,FrameLoop runtime
@@ -124,33 +124,36 @@ flowchart TB
 
 ### Core Subsystems
 
-| Module | Purpose | Key Types |
-|--------|---------|-----------|
-| `nxt_core` | Diagnostics, memory, concurrency, time | `LogManager`, `Arena`, `Scheduler`, `Profiler` |
-| `nxt_math` | Linear algebra, geometry, culling | `Vec3`, `Mat4`, `Frustum`, `AABB` |
-| `nxt_platform` | Window abstraction (Win32/Wayland) | `Window`, `EventLoop` |
-| `nxt_graphics` | RHI + Vulkan backend | `Device`, `Swapchain`, `CommandEncoder` |
-| `nxt_renderer` | Scene rendering, culling, passes | `Renderer`, `World`, `DrawList`, `TrianglePass` |
-| `nxt_engine` | Composition, frame orchestration | `Engine`, `FrameLoop`, `EngineDesc` |
-| `nxt_assets` | Resource loading (planned) | — |
+| Module         | Purpose                                | Key Types                                       |
+| -------------- | -------------------------------------- | ----------------------------------------------- |
+| `nxt_core`     | Diagnostics, memory, concurrency, time | `LogManager`, `Arena`, `Scheduler`, `Profiler`  |
+| `nxt_math`     | Linear algebra, geometry, culling      | `Vec3`, `Mat4`, `Frustum`, `AABB`               |
+| `nxt_platform` | Window abstraction (Win32/Wayland)     | `Window`, `EventLoop`                           |
+| `nxt_graphics` | RHI + Vulkan backend                   | `Device`, `Swapchain`, `CommandEncoder`         |
+| `nxt_renderer` | Scene rendering, culling, passes       | `Renderer`, `World`, `DrawList`, `TrianglePass` |
+| `nxt_engine`   | Composition, frame orchestration       | `Engine`, `FrameLoop`, `EngineDesc`             |
+| `nxt_assets`   | Resource loading (planned)             | —                                               |
 
 ---
 
 ## Features
 
 ### Job System (1-B1 → 1-B7)
+
 - **SPSC queue** — Lock-free, cache-line padded, fixed capacity
 - **Worker threads** — Dedicated queue per worker, `atomic::wait` signaling
 - **Scheduler** — Round-robin submission, single `JobCounter` per batch, owner-thread enforcement
 - **parallelFor** — Range splitting (`workers × 4` chunks), remainder distribution, order-preserving merge
 
 ### Parallel Culling (1-B8)
+
 - World split into contiguous chunks (`min(objects, workers × 4)`)
 - Each worker writes to cache-line-aligned `DrawListChunk` (64-byte aligned)
 - Chunks merged in submission order → draw order = world order
 - Slot reuse across frames — no reallocation after first frame
 
 ### Concurrency Verification (1-B9)
+
 - **Deterministic tests** — `FakeThreadSource`, no threads, exact scheduling
 - **100-round stress** — Real threads, variable workloads, FIFO order, capacity sweeps
 - **ThreadSanitizer** — `gcc-tsan` preset, 0 data races in `nxt::` code
@@ -161,6 +164,7 @@ flowchart TB
 ## Building
 
 ### Requirements
+
 - CMake 3.25+
 - C++20 compiler (GCC 13+, Clang 16+, MSVC 19.40+)
 - Vulkan SDK 1.3+
@@ -214,14 +218,14 @@ cmake --build --preset msvc-bench
 
 ### Build Presets
 
-| Preset | Config | Tests | Sanitizer | Purpose |
-|--------|--------|-------|-----------|---------|
-| `gcc` | Debug | ✅ | ❌ | Development |
-| `gcc-release` | RelWithDebInfo | ✅ | ❌ | Performance testing |
-| `gcc-tsan` | Debug | ✅ | ✅ | Data race detection |
-| `gcc-bench` | RelWithDebInfo | ❌ | ❌ | Benchmarks |
-| `msvc` | Debug | ✅ | ❌ | Windows dev |
-| `msvc-bench` | RelWithDebInfo | ❌ | ❌ | Windows benchmarks |
+| Preset        | Config         | Tests | Sanitizer | Purpose             |
+| ------------- | -------------- | ----- | --------- | ------------------- |
+| `gcc`         | Debug          | ✅    | ❌        | Development         |
+| `gcc-release` | RelWithDebInfo | ✅    | ❌        | Performance testing |
+| `gcc-tsan`    | Debug          | ✅    | ✅        | Data race detection |
+| `gcc-bench`   | RelWithDebInfo | ❌    | ❌        | Benchmarks          |
+| `msvc`        | Debug          | ✅    | ❌        | Windows dev         |
+| `msvc-bench`  | RelWithDebInfo | ❌    | ❌        | Windows benchmarks  |
 
 ---
 
@@ -236,6 +240,7 @@ Options:
   --workers N          Worker threads (0 = auto, default: 0)
   --present MODE       fifo | mailbox | immediate (default: fifo)
   --log-level LEVEL    trace | debug | info | warn | error | fatal
+  --profiler on|off     Enable CPU scope profiling (default: on)
 ```
 
 ### Example: Baseline Measurement
@@ -254,13 +259,13 @@ Output includes per-frame `cpu p50/p95`, `gpu p50/p95`, `fence p50/p95`, `draws`
 
 ## Documentation
 
-| Document | Description |
-|----------|-------------|
-| [Design: Sequences](docs/design/sequences.md) | Engine initialization, frame loop, culling, job system, shutdown |
-| [Roadmap Phase 1](docs/roadmap/phase1.md) | 100k triangles, CPU runtime, gates A/B |
-| [Benchmark: Phase 1 Baseline](docs/benchmarks/phase1-baseline.md) | 100k objects, culling on/off, immediate/FIFO |
-| [Benchmark: Concurrency](docs/benchmarks/phase1-concurrency.md) | 100-round stress, TSan results, invariants |
-| [Coding Rules](docs/CODING_RULES.md) | Naming, formatting, API, concurrency conventions |
+| Document                                                          | Description                                                      |
+| ----------------------------------------------------------------- | ---------------------------------------------------------------- |
+| [Design: Sequences](docs/design/sequences.md)                     | Engine initialization, frame loop, culling, job system, shutdown |
+| [Roadmap Phase 1](docs/roadmap/phase1.md)                         | 100k triangles, CPU runtime, gates A/B                           |
+| [Benchmark: Phase 1 Baseline](docs/benchmarks/phase1-baseline.md) | 100k objects, culling on/off, immediate/FIFO                     |
+| [Benchmark: Concurrency](docs/benchmarks/phase1-concurrency.md)   | 100-round stress, TSan results, invariants                       |
+| [Coding Rules](docs/CODING_RULES.md)                              | Naming, formatting, API, concurrency conventions                 |
 
 ---
 
@@ -329,20 +334,20 @@ rest of the suite.
 
 ### Test Labels
 
-| Label | Targets | Description |
-|-------|---------|-------------|
-| `default` | default test cases of every suite | Fast functional tests |
-| `stress` | stress test cases of `nxt_core_stress_tests`, `nxt_renderer_stress_tests` | 100-round concurrency, ThreadSanitizer compatible |
+| Label     | Targets                                                                   | Description                                       |
+| --------- | ------------------------------------------------------------------------- | ------------------------------------------------- |
+| `default` | default test cases of every suite                                         | Fast functional tests                             |
+| `stress`  | stress test cases of `nxt_core_stress_tests`, `nxt_renderer_stress_tests` | 100-round concurrency, ThreadSanitizer compatible |
 
 ---
 
 ## Performance Baseline (Phase 1)
 
-| Config | Objects | Workers | CPU p50 | GPU p50 | Draws |
-|--------|---------|---------|---------|---------|-------|
-| Culling OFF | 100,000 | 1 | 3.85 ms | 1.04 ms | 100,000 |
-| Culling ON | 100,000 | 1 | 2.89 ms | 0.68 ms | 65,025 |
-| Culling ON | 100,000 | 8 | ~2.3 ms | ~0.6 ms | 65,025 |
+| Config      | Objects | Workers | CPU p50 | GPU p50 | Draws   |
+| ----------- | ------- | ------- | ------- | ------- | ------- |
+| Culling OFF | 100,000 | 1       | 3.85 ms | 1.04 ms | 100,000 |
+| Culling ON  | 100,000 | 1       | 2.89 ms | 0.68 ms | 65,025  |
+| Culling ON  | 100,000 | 8       | ~2.3 ms | ~0.6 ms | 65,025  |
 
 > Measured on AMD Ryzen 7 9800X3D / RTX 4060 / Windows 11 / MSVC RelWithDebInfo.
 > See [phase1-baseline.md](docs/benchmarks/phase1-baseline.md) for full methodology.
@@ -357,15 +362,15 @@ We welcome contributions! This is a learning-focused engine — clarity and corr
 
 ### Quick Reference
 
-| Topic | Location |
-|-------|----------|
-| Prerequisites & Install | [GETTING_STARTED.md#prerequisites](GETTING_STARTED.md#prerequisites) |
-| IDE Setup (VS Code, CLion, VS) | [GETTING_STARTED.md#ide-setup](GETTING_STARTED.md#ide-setup) |
-| Build & Test Commands | [GETTING_STARTED.md#quick-start](GETTING_STARTED.md#quick-start) |
-| Code Style & Conventions | [GETTING_STARTED.md#code-style](GETTING_STARTED.md#code-style) |
-| Commit / PR Guidelines | [GETTING_STARTED.md#commit-style](GETTING_STARTED.md#commit-style) |
-| Architecture Guidelines | [GETTING_STARTED.md#architecture-guidelines](GETTING_STARTED.md#architecture-guidelines) |
-| Debugging Common Issues | [GETTING_STARTED.md#common-issues](GETTING_STARTED.md#common-issues) |
+| Topic                          | Location                                                                                 |
+| ------------------------------ | ---------------------------------------------------------------------------------------- |
+| Prerequisites & Install        | [GETTING_STARTED.md#prerequisites](GETTING_STARTED.md#prerequisites)                     |
+| IDE Setup (VS Code, CLion, VS) | [GETTING_STARTED.md#ide-setup](GETTING_STARTED.md#ide-setup)                             |
+| Build & Test Commands          | [GETTING_STARTED.md#quick-start](GETTING_STARTED.md#quick-start)                         |
+| Code Style & Conventions       | [GETTING_STARTED.md#code-style](GETTING_STARTED.md#code-style)                           |
+| Commit / PR Guidelines         | [GETTING_STARTED.md#commit-style](GETTING_STARTED.md#commit-style)                       |
+| Architecture Guidelines        | [GETTING_STARTED.md#architecture-guidelines](GETTING_STARTED.md#architecture-guidelines) |
+| Debugging Common Issues        | [GETTING_STARTED.md#common-issues](GETTING_STARTED.md#common-issues)                     |
 
 ---
 
@@ -377,12 +382,12 @@ MIT License — see [LICENSE](LICENSE) for details.
 
 ## Status
 
-**Phase 1: Complete** ✅  
+**Phase 1: Complete** ✅
 CPU runtime, parallel culling, concurrency verification all passing.
 
-**Phase 2: Planning** 📋  
+**Phase 2: Planning** 📋
 glTF loading, resource system, descriptor management.
 
 ---
 
-*Built for learning. Not a production engine.*
+_Built for learning. Not a production engine._

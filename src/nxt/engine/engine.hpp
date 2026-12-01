@@ -58,6 +58,12 @@ struct EngineDesc {
     /// 지원하지 않는 모드는 백엔드가 Fifo로 되돌리고 WARN을 남긴다
     /// (vulkan_swapchain.cpp의 choosePresentMode).
     rhi::PresentMode presentMode = rhi::PresentMode::Fifo;
+
+    /// @brief CPU 구간 계측(Profiler)을 켤지 여부이다.
+    ///
+    /// 끄면 cull · record · submit 구간을 재지 않는다. 1-C5는 이 값만 바꾼 두 실행의
+    /// cpu frame p50을 비교해 계측 오버헤드를 잰다. 기본값은 게이트 C에서 정한다.
+    bool profiler = true;
 };
 
 /**
@@ -148,6 +154,23 @@ public:
     bool addEventHandler(F&& handler) {
         return eventDispatcher_.addHandler<T>(std::forward<F>(handler));
     }
+
+    /**
+     * @brief CPU 구간 계측을 런타임에 켜고 끈다.
+     *
+     * 이 호출은 프레임 루프의 Profiler로 전달된다. 끄면 NXT_PROFILE_SCOPE가 시각을
+     * 읽지 않으므로 계측 비용이 사라진다. 로그의 `frame:` 줄에 현재 값이 `profiler=`로
+     * 함께 나오므로, ON/OFF 로그를 구분해 1-D 리포트에 그대로 쓸 수 있다.
+     *
+     * @param[in] enabled true면 계측을 켠다.
+     *
+     * @note 메인 스레드에서만 부른다. 다음 프레임부터 반영된다.
+     */
+    void setProfilerEnabled(bool enabled) noexcept;
+
+    /// @brief CPU 구간 계측이 켜져 있는지 반환한다.
+    [[nodiscard]]
+    bool profilerEnabled() const noexcept;
 
 private:
     /**

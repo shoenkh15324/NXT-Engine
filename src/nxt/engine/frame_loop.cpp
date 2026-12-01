@@ -22,8 +22,7 @@ FrameLoop::FrameLoop(const rhi::Device& device, rhi::Swapchain& swapchain, Recor
       swapchain_(swapchain),
       record_{std::move(record)},
       deletion_{rhi::ResourceDeletion::create(device)} {
-    // 1-A2는 CPU 구간과 GPU 시간을 같이 보려고 계측을 켠 채로 돈다. 런타임 토글과
-    // ON/OFF 오버헤드 측정은 1-C5에서 붙인다.
+    // 기본값은 켜짐이다. Engine이 EngineDesc::profiler로 덮어쓴다 (1-C5).
     profiler_.setEnabled(true);
     core::diag::Profiler::setCurrent(&profiler_);
 
@@ -265,6 +264,14 @@ void FrameLoop::waitAllFences() {
 
 FrameStats& FrameLoop::stats() noexcept {
     return stats_;
+}
+
+void FrameLoop::setProfilerEnabled(bool enabled) noexcept {
+    profiler_.setEnabled(enabled);
+}
+
+bool FrameLoop::profilerEnabled() const noexcept {
+    return profiler_.enabled();
 }
 
 void FrameLoop::completePendingSample(std::uint32_t frameIndex, const rhi::TimestampQueryPool& timestamps) {
