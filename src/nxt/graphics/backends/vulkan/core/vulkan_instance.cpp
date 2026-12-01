@@ -135,7 +135,7 @@ vk::DebugUtilsMessengerEXT createDebugMessenger(vk::Instance instance) {
     createInfo.messageType = vk::DebugUtilsMessageTypeFlagBitsEXT::eGeneral |
                              vk::DebugUtilsMessageTypeFlagBitsEXT::eValidation |
                              vk::DebugUtilsMessageTypeFlagBitsEXT::ePerformance;
-    createInfo.pfnUserCallback = &debugUtilsCallback;
+    createInfo.pfnUserCallback = reinterpret_cast<vk::PFN_DebugUtilsMessengerCallbackEXT>(&debugUtilsCallback);
 
     const auto created = instance.createDebugUtilsMessengerEXT(createInfo);
     VK_CHECK(created.result);
