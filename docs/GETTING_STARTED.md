@@ -8,22 +8,22 @@ Complete setup guide for building, running, and developing with NXT Engine.
 
 ### Required Tools
 
-| Tool | Minimum Version | Windows | Linux (Ubuntu/Debian) | macOS |
-|------|-----------------|---------|----------------------|-------|
-| **CMake** | 3.25 | `winget install Kitware.CMake` | `sudo apt install cmake` | `brew install cmake` |
-| **Compiler** | GCC 13 / Clang 16 / MSVC 19.40 | VS 2022 17.8+ | `sudo apt install g++-13 clang-16` | Xcode 15+ |
-| **Vulkan SDK** | 1.3 | [Lunarg Installer](https://vulkan.lunarg.com/) | `sudo apt install vulkan-sdk` | `brew install vulkan-sdk` |
-| **Ninja** | 1.11 | `winget install Ninja-build.Ninja` | `sudo apt install ninja-build` | `brew install ninja` |
-| **Python** | 3.8 | Included in VS / `winget install Python.Python` | `sudo apt install python3` | `brew install python` |
-| **Git** | 2.30 | `winget install Git.Git` | `sudo apt install git` | `brew install git` |
+| Tool           | Minimum Version                | Windows                                         | Linux (Ubuntu/Debian)              | macOS                     |
+| -------------- | ------------------------------ | ----------------------------------------------- | ---------------------------------- | ------------------------- |
+| **CMake**      | 3.25                           | `winget install Kitware.CMake`                  | `sudo apt install cmake`           | `brew install cmake`      |
+| **Compiler**   | GCC 13 / Clang 16 / MSVC 19.40 | VS 2022 17.8+                                   | `sudo apt install g++-13 clang-16` | Xcode 15+                 |
+| **Vulkan SDK** | 1.3                            | [Lunarg Installer](https://vulkan.lunarg.com/)  | `sudo apt install vulkan-sdk`      | `brew install vulkan-sdk` |
+| **Ninja**      | 1.11                           | `winget install Ninja-build.Ninja`              | `sudo apt install ninja-build`     | `brew install ninja`      |
+| **Python**     | 3.8                            | Included in VS / `winget install Python.Python` | `sudo apt install python3`         | `brew install python`     |
+| **Git**        | 2.30                           | `winget install Git.Git`                        | `sudo apt install git`             | `brew install git`        |
 
 ### GPU & Driver Requirements
 
-| Platform | Requirement |
-|----------|-------------|
+| Platform    | Requirement                                                |
+| ----------- | ---------------------------------------------------------- |
 | **Windows** | NVIDIA 550+ / AMD 24.3+ / Intel 31.0+ (Vulkan 1.3 support) |
-| **Linux** | Mesa 23.3+ (AMD/Intel), NVIDIA 550+ proprietary |
-| **WSL2** | Windows 11 22H2+, WSLg, GPU driver in Windows host |
+| **Linux**   | Mesa 23.3+ (AMD/Intel), NVIDIA 550+ proprietary            |
+| **WSL2**    | Windows 11 22H2+, WSLg, GPU driver in Windows host         |
 
 ### Verify Installation
 
@@ -128,16 +128,16 @@ be selected with a regex.
 
 ## Build Presets Reference
 
-| Preset | Generator | Config | Tests | Sanitizer | Use Case |
-|--------|-----------|--------|-------|-----------|----------|
-| `gcc` | Ninja | Debug | ✅ | ❌ | Daily development |
-| `gcc-release` | Ninja | RelWithDebInfo | ✅ | ❌ | Performance testing |
-| `gcc-tsan` | Ninja | Debug | ✅ | ✅ | Data race detection |
-| `gcc-bench` | Ninja | RelWithDebInfo | ❌ | ❌ | Benchmarks |
-| `msvc` | Ninja | Debug | ✅ | ❌ | Windows dev |
-| `msvc-release` | Ninja | Release | ✅ | ❌ | Windows perf |
-| `msvc-bench` | Ninja | RelWithDebInfo | ❌ | ❌ | Windows bench |
-| `mingw` | Ninja | Debug | ✅ | ❌ | MinGW cross-compile |
+| Preset         | Generator | Config         | Tests | Sanitizer | Use Case            |
+| -------------- | --------- | -------------- | ----- | --------- | ------------------- |
+| `gcc`          | Ninja     | Debug          | ✅    | ❌        | Daily development   |
+| `gcc-release`  | Ninja     | RelWithDebInfo | ✅    | ❌        | Performance testing |
+| `gcc-tsan`     | Ninja     | Debug          | ✅    | ✅        | Data race detection |
+| `gcc-bench`    | Ninja     | RelWithDebInfo | ❌    | ❌        | Benchmarks          |
+| `msvc`         | Ninja     | Debug          | ✅    | ❌        | Windows dev         |
+| `msvc-release` | Ninja     | Release        | ✅    | ❌        | Windows perf        |
+| `msvc-bench`   | Ninja     | RelWithDebInfo | ❌    | ❌        | Windows bench       |
+| `mingw`        | Ninja     | Debug          | ✅    | ❌        | MinGW cross-compile |
 
 ### Manual Configuration (Advanced)
 
@@ -165,6 +165,7 @@ Options:
   --workers N           Worker threads, 0 = auto (default: 0)
   --present MODE        fifo | mailbox | immediate (default: fifo)
   --log-level LEVEL     trace | debug | info | warn | error | fatal
+  --profiler on|off     Enable CPU scope profiling (default: on)
 ```
 
 ### Preset Examples
@@ -187,16 +188,16 @@ frame: n=60 cpu p50=2.89 p95=3.12ms gpu p50=0.68 p95=0.74ms fence p50=0.01 p95=0
 cpu : record p50=2.10 p95=2.45ms cull p50=0.39 p95=0.51ms submit p50=0.04 p95=0.05ms
 ```
 
-| Field | Meaning |
-|-------|---------|
-| `n` | Frames in this summary window |
-| `cpu p50/p95` | CPU frame time (median / 95th percentile) |
-| `gpu p50/p95` | GPU frame time (from timestamp queries) |
-| `fence p50/p95` | CPU wait for GPU (should be ~0) |
-| `draws` | Draw calls submitted |
-| `record` | Command recording total |
-| `cull` | Parallel culling time (subset of record) |
-| `submit` | Vulkan submit + present |
+| Field           | Meaning                                   |
+| --------------- | ----------------------------------------- |
+| `n`             | Frames in this summary window             |
+| `cpu p50/p95`   | CPU frame time (median / 95th percentile) |
+| `gpu p50/p95`   | GPU frame time (from timestamp queries)   |
+| `fence p50/p95` | CPU wait for GPU (should be ~0)           |
+| `draws`         | Draw calls submitted                      |
+| `record`        | Command recording total                   |
+| `cull`          | Parallel culling time (subset of record)  |
+| `submit`        | Vulkan submit + present                   |
 
 ---
 
@@ -238,12 +239,14 @@ ctest --preset gcc-tsan -L stress
 ### VS Code (Recommended)
 
 **Extensions:**
+
 - `ms-vscode.cpptools` (C/C++ IntelliSense)
 - `ms-vscode.cmake-tools` (CMake integration)
 - `llvm-vs-code-extensions.vscode-clangd` (Clangd LSP)
 - `bierner.markdown-mermaid` (Mermaid diagrams in README)
 
 **Settings (`.vscode/settings.json`):**
+
 ```json
 {
   "cmake.configureSettings": {
@@ -261,6 +264,7 @@ by `::`, so a name like `core::mpsc_queue::MpscQueue는 ...` appears as
 `core` → `mpsc_queue` → test case in the tree.
 
 **Tasks (`.vscode/tasks.json`):**
+
 ```json
 {
   "version": "2.0.0",
@@ -344,6 +348,7 @@ NXT-Engine/
 **Cause:** No Vulkan 1.3 compatible GPU/driver.
 
 **Fix:**
+
 - Windows: Update GPU driver
 - Linux: `sudo apt install mesa-vulkan-drivers` (AMD/Intel) or NVIDIA proprietary
 - WSL2: Ensure Windows host has Vulkan driver, WSLg enabled
@@ -355,6 +360,7 @@ NXT-Engine/
 **Cause:** Compiler not in PATH or wrong preset.
 
 **Fix:**
+
 ```bash
 # Linux: install g++-13
 sudo apt install g++-13
@@ -370,6 +376,7 @@ cmake -B build -DCMAKE_CXX_COMPILER=g++-13 -GNinja
 **Cause:** Job submitted after `scheduler.stop()`, or `JobCounter` destroyed early.
 
 **Debug:**
+
 ```bash
 # Run single test with verbose output
 ctest --preset gcc -R '^core::scheduler::Scheduler' -V
@@ -388,6 +395,7 @@ grep -rn "scheduler.stop()" src/
 **Cause:** Test target missing `main.cpp` (which has `DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN`).
 
 **Fix:** Ensure test CMakeLists includes `main.cpp`:
+
 ```cmake
 add_executable(nxt_core_stress_tests
     main.cpp          # ← required
@@ -414,4 +422,4 @@ add_executable(nxt_core_stress_tests
 
 ---
 
-*Last updated: 2026-11-29*
+_Last updated: 2026-11-29_

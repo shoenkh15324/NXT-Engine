@@ -56,6 +56,9 @@ struct CommandLineOptions {
     /// @brief 프러스텀 컬링을 켤지 여부이다.
     bool culling = true;
 
+    /// @brief CPU 구간 계측(Profiler)을 켤지 여부이다.
+    bool profiler = true;
+
     /// @brief 컬링 잡을 실행할 worker 수이다. 0이면 하드웨어 코어 수를 쓴다.
     std::uint32_t workerCount = 0;
 
@@ -172,6 +175,24 @@ bool parseArguments(int argc, char* argv[], CommandLineOptions& options) {
                 options.culling = false;
             } else {
                 std::fprintf(stderr, "invalid --culling: %.*s\n", static_cast<int>(text.size()), text.data());
+                return false;
+            }
+            continue;
+        }
+
+        if (argument == "--profiler") {
+            if ((index + 1) >= argc) {
+                std::fprintf(stderr, "--profiler requires on|off\n");
+                return false;
+            }
+
+            const std::string_view text{argv[++index]};
+            if (text == "on") {
+                options.profiler = true;
+            } else if (text == "off") {
+                options.profiler = false;
+            } else {
+                std::fprintf(stderr, "invalid --profiler: %.*s\n", static_cast<int>(text.size()), text.data());
                 return false;
             }
             continue;
@@ -384,6 +405,7 @@ int main(int argc, char* argv[]) {
         .culling = options.culling,
         .workerCount = options.workerCount,
         .presentMode = options.presentMode,
+        .profiler = options.profiler,
     });
     if (!engineInstance) {
         return 1;
@@ -394,9 +416,9 @@ int main(int argc, char* argv[]) {
     buildWorld(engineInstance->world(), options.objectCount);
     // 컬링 설정도 함께 남긴다. 같은 objects 수에서 culling on/off를 구분하지 못하면
     // 로그만 보고 어느 설정의 결과인지 판단할 수 없다.
-    NXT_LOG_INFO(Renderer, World, "world built: objects={} culling={} present={}",
+    NXT_LOG_INFO(Renderer, World, "world built: objects={} culling={} present={} profiler={}",
                  engineInstance->world().objectCount(), options.culling ? "on" : "off",
-                 presentModeName(options.presentMode));
+                 presentModeName(options.presentMode), options.profiler ? "on" : "off");
 
     // 창이 닫힐 때까지 이벤트 · 프레임 · 리사이즈 · fps 로그를 엔진이 처리한다.
     engineInstance->run();

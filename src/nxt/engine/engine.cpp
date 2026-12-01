@@ -114,6 +114,9 @@ Engine::Engine(const EngineDesc& desc, std::unique_ptr<platform::window::Window>
                                          },
                                          *sceneWorld);
         });
+
+    frameLoop_->setProfilerEnabled(desc.profiler);
+    NXT_LOG_INFO(Engine, None, "profiler: enabled={}", desc.profiler ? "on" : "off");
 }
 
 Engine::~Engine() {
@@ -171,10 +174,10 @@ void Engine::logFrameSummary() {
     // 비용"을 대표하지 못한다 (phase1.md §3).
     NXT_LOG_INFO(Engine, FrameLoop,
                  "frame: n={} cpu p50={:.2f} p95={:.2f}ms gpu{} p50={:.2f} p95={:.2f}ms fence p50={:.2f} "
-                 "p95={:.2f}ms draws={}",
+                 "p95={:.2f}ms draws={} profiler={}",
                  summary.frames, summary.cpuFrameMs, summary.cpuFrameP95Ms, summary.gpuApproximate ? "~" : "",
                  summary.gpuFrameMs, summary.gpuFrameP95Ms, summary.fenceWaitMs, summary.fenceWaitP95Ms,
-                 summary.drawCalls);
+                 summary.drawCalls, frameLoop_->profilerEnabled() ? "on" : "off");
 
     if (summary.segmentCount == 0) {
         return;
@@ -193,6 +196,14 @@ void Engine::logFrameSummary() {
 
 renderer::World& Engine::world() noexcept {
     return world_;
+}
+
+void Engine::setProfilerEnabled(bool enabled) noexcept {
+    frameLoop_->setProfilerEnabled(enabled);
+}
+
+bool Engine::profilerEnabled() const noexcept {
+    return frameLoop_->profilerEnabled();
 }
 
 bool Engine::publishEvent(const event::Event& event) noexcept {

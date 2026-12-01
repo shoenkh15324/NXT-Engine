@@ -13,6 +13,7 @@ set(NXT_CORE_DEFAULT_TEST_SOURCES
     # diagnostics
     diagnostics/assert_test.cpp
     diagnostics/log_test.cpp
+    diagnostics/profiler_test.cpp
 
     # concurrency
     concurrency/spsc_queue_test.cpp
