@@ -8,6 +8,7 @@ add_library(nxt_core STATIC
     diagnostics/log.cpp
     diagnostics/profiler.cpp
     event/dispatcher.cpp
+    event/event_queue.cpp
     jobs/std_thread_source.cpp
     jobs/job_counter.cpp
     jobs/worker.cpp
@@ -24,6 +25,7 @@ target_sources(nxt_core
             concurrency/mpsc_queue.hpp
             event/event.hpp
             event/dispatcher.hpp
+            event/event_queue.hpp
             handle/handle.hpp
             handle/handle_manager.hpp
             diagnostics/assert.hpp

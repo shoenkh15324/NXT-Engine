@@ -19,6 +19,14 @@ namespace {
 constexpr std::uint64_t kReportIntervalMs = 1000;
 
 /**
+ * @brief 이벤트 큐가 보관할 수 있는 최대 이벤트 수이다.
+ *
+ * 한 프레임에 worker가 낼 수 있는 이벤트보다 넉넉하게 잡는다. 넘치면 publish()가
+ * false를 돌려주고 dropped로 집계된다.
+ */
+constexpr std::size_t kEventQueueCapacity = 1024;
+
+/**
  * @brief 프레임 요약을 로그로 남기는 주기(밀리초)이다.
  *
  * 컬링 한 배치는 worker마다 kChunksPerWorker(4)개를 넘지 않는다. 여유를 두어
@@ -55,7 +63,9 @@ std::unique_ptr<Engine> Engine::create(const EngineDesc& desc) {
 }
 
 Engine::Engine(const EngineDesc& desc, std::unique_ptr<platform::window::Window> window)
-    : window_(std::move(window)), scheduler_(resolveWorkerCount(desc.workerCount), kJobQueueCapacity) {
+    : window_(std::move(window)),
+      scheduler_(resolveWorkerCount(desc.workerCount), kJobQueueCapacity),
+      eventQueue_(kEventQueueCapacity) {
     // surface는 창의 핸들을 참조하므로 창을 만든 뒤에 만든다. device와 swapchain은
     // surface를 거쳐 창에 묶인다.
     instance_ = rhi::Instance::create(rhi::InstanceDesc{.appName = desc.appName});
@@ -140,6 +150,14 @@ void Engine::logFrameSummary() {
     const FrameSummary summary = frameLoop_->stats().summary();
     frameLoop_->stats().clear();
 
+    if ((eventTotals_.published != 0) || (eventTotals_.dropped != 0)) {
+        NXT_LOG_INFO(Engine, Event,
+                     +"events: published={} processed={} dispatched={} unregistered={} invalid={} dropped={}",
+                     eventTotals_.published, eventTotals_.processed, eventTotals_.dispatched, eventTotals_.unregistered,
+                     eventTotals_.invalid, eventTotals_.dropped);
+    }
+    eventTotals_ = {};
+
     if (summary.frames == 0) {
         // 워밍업 중에는 버린 표본만 있어 요약할 것이 없다. 왜 로그가 없는지 알 수 있게
         // 남은 프레임 수를 알린다. clear()는 워밍업 카운터를 건드리지 않는다.
@@ -177,11 +195,26 @@ renderer::World& Engine::world() noexcept {
     return world_;
 }
 
+bool Engine::publishEvent(const event::Event& event) noexcept {
+    return eventQueue_.publish(event);
+}
+
 bool Engine::pumpFrame() {
     window_->pollEvents();
     if (!window_->isOpen()) {
         return false;
     }
+
+    // 이전 프레임에 제출한 잡이 모두 끝난 뒤, 그 사이 발행된 이벤트를 처리한다.
+    // 새 프레임을 기록하기 전에 실행하므로 핸들러 결과가 이번 프레임에 반영된다.
+    scheduler_.waitIdle();
+    const event::EventFrameStats events = eventQueue_.consume(eventDispatcher_);
+    eventTotals_.published += events.published;
+    eventTotals_.processed += events.processed;
+    eventTotals_.dispatched += events.dispatched;
+    eventTotals_.unregistered += events.unregistered;
+    eventTotals_.invalid += events.invalid;
+    eventTotals_.dropped += events.dropped;
 
     // 최소화. 그릴 영역이 없어 acquire가 계속 실패하므로 프레임을 부르지 않는다.
     // pollEvents는 이벤트를 기다리지 않고 즉시 돌아오므로, 여기서 쉬지 않으면 CPU를 100% 쓴다.

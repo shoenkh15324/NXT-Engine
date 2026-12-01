@@ -21,6 +21,7 @@ add_executable(nxt_core_tests
     event_test.cpp
     mpsc_queue_test.cpp
     dispatcher_test.cpp
+    event_queue_test.cpp
 )
 
 target_link_libraries(nxt_core_tests PRIVATE
@@ -37,6 +38,7 @@ add_executable(nxt_core_stress_tests
     main.cpp
     job_stress_test.cpp
     mpsc_queue_stress_test.cpp
+    event_queue_stress_test.cpp
 )
 
 target_link_libraries(nxt_core_stress_tests PRIVATE

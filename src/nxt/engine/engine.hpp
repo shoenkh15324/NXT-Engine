@@ -3,6 +3,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <nxt/core/event/dispatcher.hpp>
+#include <nxt/core/event/event.hpp>
+#include <nxt/core/event/event_queue.hpp>
 #include <nxt/core/jobs/scheduler.hpp>
 #include <nxt/core/jobs/std_thread_source.hpp>
 #include <nxt/engine/frame_loop.hpp>
@@ -13,11 +16,13 @@
 #include <nxt/renderer/world/world.hpp>
 #include <span>
 #include <string_view>
+#include <utility>
 
 namespace nxt::engine {
 
 namespace rhi = ::nxt::graphics::rhi;
 namespace jobs = ::nxt::core::jobs;
+namespace event = ::nxt::core::event;
 
 /**
  * @brief Engine을 만들 때 필요한 설정이다.
@@ -69,7 +74,8 @@ struct EngineDesc {
  * @note create()로만 만든다. 창 생성만 복구 가능한 실패라 create()가 nullptr로
  *       알리고, 나머지 조립은 실패하면 assert로 멈춘다 (rhi의 다른 create와 같다).
  * @note Thread safety: thread-safe하지 않다. 주 스레드에서만 쓴다. 창 이벤트와
- *       프레임 기록이 같은 스레드에 있어야 한다.
+ *       프레임 기록이 같은 스레드에 있어야 한다. 단, publishEvent()는 MPSC 큐에
+ *       넣기만 하므로 worker 스레드에서도 부를 수 있다.
  */
 class Engine final {
 public:
@@ -114,6 +120,34 @@ public:
      */
     [[nodiscard]]
     renderer::World& world() noexcept;
+
+    /**
+     * @brief 이벤트를 큐에 넣는다. worker 스레드에서도 부를 수 있다.
+     *
+     * 큐가 가득 차면 false를 돌려주고 이벤트를 버린다. 버린 수는 프레임 요약의
+     * events dropped로 드러난다.
+     *
+     * @param[in] event 넣을 이벤트. 값으로 복사된다.
+     * @return 넣었으면 true, 가득 차서 넣지 못했으면 false.
+     *
+     * @note 이 메서드만 다른 스레드에서 불러도 된다. 나머지 Engine API는 메인
+     *       스레드 전용이다.
+     */
+    [[nodiscard]]
+    bool publishEvent(const event::Event& event) noexcept;
+
+    /**
+     * @brief 타입 T의 이벤트 핸들러를 등록한다.
+     *
+     * run() 전에 등록한다. 핸들러는 메인 스레드에서 프레임 경계에 호출된다.
+     *
+     * @param[in] handler T를 받는 호출 가능 객체.
+     * @return 등록했으면 true. 이미 등록된 타입이면 false.
+     */
+    template <event::EventPayloadType T, typename F>
+    bool addEventHandler(F&& handler) {
+        return eventDispatcher_.addHandler<T>(std::forward<F>(handler));
+    }
 
 private:
     /**
@@ -163,6 +197,15 @@ private:
 
     /// @brief 컬링 잡을 실행하는 worker 풀이다. renderer_보다 오래 산다.
     jobs::Scheduler scheduler_;
+
+    /// @brief 프레임 경계에서 이벤트를 처리할 핸들러 표이다.
+    event::Dispatcher eventDispatcher_;
+
+    /// @brief worker와 메인 스레드가 이벤트를 넣는 MPSC 큐이다.
+    event::EventQueue eventQueue_;
+
+    /// @brief 보고 구간에 처리한 이벤트 누적이다. logFrameSummary()가 비운다.
+    event::EventFrameStats eventTotals_{};
 
     /// @brief 씬을 기록하는 렌더러를 소유한다.
     std::unique_ptr<renderer::Renderer> renderer_;
