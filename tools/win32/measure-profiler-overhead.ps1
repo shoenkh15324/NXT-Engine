@@ -30,8 +30,6 @@ $exePath = (Resolve-Path $Exe).Path
 $logDir = Join-Path (Split-Path $exePath) 'logs'
 $rows = @()
 
-# 회차를 바깥에 두고 off/on을 교차한다. 한 설정을 몰아서 재면 세션 후반의 클럭·백그라운드
-# 변화가 그 설정에만 붙는다.
 for ($run = 1; $run -le $Runs; ++$run) {
     foreach ($profiler in @('off', 'on')) {
         $started = Get-Date
@@ -43,7 +41,7 @@ for ($run = 1; $run -le $Runs; ++$run) {
 
         $window = [NxtWin32]::FindWindow($null, 'NXT Sandbox')
         if ($window -ne [IntPtr]::Zero) {
-            [void][NxtWin32]::PostMessage($window, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) # WM_CLOSE
+            [void][NxtWin32]::PostMessage($window, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)
         }
         $null = $process.WaitForExit(5000)
         if (-not $process.HasExited) { $process.Kill(); $process.WaitForExit() }
@@ -59,8 +57,10 @@ for ($run = 1; $run -le $Runs; ++$run) {
         foreach ($line in Get-Content $log.FullName) {
             $match = [regex]::Match($line, $pattern)
             if (-not $match.Success) { continue }
-            if ($match.Groups[9].Value -ne $profiler) {
-                Write-Warning "run $run: log says profiler=$($match.Groups[9].Value), expected $profiler"
+            $logProfiler = $match.Groups[9].Value
+            if ($logProfiler -ne $profiler) {
+                $msg = "run " + $run + ": log says profiler=" + $logProfiler + ", expected " + $profiler
+                Write-Warning $msg
             }
             $windows += [pscustomobject]@{
                 Frames   = [double]$match.Groups[1].Value
@@ -74,7 +74,6 @@ for ($run = 1; $run -le $Runs; ++$run) {
             }
         }
 
-        # 워밍업 직후 partial 창과 종료 직전 partial 창을 버린다.
         if ($windows.Count -gt 2) { $windows = $windows[1..($windows.Count - 2)] }
         if ($windows.Count -eq 0) { Write-Warning "run $run ($profiler): no frame windows"; continue }
 
