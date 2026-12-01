@@ -166,7 +166,12 @@ Options:
   --present MODE        fifo | mailbox | immediate (default: fifo)
   --log-level LEVEL     trace | debug | info | warn | error | fatal
   --profiler on|off     Enable CPU scope profiling (default: on)
+  --benchmark           Run fixed frames, print one report, exit
+  --frames N            Benchmark frames to measure (default: 600)
+  --warmup N            Frames to discard before measuring (default: 60)
 ```
+
+`--frames` · `--warmup`는 `--benchmark`와 함께 쓸 때만 유효하다.
 
 ### Preset Examples
 
@@ -179,6 +184,9 @@ Options:
 
 # Benchmark: consistent measurement
 ./sandbox --objects 100000 --culling on --workers 4 --present immediate --log-level info
+
+# Benchmark mode: fixed frames, one report, auto exit
+./sandbox --benchmark --objects 100000 --frames 1200 --warmup 120 --present immediate
 ```
 
 ### Understanding Output
@@ -198,6 +206,21 @@ cpu : record p50=2.10 p95=2.45ms cull p50=0.39 p95=0.51ms submit p50=0.04 p95=0.
 | `record`        | Command recording total                   |
 | `cull`          | Parallel culling time (subset of record)  |
 | `submit`        | Vulkan submit + present                   |
+
+### Benchmark Report
+
+`--benchmark`는 중간 요약 대신 마지막에 `benchmark:` 리포트를 한 번 남기고 스스로 종료한다.
+
+```
+[INFO][Engine] benchmark: settings objects=100000 frames=1200 warmup=120 workers=16 culling=on profiler=on present=immediate build=RelWithDebInfo
+[INFO][Engine][FrameLoop] benchmark: result status=ok frames=1200 warmup=120 wall=3.650s fps=328.8 fps*=345.0 throughput=32.88M/s draws=65025 profiler=on
+[INFO][Engine][FrameLoop] benchmark: cpu p50=2.899 p95=3.721ms gpu p50=0.678 p95=0.683ms fence p50=0.001 p95=0.002ms
+[INFO][Engine][FrameLoop] benchmark: segments record p50=2.861 p95=3.675ms cull p50=0.407 p95=0.436ms submit p50=0.017 p95=0.033ms
+```
+
+`wall`은 워밍업을 뺀 측정 구간이고, `fps`는 그 구간의 실제 제시 프레임률이다.
+`fps*`는 `1000 / cpu p50` 상한이다. 설정 비교는
+`tools/win32/measure-benchmark.ps1`이 로그를 파싱해 표로 만든다.
 
 ---
 
@@ -324,7 +347,7 @@ NXT-Engine/
 ├── tests/nxt/              # Unit + stress tests
 ├── tools/
 │   ├── linux/              # tsan_test_runner.sh
-│   └── win32/              # measure-baseline.ps1
+│   └── win32/              # measure-baseline.ps1, measure-benchmark.ps1
 ├── CMakeLists.txt
 ├── CMakePresets.json
 ├── GETTING_STARTED.md

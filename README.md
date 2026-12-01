@@ -241,6 +241,9 @@ Options:
   --present MODE       fifo | mailbox | immediate (default: fifo)
   --log-level LEVEL    trace | debug | info | warn | error | fatal
   --profiler on|off     Enable CPU scope profiling (default: on)
+  --benchmark          Fixed frames, one report, auto exit
+  --frames N           Benchmark frames to measure (default: 600)
+  --warmup N           Frames to discard before measuring (default: 60)
 ```
 
 ### Example: Baseline Measurement
@@ -251,9 +254,13 @@ Options:
 
 # Culling ON (4 workers)
 ./sandbox --objects 100000 --culling on --workers 4 --present immediate --log-level info
+
+# Benchmark mode: fixed frames, one report, auto exit
+./sandbox --benchmark --objects 100000 --frames 1200 --warmup 120 --present immediate
 ```
 
 Output includes per-frame `cpu p50/p95`, `gpu p50/p95`, `fence p50/p95`, `draws`, and segment breakdown (`record`, `cull`, `submit`).
+In `--benchmark` mode the per-second summaries are replaced by one `benchmark:` report at exit.
 
 ---
 

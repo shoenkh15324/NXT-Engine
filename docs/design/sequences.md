@@ -168,9 +168,9 @@ sequenceDiagram
         end
         Engine->>Window: isOpen(), width(), height()
         alt 창 닫힘
-            Note over Engine: pumpFrame은 false 반환, run 루프 종료
+            Note over Engine: PumpResult::WindowClosed 반환, run 루프 종료
         else 최소화로 크기가 0
-            Note over Engine: 16ms 대기 후 true 반환, 렌더링 생략
+            Note over Engine: 16ms 대기 후 Skipped 반환, 렌더링 생략
         else 렌더링 가능
             opt 창 크기와 Swapchain 크기가 다름
                 Engine->>FrameRunner: recreate()
@@ -187,6 +187,10 @@ sequenceDiagram
 `pollEvents()`는 메시지가 없으면 기다리지 않는다.
 현재 창의 메시지 처리 함수는 `DefWindowProcW`이며, 닫기 등 Windows 기본 동작을 처리한다.
 게임 입력을 엔진 동작으로 연결하는 사용자 정의 WndProc은 현재 이 경로에 없다.
+
+`pumpFrame()`은 `Presented` · `Skipped` · `WindowClosed`를 돌려준다. `run()`은
+`WindowClosed`에서 끝나고, `runBenchmark(warmup, frames)`는 `Presented`만 세어 정해진
+프레임 뒤에 스스로 끝난다 (1-D2).
 
 핵심 코드: [engine.cpp](../../src/nxt/engine/engine.cpp),
 [win32_window.cpp](../../src/nxt/platform/backends/windows/win32_window.cpp).
@@ -420,11 +424,15 @@ sequenceDiagram
 - `p50`은 중앙값, `p95`는 각 지표의 유효 표본을 정렬한 뒤 `ceil(0.95*m)`번째 값이다. 여기서 `m`은 해당 지표의 표본 수이며, 로그의 `n`과 다를 수 있다. GPU 시간이 0인 표본은 GPU 통계에서 제외한다.
 - 로그의 `n`은 clear 이후 완료 표본 수다. 240개를 넘으면 퍼센타일은 최근 240개로 계산한다.
 - `draws`는 가장 최근 표본의 draw call 수다.
-- `clear()`는 표본을 비우지만 워밍업 진행 상태는 유지한다.
+- `clear()`는 표본을 비우지만 워밍업 진행 상태는 유지한다. `restart(warmup)`는 표본을
+  비우고 워밍업 카운터까지 새 값으로 되돌린다 (1-D2).
 
-종료 시 `logFrameSummary()`는 이미 `FrameStats`에 들어온 표본만 출력한다.
+종료 시 `run()`의 `logFrameSummary()`는 이미 `FrameStats`에 들어온 표본만 출력한다.
 종료 직전 `pendingSamples_`에 남아 있는 표본을 추가로 완성하거나 수집하지는 않는다.
 리사이즈에서도 `destroyFrames()`가 슬롯별 임시 표본을 비우므로 아직 수집되지 않은 표본은 버려진다.
+
+벤치마크 모드는 다르다. `resetStats(warmup)`가 표본과 워밍업 상태를 새로 시작하고,
+종료 직전 `flushStats()`가 남은 fence를 기다려 마지막 표본까지 넣은 뒤 `summary()`를 읽는다.
 
 핵심 코드: [profiler.cpp](../../src/nxt/core/diagnostics/profiler.cpp),
 [frame_stats.cpp](../../src/nxt/engine/frame_stats.cpp).

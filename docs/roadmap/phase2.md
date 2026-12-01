@@ -34,7 +34,8 @@ Phase 1 인계 → 2-A → [게이트 A] → 2-B → [게이트 B] → 2-C → [
 - 잡 제출은 메인 스레드만 한다. worker는 중첩 잡을 제출하지 않는다.
 - Phase 1의 기준선과 스트레스 결과, TSan 수행 여부 및 대체 검증을 인계한다.
 - 기존 10만 삼각형 모드를 회귀 비교용으로 유지한다. 콘텐츠 모드의 성능과 직접 우열을 비교하지 않는다.
-- 현재 Phase 1 문서는 1-A6까지 완료로 표시돼 있다. 1-B·1-C·1-D가 끝났다고 가정하고 착수하지 않는다.
+- Phase 1은 1-D까지 완료됐다([phase1.md](phase1.md) §7). 1-D 기준선과 게이트 A · B · C
+  판정을 인계받아 착수한다([phase1-baseline.md](../benchmarks/phase1-baseline.md) §8).
 
 ---
 
@@ -396,4 +397,4 @@ GPU 업로드에 필요한 CPU 데이터는 별도의 명시적 소유권 인계
 - [scene_world.md](../design/scene_world.md) — SceneProxy와 애셋 수명 경계
 - [frame.md](../design/frame.md) — 프레임 슬롯·GPU 동기화·지연 파괴
 - [rhi.md](../design/rhi.md) — graphics와 Vulkan의 경계
-- [phase1-baseline.md](../benchmarks/phase1-baseline.md) — 1-A 시점 기준선과 한계
+- [phase1-baseline.md](../benchmarks/phase1-baseline.md) — 1-D 기준선(§8), 게이트 판정(§8.6), 인계(§8.7), 한계(§8.8)

@@ -98,8 +98,12 @@ NXT Engine의 Profiler는 다음과 같은 설계로 오버헤드를 최소화�
 
 | 구분   | 필드                                                |
 | ------ | --------------------------------------------------- |
-| 설정   | build, present, objects, culling, workers, profiler |
+| 설정   | build, present, objects, frames, warmup, culling, workers, profiler |
 | 시간   | cpu p50/p95, gpu p50/p95, fence p50/p95             |
-| 처리량 | n(frames), fps, draws, throughput                   |
+| 처리량 | frames, wall, fps, fps*, draws, throughput          |
 | 구간   | cull/record/submit p50/p95                          |
 | 비교   | profiler overhead (p50, p95)                        |
+
+구현은 `sandbox --benchmark`가 남기는 `benchmark: settings` · `result` · `cpu` ·
+`segments` 줄이다. 측정 결과와 해석은
+[phase1-baseline.md](phase1-baseline.md) §8에 있다.
