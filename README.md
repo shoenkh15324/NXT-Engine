@@ -263,6 +263,10 @@ Output includes per-frame `cpu p50/p95`, `gpu p50/p95`, `fence p50/p95`, `draws`
 | ----------------------------------------------------------------- | ---------------------------------------------------------------- |
 | [Design: Sequences](docs/design/sequences.md)                     | Engine initialization, frame loop, culling, job system, shutdown |
 | [Roadmap Phase 1](docs/roadmap/phase1.md)                         | 100k triangles, CPU runtime, gates A/B                           |
+| [Roadmap Phase 2](docs/roadmap/phase2.md)                         | glTF loading, textures, scene lifetime, gates A/B/C              |
+| [Roadmap Phase 3](docs/roadmap/phase3.md)                         | Render graph, materials, shadows, instancing                     |
+| [Roadmap Phase 4](docs/roadmap/phase4.md)                         | Bindless, indirect/GPU-driven, async compute, IBL, post-processing |
+| [Roadmap Phase 5](docs/roadmap/phase5.md)                         | Scientific visualization: compute, volumetric, astronomy, data pipeline |
 | [Benchmark: Phase 1 Baseline](docs/benchmarks/phase1-baseline.md) | 100k objects, culling on/off, immediate/FIFO                     |
 | [Benchmark: Concurrency](docs/benchmarks/phase1-concurrency.md)   | 100-round stress, TSan results, invariants                       |
 | [Coding Rules](docs/CODING_RULES.md)                              | Naming, formatting, API, concurrency conventions                 |
@@ -278,7 +282,7 @@ NXT-Engine/
 ├── docs/
 │   ├── benchmarks/           # Performance baselines, concurrency results
 │   ├── design/               # Architecture sequences
-│   ├── roadmap/              # Phase 0/1/2 planning
+│   ├── roadmap/              # Phase 0/1/2/3/4/5 planning
 │   └── issues/               # Platform-specific workarounds
 ├── shaders/                  # GLSL → SPIR-V
 ├── src/
@@ -382,11 +386,23 @@ MIT License — see [LICENSE](LICENSE) for details.
 
 ## Status
 
+**Phase 0: Complete** ✅
+Triangle rendering, window, Vulkan instance/device/swapchain, frame loop.
+
 **Phase 1: Complete** ✅
 CPU runtime, parallel culling, concurrency verification all passing.
 
 **Phase 2: Planning** 📋
 glTF loading, resource system, descriptor management.
+
+**Phase 3: Planning** 📋
+Render graph, materials and lighting, shadows, draw-call reduction.
+
+**Phase 4: Planning** 📋
+Bindless, indirect/GPU-driven, async compute, IBL, post-processing.
+
+**Phase 5: Planning** 📋
+Scientific visualization: compute pipeline, volumetric rendering, astronomy, scientific data pipeline.
 
 ---
 
