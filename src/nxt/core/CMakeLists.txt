@@ -7,12 +7,12 @@ add_library(nxt_core STATIC
     diagnostics/assert.cpp
     diagnostics/log.cpp
     diagnostics/profiler.cpp
+    event/dispatcher.cpp
     jobs/std_thread_source.cpp
     jobs/job_counter.cpp
     jobs/worker.cpp
     jobs/worker_pool.cpp
     jobs/scheduler.cpp
-    jobs/parallel.hpp
 )
 
 target_sources(nxt_core
@@ -23,6 +23,7 @@ target_sources(nxt_core
             concurrency/spsc_queue.hpp
             concurrency/mpsc_queue.hpp
             event/event.hpp
+            event/dispatcher.hpp
             handle/handle.hpp
             handle/handle_manager.hpp
             diagnostics/assert.hpp
@@ -40,6 +41,7 @@ target_sources(nxt_core
             jobs/worker.hpp
             jobs/worker_pool.hpp
             jobs/scheduler.hpp
+            jobs/parallel.hpp
 )
 
 target_include_directories(nxt_core PUBLIC "${PROJECT_SOURCE_DIR}/src")

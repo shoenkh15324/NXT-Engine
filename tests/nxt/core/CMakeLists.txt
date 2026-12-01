@@ -20,6 +20,7 @@ add_executable(nxt_core_tests
     parallel_test.cpp
     event_test.cpp
     mpsc_queue_test.cpp
+    dispatcher_test.cpp
 )
 
 target_link_libraries(nxt_core_tests PRIVATE

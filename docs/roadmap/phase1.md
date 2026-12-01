@@ -9,12 +9,12 @@
 
 ## 1. 마일스톤과 게이트
 
-| 마일스톤 | 답하려는 질문 | 산출물 |
-|---|---|---|
-| **1-A 기준선** | 병목이 CPU인가 GPU인가? | 10만 오브젝트 + 계측 + 기준선 표 |
-| **1-B CPU 런타임** | CPU 병목을 병렬로 줄일 수 있나? | Job · Worker · Scheduler · parallel_for |
-| **1-C 이벤트** | 런타임 위에서 이벤트를 안전하게 흘릴 수 있나? | Event · MPSC 큐 · Dispatcher |
-| **1-D 벤치마크** | 이 숫자가 재현되는가? | CLI + 비교 표 + 기준선 기록 |
+| 마일스톤           | 답하려는 질문                                 | 산출물                                  |
+| ------------------ | --------------------------------------------- | --------------------------------------- |
+| **1-A 기준선**     | 병목이 CPU인가 GPU인가?                       | 10만 오브젝트 + 계측 + 기준선 표        |
+| **1-B CPU 런타임** | CPU 병목을 병렬로 줄일 수 있나?               | Job · Worker · Scheduler · parallel_for |
+| **1-C 이벤트**     | 런타임 위에서 이벤트를 안전하게 흘릴 수 있나? | Event · MPSC 큐 · Dispatcher            |
+| **1-D 벤치마크**   | 이 숫자가 재현되는가?                         | CLI + 비교 표 + 기준선 기록             |
 
 ```text
 1-A ──▶ [게이트 A] ──▶ 1-B ──▶ [게이트 B] ──▶ 1-C ──▶ [게이트 C] ──▶ 1-D
@@ -28,27 +28,27 @@
 
 ## 2. 공통 원칙
 
-| 원칙 | 의미 |
-|---|---|
-| **측정 → 최적화** | 1-A 없이 1-B를 시작하지 않는다 |
+| 원칙                           | 의미                                                                    |
+| ------------------------------ | ----------------------------------------------------------------------- |
+| **측정 → 최적화**              | 1-A 없이 1-B를 시작하지 않는다                                          |
 | **계약 먼저, 구현은 단순하게** | 생산자·소비자·동기화·수명을 먼저 정하고, 첫 구현은 가장 단순하게 만든다 |
-| **소유권 명시** | Job · Event · World의 owner가 코드에 보인다 |
-| **요구 없는 추상화 금지** | lock-free · work stealing · parallel_invoke는 측정 후에만 |
-| **경계 유지** | `core`는 `graphics`를 모른다. 이벤트는 렌더링을 모른다 |
+| **소유권 명시**                | Job · Event · World의 owner가 코드에 보인다                             |
+| **요구 없는 추상화 금지**      | lock-free · work stealing · parallel_invoke는 측정 후에만               |
+| **경계 유지**                  | `core`는 `graphics`를 모른다. 이벤트는 렌더링을 모른다                  |
 
 ---
 
 ## 3. 지표와 판정
 
-| 지표 | 정의 |
-|---|---|
-| `cpu frame` | 프레임 시작 → submit 반환 |
-| `gpu frame` | timestamp start → end |
-| `fence wait` | 레인 fence를 기다린 시간 |
-| `cull` / `record` / `submit` | Profiler가 재는 CPU 구간 |
-| `draw calls` | 제출한 draw 수 (visible / total) |
-| `throughput` | objects/sec |
-| `worker util` | busy / (workers × frame) |
+| 지표                         | 정의                             |
+| ---------------------------- | -------------------------------- |
+| `cpu frame`                  | 프레임 시작 → submit 반환        |
+| `gpu frame`                  | timestamp start → end            |
+| `fence wait`                 | 레인 fence를 기다린 시간         |
+| `cull` / `record` / `submit` | Profiler가 재는 CPU 구간         |
+| `draw calls`                 | 제출한 draw 수 (visible / total) |
+| `throughput`                 | objects/sec                      |
+| `worker util`                | busy / (workers × frame)         |
 
 - 판정은 fps가 아니라 `cpu frame`과 `gpu frame`으로 한다. FIFO에서는 프레임 간격이
   주사율에 묶인다.
@@ -286,7 +286,7 @@ Phase 2의 비동기 로딩 완료 통지가 이 경로를 쓴다.
   - 첫 구현은 mutex와 deque로 둔다.
 - **완료 조건:** N 생산자/1 소비자 스트레스에서 유실·중복이 0이고, 같은 생산자의 순서가 유지된다.
 
-### 1-C3 — Dispatcher
+### 1-C3 — Dispatcher (완료)
 
 - **목표:** 타입 ID별 핸들러를 등록하고 호출한다.
 - **작업 내용:**
@@ -386,34 +386,34 @@ Phase 2의 비동기 로딩 완료 통지가 이 경로를 쓴다.
 
 ## 8. 하지 않는 것
 
-| 항목 | 이유 | 도입 시점 |
-|---|---|---|
-| work stealing | 불균형이 측정되지 않았다 | 1-D3에서 util이 낮으면 Phase 2 후보 |
-| lock-free MPSC | 계약은 지금, 구현은 경합 측정 후 | 1-C5 · 1-D3 결과 |
-| `parallel_invoke` | 독립 작업이 아직 없다 | Phase 2 |
-| JobHandle · 취소 | 개별 잡 추적 요구가 없다. 카운터로 충분하다 | 요구가 생길 때 |
-| 렌더 스레드 | `scene_world.md` §6의 기준 미충족 | 측정으로 필요해질 때 |
-| render graph · multi-pass · shadow | Phase 3 | Phase 3 |
-| asset 로딩 | Phase 2 | [Phase 2](phase2.md) |
-| scene graph · component | `SceneProxy` 경계 확정 후 | Phase 2 ADR |
-| instancing · batching | 이 Phase의 CPU 경로를 가린다 | Phase 3 |
-| SIMD · GPU driven | 측정된 병목이 아니다 | 측정 후 |
-| refcounting | 공유 요구가 아직 없다 | Phase 2 이후 |
+| 항목                               | 이유                                        | 도입 시점                           |
+| ---------------------------------- | ------------------------------------------- | ----------------------------------- |
+| work stealing                      | 불균형이 측정되지 않았다                    | 1-D3에서 util이 낮으면 Phase 2 후보 |
+| lock-free MPSC                     | 계약은 지금, 구현은 경합 측정 후            | 1-C5 · 1-D3 결과                    |
+| `parallel_invoke`                  | 독립 작업이 아직 없다                       | Phase 2                             |
+| JobHandle · 취소                   | 개별 잡 추적 요구가 없다. 카운터로 충분하다 | 요구가 생길 때                      |
+| 렌더 스레드                        | `scene_world.md` §6의 기준 미충족           | 측정으로 필요해질 때                |
+| render graph · multi-pass · shadow | Phase 3                                     | Phase 3                             |
+| asset 로딩                         | Phase 2                                     | [Phase 2](phase2.md)                |
+| scene graph · component            | `SceneProxy` 경계 확정 후                   | Phase 2 ADR                         |
+| instancing · batching              | 이 Phase의 CPU 경로를 가린다                | Phase 3                             |
+| SIMD · GPU driven                  | 측정된 병목이 아니다                        | 측정 후                             |
+| refcounting                        | 공유 요구가 아직 없다                       | Phase 2 이후                        |
 
 ---
 
 ## 9. 미해결 — 결정 시점
 
-| 질문 | 결정 시점 | 지금의 가정 |
-|---|---|---|
-| timestamp를 지원하지 않는 GPU는? | 1-A2 (완료) | fence wait 근사치 + 리포트 표시 |
-| Job 할당에 `Pool`이 필요한가? | 1-B9 · 1-D3 | 측정 전 도입하지 않는다 |
-| Worker 수가 코어 수를 넘어야 하나? | 1-D3 스윕 | `hardware_concurrency()` |
-| `wait_idle()`이 GPU 한계에서 오래 멈추면? | 1-D3 | 기다리는 쪽이 옳다. 필요하면 present_wait 검토 |
-| Event payload 64B를 넘으면? | 1-C1 | 핸들로 전달한다 |
-| MPSC를 lock-free로 바꿀 때? | 1-C5 · 1-D3 | 경합이 측정되면 Phase 2 후보 |
-| 디스패치를 전용 스레드로 옮길 때? | 게이트 C | 메인 스레드 프레임 경계 |
-| 렌더 스레드를 넣을 때? | `scene_world.md` §6 | 넣지 않는다 |
+| 질문                                      | 결정 시점           | 지금의 가정                                    |
+| ----------------------------------------- | ------------------- | ---------------------------------------------- |
+| timestamp를 지원하지 않는 GPU는?          | 1-A2 (완료)         | fence wait 근사치 + 리포트 표시                |
+| Job 할당에 `Pool`이 필요한가?             | 1-B9 · 1-D3         | 측정 전 도입하지 않는다                        |
+| Worker 수가 코어 수를 넘어야 하나?        | 1-D3 스윕           | `hardware_concurrency()`                       |
+| `wait_idle()`이 GPU 한계에서 오래 멈추면? | 1-D3                | 기다리는 쪽이 옳다. 필요하면 present_wait 검토 |
+| Event payload 64B를 넘으면?               | 1-C1                | 핸들로 전달한다                                |
+| MPSC를 lock-free로 바꿀 때?               | 1-C5 · 1-D3         | 경합이 측정되면 Phase 2 후보                   |
+| 디스패치를 전용 스레드로 옮길 때?         | 게이트 C            | 메인 스레드 프레임 경계                        |
+| 렌더 스레드를 넣을 때?                    | `scene_world.md` §6 | 넣지 않는다                                    |
 
 ---
 
