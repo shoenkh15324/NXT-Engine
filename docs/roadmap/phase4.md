@@ -1,0 +1,416 @@
+# Phase 4 — GPU 구동 렌더링과 고급 기법
+
+> **목표**: 다중 패스·재질·그림자를 갖춘 경로를 **GPU 구동 경로**로 바꾸고,
+> 바인드리스·간접 드로우·비동기 컴퓨트·환경 광원·후처리를 얹어 고급 렌더링 경로의
+> 정확성과 비용을 측정한다.
+>
+> 최종 산출물은 "완전한 AAA 렌더러"가 아니라 **GPU 구동 제출의 정확성,
+> 바인드리스 한계, 비동기 업로드/컴퓨트의 동기화, IBL 품질·비용, 후처리 기준선**이다.
+
+**상태**: 계획 초안. [phase3.md](phase3.md) 완료 후 착수한다. 아래 항목은 완료된 기능을 뜻하지 않는다.
+
+---
+
+## 1. 마일스톤과 게이트
+
+| 마일스톤 | 답하려는 질문 | 산출물 |
+|---|---|---|
+| **4-A 바인드리스·다중 드로우** | 수천 재질·텍스처를 바인드 교체 없이 그릴 수 있나? | bindless descriptor 힙, 다중 드로우, 재질·텍스처 배열 |
+| **4-B 간접·GPU 구동 렌더링** | CPU가 draw 하나를 내보내는 병목을 줄일 수 있나? | indirect draw, GPU 드로우 인수 생성, DrawIndirect |
+| **4-C 비동기 컴퓨트·전용 큐** | 업로드·컴퓨트가 그래픽스 프레임을 막지 않나? | transfer/compute 큐, 비동기 업로드, 큐 간 동기화 |
+| **4-D IBL·환경 맵·후처리** | 환경 광원과 화면 후처리를 재현 가능한 비용으로 넣을 수 있나? | irradiance map, pre-filtered map, BRDF LUT, bloom/tonemap |
+
+```text
+Phase 3 인계 → 4-A → [게이트 A] → 4-B → [게이트 B] → 4-C → [게이트 C] → 4-D
+             바인드리스       간접·GPU 구동      비동기 컴퓨트      IBL·후처리
+```
+
+정확성·수명 게이트를 통과하지 못하면 다음 단계로 넘어가지 않는다.
+성능 미달은 측정 구간과 원인을 기록하고, 해당 단계의 범위를 줄여 다시 검증한다.
+
+### 착수 게이트 — Phase 3 인계
+
+- Phase 3의 패스 그래프·재질·그림자·인스턴싱 계약이 닫혀 있어야 한다.
+- Phase 3 기준선(per-object vs instanced, 그림자 해상도·bias)을 같은 빌드·환경에서 다시 잴 수 있어야 한다.
+- `src/nxt/renderer/graph/render_graph.hpp`, `material/material.hpp`,
+  `passes/render_pass.hpp`가 Phase 3에서 계약대로 구현되어 있어야 한다.
+- Phase 4는 Phase 3의 transient 자원·배리어·descriptor 수명을 전제로 하므로,
+  Phase 3가 끝나지 않았다면 4-A만 먼저 만들지 않는다.
+
+---
+
+## 2. 공통 원칙
+
+| 원칙 | 계약 |
+|---|---|
+| **GPU 구동은 마지막 최적화** | CPU 드로우 비용을 잰 뒤에만 간접·GPU 구동을 넣는다. 측정 전 도입하지 않는다 |
+| **바인드리스는 descriptor 수명 뒤에** | bindless는 descriptor 힙/풀 수명과 인바운드 동기화가 맞은 뒤에만 도입한다 |
+| **비동기는 동기화 계약과 함께** | 전용 큐·비동기 컴퓨트는 읽기·쓰기 의존성과 배리어 규칙을 먼저 정한다 |
+| **환경 광원은 데이터로** | IBL 큐브맵·BRDF LUT는 assets가 소유하고, renderer가 샘플러·descriptor를 소유한다 |
+| **후처리는 패스로** | bloom·tonemap·FXAA·TAA는 패스 그래프의 패스로 추가한다. 화면 통과(present) 순서를 바꾸지 않는다 |
+| **측정 후 최적화** | meshlet·nanite 스타일 culling·ray tracing은 비용을 잰 뒤에만 후보로 올린다 |
+| **정확성 먼저** | GPU 구동·bindless·비동기는 검증 레이어 ON에서 먼저 닫는다. 성능 판정은 검증 OFF에서 한다 |
+| **기존 경로 유지** | 10만 삼각형·Phase 2·Phase 3 경로를 같은 빌드에서 전환·비교할 수 있게 둔다 |
+
+### 계층과 데이터 흐름
+
+```text
+content/                        런타임 콘텐츠
+   ↓ platform 파일 읽기
+assets                          CPU 메시·텍스처·환경 맵·BRDF LUT
+   ↓ 핸들
+engine/scene                    논리 씬·조명·환경 설정
+   ↓ SceneProxy
+renderer/world                  GPU Mesh·Texture·Material·Indirect Buffer
+   ↓
+renderer/graph                  패스 선언·의존성·transient·bindless 힙
+   ↓
+renderer/passes                 shadow · main · ibl · bloom · tonemap · present copy
+   ↓
+graphics/backends/vulkan        bindless descriptor · indirect · transfer/compute 큐
+   ↓
+화면
+```
+
+`renderer`는 `vk::`를 모르고, 그래프는 특정 백엔드를 모른다.
+`engine`은 graphics 핸들을 보관하지 않는다.
+
+### GPU 구동과 비동기
+
+- bindless는 descriptor set을 오브젝트마다 binding하지 않고, 셰이더에서 descriptor index로 직접 참조한다. Phase 4에서는 텍스처 배열·재질 배열을 bindless 힙에 올린다.
+- 간접 드로우는 CPU가 draw 인수를 직접 기록하지 않고, GPU가 작성한 indirect buffer에서 읽는다. 뷰 프러스텀 컬링을 GPU에서 수행하는 경로도 후보지만, Phase 4에서는 CPU culling 결과를 indirect 버퍼에 쓰는 수준부터 시작한다.
+- 비동기 컴퓨트는 업로드·데노이즈·후처리 일부를 그래픽스 큐와 분리된 compute 큐에서 수행한다. 그래픽스와 compute 간의 배리어·세마포어 동기화를 명시한다.
+- 전용 transfer queue는 staging 업로드를 그래픽스 제출과 분리한다. 첫 구현은 graphics queue를 재사용하고, 업로드 병목이 측정되면 transfer queue를 추가한다.
+
+---
+
+## 3. 지표와 판정
+
+| 지표 | 정의 |
+|---|---|
+| `descriptor binds` | 프레임에 바인드한 descriptor set 수. bindless 전환 전/후 비교 |
+| `bindless accesses` | 셰이더가 bindless 힙에서 참조한 descriptor 수 (인스트루먼테이션 지원 시) |
+| `draw calls` | 제출한 draw 수 (visible / total) |
+| `indirect draws` | 간접 버퍼에서 읽어 그린 draw 수 |
+| `batches / instances per draw` | 배치당 평균 인스턴스 수 |
+| `cpu record` | 명령 기록 CPU 시간 (간접 버퍼 기록 포함 여부 구분) |
+| `cpu submit` | 제출 호출 CPU 시간 |
+| `gpu frame` | timestamp start → end |
+| `gpu pass` | 패스별 GPU 시간 (shadow · main · ibl · bloom · tonemap) |
+| `upload CPU / GPU` | 비동기 업로드 구간의 CPU/GPU 비용 |
+| `compute ms` | 비동기 컴퓨트 패스의 GPU 시간 |
+| `queue wait` | 그래픽스·compute·transfer 큐 간 동기화 대기 시간 |
+| `ibl gpu` | irradiance/pre-filter/BRDF 패스 GPU 시간 |
+| `postprocess gpu` | bloom·tonemap·FXAA·TAA 패스 GPU 시간 합계 |
+| `memory` | bindless 힙·간접 버퍼·환경 맵·후처리 버퍼별 현재/최대 바이트 |
+
+- 프레임 지표는 워밍업 60프레임을 제외하고 중앙값·p95로 기록한다.
+- bindless 전환 비교는 **같은 visible 집합, 같은 카메라, 같은 콘텐츠 해시**에서 한다.
+- GPU 구동 비교는 CPU culling → indirect 기록 경로와 per-object 경로를 같은 조건에서 잰다.
+- 비동기 큐는 그래픽스 프레임을 막지 않아야 하며, `queue wait`와 프레임 p95를 함께 기록한다.
+- IBL·후처리는 on/off와 해상도를 바꿔 비교하고, 화면 출력 품질 차이를 리포트한다.
+- 성능 판정은 Release/RelWithDebInfo에서 한다. Debug + 검증 레이어는 정확성 검증에 쓴다.
+- 해상도, present 방식, 환경 맵 해상도, 후처리 설정, 큐 구성, CPU/GPU/드라이버/컴파일러를 결과와 함께 기록한다.
+
+---
+
+## 4. 4-A — 바인드리스와 다중 드로우
+
+**목표**: 수천 개의 재질·텍스처를 descriptor set 교체 없이 바인드리스 힙으로 참고하고,
+다중 드로우/간접 버퍼로 draw 호출 overhead를 줄인다.
+
+**제약**
+
+- 첫 구현은 **텍스처 배열 + 재질 배열을 bindless 힙에 올리는 수준**이다. 전체 자원을 bindless로 옮기는 것은 측정 후 결정한다.
+- bindless 힙은 프레임 간 재사용하고, in-flight 프레임에서 쓰는 힙 영역을 덮어쓰지 않는다.
+- descriptor 인덱스는 재질·텍스처 핸들과 1:1로 매핑한다. 핸들 해제 시 인덱스를 재사용할지 영구히 비울지 정책을 정한다.
+- 다중 드로우는 `drawMulti` 또는 개별 draw를 묶는 경로다. 간접 버퍼는 4-B에서 별도로 다룬다.
+- 기존 per-object descriptor binding 경로를 유지하고, `--bindless on|off`로 같은 빌드에서 비교한다.
+
+**순서**: 4-A1 → 4-A2 → 4-A3 → 4-A4
+
+### 4-A1 — 바인드리스 계약
+
+- **목표:** bindless 힙의 생명주기와 인덱스 할당 규칙을 고정한다.
+- **작업 내용:** `BindlessHeap`(또는 동등한 추상화)을 두고, 텍스처·재질 descriptor를 힙 슬롯에 할당한다. 힙 풀·인덱스 재사용 정책·상한을 정한다. `MAX_BINDLESS_DESCRIPTORS` 같은 상한을 두고 초과 시 오류로 거부한다.
+- **완료 조건:** 힙 할당·해제가 결정적이고, 같은 순서로 할당하면 같은 인덱스를 받으며, 상한 초과가 명시적 오류다.
+
+### 4-A2 — 재질·텍스처 배열
+
+- **목표:** 재질별 개별 descriptor set을 배열 텍스처·배열 버퍼로 통합한다.
+- **작업 내용:** base color 텍스처를 2D 배열로 packing하고, 재질 스칼라(metallic·roughness·base color factor)를 uniform/SSBO 배열로 올린다. 노멀 없는 메시·텍스처 누락은 대체 값으로 처리한다.
+- **완료 조건:** 서로 다른 재질·텍스처가 bindless 인덱스로 올바르게 샘플링되고, 텍스처 누락은 대체 색으로 끝나며, 검증 오류가 0이다.
+
+### 4-A3 — 다중 드로우 경로
+
+- **목표:** draw 호출을 묶어 CPU 제출 비용을 줄인다.
+- **작업 내용:** `Renderer`에 다중 드로우 경로를 추가하고, 컬링 결과에서 draw 인수 배열을 만든다. 기존 per-object draw 경로와 출력이 같게 유지한다. draw 수·버텍스 수·인스턴스 수를 센다.
+- **완료 조건:** draw 수 감소와 `cpu submit` 감소가 측정되고, per-object 경로와 출력이 허용 오차 안에서 일치한다.
+
+### 4-A4 — 바인드리스 측정
+
+- **목표:** bindless on/off와 재질 수를 바꿔 비용을 분리한다.
+- **작업 내용:** 재질 1개·8개·64개, bindless on/off를 같은 카메라·콘텐츠에서 비교한다. `descriptor binds`, `cpu record`, `cpu submit`, `gpu frame`, `memory`를 기록한다.
+- **완료 조건:** 재질 수에 따른 비용 표가 있고, bindless가 `descriptor binds`를 줄이며, 프레임 중 힙 재할당이 0이다.
+
+**게이트 A — 간접 드로우를 넣을 것인가**
+
+- bindless 계약·재질 배열·다중 드로우가 검증되고, 검증 오류 0, 힙 상한·재사용 정책이 문서에 → 4-B로 진행한다.
+- `cpu submit`이 줄지 않거나 오히려 느려진다 → draw 묶음 크기·인수 배열 비용을 먼저 측정한다.
+- 힙 인덱스 충돌·descriptor 오버런 → 4-A1·4-A2를 먼저 고친다.
+- bindless가 프레임 예산을 잡아먹는다 → 힙 캐시·정적 할당을 검토한다.
+
+---
+
+## 5. 4-B — 간접·GPU 구동 렌더링
+
+**목표**: CPU가 draw 인수를 직접 내보내는 경로를 간접 버퍼로 바꾸고,
+GPU가 draw 인수를 작성·소비하는 경로의 정확성과 비용을 측정한다.
+
+**제약**
+
+- 첫 구현은 **CPU culling → indirect buffer 작성 → 간접 드로우** 경로다. GPU 측 culling(visible 계산)은 후보로 남긴다.
+- 간접 버퍼는 프레임 슬롯·인스턴스 수·인덱스 범위를 가진다. in-flight 프레임에서 쓰는 버퍼 영역을 덮어쓰지 않는다.
+- draw 인수는 정점 수·인스턴스 수·첫 정점·첫 인스턴스를 포함한다. 인덱스 드로우 경로는 인덱스 버퍼 오프셋도 추가한다.
+- 기존 per-object 경로를 유지하고, `--indirect on|off`로 같은 빌드에서 비교한다.
+- 간접 드로우 버퍼 생성·매핑·언매핑 비용을 `cpu record`와 분리해 잔다.
+
+**순서**: 4-B1 → 4-B2 → 4-B3 → 4-B4
+
+### 4-B1 — 간접 버퍼 계약
+
+- **목표:** 간접 버퍼의 생명주기와 draw 인수 형식을 고정한다.
+- **작업 내용:** `IndirectBuffer`(또는 동등한 추상화)를 두고, draw 인수 배열을 관리한다. 프레임 슬롯 수·최대 draw 수·인덱스 드로우 지원을 정한다.
+- **완료 조건:** 간접 버퍼 할당·기록·제출이 결정적이고, 상한 초과가 명시적 오류다.
+
+### 4-B2 — CPU culling → 간접 기록
+
+- **목표:** 컬링 결과를 간접 버퍼에 쓰고, 간접 드로우로 그린다.
+- **작업 내용:** `Renderer`가 컬링 결과에서 간접 draw 인수를 생성하고 버퍼에 기록한다. `DrawIndirect` 파이프라인 경로를 추가한다. draw 순서는 월드 순서를 유지한다.
+- **완료 조건:** 간접 드로우의 visible 집합이 per-object 경로와 같고, draw 수가 일치하며, 검증 오류가 0이다.
+
+### 4-B3 — GPU draw 인수 작성(후보)
+
+- **목표:** GPU가 직접 draw 인수를 작성하는 경로를 측정한다. (선택 사항, 측정 뒤 결정)
+- **작업 내용:** GPU culling 결과(visible 마스크)를 간접 버퍼에 쓰는 컴퓨트 셰이더를 추가한다. 4-C의 비동기 컴퓨트와 연계한다.
+- **완료 조건:** GPU 작성 경로가 CPU 작성 경로와 같은 visible 집합을 내며, 검증 오류가 0이다.
+
+### 4-B4 — 간접 드로우 측정
+
+- **목표:** per-object와 간접 드로우를 같은 조건으로 비교한다.
+- **작업 내용:** `--indirect on|off`, draw 수 스윕을 잰다. `indirect draws`, `cpu record`, `cpu submit`, `gpu frame`, `instances / draw`를 기록한다.
+- **완료 조건:** 비교 표와 기본값이 정해지고, 간접 드로우가 `cpu submit`을 줄이며, 출력 차이가 허용 오차 안이다.
+
+**게이트 B — 비동기 컴퓨트를 넣을 것인가**
+
+- 간접 드로우 계약·측정이 검증되고, 검증 오류 0, `cpu submit` 감소가 측정되면 → 4-C로 진행한다.
+- 간접 버퍼 기록이 프레임을 지배한다 → 버퍼 재사용·매핑 전략을 먼저 고친다.
+- GPU 작성 경로가 visible 집합을 다르게 만든다 → 4-B3를 먼저 고친다.
+- 간접 드로우 이득이 미미하다 → 4-C는 진행하되 GPU 구동 범위는 줄인다.
+
+---
+
+## 6. 4-C — 비동기 컴퓨트와 전용 큐
+
+**목표**: 업로드·컴퓨트 작업을 그래픽스 큐와 분리된 compute/transfer 큐에서 수행하고,
+큐 간 동기화 비용과 프레임 영향을 측정한다.
+
+**제약**
+
+- 첫 구현은 **그래픽스 큐 + 전용 transfer/compute 큐** 두 개다. async compute의 범위는 업로드·데노이즈·후처리 일부로 한정한다.
+- 큐 간 배리어·세마포어 동기화를 명시하고, 그래픽스 제출이 compute 완료를 기다리는 지점을 문서화한다.
+- 전용 transfer queue는 staging 업로드를 그래픽스 제출과 분리한다. 첫 구현은 graphics queue를 재사용하고, 업로드 병목이 측정되면 transfer queue를 추가한다.
+- 비동기 컴퓨트 패스는 그래픽스 패스와 겹치지 않는 작업(예: 후처리 일부, 업로드)을 맡는다.
+- `--async-compute on|off`, `--transfer-queue on|off`로 같은 빌드에서 비교한다.
+
+**순서**: 4-C1 → 4-C2 → 4-C3 → 4-C4
+
+### 4-C1 — 큐 계약
+
+- **목표:** 그래픽스·compute·transfer 큐의 역할과 동기화 지점을 고정한다.
+- **작업 내용:** RHI에 큐 생성·제출·대기 API를 추가한다. 큐 패밀리·큐 인덱스·세마포어·펜스 연동을 정한다.
+- **완료 조건:** 큐 생성·제출이 결정적이고, 그래픽스·compute 동기화가 검증 레이어에서 오류 없이 통과한다.
+
+### 4-C2 — 비동기 업로드
+
+- **목표:** staging 업로드를 전용 큐에서 수행하고, 그래픽스 프레임과 분리한다.
+- **작업 내용:** 업로드 요청을 compute/transfer 큐에 제출하고, 그래픽스 draw가 해당 자원을 사용하기 전에 완료를 기다린다. 업로드 중인 staging을 그래픽스가 덮어쓰지 않는다.
+- **완료 조건:** 업로드 중에도 그래픽스 프레임이 계속되고, `upload CPU/GPU`, `queue wait`를 기록한다. 검증 오류 0.
+
+### 4-C3 — 비동기 컴퓨트
+
+- **목표:** 후처리·데노이즈·업스케일 일부를 compute 큐에서 수행한다.
+- **작업 내용:** compute 패스를 패스 그래프에 추가하고, 그래픽스 main 패스와의 배리어를 정한다.
+- **완료 조건:** compute 패스가 그래픽스 패스와 순서가 맞고, `compute ms`, `queue wait`를 기록한다. 검증 오류 0.
+
+### 4-C4 — 비동기 측정
+
+- **목표:** 큐 구성·업로드 크기·컴퓨트 작업을 바꿔 비용을 분리한다.
+- **작업 내용:** `--async-compute on|off`, `--transfer-queue on|off`, 업로드 바이트 스윕을 잰다. `queue wait`, `cpu record`, `cpu submit`, `gpu frame`, `memory`를 기록한다.
+- **완료 조건:** 큐 구성별 비교 표가 있고, 그래픽스 프레임이 compute/transfer로 block되지 않으며, 300프레임 뒤 메모리 증가가 없다.
+
+**게이트 C — IBL·환경 맵을 넣을 것인가**
+
+- 비동기 큐 계약·업로드·컴퓨트가 검증되고, 검증 오류 0, 그래픽스 프레임 영향이 문서에 → 4-D로 진행한다.
+- `queue wait`가 크다 → 배리어·세마포어 설계를 먼저 고친다.
+- 업로드가 그래픽스를 block한다 → transfer queue 우선순위·버퍼 이중화를 먼저 고친다.
+- compute 비용이 크다 → compute 패스 범위를 줄인다.
+
+---
+
+## 7. 4-D — IBL·환경 맵·후처리
+
+**목표**: 환경 광원(큐브맵 irradiance·pre-filtered·BRDF LUT)과 화면 후처리(bloom·tonemap·FXAA·TAA)를
+패스 그래프에 넣고, 품질·비용을 측정한다.
+
+**제약**
+
+- 환경 광원은 정적 큐브맵 하나에서 시작한다. 동적 환경 맵·파라락스 수정은 후보로 남긴다.
+- IBL 패스는 irradiance map(낮은 해상도)·pre-filtered environment map(밉 체인)·BRDF LUT(2D LUT)를 만든다.
+- 후처리는 bloom·tonemap부터 시작하고, FXAA·TAA는 후보로 남긴다.
+- 후처리 패스는 패스 그래프의 transient 자원·배리어를 따른다. present 직전에 tonemap을 적용한다.
+- HDR 버퍼·톤매핑·예posure를 추가한다. 색 공간(linear → 출력 형식)은 한 번만 변환한다.
+- `--ibl on|off`, `--postprocess on|off`, 환경 맵 해상도 스윕으로 같은 빌드에서 비교한다.
+
+**순서**: 4-D1 → 4-D2 → 4-D3 → 4-D4
+
+### 4-D1 — 환경 광원 계약
+
+- **목표:** IBL 큐브맵·BRDF LUT의 생명주기와 샘플링 방식을 고정한다.
+- **작업 내용:** `IBLProbe`(또는 동등한 추상화)를 두고, irradiance map·pre-filtered map·BRDF LUT를 만든다. 해상도·밉 수·샘플 수를 정한다.
+- **완료 조건:** 환경 맵이 재질의 base color/reflection에 반영되고, 검증 오류가 0이다.
+
+### 4-D2 — IBL 패스
+
+- **목표:** irradiance·pre-filtered·BRDF 패스를 패스 그래프에 추가한다.
+- **작업 내용:** 그래프에 IBL 패스를 넣고, main 패스에서 sampled로 읽는다. transient/persistent 배치를 정하고, 그래프 배리어로 순서를 보장한다.
+- **완료 조건:** IBL on/off 출력이 구분되고, 패스 순서·배리어가 검증 레이어에서 오류 없이 통과한다.
+
+### 4-D3 — 후처리 패스
+
+- **목표:** bloom·tonemap을 패스로 추가하고, present 전에 적용한다.
+- **작업 내용:** HDR render target·톤매핑·예posure를 추가한다. bloom은 밝은 영역 추출·블러·합성으로 구현한다.
+- **완료 조건:** 후처리 on/off 출력이 구분되고, tonemap이 출력 형식 범위를 벗어나지 않으며, 검증 오류가 0이다.
+
+### 4-D4 — IBL·후처리 측정
+
+- **목표:** IBL·후처리 on/off와 해상도를 바꿔 비용과 품질을 분리한다.
+- **작업 내용:** `--ibl on|off`, `--postprocess on|off`, 환경 맵 해상도 스윕을 잰다. `ibl gpu`, `postprocess gpu`, `gpu frame`, `memory`, 시각적 차이를 기록한다.
+- **완료 조건:** 비교 표와 기본값이 정해지고, 기본 설정이 프레임 예산 안에 있다.
+
+**게이트 D — Phase 4 종료 및 Phase 5 후보 인계**
+
+- IBL·환경 맵·후처리가 검증되고, 검증 오류 0, 비동기 큐·간접 드로우·bindless 비용 표가 문서에 → Phase 4 완료.
+- IBL 품질이 낮거나 비용이 크면 → 해상도·밉 수·샘플 수를 줄이고 후보로 남긴다.
+- 후처리가 프레임을 지배하면 → bloom·tonemap 범위를 줄이고 FXAA·TAA는 Phase 5 후보로 넘긴다.
+- ray tracing · VRS · meshlet은 비용 근거가 생길 때 Phase 5 후보로 기록한다.
+
+---
+
+## 8. 하지 않는 것
+
+| 항목 | 이유 | 검토 시점 |
+|---|---|---|
+| ray tracing · 가변 셰이딩 비율(VRS) | 현재 병목과 무관하고, 하드웨어 지원이 불균일하다 | Phase 5 후보 |
+| meshlet · 나나이트 스타일 culling | GPU 드로우 비용을 먼저 재고 비교한다 | Phase 5 후보 |
+| 동적 환경 맵 · 파라락스 수정 | 정적 큐브맵 IBL부터 검증한다 | Phase 5 이후 |
+| FXAA · TAA | bloom·tonemap 후처리 기준선이 먼저다 | Phase 5 후보 |
+| 전역 조명(GI) · 리얼타임 반사 | 최소 직접광 + IBL부터 검증한다 | 후속 Phase |
+| 물리 기반 카메라·초심도·모션 블러 | 렌더링 파이프라인 기준선이 먼저다 | 후속 Phase |
+| 동적 바인드리스(런타임 힙 확장) | 정적 힙 상한부터 검증한다 | 측정 후 |
+| 멀티 GPU · CUDA/OpenCL 인터럽 | 단일 GPU 그래픽스/컴퓨트 범위를 넘는다 | 미정 |
+
+---
+
+## 9. 미해결 — 결정 시점
+
+| 질문 | 결정 시점 | 초안의 가정 |
+|---|---|---|
+| bindless 힙 상한은? | 4-A1 | 대상 환경의 descriptor 인덱스 상한에 맞춤 |
+| 간접 버퍼 프레임 슬롯 수는? | 4-B1 | 스왑체인 이미지 수와 동일 |
+| GPU culling을 넣을 때? | 4-B3 | CPU culling → indirect 기록이 먼저, 측정 뒤 |
+| 전용 transfer queue를 쓸 때? | 4-C2 | graphics queue 재사용, 업로드 병목 측정 뒤 |
+| compute 패스 범위는? | 4-C3 | 후처리 일부·업로드, 그래픽스와 겹치지 않음 |
+| 환경 맵 해상도 기본값은? | 4-D1 | irradiance 32, pre-filter 128, BRDF LUT 512 |
+| 후처리 기본값은? | 4-D3 | bloom on, tonemap on, FXAA/TAA off |
+| HDR 버퍼 형식을? | 4-D3 | 출력 형식과 호환되는 부동점 형식 |
+| ray tracing을 언제 검토할 때? | 4-D 게이트 D 이후 | 비용 근거가 생길 때 Phase 5 후보 |
+
+---
+
+## 10. 참고 문서
+
+- [phase3.md](phase3.md) — 패스 그래프·재질·그림자·인스턴싱 인계 조건
+- [phase2.md](phase2.md) — AssetManager·SceneProxy·GPU 핸들 인계 조건
+- [phase1.md](phase1.md) — 계측·기준선·이벤트·게이트 정책
+- [sequences.md](../design/sequences.md) — 현재 프레임 기록·제출·리사이즈 순서
+- [CODING_RULES.md](../CODING_RULES.md) — §9 Ownership, §10 API, §16 성능, §17 동시성, §19 구조
+- [phase1-baseline.md](../benchmarks/phase1-baseline.md) — 10만 오브젝트 기준선과 한계
+- [phase1-concurrency.md](../benchmarks/phase1-concurrency.md) — TSan·스트레스 검증 방법
+- [phase1-profiler-overhead.md](../benchmarks/phase1-profiler-overhead.md) — 계측 ON/OFF 비용
+- [issues/0001-dzn-d32-sfloat-depth-clear.md](../issues/0001-dzn-d32-sfloat-depth-clear.md) — dzn 깊이 clear 제약
+
+---
+
+## 11. 이 프로젝트의 가능한 방향성 — 과학 시각화(Scientific Visualization)
+
+> 이 섹션은 "현재 phase 4까지의 렌더링 파이프라인을 바탕으로, 이 엔진을 어디까지 확장할 수 있는지"를 정리한 참조 문서다.
+> 확정된 계획이 아니며, 모든 방향을 동시에 추진하라는 의미도 아니다.
+> **블랙홀 시뮬레이션, 유체 시뮬레이션, 천체 시뮬레이션은 모두 과학 시각화의 하위 영역이다.**
+> 프로젝트의 최종 목표를 "과학적 현상을 시각적으로 시뮬레이션하고 분석할 수 있는 엔진"으로 잡되,
+> 한 번에 여러 분야를 다 넣으려 하면 볼륨이 너무 커져 중구난방이 된다.
+> 아래를 참고해 phase 5에서 집중할 과학 시각화 서브 도메인 하나를 고르는 데 쓰기 바란다.
+
+### 11.1 과학 시각화 서브 도메인
+
+| 서브 도메인 | 핵심 앱 예시 | 엔진에 추가로 필요한 주요 레이어 | 렌더링 파이프라인 변경 |
+|---|---|---|---|
+| **천문학 시각화** | 블랙홀, 중력 렌즈링, 행성계 궤도, 증가 원반 | N-body 중력 솔버, 지오데식 적분, 광선 행진(Ray Marching), 고정밀 부동소수점, floating origin | 볼류메트릭, 커스텀 셰이딩, 고정밀 깊이 버퍼 |
+| **유체 시뮬레이션 시각화** | SPH/격자 유체, 연기와 불, 액체 입자, 성운 | Compute 셰이더 프레임워크, 입자·격자 솔버, 볼류메트릭 렌더링, 고정밀 수학 | 볼류메트릭·레이 마칭, 고주파 업데이트 |
+| **과학 데이터 볼류메트릭 시각화** | CT/MRI, 기후 데이터, 입자 물리, 기체 분포 | 볼류메트릭 렌더링, 전송 함수(tf), 등표면 추출(marching cubes), 멀티 해상도 볼륡 | 볼류메트릭 레이 마칭, 전송 함수 샘플러 |
+| **입자 시스템 시각화** | 소행성대, 성간물질, 마법 이펙트, 먼지 | GPU 입자 업데이트 컴퓨트 셰이더, 인스턴스드 드로우, 포인트 스프라이트 | 인스턴싱, 포인트 스프라이트 패스 |
+
+### 11.2 과학 시각화에 필요한 공통 기반
+
+현재 phase 4까지의 코드(잡 시스템, 이벤트, 렌더 그래프, 재질, 그림자)는 **모든 과학 시각화 서브 도메인에 공통으로 쓸 수 있는 기반**이다.
+단, 다음과 같은 공통 확장이 선행돼야 phase 5에서 과학 시각화를 시작할 수 있다:
+
+1. **Compute 파이프라인** — N-body 중력, 유체 솔버, 입자 업데이트 모두 GPU 컴퓨트가 필요하다.
+2. **볼류메트릭 렌더링** — 유체, 블랙홀, 의료 데이터는 표면이 아니라 부피를 그린다. 레이 마칭·볼류메트릭 텍스처가 필수다.
+3. **고정밀 수학 및 좌표 시스템** — 천문 단위 거리에서는 float32 정밀도가 붕괴되므로 floating origin, 고정밀 부동소수점(double), 지오데식 적분이 필요하다.
+4. **과학 데이터 파이프라인** — CSV·FITS·HDF5·DICOM 등 과학 포맷 읽기, 전송 함수(tf) 매핑, 색상 맵(colormap) 적용이 필요하다.
+
+### 11.3 볼륨·범위 경고 (중요)
+
+천문학·유체·의료 데이터·입자 시스템을 **하나의 엔진에서 모두 지원하려면** 코드베이스가 급격히 커진다.
+각 서브 도메인이 요구하는 추상화 계층과 수학이 서로 다르기 때문이다:
+
+- 천문학 시각화는 **궤도 역학 + 중력 렌즈링 + 고정밀 좌표**
+- 유체 시각화는 **Navier-Stokes 솔버 + 입자 격자 + 볼류메트릭**
+- 의료 데이터 시각화는 **볼류메트릭 레이 마칭 + 전송 함수 + 멀티 해상도**
+- 입자 시스템 시각화는 **GPU 입자 업데이트 + 인스턴스드 드로우**
+
+따라서 다음 두 가지 전략 중 하나를 고르는 것을 추천한다:
+
+| 전략 | 설명 | 장점 | 단점 |
+|---|---|---|---|
+| **하나만 깊게** | 서브 도메인 하나를 선택해 phase 5~에서 집중 구현 | 볼륨 관리 가능, 빠른 가시적 결과 | 다른 서브 도메인은 지원 불가 |
+| **공통 기반만 먼저** | Compute + 볼류메트릭 + 고정밀 수학만 먼저 만들고, 서브 도메인별 확장은 별도 모듈/앱으로 분리 | 모든 서브 도메인 확장 가능, 기반 재사용 | 각 서브 도메인 전용 코드는 아직 없음 |
+
+**권장:** phase 4 완료 후 가장 만들고 싶은 과학 시각화 서브 도메인 하나를 고르고, 그 도메인에 필요한 전용 레이어만 phase 5에 넣는다.
+나중에 다른 서브 도메인을 추가할 때는 기존 코드를 뜯어 고치는 대신, 모듈(플러그인/앱 단위)으로 분리해 추가하는 것이 볼륨 통제를 유지하는 길이다.
+
+### 11.4 phase 5 후보 요약
+
+| 후보 | 우선 순위 | 근거 |
+|---|---|---|
+| Compute 셰이더 프레임워크 | 높음 | 천문학·유체·입자 시스템 모두 필요 |
+| 볼류메트릭 렌더링 (레이 마칭) | 높음 | 유체·블랙홀·의료 데이터 모두 필요 |
+| N-body 중력 솔버 | 높음 | 천문학 시뮬레이션의 핵심 |
+| 고정밀 수학 / floating origin | 중간 | 천문 단위 거리 정밀도 붕괴 방지 |
+| 과학 데이터 포맷 파서 (FITS·HDF5·DICOM 등) | 중간 | 과학 데이터 입력 파이프라인 |
+| 전송 함수(tf) · 컬러맵 시스템 | 중간 | 볼류메트릭 시각화에 필수 |
+| ECS / 씬 그래프 | 낮음 | 과학 시각화에는 필수 아님, 게임 전용에 가까움 |
+| 오디오 · 입력 · UI | 낮음 | 순수 과학 시각화 앱에는 보조적 |
+
+이 문서는 phase 4의 끝에서 프로젝트의 가능한 지평을 보여주기 위한 것이다. 어느 서브 도메인을 선택하더라도 **측정 → 최적화 → 게이트**라는 phase 1~4의 원칙은 그대로 적용된다.
