@@ -11,8 +11,12 @@ target_link_libraries(nxt_renderer_tests PRIVATE
     doctest::doctest
 )
 
-add_test(NAME nxt_renderer_tests COMMAND nxt_renderer_tests)
-set_tests_properties(nxt_renderer_tests PROPERTIES TIMEOUT 30 LABELS "renderer;default")
+nxt_discover_tests_by_source(nxt_renderer_tests
+    PREFIX "renderer"
+    TIMEOUT 30
+    LABELS default
+    SOURCES draw_list_test.cpp
+)
 
 # 스트레스/TSan 테스트 (WSL2에서는 setarch -R 필요)
 # main.cpp(DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN)를 포함해 doctest 구현을 제공
@@ -26,5 +30,9 @@ target_link_libraries(nxt_renderer_stress_tests PRIVATE
     doctest::doctest
 )
 
-add_test(NAME nxt_renderer_stress_tests COMMAND nxt_renderer_stress_tests)
-set_tests_properties(nxt_renderer_stress_tests PROPERTIES TIMEOUT 120 LABELS "renderer;stress;tsan")
+nxt_discover_tests_by_source(nxt_renderer_stress_tests
+    PREFIX "renderer_stress"
+    TIMEOUT 120
+    LABELS stress
+    SOURCES draw_list_test.cpp
+)

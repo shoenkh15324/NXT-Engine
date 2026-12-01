@@ -81,9 +81,9 @@ setarch "$(uname -m)" -R ctest --preset gcc-tsan -L stress -V
 스트레스 테스트는 별도 타깃(`nxt_core_stress_tests`, `nxt_renderer_stress_tests`)로 분리되어 있으며
 라벨 `stress`로 관리된다. 기본 테스트(`default` 라벨)는 `setarch -R` 없이도 통과한다.
 
-각 타깃에는 CTest timeout이 걸려 있다:
-- `nxt_core_stress_tests` 180초
-- `nxt_renderer_stress_tests` 120초
+각 스트레스 테스트 항목에는 CTest timeout이 걸려 있다:
+- `core_stress/*` 180초
+- `renderer_stress/*` 120초
 
 유실 버그는 실패가 아니라 무한 대기로 나타나므로, timeout이 곧 실패 신호다.
 

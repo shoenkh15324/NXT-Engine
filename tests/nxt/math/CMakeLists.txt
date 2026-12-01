@@ -12,4 +12,12 @@ target_link_libraries(nxt_math_tests PRIVATE
     doctest::doctest
 )
 
-add_test(NAME nxt_math_tests COMMAND nxt_math_tests)
+nxt_discover_tests_by_source(nxt_math_tests
+    PREFIX "math"
+    TIMEOUT 60
+    LABELS default
+    SOURCES
+        vec3_test.cpp
+        mat4_test.cpp
+        aabb_test.cpp
+)

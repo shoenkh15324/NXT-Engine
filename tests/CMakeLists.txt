@@ -12,6 +12,9 @@ FetchContent_Declare(doctest
 )
 FetchContent_MakeAvailable(doctest)
 
+# 실행 파일의 TEST_CASE를 소스 파일별로 묶어 CTest 항목으로 등록하는 함수이다.
+include(${CMAKE_CURRENT_LIST_DIR}/nxt/cmake/NxtDiscoverTestsBySource.cmake)
+
 add_subdirectory(nxt/core)
 add_subdirectory(nxt/platform)
 add_subdirectory(nxt/math)
