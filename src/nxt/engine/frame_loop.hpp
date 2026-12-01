@@ -169,6 +169,25 @@ public:
     FrameStats& stats() noexcept;
 
     /**
+     * @brief 표본을 모두 버리고 워밍업을 새 값으로 다시 시작한다.
+     *
+     * 벤치마크 모드가 `--warmup`을 적용할 때 프레임을 실행하기 전에 부른다.
+     * in-flight 프레임이 없을 때만 부른다 — 대기 중인 표본은 버려진다.
+     *
+     * @param[in] warmupFrames 측정 전에 버릴 표본 수.
+     */
+    void resetStats(std::size_t warmupFrames) noexcept;
+
+    /**
+     * @brief in-flight fence를 기다려 아직 통계에 들어가지 않은 표본을 넣는다.
+     *
+     * 표본은 레인을 다시 쓸 때(fence 신호 뒤) 통계에 들어간다. 그래서 마지막
+     * 레인 수만큼의 표본은 남아 있다. 벤치마크가 종료 직후 summary()를 읽기 전에
+     * 이 함수를 불러야 마지막 프레임들이 빠지지 않는다.
+     */
+    void flushStats();
+
+    /**
      * @brief CPU 구간 계측을 켜고 끈다.
      *
      * 끄면 `NXT_PROFILE_SCOPE`가 시각을 읽지 않고 돌아간다. 켜면 record · submit

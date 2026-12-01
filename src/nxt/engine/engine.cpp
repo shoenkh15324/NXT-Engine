@@ -137,7 +137,7 @@ Engine::~Engine() {
 void Engine::run() {
     core::time::Timer reportTimer;
 
-    while (pumpFrame()) {
+    while (pumpFrame() != PumpResult::WindowClosed) {
         if (reportTimer.elapsedMs() < kReportIntervalMs) {
             continue;
         }
@@ -147,6 +147,74 @@ void Engine::run() {
     // 1초보다 짧게 끝나도 숫자를 남긴다. 닫자마다 결과를 볼 수 있어야 한다.
     logFrameSummary();
     NXT_LOG_INFO(Platform, Window, "window closed");
+}
+
+void Engine::runBenchmark(std::size_t warmupFrames, std::size_t frames) {
+    // warmup 값을 적용하고 이전 표본을 버린다. run()과 달리 중간 요약을 찍지 않아
+    // 로그 I/O가 측정 구간에 섞이지 않는다.
+    frameLoop_->resetStats(warmupFrames);
+
+    const std::size_t totalFrames = warmupFrames + frames;
+    core::time::Timestamp measureStart = core::time::now();
+    std::size_t presented = 0;
+    bool windowClosed = false;
+
+    while (presented < totalFrames) {
+        const PumpResult result = pumpFrame();
+        if (result == PumpResult::WindowClosed) {
+            windowClosed = true;
+            break;
+        }
+        if (result != PumpResult::Presented) {
+            // 최소화 · out-of-date는 제시된 프레임이 아니다. 세지 않고 다음을 기다린다.
+            continue;
+        }
+
+        ++presented;
+        if (presented == warmupFrames) {
+            // 워밍업이 끝난 시점부터 벽시계 시간을 잰다. fps는 이 구간의 실제
+            // 프레임률이므로 FIFO에서는 주사율 상한이 그대로 드러난다.
+            measureStart = core::time::now();
+        }
+    }
+    const core::time::Timestamp measureEnd = core::time::now();
+
+    // 마지막 레인 수만큼의 표본은 fence 신호를 기다려야 통계에 들어간다. 여기서
+    // 비우지 않으면 리포트가 마지막 2~3프레임을 빠뜨린다.
+    frameLoop_->flushStats();
+    const FrameSummary summary = frameLoop_->stats().summary();
+
+    const double wallSeconds = static_cast<double>((measureEnd - measureStart).ns()) / 1.0e9;
+    const double fps = (wallSeconds > 0.0) ? static_cast<double>(summary.frames) / wallSeconds : 0.0;
+    const double fpsUpper = (summary.cpuFrameMs > 0.0) ? (1000.0 / summary.cpuFrameMs) : 0.0;
+    const double objectsPerSecond = fps * static_cast<double>(world_.objectCount());
+
+    // 리포트 필드는 phase1-profiler-overhead.md §6을 따른다. 설정은 앱이 실행 전에
+    // `benchmark: settings` 줄로 남기고, 여기서는 측정 결과만 남긴다.
+    NXT_LOG_INFO(Engine, FrameLoop,
+                 "benchmark: result status={} frames={} warmup={} wall={:.3f}s fps={:.1f} fps*={:.1f} "
+                 "throughput={:.2f}M/s draws={} profiler={}",
+                 windowClosed ? "window-closed" : "ok", summary.frames, warmupFrames, wallSeconds, fps,
+                 fpsUpper, objectsPerSecond / 1.0e6, summary.drawCalls, frameLoop_->profilerEnabled() ? "on" : "off");
+    NXT_LOG_INFO(Engine, FrameLoop,
+                 "benchmark: cpu p50={:.3f} p95={:.3f}ms gpu{} p50={:.3f} p95={:.3f}ms fence p50={:.3f} "
+                 "p95={:.3f}ms",
+                 summary.cpuFrameMs, summary.cpuFrameP95Ms, summary.gpuApproximate ? "~" : "", summary.gpuFrameMs,
+                 summary.gpuFrameP95Ms, summary.fenceWaitMs, summary.fenceWaitP95Ms);
+
+    if (summary.segmentCount == 0) {
+        return;
+    }
+
+    std::string segments;
+    for (std::size_t index = 0; index < summary.segmentCount; ++index) {
+        if (index != 0) {
+            segments += ' ';
+        }
+        segments += std::format("{} p50={:.3f} p95={:.3f}ms", summary.segments[index].name,
+                                summary.segments[index].medianMs, summary.segments[index].p95Ms);
+    }
+    NXT_LOG_INFO(Engine, FrameLoop, "benchmark: segments {}", segments);
 }
 
 void Engine::logFrameSummary() {
@@ -206,14 +274,18 @@ bool Engine::profilerEnabled() const noexcept {
     return frameLoop_->profilerEnabled();
 }
 
+std::size_t Engine::workerCount() const noexcept {
+    return scheduler_.workerCount();
+}
+
 bool Engine::publishEvent(const event::Event& event) noexcept {
     return eventQueue_.publish(event);
 }
 
-bool Engine::pumpFrame() {
+Engine::PumpResult Engine::pumpFrame() {
     window_->pollEvents();
     if (!window_->isOpen()) {
-        return false;
+        return PumpResult::WindowClosed;
     }
 
     // 이전 프레임에 제출한 잡이 모두 끝난 뒤, 그 사이 발행된 이벤트를 처리한다.
@@ -231,7 +303,7 @@ bool Engine::pumpFrame() {
     // pollEvents는 이벤트를 기다리지 않고 즉시 돌아오므로, 여기서 쉬지 않으면 CPU를 100% 쓴다.
     if ((window_->width() == 0) || (window_->height() == 0)) {
         std::this_thread::sleep_for(std::chrono::milliseconds(16));
-        return true;
+        return PumpResult::Skipped;
     }
 
     // 창 크기와 swapchain 크기가 다르면 낡은 것이다. fence 대기는 recreate가 한다.
@@ -246,9 +318,10 @@ bool Engine::pumpFrame() {
     if (frameLoop_->frame() == FrameLoop::Status::OutOfDate) {
         NXT_LOG_INFO(Engine, FrameLoop, "swapchain out of date: recreating");
         frameLoop_->recreate(windowExtent);
+        return PumpResult::Skipped;
     }
 
-    return true;
+    return PumpResult::Presented;
 }
 
 } // namespace nxt::engine

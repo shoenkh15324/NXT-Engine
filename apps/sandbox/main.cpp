@@ -72,6 +72,21 @@ struct CommandLineOptions {
 
     /// @brief 화면 제시 방식이다. 기준선 측정에서 vsync를 끄려면 immediate를 쓴다.
     nxt::graphics::rhi::PresentMode presentMode = nxt::graphics::rhi::PresentMode::Fifo;
+
+    /// @brief 벤치마크 모드로 실행할지 여부이다. true면 정해진 프레임만 돌고 종료한다.
+    bool benchmark = false;
+
+    /// @brief 벤치마크에서 측정할 프레임 수이다.
+    std::uint32_t benchmarkFrames = 600;
+
+    /// @brief 벤치마크에서 측정 전에 버릴 프레임 수이다.
+    std::uint32_t benchmarkWarmup = 60;
+
+    /// @brief --frames를 명시했는지 여부이다. --benchmark 없이 오면 오류로 처리한다.
+    bool framesSpecified = false;
+
+    /// @brief --warmup을 명시했는지 여부이다. --benchmark 없이 오면 오류로 처리한다.
+    bool warmupSpecified = false;
 };
 
 /**
@@ -123,8 +138,34 @@ bool parsePositiveCount(std::string_view text, const char* option, std::uint32_t
 }
 
 /**
- * @brief 명령행에서 --objects N · --workers N · --culling on|off · --log-level LEVEL ·
- *        --present MODE를 읽는다.
+ * @brief "0 이상의 십진수" 인자를 읽는다.
+ *
+ * `--warmup 0`은 유효하다 — 워밍업 없이 바로 측정하는 설정이다. 그 외 규칙은
+ * parsePositiveCount()와 같다.
+ *
+ * @param[in]  text   읽을 문자열.
+ * @param[in]  option 옵션 이름. 오류 메시지에 쓴다.
+ * @param[out] value  읽은 값.
+ * @return 유효하면 true.
+ */
+bool parseNonNegativeCount(std::string_view text, const char* option, std::uint32_t& value) {
+    std::uint32_t parsed = 0;
+    const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), parsed);
+
+    const bool invalid =
+        text.empty() || (text.front() == '-') || (error != std::errc{}) || (end != text.data() + text.size());
+    if (invalid) {
+        std::fprintf(stderr, "invalid %s: %.*s\n", option, static_cast<int>(text.size()), text.data());
+        return false;
+    }
+
+    value = parsed;
+    return true;
+}
+
+/**
+ * @brief 명령행에서 --objects N · --workers N · --culling on|off · --profiler on|off ·
+ *        --benchmark · --frames N · --warmup N · --log-level LEVEL · --present MODE를 읽는다.
  *
  * 잘못된 값이나 모르는 인자는 오류로 처리해, 벤치마크가 조용히 다른 설정으로
  * 도는 일을 막는다.
@@ -198,6 +239,37 @@ bool parseArguments(int argc, char* argv[], CommandLineOptions& options) {
             continue;
         }
 
+        if (argument == "--benchmark") {
+            options.benchmark = true;
+            continue;
+        }
+
+        if (argument == "--frames") {
+            if ((index + 1) >= argc) {
+                std::fprintf(stderr, "--frames requires a value\n");
+                return false;
+            }
+
+            if (!parsePositiveCount(argv[++index], "--frames", options.benchmarkFrames)) {
+                return false;
+            }
+            options.framesSpecified = true;
+            continue;
+        }
+
+        if (argument == "--warmup") {
+            if ((index + 1) >= argc) {
+                std::fprintf(stderr, "--warmup requires a value\n");
+                return false;
+            }
+
+            if (!parseNonNegativeCount(argv[++index], "--warmup", options.benchmarkWarmup)) {
+                return false;
+            }
+            options.warmupSpecified = true;
+            continue;
+        }
+
         if (argument == "--log-level") {
             if ((index + 1) >= argc) {
                 std::fprintf(stderr, "--log-level requires trace|debug|info|warn|error|fatal\n");
@@ -246,6 +318,13 @@ bool parseArguments(int argc, char* argv[], CommandLineOptions& options) {
         }
 
         std::fprintf(stderr, "unknown argument: %.*s\n", static_cast<int>(argument.size()), argument.data());
+        return false;
+    }
+
+    // --frames/--warmup은 벤치마크 모드에서만 의미가 있다. 일반 실행에서 조용히
+    // 무시하면 "설정을 줬는데 적용되지 않았다"는 재현성 문제가 생긴다.
+    if (!options.benchmark && (options.framesSpecified || options.warmupSpecified)) {
+        std::fprintf(stderr, "--frames and --warmup require --benchmark\n");
         return false;
     }
 
@@ -374,6 +453,13 @@ int main(int argc, char* argv[]) {
         manager.setLevel(*options.logLevel);
     }
 
+    // 벤치마크 리포트는 INFO로 나간다. 사용자가 더 조용한 레벨을 골라도 리포트가
+    // 사라지면 1-D1의 "적용된 설정을 리포트 헤더에 찍는다" 계약이 깨진다.
+    if (options.benchmark &&
+        (!options.logLevel || (*options.logLevel > nxt::core::log::LogLevel::Info))) {
+        manager.setLevel(nxt::core::log::LogLevel::Info);
+    }
+
     nxt::core::log::setLogManager(manager);
 
     NXT_LOG_INFO(Engine, None, "Initializing NXT Engine");
@@ -411,6 +497,18 @@ int main(int argc, char* argv[]) {
         return 1;
     }
 
+    // 벤치마크 헤더는 측정 전에 적용된 설정을 그대로 남긴다. 이 줄과 결과 줄만
+    // 있으면 나중에 같은 조건을 재현할 수 있다. workers는 자동(0)이 아니라 실제
+    // 만들어진 수를 찍는다.
+    if (options.benchmark) {
+        NXT_LOG_INFO(Engine, None,
+                     "benchmark: settings objects={} frames={} warmup={} workers={} culling={} profiler={} "
+                     "present={} build={}",
+                     options.objectCount, options.benchmarkFrames, options.benchmarkWarmup,
+                     engineInstance->workerCount(), options.culling ? "on" : "off",
+                     options.profiler ? "on" : "off", presentModeName(options.presentMode), NXT_BUILD_TYPE);
+    }
+
     // 앱은 지속 상태인 World만 채운다. GPU 버퍼·파이프라인·프레임 루프는 엔진이
     // 소유하고, 렌더러는 매 프레임 World를 참조로 받는다.
     buildWorld(engineInstance->world(), options.objectCount);
@@ -421,7 +519,12 @@ int main(int argc, char* argv[]) {
                  presentModeName(options.presentMode), options.profiler ? "on" : "off");
 
     // 창이 닫힐 때까지 이벤트 · 프레임 · 리사이즈 · fps 로그를 엔진이 처리한다.
-    engineInstance->run();
+    // 벤치마크 모드는 정해진 프레임만 돌고 스스로 종료한다.
+    if (options.benchmark) {
+        engineInstance->runBenchmark(options.benchmarkWarmup, options.benchmarkFrames);
+    } else {
+        engineInstance->run();
+    }
 
     return 0;
 }

@@ -178,4 +178,10 @@ void FrameStats::clear() noexcept {
     windowFrames_ = 0;
 }
 
+void FrameStats::restart(std::size_t warmupFrames) noexcept {
+    clear();
+    warmupRemaining_ = warmupFrames;
+    measuring_ = false;
+}
+
 } // namespace nxt::engine

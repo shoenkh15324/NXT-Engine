@@ -154,6 +154,16 @@ public:
      */
     void clear() noexcept;
 
+    /**
+     * @brief 표본을 모두 버리고 워밍업을 새 값으로 다시 시작한다.
+     *
+     * 벤치마크 모드가 실행 직전에 `--warmup` 값을 적용할 때 쓴다. clear()와 달리
+     * 워밍업 카운터를 되돌리므로, 다음 표본부터 새 워밍업이 적용된다.
+     *
+     * @param[in] warmupFrames 측정 전에 버릴 표본 수. 0이면 바로 측정한다.
+     */
+    void restart(std::size_t warmupFrames) noexcept;
+
     /// @brief 지금 보관 중인 표본 수이다. 워밍업으로 버린 표본은 세지 않는다.
     [[nodiscard]]
     std::size_t count() const noexcept {

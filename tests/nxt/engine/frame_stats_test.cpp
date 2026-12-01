@@ -69,6 +69,28 @@ TEST_CASE("clear()는 표본을 비우고 워밍업 카운터는 유지한다.")
     CHECK(stats.summary().frames == 1);
 }
 
+TEST_CASE("restart()는 표본을 비우고 워밍업을 새 값으로 다시 시작한다.") {
+    engine::FrameStats stats{0};
+    stats.add(makeSample(10));
+    stats.add(makeSample(20));
+    CHECK_FALSE(stats.isWarmingUp());
+
+    stats.restart(2);
+    CHECK(stats.isWarmingUp());
+    CHECK(stats.count() == 0);
+    CHECK(stats.summary().frames == 0);
+    CHECK(stats.warmupRemaining() == 2);
+
+    stats.add(makeSample(30)); // 워밍업 1/2
+    stats.add(makeSample(40)); // 워밍업 2/2
+    CHECK(stats.count() == 0);
+
+    stats.add(makeSample(50)); // 측정 시작
+    CHECK_FALSE(stats.isWarmingUp());
+    CHECK(stats.count() == 1);
+    CHECK(stats.summary().cpuFrameMs == doctest::Approx(50.0));
+}
+
 TEST_CASE("창의 프레임 수는 표본 용량을 넘어도 정확히 센다.") {
     engine::FrameStats stats{0};
 

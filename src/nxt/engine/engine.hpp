@@ -119,6 +119,24 @@ public:
     void run();
 
     /**
+     * @brief 정해진 프레임만 실행하고 종료 시 요약을 한 번만 남긴다 (1-D2).
+     *
+     * 앞 `warmupFrames`개 프레임은 버리고, 그 다음 `frames`개를 측정한다. 1초마다
+     * 남기던 중간 요약은 찍지 않는다 — 로그 I/O가 측정 구간에 섞이지 않게 하기
+     * 위해서다. 창이 닫히면 남은 프레임을 건너뛰고 그때까지의 결과를 남긴다.
+     *
+     * 리포트는 `benchmark:` 접두사를 단 여러 줄로 나간다. 첫 줄은 n · fps ·
+     * throughput이고, 둘째 줄은 cpu · gpu · fence의 p50 · p95, 셋째 줄은 구간별
+     * p50 · p95이다. 설정 헤더는 앱이 실행 전에 남긴다.
+     *
+     * @param[in] warmupFrames 측정에서 제외할 앞 프레임 수.
+     * @param[in] frames       측정할 프레임 수.
+     *
+     * @note 메인 스레드에서만 부른다. run()과 함께 부르지 않는다.
+     */
+    void runBenchmark(std::size_t warmupFrames, std::size_t frames);
+
+    /**
      * @brief 씬을 채울 때 쓰는 렌더 월드를 반환한다.
      *
      * 앱은 run() 전에 이 객체에 오브젝트를 더한다. World는 프레임을 넘어 사는
@@ -172,6 +190,15 @@ public:
     [[nodiscard]]
     bool profilerEnabled() const noexcept;
 
+    /**
+     * @brief 실제로 만든 worker 수를 반환한다.
+     *
+     * EngineDesc::workerCount가 0(자동)이었을 때 적용된 값이다. 벤치마크 헤더가
+     * "workers=auto"가 아니라 실제 값을 기록하게 한다.
+     */
+    [[nodiscard]]
+    std::size_t workerCount() const noexcept;
+
 private:
     /**
      * @brief 이미 만든 창을 넘겨받아 나머지 서브시스템을 조립한다.
@@ -185,12 +212,30 @@ private:
     Engine(const EngineDesc& desc, std::unique_ptr<platform::window::Window> window);
 
     /**
+     * @brief pumpFrame()의 결과이다.
+     *
+     * run()은 WindowClosed만 보면 되지만, 벤치마크는 "제시된 프레임"만 세야 한다.
+     * 최소화 · out-of-date로 건너뛴 반복은 측정 프레임이 아니다.
+     */
+    enum class PumpResult : std::uint8_t {
+        /// @brief 프레임 하나를 제출 · 제시했다.
+        Presented,
+
+        /// @brief 이번 반복은 프레임을 제시하지 않았다. 다음 반복을 이어간다.
+        Skipped,
+
+        /// @brief 창이 닫혔다. 루프를 끝낸다.
+        WindowClosed,
+    };
+
+    /**
      * @brief 프레임 하나를 실행한다.
      *
-     * @return 계속할 수 있으면 true. 창이 닫혔으면 false이다.
+     * @return Presented면 프레임 하나를 제시했다. Skipped면 최소화 · out-of-date로
+     *         건너뛰었고, WindowClosed면 창이 닫혔다.
      */
     [[nodiscard]]
-    bool pumpFrame();
+    PumpResult pumpFrame();
 
     /**
      * @brief 지금까지 모인 프레임 지표를 한 줄로 남기고 비운다.

@@ -266,6 +266,22 @@ FrameStats& FrameLoop::stats() noexcept {
     return stats_;
 }
 
+void FrameLoop::resetStats(std::size_t warmupFrames) noexcept {
+    // 아직 통계에 들어가지 않은 표본은 이전 측정의 것이다. 새 측정에 섞이면
+    // 워밍업 경계가 밀리므로 버린다.
+    for (PendingFrameSample& pending : pendingSamples_) {
+        pending.valid = false;
+    }
+    stats_.restart(warmupFrames);
+}
+
+void FrameLoop::flushStats() {
+    for (std::size_t index = 0; index < fences_.size(); ++index) {
+        rhi::waitFence(device_, fences_[index]);
+        completePendingSample(static_cast<std::uint32_t>(index), timestampPools_[index]);
+    }
+}
+
 void FrameLoop::setProfilerEnabled(bool enabled) noexcept {
     profiler_.setEnabled(enabled);
 }

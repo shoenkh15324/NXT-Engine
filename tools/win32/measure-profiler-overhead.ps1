@@ -21,7 +21,7 @@ public static class NxtWin32 {
 function Get-Median([double[]]$values) {
     if ($values.Count -eq 0) { return 0.0 }
     $sorted = @($values | Sort-Object)
-    $middle = [int]($sorted.Count / 2)
+    $middle = [int][math]::Floor($sorted.Count / 2)
     if (($sorted.Count % 2) -eq 1) { return [double]$sorted[$middle] }
     return ([double]$sorted[$middle - 1] + [double]$sorted[$middle]) / 2.0
 }
