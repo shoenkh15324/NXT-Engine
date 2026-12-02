@@ -12,3 +12,5 @@
 *.dds binary
 *.hdr binary
 *.ktx2 binary
+*.bin binary
+*.glb binary
