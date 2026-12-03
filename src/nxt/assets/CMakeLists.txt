@@ -5,7 +5,7 @@
 # 따라서 nxt_graphics에 의존하지 않는다.
 
 add_library(nxt_assets STATIC
-
+    asset_manager.cpp
 )
 
 target_sources(nxt_assets
@@ -13,7 +13,10 @@ target_sources(nxt_assets
         FILE_SET HEADERS
         BASE_DIRS "${PROJECT_SOURCE_DIR}/src"
         FILES
+            asset_manager.hpp
             gltf/gltf_contract.hpp
+            types/asset_type.hpp
+            types/cpu_mesh.hpp
 )
 
 target_include_directories(nxt_assets PUBLIC "${PROJECT_SOURCE_DIR}/src")
