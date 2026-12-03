@@ -2,6 +2,7 @@
 
 set(NXT_ASSETS_TEST_SOURCES
     gltf_contract_test.cpp
+    asset_manager.cpp
 )
 
 add_executable(nxt_assets_tests
