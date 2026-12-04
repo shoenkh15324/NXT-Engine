@@ -4,7 +4,9 @@
 # 서브디렉터리는 별도 CMakeLists 없이 이 파일 하나에서 등록한다.
 # 백엔드만 예외로 backends/<os>/가 자체 CMakeLists를 가진다.
 
-add_library(nxt_platform STATIC)
+add_library(nxt_platform STATIC
+    filesystem/filesystem.cpp
+)
 
 add_subdirectory(backends)
 

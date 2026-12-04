@@ -19,11 +19,19 @@ struct CpuBounds {
     std::array<float, 3> max{};
 };
 
+/// @brief glTF node 월드 변환의 단위 행렬이다. column-major.
+inline constexpr std::array<float, 16> kCpuMeshIdentityTransform{
+    1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f,
+};
+
 /**
  * @brief 파싱이 끝난 CPU 메시 데이터이다.
  *
  * AssetManager가 소유하며 CpuReady 상태에서만 resolve()로 접근할 수 있다.
  * indices가 비어 있으면 비인덱스 draw로 해석한다.
+ *
+ * transform은 이 메시를 참조한 노드의 월드 변환이며 column-major이다.
+ * bounds는 transform 적용 전의 local AABB이다.
  *
  * 복사는 큰 버퍼를 조용히 복제하므로 금지하고 이동만 허용한다.
  */
@@ -54,6 +62,7 @@ struct CpuMesh {
     std::vector<CpuVertex> vertices;
     std::vector<std::uint32_t> indices;
     CpuBounds bounds{};
+    std::array<float, 16> transform{kCpuMeshIdentityTransform};
 };
 
 } // namespace nxt::assets
