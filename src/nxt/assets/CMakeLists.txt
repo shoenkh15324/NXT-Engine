@@ -4,8 +4,20 @@
 # GPU 리소스를 만들지 않는다. 그 경계는 nxt_renderer/world가 가진다.
 # 따라서 nxt_graphics에 의존하지 않는다.
 
+include(FetchContent)
+
+# cgltf v1.15, commit 360db1a95480fe102ae9c69b27c5d101167ff5ba (MIT)
+FetchContent_Declare(cgltf
+    URL https://github.com/jkuhlmann/cgltf/archive/360db1a95480fe102ae9c69b27c5d101167ff5ba.tar.gz
+    URL_HASH SHA256=445d135cf793232ae6a585ca1404e4ff28d4f4dbca070689034fe780370ac84a
+    DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+)
+FetchContent_MakeAvailable(cgltf)
+
 add_library(nxt_assets STATIC
     asset_manager.cpp
+    gltf/gltf_loader.cpp
+    gltf/cgltf_impl.c
 )
 
 target_sources(nxt_assets
@@ -15,11 +27,17 @@ target_sources(nxt_assets
         FILES
             asset_manager.hpp
             gltf/gltf_contract.hpp
+            gltf/gltf_loader.hpp
             types/asset_type.hpp
             types/cpu_mesh.hpp
 )
 
-target_include_directories(nxt_assets PUBLIC "${PROJECT_SOURCE_DIR}/src")
+target_include_directories(nxt_assets
+    PUBLIC "${PROJECT_SOURCE_DIR}/src"
+)
+target_include_directories(nxt_assets
+    SYSTEM PRIVATE "${cgltf_SOURCE_DIR}"
+)
 
 target_link_libraries(nxt_assets
     PUBLIC nxt_core
@@ -31,9 +49,3 @@ if(MSVC)
 else()
     target_compile_options(nxt_assets PRIVATE -Wall -Wextra)
 endif()
-
-# Phase 2에서 로더가 생기면 아래에 추가한다.
-#     types/asset_type.hpp
-#     loaders/asset_loader.hpp
-#     loaders/mesh_loader.hpp
-#     loaders/texture_loader.hpp
