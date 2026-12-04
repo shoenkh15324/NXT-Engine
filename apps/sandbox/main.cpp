@@ -5,12 +5,14 @@
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <nxt/assets/gltf/gltf_loader.hpp>
 #include <nxt/core/diagnostics/log.hpp>
 #include <nxt/engine/engine.hpp>
 #include <nxt/math/aabb.hpp>
 #include <nxt/math/mat4.hpp>
 #include <nxt/renderer/world/world.hpp>
 #include <optional>
+#include <span>
 #include <string_view>
 #include <system_error>
 #include <vector>
@@ -44,6 +46,8 @@ namespace {
 namespace engine = ::nxt::engine;
 namespace math = ::nxt::math;
 namespace renderer = ::nxt::renderer;
+namespace assets = ::nxt::assets;
+namespace gltf = ::nxt::assets::gltf;
 
 /// @brief --objects를 주지 않았을 때의 기본 오브젝트 수이다.
 constexpr std::uint32_t kDefaultObjectCount = 100'000;
@@ -87,6 +91,12 @@ struct CommandLineOptions {
 
     /// @brief --warmup을 명시했는지 여부이다. --benchmark 없이 오면 오류로 처리한다.
     bool warmupSpecified = false;
+
+    /// @brief glTF 경로의 기준 디렉터리이다.
+    std::filesystem::path contentRoot{"content"};
+
+    /// @brief 업로드해 그릴 glTF 경로이다. 비어 있으면 단위 삼각형 월드를 그린다.
+    std::string meshPath;
 };
 
 /**
@@ -317,6 +327,28 @@ bool parseArguments(int argc, char* argv[], CommandLineOptions& options) {
             continue;
         }
 
+        if (argument == "--content") {
+            if ((index + 1) >= argc) {
+                std::fprintf(stderr, "--content requires a directory\n");
+                return false;
+            }
+            options.contentRoot = argv[++index];
+            continue;
+        }
+
+        if (argument == "--mesh") {
+            if ((index + 1) >= argc) {
+                std::fprintf(stderr, "--mesh requires a glTF path\n");
+                return false;
+            }
+            options.meshPath = argv[++index];
+            if (options.meshPath.empty()) {
+                std::fprintf(stderr, "--mesh requires a non-empty path\n");
+                return false;
+            }
+            continue;
+        }
+
         std::fprintf(stderr, "unknown argument: %.*s\n", static_cast<int>(argument.size()), argument.data());
         return false;
     }
@@ -455,8 +487,7 @@ int main(int argc, char* argv[]) {
 
     // 벤치마크 리포트는 INFO로 나간다. 사용자가 더 조용한 레벨을 골라도 리포트가
     // 사라지면 1-D1의 "적용된 설정을 리포트 헤더에 찍는다" 계약이 깨진다.
-    if (options.benchmark &&
-        (!options.logLevel || (*options.logLevel > nxt::core::log::LogLevel::Info))) {
+    if (options.benchmark && (!options.logLevel || (*options.logLevel > nxt::core::log::LogLevel::Info))) {
         manager.setLevel(nxt::core::log::LogLevel::Info);
     }
 
@@ -497,6 +528,28 @@ int main(int argc, char* argv[]) {
         return 1;
     }
 
+    if (!options.meshPath.empty()) {
+        const gltf::GltfLoadResult loaded = gltf::loadGltfFile(options.contentRoot, options.meshPath);
+        if (!loaded.ok()) {
+            NXT_LOG_ERROR(Assets, Loaders, "mesh load failed: error={} path={} detail={}",
+                          static_cast<int>(loaded.error), options.meshPath, loaded.detail);
+            return 1;
+        }
+
+        NXT_LOG_INFO(Assets, Loaders, "mesh loaded: vertices={} indices={} indexed={}", loaded.mesh.vertexCount(),
+                     loaded.mesh.indexCount(), loaded.mesh.indexed());
+
+        const bool uploaded = engineInstance->uploadMesh(renderer::MeshUploadData{
+            .vertices = std::as_bytes(std::span{loaded.mesh.vertices}),
+            .vertexStride = static_cast<std::uint32_t>(sizeof(assets::CpuVertex)),
+            .indices = loaded.mesh.indices,
+        });
+        if (!uploaded) {
+            NXT_LOG_ERROR(Assets, Loaders, "mesh upload failed: path={}", options.meshPath);
+            return 1;
+        }
+    }
+
     // 벤치마크 헤더는 측정 전에 적용된 설정을 그대로 남긴다. 이 줄과 결과 줄만
     // 있으면 나중에 같은 조건을 재현할 수 있다. workers는 자동(0)이 아니라 실제
     // 만들어진 수를 찍는다.
@@ -505,18 +558,20 @@ int main(int argc, char* argv[]) {
                      "benchmark: settings objects={} frames={} warmup={} workers={} culling={} profiler={} "
                      "present={} build={}",
                      options.objectCount, options.benchmarkFrames, options.benchmarkWarmup,
-                     engineInstance->workerCount(), options.culling ? "on" : "off",
-                     options.profiler ? "on" : "off", presentModeName(options.presentMode), NXT_BUILD_TYPE);
+                     engineInstance->workerCount(), options.culling ? "on" : "off", options.profiler ? "on" : "off",
+                     presentModeName(options.presentMode), NXT_BUILD_TYPE);
     }
 
     // 앱은 지속 상태인 World만 채운다. GPU 버퍼·파이프라인·프레임 루프는 엔진이
     // 소유하고, 렌더러는 매 프레임 World를 참조로 받는다.
-    buildWorld(engineInstance->world(), options.objectCount);
-    // 컬링 설정도 함께 남긴다. 같은 objects 수에서 culling on/off를 구분하지 못하면
-    // 로그만 보고 어느 설정의 결과인지 판단할 수 없다.
-    NXT_LOG_INFO(Renderer, World, "world built: objects={} culling={} present={} profiler={}",
-                 engineInstance->world().objectCount(), options.culling ? "on" : "off",
-                 presentModeName(options.presentMode), options.profiler ? "on" : "off");
+    if (options.meshPath.empty()) {
+        buildWorld(engineInstance->world(), options.objectCount);
+        NXT_LOG_INFO(Renderer, World, "world built: objects={} culling={} present={} profiler={}",
+                     engineInstance->world().objectCount(), options.culling ? "on" : "off",
+                     presentModeName(options.presentMode), options.profiler ? "on" : "off");
+    } else {
+        NXT_LOG_INFO(Renderer, World, "world skipped: --mesh draws the uploaded mesh only");
+    }
 
     // 창이 닫힐 때까지 이벤트 · 프레임 · 리사이즈 · fps 로그를 엔진이 처리한다.
     // 벤치마크 모드는 정해진 프레임만 돌고 스스로 종료한다.

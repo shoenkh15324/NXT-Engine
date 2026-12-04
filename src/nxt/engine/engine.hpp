@@ -199,6 +199,14 @@ public:
     [[nodiscard]]
     std::size_t workerCount() const noexcept;
 
+    /**
+     * @brief 업로드 메시를 렌더러에 넘긴다. 첫 프레임 전에 부른다.
+     *
+     * @param[in] data 올릴 CPU 정점·인덱스 배열.
+     * @return 업로드에 성공하면 true.
+     */
+    bool uploadMesh(const renderer::MeshUploadData& data);
+
 private:
     /**
      * @brief 이미 만든 창을 넘겨받아 나머지 서브시스템을 조립한다.

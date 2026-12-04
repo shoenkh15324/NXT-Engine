@@ -2,6 +2,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <nxt/core/diagnostics/assert.hpp>
 #include <nxt/core/diagnostics/log.hpp>
 #include <nxt/math/mat4.hpp>
 #include <nxt/renderer/passes/triangle_pass.hpp>
@@ -19,14 +20,21 @@ constexpr std::uint32_t kUnitTriangleVertexCount = 3;
 
 /**
  * @brief MeshVertex를 셰이더의 location에 잇는 배치이다.
- *
- * triangle.vert는 이제 위치만 정점 입력으로 받는다. 색은 push constant로
- * 넘어가므로 location 1은 쓰지 않는다. stride는 MeshVertex 크기 그대로다.
  */
 constexpr std::array<rhi::VertexAttribute, 1> kVertexAttributes{{
     {.location = 0,
      .offset = static_cast<std::uint32_t>(offsetof(MeshVertex, position)),
      .format = rhi::Format::R32G32B32Sfloat},
+}};
+
+/**
+ * @brief 업로드 메시(CpuVertex)를 셰이더의 location 0에 잇는 배치이다.
+ *
+ * CpuVertex는 position(float3) 뒤에 texCoord(float2)가 오므로 stride는 20이고
+ * position 오프셋은 0이다. 2-A4의 셰이더는 position만 읽는다.
+ */
+constexpr std::array<rhi::VertexAttribute, 1> kIndexedVertexAttributes{{
+    {.location = 0, .offset = 0, .format = rhi::Format::R32G32B32Sfloat},
 }};
 
 /// @brief 모든 오브젝트가 공유하는 단위 삼각형 정점이다.
@@ -36,12 +44,7 @@ constexpr std::array<MeshVertex, 3> kUnitTriangleVertices{{
     {.position = {0.0f, 0.5f, 0.0f}, .color = {1.0f, 1.0f, 1.0f}},
 }};
 
-/**
- * @brief triangle.vert의 push constant 블록과 같은 배치이다.
- *
- * GLSL std430에서 mat4는 16바이트 정렬로 64바이트를 차지하고, vec4는 그 뒤
- * 64바이트에 놓인다. C++ struct도 같은 순서와 크기여야 한다.
- */
+/// @brief triangle.vert의 push constant 블록과 같은 배치이다.
 struct TrianglePushConstants {
     math::Mat4 transform;
     float color[4];
@@ -60,26 +63,10 @@ TrianglePass::TrianglePass(const rhi::Device& device, rhi::Format colorFormat, r
     const rhi::Shader vertex = rhi::createShader(device_, vertexShader);
     const rhi::Shader fragment = rhi::createShader(device_, fragmentShader);
 
-    const rhi::VertexLayout vertexLayout{
-        .binding = kVertexBinding,
-        .stride = static_cast<std::uint32_t>(sizeof(MeshVertex)),
-        .attributes = kVertexAttributes,
-    };
-
-    const rhi::GraphicsPipelineDesc desc{
-        .vertexShader = vertex,
-        .fragmentShader = fragment,
-        .vertexLayout = vertexLayout,
-        // Phase 1 1-A1의 단위 삼각형은 clip 공간 2D라 앞뒤가 없다. 정점을 감는
-        // 순서에 따라 사라지지 않게 컬링을 끈다. 3D 메시가 들어오면 다시 정한다.
-        .rasterizer = {.cullMode = rhi::CullMode::None, .frontFace = rhi::FrontFace::CounterClockwise},
-        .colorFormat = colorFormat,
-        .depthFormat = depthFormat,
-        .depth = {.testEnabled = true, .writeEnabled = true, .compareOp = rhi::CompareOp::Less},
-        .pushConstants = {.stage = rhi::ShaderStage::Vertex, .offset = 0, .size = kPushConstantSize},
-    };
-
-    pipeline_ = rhi::createGraphicsPipeline(device_, desc);
+    pipeline_ = createPipeline(vertex, fragment, colorFormat, depthFormat,
+                               static_cast<std::uint32_t>(sizeof(MeshVertex)), kVertexAttributes);
+    indexedPipeline_ =
+        createPipeline(vertex, fragment, colorFormat, depthFormat, kCpuVertexStride, kIndexedVertexAttributes);
 
     // 파이프라인이 모듈을 다 읽었으므로 바로 해제한다.
     rhi::destroyShader(device_, vertex);
@@ -87,8 +74,8 @@ TrianglePass::TrianglePass(const rhi::Device& device, rhi::Format colorFormat, r
 
     createUnitTriangle();
 
-    NXT_LOG_DEBUG(Renderer, Passes, "triangle pass created: pipeline={:#x}, pushConstants={}", pipeline_.value(),
-                  kPushConstantSize);
+    NXT_LOG_DEBUG(Renderer, Passes, "triangle pass created: pipeline={:#x} indexedPipeline={:#x} pushConstants={}",
+                  pipeline_.value(), indexedPipeline_.value(), kPushConstantSize);
 }
 
 TrianglePass::~TrianglePass() {
@@ -97,9 +84,36 @@ TrianglePass::~TrianglePass() {
     if (vertexBuffer_.buffer.valid()) {
         rhi::destroyBuffer(device_, vertexBuffer_);
     }
+    if (indexedPipeline_.valid()) {
+        rhi::destroyGraphicsPipeline(device_, indexedPipeline_);
+    }
     if (pipeline_.valid()) {
         rhi::destroyGraphicsPipeline(device_, pipeline_);
     }
+}
+
+rhi::GraphicsPipeline TrianglePass::createPipeline(const rhi::Shader& vertexShader,
+                                                   const rhi::Shader& fragmentShader, rhi::Format colorFormat,
+                                                   rhi::Format depthFormat, std::uint32_t vertexStride,
+                                                   std::span<const rhi::VertexAttribute> attributes) const {
+    const rhi::VertexLayout vertexLayout{
+        .binding = kVertexBinding,
+        .stride = vertexStride,
+        .attributes = attributes,
+    };
+
+    const rhi::GraphicsPipelineDesc desc{
+        .vertexShader = vertexShader,
+        .fragmentShader = fragmentShader,
+        .vertexLayout = vertexLayout,
+        .rasterizer = {.cullMode = rhi::CullMode::None, .frontFace = rhi::FrontFace::CounterClockwise},
+        .colorFormat = colorFormat,
+        .depthFormat = depthFormat,
+        .depth = {.testEnabled = true, .writeEnabled = true, .compareOp = rhi::CompareOp::Less},
+        .pushConstants = {.stage = rhi::ShaderStage::Vertex, .offset = 0, .size = kPushConstantSize},
+    };
+
+    return rhi::createGraphicsPipeline(device_, desc);
 }
 
 void TrianglePass::createUnitTriangle() {
@@ -118,18 +132,19 @@ void TrianglePass::createUnitTriangle() {
 }
 
 void TrianglePass::record(rhi::CommandEncoder& encoder, const rhi::RenderPassDesc& target,
-                          std::span<const WorldObject* const> objects) const {
+                          std::span<const WorldObject* const> objects, const GpuMesh* mesh) const {
     encoder.beginRenderPass(target);
 
-    // 그릴 것이 없어도 pass는 열고 닫는다. clear는 매 프레임 필요하다.
-    if (!objects.empty()) {
-        encoder.setPipeline(pipeline_);
+    const bool drawObjects = !objects.empty();
+    const bool drawMesh = (mesh != nullptr) && mesh->valid();
 
-        // viewport와 scissor는 동적 상태다. 파이프라인에 크기를 박지 않았으므로
-        // 그리기 전에 매 프레임 넣어야 한다 (frame.md §6).
+    if (drawObjects || drawMesh) {
         encoder.setViewport(target.extent);
         encoder.setScissor(target.extent);
+    }
 
+    if (drawObjects) {
+        encoder.setPipeline(pipeline_);
         encoder.setVertexBuffer(kVertexBinding, vertexBuffer_.buffer);
 
         for (const WorldObject* object : objects) {
@@ -140,6 +155,27 @@ void TrianglePass::record(rhi::CommandEncoder& encoder, const rhi::RenderPassDes
 
             encoder.pushConstants(rhi::ShaderStage::Vertex, std::as_bytes(std::span{&constants, 1}));
             encoder.draw(kUnitTriangleVertexCount, 1, 0, 0);
+        }
+    }
+
+    if (drawMesh) {
+        NXT_ASSERT_MSG(mesh->vertexStride == kCpuVertexStride,
+                       "업로드된 메시의 정점 stride가 pipeline과 다르다.");
+
+        const TrianglePushConstants constants{
+            .transform = math::Mat4::identity(),
+            .color = {1.0f, 0.55f, 0.15f, 1.0f},
+        };
+
+        encoder.setPipeline(indexedPipeline_);
+        encoder.setVertexBuffer(kVertexBinding, mesh->vertexBuffer.buffer);
+        encoder.pushConstants(rhi::ShaderStage::Vertex, std::as_bytes(std::span{&constants, 1}));
+
+        if (mesh->indexed()) {
+            encoder.setIndexBuffer(mesh->indexBuffer.buffer, 0, rhi::IndexType::U32);
+            encoder.drawIndexed(mesh->indexCount, 1, 0, 0, 0);
+        } else {
+            encoder.draw(mesh->vertexCount, 1, 0, 0);
         }
     }
 

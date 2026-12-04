@@ -241,6 +241,50 @@ public:
         commandBuffer_.bindVertexBuffers(binding, buffers, offsets);
     }
 
+    void copyBuffer(const rhi::Buffer& source, const rhi::Buffer& destination, const rhi::BufferCopy& region) override {
+        NXT_ASSERT_MSG(!passActive_, "render pass 안에서 buffer copy를 기록하려 했다.");
+        NXT_ASSERT_MSG(source.valid(), "유효하지 않은 source buffer에서 복사하려 했다.");
+        NXT_ASSERT_MSG(destination.valid(), "유효하지 않은 destination buffer로 복사하려 했다.");
+        NXT_ASSERT_MSG(region.size > 0, "0바이트 buffer copy를 기록하려 했다.");
+        NXT_ASSERT_MSG(((region.srcOffset % 4) == 0) && ((region.dstOffset % 4) == 0) && ((region.size % 4) == 0),
+                       "buffer copy의 offset과 size는 4바이트 배수여야 한다.");
+
+        vk::BufferCopy copy{};
+        copy.srcOffset = region.srcOffset;
+        copy.dstOffset = region.dstOffset;
+        copy.size = region.size;
+
+        commandBuffer_.copyBuffer(toVkHandle<vk::Buffer>(source), toVkHandle<vk::Buffer>(destination), copy);
+    }
+
+    void bufferBarrier(const rhi::Buffer& buffer, rhi::PipelineStage sourceStage, rhi::Access sourceAccess,
+                       rhi::PipelineStage destinationStage, rhi::Access destinationAccess) override {
+        NXT_ASSERT_MSG(!passActive_, "render pass 안에서 buffer barrier를 기록하려 했다.");
+        NXT_ASSERT_MSG(buffer.valid(), "유효하지 않은 buffer에 barrier를 기록하려 했다.");
+
+        vk::BufferMemoryBarrier barrier{};
+        barrier.srcAccessMask = toVulkan(sourceAccess);
+        barrier.dstAccessMask = toVulkan(destinationAccess);
+        barrier.srcQueueFamilyIndex = vk::QueueFamilyIgnored;
+        barrier.dstQueueFamilyIndex = vk::QueueFamilyIgnored;
+        barrier.buffer = toVkHandle<vk::Buffer>(buffer);
+        barrier.offset = 0;
+        barrier.size = VK_WHOLE_SIZE;
+
+        commandBuffer_.pipelineBarrier(toVulkan(sourceStage), toVulkan(destinationStage), vk::DependencyFlags{}, 0,
+                                       nullptr, 1, &barrier, 0, nullptr);
+    }
+
+    void setIndexBuffer(const rhi::Buffer& buffer, std::uint64_t offset, rhi::IndexType type) override {
+        NXT_ASSERT_MSG(passActive_, "render pass 밖에서 index buffer를 묶으려 했다.");
+        NXT_ASSERT_MSG(buffer.valid(), "유효하지 않은 index buffer를 묶으려 했다.");
+
+        const std::uint64_t alignment = (type == rhi::IndexType::U32) ? 4 : 2;
+        NXT_ASSERT_MSG((offset % alignment) == 0, "index buffer offset이 원소 크기에 맞지 않는다.");
+
+        commandBuffer_.bindIndexBuffer(toVkHandle<vk::Buffer>(buffer), offset, toVulkan(type));
+    }
+
     void pushConstants(rhi::ShaderStage stage, std::span<const std::byte> data, std::uint32_t offset) override {
         NXT_ASSERT_MSG(passActive_, "render pass 밖에서 push constant를 쓰려 했다.");
         NXT_ASSERT_MSG(boundPipeline_.valid(), "pipeline을 묶기 전에 push constant를 쓰려 했다.");
@@ -275,6 +319,14 @@ public:
         NXT_ASSERT_MSG(vertexCount > 0, "정점 0개를 그리려 했다.");
 
         commandBuffer_.draw(vertexCount, instanceCount, firstVertex, firstInstance);
+    }
+
+    void drawIndexed(std::uint32_t indexCount, std::uint32_t instanceCount, std::uint32_t firstIndex,
+                     std::int32_t vertexOffset, std::uint32_t firstInstance) override {
+        NXT_ASSERT_MSG(passActive_, "render pass 밖에서 indexed draw를 기록하려 했다.");
+        NXT_ASSERT_MSG(indexCount > 0, "인덱스 0개를 그리려 했다.");
+
+        commandBuffer_.drawIndexed(indexCount, instanceCount, firstIndex, vertexOffset, firstInstance);
     }
 
 private:
@@ -417,6 +469,23 @@ void submit(const Device& device, const CommandBuffer& commandBuffer, const Subm
     // Hpp의 편의 오버로드는 실패를 assert로만 남긴다. VULKAN_HPP_NO_EXCEPTIONS에서
     // Release에 사라지므로 반환된 Result를 여기서 검사한다 (rhi.md §7).
     VK_CHECK(queue.submit(submitInfo, fence));
+}
+
+void submit(const Device& device, const CommandBuffer& commandBuffer, const Fence& fence) {
+    NXT_ASSERT_MSG(commandBuffer.valid(), "유효하지 않은 command buffer를 제출하려 했다.");
+    NXT_ASSERT_MSG(fence.valid(), "제출이 신호할 fence가 없다.");
+
+    const vulkan::VulkanDevice& vulkanDevice = vulkan::toVulkanDevice(device);
+
+    const vk::CommandBuffer vkCommandBuffer = vulkan::toVkHandle<vk::CommandBuffer>(commandBuffer);
+    const vk::Fence vkFence = vulkan::toVkHandle<vk::Fence>(fence);
+
+    vk::SubmitInfo submitInfo{};
+    submitInfo.commandBufferCount = 1;
+    submitInfo.pCommandBuffers = &vkCommandBuffer;
+
+    const vk::Queue queue = vulkan::toVkHandle<vk::Queue>(vulkanDevice.graphicsQueue());
+    VK_CHECK(queue.submit(submitInfo, vkFence));
 }
 
 } // namespace nxt::graphics::rhi

@@ -194,8 +194,8 @@ void Engine::runBenchmark(std::size_t warmupFrames, std::size_t frames) {
     NXT_LOG_INFO(Engine, FrameLoop,
                  "benchmark: result status={} frames={} warmup={} wall={:.3f}s fps={:.1f} fps*={:.1f} "
                  "throughput={:.2f}M/s draws={} profiler={}",
-                 windowClosed ? "window-closed" : "ok", summary.frames, warmupFrames, wallSeconds, fps,
-                 fpsUpper, objectsPerSecond / 1.0e6, summary.drawCalls, frameLoop_->profilerEnabled() ? "on" : "off");
+                 windowClosed ? "window-closed" : "ok", summary.frames, warmupFrames, wallSeconds, fps, fpsUpper,
+                 objectsPerSecond / 1.0e6, summary.drawCalls, frameLoop_->profilerEnabled() ? "on" : "off");
     NXT_LOG_INFO(Engine, FrameLoop,
                  "benchmark: cpu p50={:.3f} p95={:.3f}ms gpu{} p50={:.3f} p95={:.3f}ms fence p50={:.3f} "
                  "p95={:.3f}ms",
@@ -276,6 +276,10 @@ bool Engine::profilerEnabled() const noexcept {
 
 std::size_t Engine::workerCount() const noexcept {
     return scheduler_.workerCount();
+}
+
+bool Engine::uploadMesh(const renderer::MeshUploadData& data) {
+    return renderer_->uploadMesh(data);
 }
 
 bool Engine::publishEvent(const event::Event& event) noexcept {

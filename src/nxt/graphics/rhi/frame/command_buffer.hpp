@@ -39,6 +39,22 @@ struct CommandBufferTag {};
 using CommandBuffer = ResourceHandle<CommandBufferTag>;
 
 /**
+ * @brief buffer 사이에서 복사할 구간이다.
+ *
+ * offset과 size는 4바이트 배수여야 한다 (vkCmdCopyBuffer 계약)
+ */
+struct BufferCopy {
+    /// @brief 원본 buffer 안의 시작 바이트이다.
+    std::uint64_t srcOffset = 0;
+
+    /// @brief 대상 buffer 안의 시작 바이트이다.
+    std::uint64_t dstOffset = 0;
+
+    /// @brief 복사할 바이트 수이다. 0이면 안 된다.
+    std::uint64_t size = 0;
+};
+
+/**
  * @brief attachment를 clear할 때 채우는 색이다.
  *
  * 성분 범위는 [0, 1]이다. Vulkan의 VkClearColorValue와 같은 float 표기다.
@@ -236,6 +252,47 @@ public:
     virtual void setVertexBuffer(std::uint32_t binding, const Buffer& buffer) = 0;
 
     /**
+     * @brief buffer 사이를 복사한다.
+     *
+     * render pass 밖에서만 기록한다. 업로드 경로는 host-visible staging에서
+     * device-local 정점·인덱스 버퍼로 이 명령을 쓴다.
+     *
+     * @note 복사 뒤 그 버퍼를 셰이더가 읽으려면 bufferBarrier()로 전송 쓰기와
+     *       정점·인덱스 읽기 사이의 메모리 의존성을 만들어야 한다.
+     *
+     * @param[in] source      원본 buffer. BufferUsage::TransferSrc여야 한다.
+     * @param[in] destination 대상 buffer. BufferUsage::TransferDst여야 한다.
+     * @param[in] region      복사 구간.
+     */
+    virtual void copyBuffer(const Buffer& source, const Buffer& destination, const BufferCopy& region) = 0;
+
+    /**
+     * @brief buffer 하나에 실행·메모리 의존성을 만든다.
+     *
+     * render pass 밖에서만 기록한다. 2-A4는 staging → GPU 복사 뒤 정점·인덱스
+     * 읽기 전에 이 명령을 쓴다. 같은 큐에 나중에 제출되는 draw에도 효력이 있다.
+     *
+     * @param[in] buffer            대상 buffer.
+     * @param[in] sourceStage       이전 명령의 단계.
+     * @param[in] sourceAccess      이전 명령의 접근.
+     * @param[in] destinationStage  이후 명령의 단계.
+     * @param[in] destinationAccess 이후 명령의 접근.
+     */
+    virtual void bufferBarrier(const Buffer& buffer, PipelineStage sourceStage, Access sourceAccess,
+                               PipelineStage destinationStage, Access destinationAccess) = 0;
+
+    /**
+     * @brief 인덱스 버퍼를 묶는다.
+     *
+     * @param[in] buffer 인덱스 버퍼. BufferUsage::Index로 만들어야 한다.
+     * @param[in] offset 버퍼 안에서 첫 인덱스의 바이트 오프셋.
+     * @param[in] type   인덱스 원소 형식.
+     *
+     * @note Vulkan은 인덱스 버퍼를 한 번에 하나만 묶으므로 binding 번호가 없다.
+     */
+    virtual void setIndexBuffer(const Buffer& buffer, std::uint64_t offset, IndexType type) = 0;
+
+    /**
      * @brief 묶인 파이프라인의 push constant를 갱신한다.
      *
      * draw 직전에 오브젝트별 변환·색을 넘기는 용도다. 값은 command buffer에
@@ -285,6 +342,18 @@ public:
     virtual void draw(std::uint32_t vertexCount, std::uint32_t instanceCount, std::uint32_t firstVertex,
                       std::uint32_t firstInstance) = 0;
 
+    /**
+     * @brief 인덱스 버퍼로 정점을 그린다.
+     *
+     * @param[in] indexCount   그릴 인덱스 수.
+     * @param[in] instanceCount 인스턴스 수. Phase 2는 항상 1이다.
+     * @param[in] firstIndex   인덱스 버퍼 안의 첫 인덱스.
+     * @param[in] vertexOffset 정점 인덱스에 더할 값. 보통 0이다.
+     * @param[in] firstInstance 첫 인스턴스 번호. 보통 0이다.
+     */
+    virtual void drawIndexed(std::uint32_t indexCount, std::uint32_t instanceCount, std::uint32_t firstIndex,
+                             std::int32_t vertexOffset, std::uint32_t firstInstance) = 0;
+
 protected:
     /**
      * @brief backend 파생 클래스만 만들 수 있다.
@@ -330,5 +399,17 @@ struct SubmitDesc {
  *       (frame.md §8).
  */
 void submit(const Device& device, const CommandBuffer& commandBuffer, const SubmitDesc& desc);
+
+/**
+ * @brief swapchain과 무관한 command buffer를 제출하고 fence로 완료를 알린다.
+ *
+ * 업로드 전용이다. wait/signal semaphore가 없으므로 acquire/present와 얽히지 않는다.
+ * fence가 신호된 뒤에 staging을 해제해야 한다.
+ *
+ * @param[in] device        command buffer를 만든 디바이스.
+ * @param[in] commandBuffer 기록을 닫은 command buffer.
+ * @param[in] fence         제출 완료를 알릴 fence.
+ */
+void submit(const Device& device, const CommandBuffer& commandBuffer, const Fence& fence);
 
 } // namespace nxt::graphics::rhi

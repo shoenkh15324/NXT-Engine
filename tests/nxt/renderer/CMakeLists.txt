@@ -4,6 +4,7 @@
 add_executable(nxt_renderer_tests
     main.cpp
     draw_list_test.cpp
+    mesh_upload_test.cpp
 )
 
 target_link_libraries(nxt_renderer_tests PRIVATE
@@ -15,7 +16,9 @@ nxt_discover_tests_by_source(nxt_renderer_tests
     PREFIX "renderer"
     TIMEOUT 30
     LABELS default
-    SOURCES draw_list_test.cpp
+    SOURCES
+        draw_list_test.cpp
+        mesh_upload_test.cpp
 )
 
 # 스트레스/TSan 테스트 (WSL2에서는 setarch -R 필요)
