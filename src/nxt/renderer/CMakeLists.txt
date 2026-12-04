@@ -9,6 +9,7 @@ add_library(nxt_renderer STATIC
     draw_list.cpp
     world/world.cpp
     passes/triangle_pass.cpp
+    mesh/mesh_upload.cpp
 )
 
 target_sources(nxt_renderer
@@ -20,6 +21,7 @@ target_sources(nxt_renderer
             frame_context.hpp
             draw_list.hpp
             mesh/mesh.hpp
+            mesh/mesh_upload.hpp
             world/world.hpp
             passes/triangle_pass.hpp
 )

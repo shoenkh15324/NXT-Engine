@@ -148,13 +148,17 @@ GPU 업로드에 필요한 CPU 데이터는 별도의 명시적 소유권 인계
   accessor 범위, stride, 인덱스 범위, 크기 산술과 파일 참조 경로를 검증한다.
 - **완료 조건:** fixture의 정점·인덱스·변환·AABB가 기대값과 같고, 손상·미지원 입력이 오류 결과로 끝난다.
 
-### 2-A4 — Staging과 GPU Mesh 업로드
+### 2-A4 — Staging과 GPU Mesh 업로드 (완료)
 
 - **목표:** CPU 배열을 device-local 정점·인덱스 버퍼로 옮긴다.
-- **작업 내용:** RHI에 필요한 buffer copy, index binding, indexed draw를 추가한다.
-  host-visible staging에 복사하고 GPU 복사와 이후 정점·인덱스 읽기 사이의 동기화를 정의한다.
-  제출 fence 완료 전에는 staging을 재사용하거나 해제하지 않는다.
-- **완료 조건:** 업로드한 메시가 기존 graphics queue에서 그려지고, staging 조기 해제와 검증 레이어 오류가 없다.
+- **작업 내용:** RHI에 buffer copy, buffer barrier, index binding, indexed draw와
+  fence-only submit을 추가했다. host-visible staging에 정점·인덱스를 채우고
+  upload command buffer에서 복사한 뒤 transfer write → vertex/index read barrier를
+  기록한다. 제출 fence가 신호된 뒤에만 staging과 upload command buffer를 해제한다.
+  `--mesh` 샌드박스 경로가 glTF fixture를 업로드해 기존 graphics queue에서
+  `drawIndexed`로 그린다.
+- **완료 조건:** 업로드한 메시가 기존 graphics queue에서 그려지고, staging 조기 해제와
+  검증 레이어 오류가 없다.
 
 ### 2-A5 — GPU Mesh와 고정 카메라
 

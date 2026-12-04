@@ -18,9 +18,17 @@ constexpr rhi::ClearColor kClearColor{0.10f, 0.20f, 0.30f, 1.0f};
 Renderer::Renderer(const rhi::Device& device, jobs::Scheduler& scheduler, rhi::Format colorFormat,
                    rhi::Format depthFormat, std::span<const std::uint32_t> vertexShader,
                    std::span<const std::uint32_t> fragmentShader)
-    : scheduler_(scheduler), pass_(device, colorFormat, depthFormat, vertexShader, fragmentShader) {}
+    : scheduler_(scheduler),
+      pass_(device, colorFormat, depthFormat, vertexShader, fragmentShader),
+      device_(device),
+      uploader_(device) {}
 
-Renderer::~Renderer() = default;
+Renderer::~Renderer() {
+    // Engine이 프레임 루프를 먼저 파괴하며 fence와 waitIdle을 마친 뒤에 부른다.
+    if (mesh_) {
+        mesh_->destroy(device_);
+    }
+}
 
 void Renderer::cull(const World& world, const math::Frustum& frustum, bool cullingEnabled, DrawList& output) {
     // 청크 나누기 · 제출 · 대기 · 합치기는 draw_list가 맡는다. Renderer는 청크 슬롯을
@@ -38,9 +46,27 @@ std::uint32_t Renderer::record(rhi::CommandEncoder& encoder, const FrameContext&
         recordedVisibleCount_ = visibleCount;
     }
 
-    pass_.record(encoder, makeRenderPassDesc(context, kClearColor), context.drawList);
+    pass_.record(encoder, makeRenderPassDesc(context, kClearColor), context.drawList, mesh_ ? &*mesh_ : nullptr);
 
     return static_cast<std::uint32_t>(visibleCount);
+}
+
+bool Renderer::uploadMesh(const MeshUploadData& data) {
+    std::optional<GpuMesh> uploaded = uploader_.upload(data);
+    if (!uploaded) {
+        NXT_LOG_ERROR(Renderer, Mesh, "mesh upload failed: bytes={} stride={}", data.vertices.size(),
+                      data.vertexStride);
+        return false;
+    }
+
+    if (mesh_) {
+        mesh_->destroy(device_);
+    }
+    mesh_ = std::move(*uploaded);
+
+    NXT_LOG_INFO(Renderer, Mesh, "gpu mesh ready: vertices={} indices={} indexed={}", mesh_->vertexCount,
+                 mesh_->indexCount, mesh_->indexed());
+    return true;
 }
 
 } // namespace nxt::renderer

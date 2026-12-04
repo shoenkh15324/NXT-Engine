@@ -144,6 +144,40 @@ inline vk::IndexType toVulkan(rhi::IndexType type) noexcept {
     return vk::IndexType::eUint32;
 }
 
+/// @brief rhi::PipelineStage을 대응하는 vk::PipelineStageFlags로 옮긴다.
+[[nodiscard]]
+inline vk::PipelineStageFlags toVulkan(rhi::PipelineStage stage) noexcept {
+    switch (stage) {
+        case rhi::PipelineStage::None:
+            return {};
+        case rhi::PipelineStage::Transfer:
+            return vk::PipelineStageFlagBits::eTransfer;
+        case rhi::PipelineStage::VertexInput:
+            return vk::PipelineStageFlagBits::eVertexInput;
+    }
+
+    NXT_ASSERT(false && "rhi::PipelineStage 값이 매핑되지 않았다");
+    return {};
+}
+
+/// @brief rhi::Access을 대응하는 vk::AccessFlags로 옮긴다.
+[[nodiscard]]
+inline vk::AccessFlags toVulkan(rhi::Access access) noexcept {
+    switch (access) {
+        case rhi::Access::None:
+            return {};
+        case rhi::Access::TransferWrite:
+            return vk::AccessFlagBits::eTransferWrite;
+        case rhi::Access::VertexAttributeRead:
+            return vk::AccessFlagBits::eVertexAttributeRead;
+        case rhi::Access::IndexRead:
+            return vk::AccessFlagBits::eIndexRead;
+    }
+
+    NXT_ASSERT(false && "rhi::Access 값이 매핑되지 않았다");
+    return {};
+}
+
 /**
  * @brief rhi::BufferUsage 비트 집합을 vk::BufferUsageFlags로 옮긴다.
  *

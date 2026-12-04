@@ -115,6 +115,33 @@ enum class IndexType : std::uint8_t {
 };
 
 /**
+ * @brief buffer barrier에서 동기화할 파이프라인 단계이다.
+ *
+ * 2-A4는 업로드 복사(Transfer)와 정점·인덱스 읽기(VertexInput)만 쓴다.
+ * 2-B에서 이미지 전이 단계가 늘어난다.
+ */
+enum class PipelineStage : std::uint8_t {
+    /// @brief 단계를 지정하지 않는다.
+    None = 0,
+    /// @brief buffer copy가 일어나서 전송 단계이다.
+    Transfer,
+    /// @brief 정점·인덱스를 읽는 단계이다.
+    VertexInput,
+};
+
+/// @brief buffer barrier에서 맞출 접근 종류이다.
+enum class Access : std::uint8_t {
+    /// @brief 접근을 지정하지 않는다.
+    None = 0,
+    /// @brief 전송 단계의 쓰기이다.
+    TransferWrite,
+    /// @brief 정점 속성 읽기이다.
+    VertexAttributeRead,
+    /// @brief 인덱스 읽기이다.
+    IndexRead,
+};
+
+/**
  * @brief 삼각형의 면을 어느 쪽에서 볼 때 버릴지 정한다.
  *
  * VkCullModeFlagBits를 옮긴 것이다. NXT는 면 하나만 버린다 — 앞뒤를 동시에

@@ -7,8 +7,10 @@
 #include <nxt/math/frustum.hpp>
 #include <nxt/renderer/draw_list.hpp>
 #include <nxt/renderer/frame_context.hpp>
+#include <nxt/renderer/mesh/mesh_upload.hpp>
 #include <nxt/renderer/passes/triangle_pass.hpp>
 #include <nxt/renderer/world/world.hpp>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -99,6 +101,16 @@ public:
      */
     std::uint32_t record(rhi::CommandEncoder& encoder, const FrameContext& context, const World& world) const;
 
+    /**
+     * @brief 업로드 메시를 만들어 이 렌더러가 소유한다.
+     *
+     * 첫 프레임 전에 부른다. 이전 메시가 있으면 새 업로드가 끝난 뒤 해제한다.
+     *
+     * @param[in] data 올릴 CPU 정점·인덱스 배열.
+     * @return 업로드에 성공하면 true.
+     */
+    bool uploadMesh(const MeshUploadData& data);
+
 private:
     /// @brief 컬링 잡을 제출할 스케줄러이다. 이 객체보다 오래 산다.
     jobs::Scheduler& scheduler_;
@@ -114,6 +126,15 @@ private:
 
     /// @brief 마지막으로 기록한 visible 수이다. 같은 수를 매 프레임 로그하지 않으려고 둔다.
     mutable std::size_t recordedVisibleCount_ = 0;
+
+    /// @brief 버퍼를 만들고 메시를 해제할 디바이스이다. 이 객체보다 오래 산다.
+    const rhi::Device& device_;
+
+    /// @brief staging → device-local 복사를 수행한다.
+    MeshUploader uploader_;
+
+    /// @brief 현재 그리는 업로드 메시이다. 없으면 비어 있다.
+    std::optional<GpuMesh> mesh_;
 };
 
 } // namespace nxt::renderer
