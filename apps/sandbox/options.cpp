@@ -1,0 +1,263 @@
+#include "options.hpp"
+
+#include <charconv>
+#include <cstdio>
+#include <string_view>
+#include <system_error>
+
+namespace nxt::sandbox {
+
+namespace {
+
+/**
+ * @brief "1 이상의 십진수" 인자를 읽는다.
+ *
+ * from_chars는 부호를 받아들이므로 "-1"이 아주 큰 값으로 감싸인다. 빈 문자열과
+ * '-'로 시작하는 값을 함께 걸러 1 이상의 십진수만 통과시킨다.
+ *
+ * @param[in]  text   읽을 문자열.
+ * @param[in]  option 옵션 이름. 오류 메시지에 쓴다.
+ * @param[out] value  읽은 값.
+ * @return 유효하면 true.
+ */
+bool parsePositiveCount(std::string_view text, const char* option, std::uint32_t& value) {
+    std::uint32_t parsed = 0;
+    const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), parsed);
+
+    const bool invalid = text.empty() || (text.front() == '-') || (error != std::errc{}) ||
+                         (end != text.data() + text.size()) || (parsed == 0);
+    if (invalid) {
+        std::fprintf(stderr, "invalid %s: %.*s\n", option, static_cast<int>(text.size()), text.data());
+        return false;
+    }
+
+    value = parsed;
+    return true;
+}
+
+/**
+ * @brief "0 이상의 십진수" 인자를 읽는다.
+ *
+ * `--warmup 0`은 유효하다 — 워밍업 없이 바로 측정하는 설정이다. 그 외 규칙은
+ * parsePositiveCount()와 같다.
+ *
+ * @param[in]  text   읽을 문자열.
+ * @param[in]  option 옵션 이름. 오류 메시지에 쓴다.
+ * @param[out] value  읽은 값.
+ * @return 유효하면 true.
+ */
+bool parseNonNegativeCount(std::string_view text, const char* option, std::uint32_t& value) {
+    std::uint32_t parsed = 0;
+    const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), parsed);
+
+    const bool invalid =
+        text.empty() || (text.front() == '-') || (error != std::errc{}) || (end != text.data() + text.size());
+    if (invalid) {
+        std::fprintf(stderr, "invalid %s: %.*s\n", option, static_cast<int>(text.size()), text.data());
+        return false;
+    }
+
+    value = parsed;
+    return true;
+}
+
+/**
+ * @brief on|off 인자를 읽는다.
+ *
+ * @param[in]  text   읽을 문자열.
+ * @param[in]  option 옵션 이름. 오류 메시지에 쓴다.
+ * @param[out] value  읽은 값.
+ * @return 유효하면 true.
+ */
+bool parseOnOff(std::string_view text, const char* option, bool& value) {
+    if (text == "on") {
+        value = true;
+        return true;
+    }
+    if (text == "off") {
+        value = false;
+        return true;
+    }
+
+    std::fprintf(stderr, "invalid %s: %.*s\n", option, static_cast<int>(text.size()), text.data());
+    return false;
+}
+
+} // namespace
+
+bool parseArguments(int argc, char* argv[], Options& options) {
+    for (int index = 1; index < argc; ++index) {
+        const std::string_view argument{argv[index]};
+
+        if (argument == "--objects") {
+            if ((index + 1) >= argc) {
+                std::fprintf(stderr, "--objects requires a value\n");
+                return false;
+            }
+            if (!parsePositiveCount(argv[++index], "--objects", options.objectCount)) {
+                return false;
+            }
+            continue;
+        }
+
+        if (argument == "--workers") {
+            if ((index + 1) >= argc) {
+                std::fprintf(stderr, "--workers requires a value\n");
+                return false;
+            }
+            if (!parsePositiveCount(argv[++index], "--workers", options.workerCount)) {
+                return false;
+            }
+            continue;
+        }
+
+        if (argument == "--culling") {
+            if ((index + 1) >= argc) {
+                std::fprintf(stderr, "--culling requires on|off\n");
+                return false;
+            }
+            if (!parseOnOff(argv[++index], "--culling", options.culling)) {
+                return false;
+            }
+            continue;
+        }
+
+        if (argument == "--profiler") {
+            if ((index + 1) >= argc) {
+                std::fprintf(stderr, "--profiler requires on|off\n");
+                return false;
+            }
+            if (!parseOnOff(argv[++index], "--profiler", options.profiler)) {
+                return false;
+            }
+            continue;
+        }
+
+        if (argument == "--benchmark") {
+            options.benchmark = true;
+            continue;
+        }
+
+        if (argument == "--frames") {
+            if ((index + 1) >= argc) {
+                std::fprintf(stderr, "--frames requires a value\n");
+                return false;
+            }
+            if (!parsePositiveCount(argv[++index], "--frames", options.benchmarkFrames)) {
+                return false;
+            }
+            options.framesSpecified = true;
+            continue;
+        }
+
+        if (argument == "--warmup") {
+            if ((index + 1) >= argc) {
+                std::fprintf(stderr, "--warmup requires a value\n");
+                return false;
+            }
+            if (!parseNonNegativeCount(argv[++index], "--warmup", options.benchmarkWarmup)) {
+                return false;
+            }
+            options.warmupSpecified = true;
+            continue;
+        }
+
+        if (argument == "--log-level") {
+            if ((index + 1) >= argc) {
+                std::fprintf(stderr, "--log-level requires trace|debug|info|warn|error|fatal\n");
+                return false;
+            }
+
+            const std::string_view text{argv[++index]};
+            if (text == "trace") {
+                options.logLevel = core::log::LogLevel::Trace;
+            } else if (text == "debug") {
+                options.logLevel = core::log::LogLevel::Debug;
+            } else if (text == "info") {
+                options.logLevel = core::log::LogLevel::Info;
+            } else if (text == "warn") {
+                options.logLevel = core::log::LogLevel::Warn;
+            } else if (text == "error") {
+                options.logLevel = core::log::LogLevel::Error;
+            } else if (text == "fatal") {
+                options.logLevel = core::log::LogLevel::Fatal;
+            } else {
+                std::fprintf(stderr, "invalid --log-level: %.*s\n", static_cast<int>(text.size()), text.data());
+                return false;
+            }
+            continue;
+        }
+
+        if (argument == "--present") {
+            if ((index + 1) >= argc) {
+                std::fprintf(stderr, "--present requires fifo|mailbox|immediate\n");
+                return false;
+            }
+
+            const std::string_view text{argv[++index]};
+            using graphics::rhi::PresentMode;
+            if (text == "fifo") {
+                options.presentMode = PresentMode::Fifo;
+            } else if (text == "mailbox") {
+                options.presentMode = PresentMode::Mailbox;
+            } else if (text == "immediate") {
+                options.presentMode = PresentMode::Immediate;
+            } else {
+                std::fprintf(stderr, "invalid --present: %.*s\n", static_cast<int>(text.size()), text.data());
+                return false;
+            }
+            continue;
+        }
+
+        if (argument == "--content") {
+            if ((index + 1) >= argc) {
+                std::fprintf(stderr, "--content requires a directory\n");
+                return false;
+            }
+            options.contentRoot = argv[++index];
+            continue;
+        }
+
+        if (argument == "--mesh") {
+            if ((index + 1) >= argc) {
+                std::fprintf(stderr, "--mesh requires a glTF path\n");
+                return false;
+            }
+            options.meshPaths.emplace_back(argv[++index]);
+            if (options.meshPaths.back().empty()) {
+                std::fprintf(stderr, "--mesh requires a non-empty path\n");
+                return false;
+            }
+            continue;
+        }
+
+        std::fprintf(stderr, "unknown argument: %.*s\n", static_cast<int>(argument.size()), argument.data());
+        return false;
+    }
+
+    // --frames/--warmup은 벤치마크 모드에서만 의미가 있다. 일반 실행에서 조용히
+    // 무시하면 "설정을 줬는데 적용되지 않았다"는 재현성 문제가 생긴다.
+    if (!options.benchmark && (options.framesSpecified || options.warmupSpecified)) {
+        std::fprintf(stderr, "--frames and --warmup require --benchmark\n");
+        return false;
+    }
+
+    return true;
+}
+
+const char* presentModeName(graphics::rhi::PresentMode mode) noexcept {
+    using graphics::rhi::PresentMode;
+    switch (mode) {
+        case PresentMode::Fifo:
+            return "fifo";
+        case PresentMode::FifoRelaxed:
+            return "fifo-relaxed";
+        case PresentMode::Mailbox:
+            return "mailbox";
+        case PresentMode::Immediate:
+            return "immediate";
+    }
+    return "unknown";
+}
+
+} // namespace nxt::sandbox

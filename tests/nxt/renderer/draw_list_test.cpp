@@ -6,6 +6,7 @@
 #include <nxt/core/jobs/std_thread_source.hpp>
 #include <nxt/math/aabb.hpp>
 #include <nxt/math/frustum.hpp>
+#include <nxt/math/mat4.hpp>
 #include <nxt/renderer/draw_list.hpp>
 #include <nxt/renderer/world/world.hpp>
 #include <span>
@@ -186,4 +187,26 @@ TEST_CASE("병렬 컬링은 100회 반복해도 순차 컬링과 같다.") {
         const std::vector<const renderer::WorldObject*> expectedPointers = pointersOf(expected);
         CHECK(actualPointers == expectedPointers);
     }
+}
+
+TEST_CASE("World 공간 오브젝트는 카메라 프러스텀으로 컬링한다.") {
+    const math::Mat4 viewProjection =
+        math::perspective(1.04719755f, 1.0f, 0.1f, 100.0f) *
+        math::lookAt(math::Vec3{0.0f, 0.0f, 4.0f}, math::Vec3{0.0f, 0.0f, 0.0f}, math::Vec3{0.0f, 1.0f, 0.0f});
+    const math::Frustum camera = math::Frustum::fromViewProjection(viewProjection);
+
+    renderer::World world;
+    world.add(renderer::WorldObject{
+        .bounds = math::Aabb{.min = {-0.5f, -0.5f, -0.5f}, .max = {0.5f, 0.5f, 0.5f}},
+        .space = renderer::ObjectSpace::World,
+    });
+    world.add(renderer::WorldObject{
+        .bounds = math::Aabb{.min = {20.0f, 20.0f, 0.0f}, .max = {21.0f, 21.0f, 1.0f}},
+        .space = renderer::ObjectSpace::World,
+    });
+
+    renderer::DrawList list;
+    renderer::buildDrawList(world, camera, true, list);
+
+    CHECK(list.size() == 1);
 }

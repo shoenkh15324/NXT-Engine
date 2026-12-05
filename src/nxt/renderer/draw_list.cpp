@@ -27,8 +27,17 @@ std::span<const WorldObject* const> DrawList::objects() const noexcept {
 void buildDrawList(const World& world, const math::Frustum& frustum, bool cullingEnabled, DrawList& output) {
     output.clear();
 
+    const math::Frustum clipFrustum = math::Frustum::clipSpace();
+
     for (const WorldObject& object : world.objects()) {
-        if (!cullingEnabled || math::intersects(object.bounds, frustum)) {
+        if (!cullingEnabled) {
+            output.add(object);
+            continue;
+        }
+
+        const math::Frustum& active = (object.space == ObjectSpace::World) ? frustum : clipFrustum;
+
+        if (math::intersects(object.bounds, active)) {
             output.add(object);
         }
     }
@@ -53,11 +62,20 @@ void buildDrawList(const World& world, const math::Frustum& frustum, bool cullin
         chunks[chunk].list.clear();
     }
 
+    const math::Frustum clipFrustum = math::Frustum::clipSpace();
+
     jobs::parallelFor(scheduler, 0, objects.size(), [&](std::size_t chunk, std::size_t begin, std::size_t end) {
         DrawList& visible = chunks[chunk].list;
         for (std::size_t index = begin; index < end; ++index) {
             const WorldObject& object = objects[index];
-            if (!cullingEnabled || math::intersects(object.bounds, frustum)) {
+            if (!cullingEnabled) {
+                visible.add(object);
+                continue;
+            }
+
+            const math::Frustum& active = (object.space == ObjectSpace::World) ? frustum : clipFrustum;
+
+            if (math::intersects(object.bounds, active)) {
                 visible.add(object);
             }
         }

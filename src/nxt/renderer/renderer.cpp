@@ -1,6 +1,7 @@
 #include <nxt/core/diagnostics/log.hpp>
 #include <nxt/renderer/draw_list.hpp>
 #include <nxt/renderer/renderer.hpp>
+#include <utility>
 
 namespace nxt::renderer {
 
@@ -25,9 +26,7 @@ Renderer::Renderer(const rhi::Device& device, jobs::Scheduler& scheduler, rhi::F
 
 Renderer::~Renderer() {
     // Engine이 프레임 루프를 먼저 파괴하며 fence와 waitIdle을 마친 뒤에 부른다.
-    if (mesh_) {
-        mesh_->destroy(device_);
-    }
+    meshes_.clear(device_);
 }
 
 void Renderer::cull(const World& world, const math::Frustum& frustum, bool cullingEnabled, DrawList& output) {
@@ -46,27 +45,41 @@ std::uint32_t Renderer::record(rhi::CommandEncoder& encoder, const FrameContext&
         recordedVisibleCount_ = visibleCount;
     }
 
-    pass_.record(encoder, makeRenderPassDesc(context, kClearColor), context.drawList, mesh_ ? &*mesh_ : nullptr);
+    pass_.record(encoder, makeRenderPassDesc(context, kClearColor), context.drawList, context.viewProjection,
+                 meshes_);
 
     return static_cast<std::uint32_t>(visibleCount);
 }
 
-bool Renderer::uploadMesh(const MeshUploadData& data) {
+MeshHandle Renderer::createMesh(const MeshUploadData& data) {
     std::optional<GpuMesh> uploaded = uploader_.upload(data);
     if (!uploaded) {
         NXT_LOG_ERROR(Renderer, Mesh, "mesh upload failed: bytes={} stride={}", data.vertices.size(),
                       data.vertexStride);
-        return false;
+        return {};
     }
 
-    if (mesh_) {
-        mesh_->destroy(device_);
+    MeshDrawRange draw{};
+    if (uploaded->indexed()) {
+        draw.indexCount = uploaded->indexCount;
+    } else {
+        draw.vertexCount = uploaded->vertexCount;
     }
-    mesh_ = std::move(*uploaded);
 
-    NXT_LOG_INFO(Renderer, Mesh, "gpu mesh ready: vertices={} indices={} indexed={}", mesh_->vertexCount,
-                 mesh_->indexCount, mesh_->indexed());
-    return true;
+    const MeshHandle handle = meshes_.add(std::move(*uploaded), draw);
+    if (!handle.valid()) {
+        NXT_LOG_ERROR(Renderer, Mesh, "mesh registry is full");
+        return {};
+    }
+
+    const GpuMeshEntry* entry = meshes_.find(handle);
+    NXT_LOG_INFO(Renderer, Mesh, "gpu mesh ready: handle={} vertices={} indices={} indexed={}", handle.index(),
+                 entry->mesh.vertexCount, entry->mesh.indexCount, draw.indexed());
+    return handle;
+}
+
+void Renderer::destroyMesh(MeshHandle handle) noexcept {
+    meshes_.remove(device_, handle);
 }
 
 } // namespace nxt::renderer

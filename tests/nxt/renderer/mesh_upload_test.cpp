@@ -14,7 +14,7 @@ constexpr std::uint64_t kMiB = 1024ull * 1024ull;
 
 } // namespace
 
-TEST_CASE("renderer::mesh_upload plans an indexed upload") {
+TEST_CASE("plans an indexed upload") {
     const std::vector<std::byte> vertices(3 * nxt::renderer::kCpuVertexStride);
     const std::vector<std::uint32_t> indices{0, 1, 2};
     const MeshUploadData data{
@@ -35,7 +35,7 @@ TEST_CASE("renderer::mesh_upload plans an indexed upload") {
     CHECK(plan.layout.indexCount == 3);
 }
 
-TEST_CASE("renderer::mesh_upload plans a non-indexed upload") {
+TEST_CASE("plans a non-indexed upload") {
     const std::vector<std::byte> vertices(6 * nxt::renderer::kCpuVertexStride);
     const MeshUploadData data{
         .vertices = vertices,
@@ -52,32 +52,32 @@ TEST_CASE("renderer::mesh_upload plans a non-indexed upload") {
     CHECK(plan.layout.indexCount == 0);
 }
 
-TEST_CASE("renderer::mesh_upload rejects a zero stride") {
+TEST_CASE("rejects a zero stride") {
     const std::vector<std::byte> vertices(60);
     const auto plan = planMeshUpload(MeshUploadData{.vertices = vertices, .vertexStride = 0}, 4 * kMiB);
     CHECK(plan.error == MeshUploadError::InvalidStride);
 }
 
-TEST_CASE("renderer::mesh_upload rejects an unaligned stride") {
+TEST_CASE("rejects an unaligned stride") {
     const std::vector<std::byte> vertices(54);
     const auto plan = planMeshUpload(MeshUploadData{.vertices = vertices, .vertexStride = 18}, 4 * kMiB);
     CHECK(plan.error == MeshUploadError::InvalidStride);
 }
 
-TEST_CASE("renderer::mesh_upload rejects empty vertices") {
+TEST_CASE("rejects empty vertices") {
     const MeshUploadData data{.vertices = {}, .vertexStride = nxt::renderer::kCpuVertexStride};
     const auto plan = planMeshUpload(data, 4 * kMiB);
     CHECK(plan.error == MeshUploadError::EmptyVertices);
 }
 
-TEST_CASE("renderer::mesh_upload rejects a partial vertex") {
+TEST_CASE("rejects a partial vertex") {
     const std::vector<std::byte> vertices((3 * nxt::renderer::kCpuVertexStride) + 1);
     const auto plan =
         planMeshUpload(MeshUploadData{.vertices = vertices, .vertexStride = nxt::renderer::kCpuVertexStride}, 4 * kMiB);
     CHECK(plan.error == MeshUploadError::VertexSizeMismatch);
 }
 
-TEST_CASE("renderer::mesh_upload rejects bytes over the limit") {
+TEST_CASE("rejects bytes over the limit") {
     const std::vector<std::byte> vertices(3 * nxt::renderer::kCpuVertexStride);
     const std::vector<std::uint32_t> indices{0, 1, 2};
     const MeshUploadData data{

@@ -70,7 +70,8 @@ struct alignas(64) DrawListChunk {
  * 담는다. 어느 쪽이든 World 순서를 유지하므로 draw 순서가 입력 순서와 같다.
  *
  * @param[in]  world          훑을 월드.
- * @param[in]  frustum        판정에 쓸 프러스텀. 보통 Frustum::clipSpace()이다.
+ * @param[in]  frustum        World 공간 오브젝트에 쓸 카메라 프러스텀.
+ *                            Clip 공간 오브젝트는 내부에서 clipSpace()를 쓴다.
  * @param[in]  cullingEnabled false면 컬링을 건너뛴다.
  * @param[out] output         채울 목록. 먼저 비운 뒤 World 순서대로 채운다.
  */
@@ -87,7 +88,8 @@ void buildDrawList(const World& world, const math::Frustum& frustum, bool cullin
  * 앞쪽 chunkCount개만 쓰고 남는 슬롯은 건드리지 않는다.
  *
  * @param[in]     world          훑을 월드.
- * @param[in]     frustum        판정에 쓸 프러스텀. 보통 Frustum::clipSpace()이다.
+ * @param[in]     frustum        World 공간 오브젝트에 쓸 카메라 프러스텀.
+ *                               Clip 공간 오브젝트는 내부에서 clipSpace()를 쓴다.
  * @param[in]     cullingEnabled false면 컬링을 건너뛴다.
  * @param[in,out] scheduler      잡을 제출할 스케줄러. 소유 스레드에서만 부른다.
  * @param[in,out] chunks         청크 슬롯. 필요하면 늘어난다.

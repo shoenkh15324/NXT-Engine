@@ -1,0 +1,86 @@
+#pragma once
+
+#include <cstdint>
+#include <filesystem>
+#include <nxt/core/diagnostics/log.hpp>
+#include <nxt/graphics/rhi/rhi.hpp>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace nxt::sandbox {
+
+/// @brief --objects를 주지 않았을 때의 기본 오브젝트 수이다.
+inline constexpr std::uint32_t kDefaultObjectCount = 100'000;
+
+/// @brief 샌드박스 명령행 옵션이다.
+struct Options {
+    /// @brief 만들 오브젝트 수이다.
+    std::uint32_t objectCount = kDefaultObjectCount;
+
+    /// @brief 프러스텀 컬링을 켤지 여부이다.
+    bool culling = true;
+
+    /// @brief CPU 구간 계측(Profiler)을 켤지 여부이다.
+    bool profiler = true;
+
+    /// @brief 컬링 잡을 실행할 worker 수이다. 0이면 하드웨어 코어 수를 쓴다.
+    std::uint32_t workerCount = 0;
+
+    /**
+     * @brief 로그 최소 레벨이다.
+     *
+     * 비어 있으면 LogManager::defaultLevel()을 쓴다. Release/RelWithDebInfo의 기본값은
+     * Error라 기준선 측정에 필요한 frame 요약이 사라진다. 그때 --log-level info로 올린다.
+     */
+    std::optional<core::log::LogLevel> logLevel;
+
+    /// @brief 화면 제시 방식이다. 기준선 측정에서 vsync를 끄려면 immediate를 쓴다.
+    graphics::rhi::PresentMode presentMode = graphics::rhi::PresentMode::Fifo;
+
+    /// @brief 벤치마크 모드로 실행할지 여부이다. true면 정해진 프레임만 돌고 종료한다.
+    bool benchmark = false;
+
+    /// @brief 벤치마크에서 측정할 프레임 수이다.
+    std::uint32_t benchmarkFrames = 600;
+
+    /// @brief 벤치마크에서 측정 전에 버릴 프레임 수이다.
+    std::uint32_t benchmarkWarmup = 60;
+
+    /// @brief --frames를 명시했는지 여부이다. --benchmark 없이 오면 오류로 처리한다.
+    bool framesSpecified = false;
+
+    /// @brief --warmup을 명시했는지 여부이다. --benchmark 없이 오면 오류로 처리한다.
+    bool warmupSpecified = false;
+
+    /// @brief glTF 경로의 기준 디렉터리이다.
+    std::filesystem::path contentRoot{"content"};
+
+    /// @brief 업로드해 그릴 glTF 경로들이다. 비어 있으면 단위 삼각형 월드를 그린다.
+    std::vector<std::string> meshPaths;
+};
+
+/**
+ * @brief 명령행 인자를 읽는다.
+ *
+ * 잘못된 값이나 모르는 인자는 오류로 처리해, 벤치마크가 조용히 다른 설정으로
+ * 도는 일을 막는다.
+ *
+ * @param[in]  argc    인자 수.
+ * @param[in]  argv    인자 배열.
+ * @param[out] options 읽은 값. 인자가 없으면 기본값이다.
+ * @return 파싱에 성공하면 true.
+ */
+[[nodiscard]]
+bool parseArguments(int argc, char* argv[], Options& options);
+
+/**
+ * @brief 제시 방식을 로그에 쓸 이름으로 바꾼다.
+ *
+ * @param[in] mode 제시 방식.
+ * @return 짧은 이름. 로그에서 설정을 구분하는 데만 쓴다.
+ */
+[[nodiscard]]
+const char* presentModeName(graphics::rhi::PresentMode mode) noexcept;
+
+} // namespace nxt::sandbox
