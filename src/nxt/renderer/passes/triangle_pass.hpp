@@ -2,7 +2,9 @@
 
 #include <cstdint>
 #include <nxt/graphics/rhi/rhi.hpp>
+#include <nxt/math/mat4.hpp>
 #include <nxt/renderer/mesh/mesh.hpp>
+#include <nxt/renderer/mesh/mesh_registry.hpp>
 #include <nxt/renderer/mesh/mesh_upload.hpp>
 #include <nxt/renderer/world/world.hpp>
 #include <span>
@@ -52,25 +54,27 @@ public:
     TrianglePass& operator=(TrianglePass&&) = delete;
 
     /**
-     * @brief 오브젝트와 업로드 메시를 기록한다.
+     * @brief 오브젝트를 기록한다.
      *
-     * render pass를 열고 clear한 뒤, 오브젝트 순서대로 draw를 기록하고 마지막에
-     * 업로드 메시가 있으면 indexed draw를 하나 기록한다.
+     * World 공간 오브젝트는 viewProjection * transform을, Clip 공간 오브젝트는
+     * transform을 그대로 push constant로 넘긴다. mesh 핸들이 유효하면
+     * MeshRegistry에서 GPU Mesh와 draw 범위를 찾아 그린다.
      *
-     * @param[in,out] encoder 기록 중인 command buffer의 창구.
-     * @param[in]     target  부착물 · 크기 · clear 값.
-     * @param[in]     objects draw 순서대로 정렬된 오브젝트 목록.
-     * @param[in]     mesh    업로드된 메시. nullptr이면 그리지 않는다.
+     * @param[in,out] encoder        기록 중인 command buffer의 창구.
+     * @param[in]     target         부착물 · 크기 · clear 값.
+     * @param[in]     objects        draw 순서대로 정렬된 오브젝트 목록.
+     * @param[in]     viewProjection 이번 프레임의 월드 → clip 변환.
+     * @param[in]     meshes         GPU Mesh 핸들 레지스트리.
      */
     void record(rhi::CommandEncoder& encoder, const rhi::RenderPassDesc& target,
-                std::span<const WorldObject* const> objects, const GpuMesh* mesh) const;
+                std::span<const WorldObject* const> objects, const math::Mat4& viewProjection,
+                const MeshRegistry& meshes) const;
 
 private:
     /// @brief 정점 stride와 속성 배치로 파이프라인을 만든다.
     [[nodiscard]]
     rhi::GraphicsPipeline createPipeline(const rhi::Shader& vertexShader, const rhi::Shader& fragmentShader,
-                                         rhi::Format colorFormat, rhi::Format depthFormat,
-                                         std::uint32_t vertexStride,
+                                         rhi::Format colorFormat, rhi::Format depthFormat, std::uint32_t vertexStride,
                                          std::span<const rhi::VertexAttribute> attributes) const;
 
     /// @brief 단위 삼각형 정점 세 개를 담은 정점 버퍼를 만든다.

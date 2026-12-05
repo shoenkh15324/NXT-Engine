@@ -7,6 +7,7 @@
 #include <nxt/math/frustum.hpp>
 #include <nxt/renderer/draw_list.hpp>
 #include <nxt/renderer/frame_context.hpp>
+#include <nxt/renderer/mesh/mesh_registry.hpp>
 #include <nxt/renderer/mesh/mesh_upload.hpp>
 #include <nxt/renderer/passes/triangle_pass.hpp>
 #include <nxt/renderer/world/world.hpp>
@@ -77,7 +78,8 @@ public:
      * 합친다. 결과는 buildDrawList()의 순차 결과와 같다 — draw 순서는 월드 순서다.
      *
      * @param[in]  world          훑을 월드.
-     * @param[in]  frustum        판정에 쓸 프러스텀. 보통 Frustum::clipSpace()이다.
+     * @param[in]  frustum        World 공간 오브젝트에 쓸 카메라 프러스텀.
+     *                            Clip 공간 오브젝트는 내부에서 clipSpace()를 쓴다.
      * @param[in]  cullingEnabled false면 컬링을 건너뛰고 모든 오브젝트를 담는다.
      * @param[out] output         채울 목록. 먼저 비운다. capacity는 유지한다.
      *
@@ -102,14 +104,22 @@ public:
     std::uint32_t record(rhi::CommandEncoder& encoder, const FrameContext& context, const World& world) const;
 
     /**
-     * @brief 업로드 메시를 만들어 이 렌더러가 소유한다.
+     * @brief CPU 메시를 업로드하고 이 렌더러의 레지스트리에 등록한다.
      *
-     * 첫 프레임 전에 부른다. 이전 메시가 있으면 새 업로드가 끝난 뒤 해제한다.
+     * 첫 프레임 전에 부른다. 반환된 핸들을 WorldObject::mesh에 넣어 그린다.
      *
      * @param[in] data 올릴 CPU 정점·인덱스 배열.
-     * @return 업로드에 성공하면 true.
+     * @return 등록된 GPU Mesh 핸들. 실패하면 무효 핸들.
      */
-    bool uploadMesh(const MeshUploadData& data);
+    [[nodiscard]]
+    MeshHandle createMesh(const MeshUploadData& data);
+
+    /**
+     * @brief GPU Mesh를 해제한다.
+     *
+     * 이 메시를 참조하는 제출이 모두 끝난 뒤에 부른다.
+     */
+    void destroyMesh(MeshHandle handle) noexcept;
 
 private:
     /// @brief 컬링 잡을 제출할 스케줄러이다. 이 객체보다 오래 산다.
@@ -133,8 +143,8 @@ private:
     /// @brief staging → device-local 복사를 수행한다.
     MeshUploader uploader_;
 
-    /// @brief 현재 그리는 업로드 메시이다. 없으면 비어 있다.
-    std::optional<GpuMesh> mesh_;
+    /// @brief GPU Mesh 핸들과 draw 범위를 소유한다.
+    MeshRegistry meshes_;
 };
 
 } // namespace nxt::renderer

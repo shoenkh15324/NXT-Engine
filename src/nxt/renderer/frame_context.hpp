@@ -1,6 +1,7 @@
 #pragma once
 
 #include <nxt/graphics/rhi/rhi.hpp>
+#include <nxt/math/mat4.hpp>
 #include <span>
 
 namespace nxt::renderer {
@@ -45,6 +46,9 @@ struct FrameContext {
 
     /// @brief 렌더 영역의 크기이다. 두 부착물의 크기와 같아야 한다.
     rhi::Extent2D extent;
+
+    /// @brief 이번 프레임의 월드 -> clip 변환이다. World 공간 오브젝트에 적용한다.
+    math::Mat4 viewProjection{};
 
     /**
      * @brief 이번 프레임에 그릴 visible 오브젝트 목록이다.

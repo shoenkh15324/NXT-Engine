@@ -5,6 +5,7 @@ add_executable(nxt_math_tests
     vec3_test.cpp
     mat4_test.cpp
     aabb_test.cpp
+    frustum_test.cpp
 )
 
 target_link_libraries(nxt_math_tests PRIVATE
@@ -20,4 +21,5 @@ nxt_discover_tests_by_source(nxt_math_tests
         vec3_test.cpp
         mat4_test.cpp
         aabb_test.cpp
+        frustum_test.cpp
 )

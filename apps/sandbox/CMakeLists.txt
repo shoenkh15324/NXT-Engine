@@ -1,4 +1,10 @@
-add_executable(sandbox main.cpp)
+add_executable(sandbox
+    main.cpp
+    options.cpp
+    logging.cpp
+    shader_loader.cpp
+    scene.cpp
+)
 
 # nxt_core를 직접 링크한다. main.cpp가 nxt/core를 include하므로
 # nxt_platform의 public 전이에 의존하지 않는다.

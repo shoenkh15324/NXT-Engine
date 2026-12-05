@@ -11,6 +11,7 @@
 #include <nxt/engine/frame_loop.hpp>
 #include <nxt/graphics/rhi/rhi.hpp>
 #include <nxt/platform/window/window.hpp>
+#include <nxt/renderer/camera.hpp>
 #include <nxt/renderer/draw_list.hpp>
 #include <nxt/renderer/renderer.hpp>
 #include <nxt/renderer/world/world.hpp>
@@ -200,12 +201,13 @@ public:
     std::size_t workerCount() const noexcept;
 
     /**
-     * @brief 업로드 메시를 렌더러에 넘긴다. 첫 프레임 전에 부른다.
+     * @brief CPU 메시를 업로드하고 GPU Mesh 핸들을 반환한다. 첫 프레임 전에 부른다.
      *
      * @param[in] data 올릴 CPU 정점·인덱스 배열.
-     * @return 업로드에 성공하면 true.
+     * @return 등록된 GPU Mesh 핸들. 실패하면 무효 핸들.
      */
-    bool uploadMesh(const renderer::MeshUploadData& data);
+    [[nodiscard]]
+    renderer::MeshHandle createMesh(const renderer::MeshUploadData& data);
 
 private:
     /**
@@ -292,7 +294,11 @@ private:
     /// @brief 이번 프레임에 그릴 visible 목록이다. 프레임 루프가 참조한다.
     renderer::DrawList drawList_;
 
-    /// @brief 프레임 루프를 소유한다. 렌더러를 참조로 잡으므로 렌더러보다 먼저 파괴한다.
+    /// @brief 2-A5의 고정 카메라이다. 프레임 루프가 참조하므로 먼저 파괴하지 않는다.
+    renderer::Camera camera_;
+
+    /// @brief 프레임 루프를 소유한다. 렌더러 · 월드 · 카메라를 참조로 잡으므로
+    ///        그보다 먼저 파괴한다 (멤버 선언 순서).
     std::unique_ptr<FrameLoop> frameLoop_;
 };
 

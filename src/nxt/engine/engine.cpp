@@ -92,28 +92,35 @@ Engine::Engine(const EngineDesc& desc, std::unique_ptr<platform::window::Window>
     renderer::Renderer* sceneRenderer = renderer_.get();
     renderer::World* sceneWorld = &world_;
     renderer::DrawList* sceneDrawList = &drawList_;
+    renderer::Camera* sceneCamera = &camera_;
     const bool culling = desc.culling;
 
-    frameLoop_ = FrameLoop::create(
-        *device_, *swapchain_,
-        [sceneRenderer, sceneWorld, sceneDrawList, culling](rhi::CommandEncoder& encoder, const FrameTarget& target) {
-            // 컬링 비용을 기록 비용과 분리해 잰다. record 구간은 컬링을 포함한 합계이므로,
-            // 1-B8(병렬 컬링)의 이득을 재려면 이 구간이 따로 있어야 한다 (phase1.md §3).
-            {
-                NXT_PROFILE_SCOPE("cull");
-                sceneRenderer->cull(*sceneWorld, math::Frustum::clipSpace(), culling, *sceneDrawList);
-            }
-            return sceneRenderer->record(encoder,
-                                         renderer::FrameContext{
-                                             .color = target.color,
-                                             .colorFormat = target.colorFormat,
-                                             .depth = target.depth,
-                                             .depthFormat = target.depthFormat,
-                                             .extent = target.extent,
-                                             .drawList = sceneDrawList->objects(),
-                                         },
-                                         *sceneWorld);
-        });
+    frameLoop_ = FrameLoop::create(*device_, *swapchain_,
+                                   [sceneRenderer, sceneWorld, sceneDrawList, sceneCamera,
+                                    culling](rhi::CommandEncoder& encoder, const FrameTarget& target) {
+                                       const float width = static_cast<float>(target.extent.width);
+                                       const float height = static_cast<float>(target.extent.height);
+                                       const float aspect = (height > 0.0f) ? (width / height) : 1.0f;
+
+                                       const math::Mat4 viewProjection = sceneCamera->viewProjection(aspect);
+                                       const math::Frustum cameraFrustum = sceneCamera->frustum(aspect);
+
+                                       {
+                                           NXT_PROFILE_SCOPE("cull");
+                                           sceneRenderer->cull(*sceneWorld, cameraFrustum, culling, *sceneDrawList);
+                                       }
+                                       return sceneRenderer->record(encoder,
+                                                                    renderer::FrameContext{
+                                                                        .color = target.color,
+                                                                        .colorFormat = target.colorFormat,
+                                                                        .depth = target.depth,
+                                                                        .depthFormat = target.depthFormat,
+                                                                        .extent = target.extent,
+                                                                        .viewProjection = viewProjection,
+                                                                        .drawList = sceneDrawList->objects(),
+                                                                    },
+                                                                    *sceneWorld);
+                                   });
 
     frameLoop_->setProfilerEnabled(desc.profiler);
     NXT_LOG_INFO(Engine, None, "profiler: enabled={}", desc.profiler ? "on" : "off");
@@ -278,8 +285,8 @@ std::size_t Engine::workerCount() const noexcept {
     return scheduler_.workerCount();
 }
 
-bool Engine::uploadMesh(const renderer::MeshUploadData& data) {
-    return renderer_->uploadMesh(data);
+renderer::MeshHandle Engine::createMesh(const renderer::MeshUploadData& data) {
+    return renderer_->createMesh(data);
 }
 
 bool Engine::publishEvent(const event::Event& event) noexcept {

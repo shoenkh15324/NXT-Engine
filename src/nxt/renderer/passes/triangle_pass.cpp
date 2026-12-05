@@ -92,9 +92,9 @@ TrianglePass::~TrianglePass() {
     }
 }
 
-rhi::GraphicsPipeline TrianglePass::createPipeline(const rhi::Shader& vertexShader,
-                                                   const rhi::Shader& fragmentShader, rhi::Format colorFormat,
-                                                   rhi::Format depthFormat, std::uint32_t vertexStride,
+rhi::GraphicsPipeline TrianglePass::createPipeline(const rhi::Shader& vertexShader, const rhi::Shader& fragmentShader,
+                                                   rhi::Format colorFormat, rhi::Format depthFormat,
+                                                   std::uint32_t vertexStride,
                                                    std::span<const rhi::VertexAttribute> attributes) const {
     const rhi::VertexLayout vertexLayout{
         .binding = kVertexBinding,
@@ -132,50 +132,64 @@ void TrianglePass::createUnitTriangle() {
 }
 
 void TrianglePass::record(rhi::CommandEncoder& encoder, const rhi::RenderPassDesc& target,
-                          std::span<const WorldObject* const> objects, const GpuMesh* mesh) const {
+                          std::span<const WorldObject* const> objects, const math::Mat4& viewProjection,
+                          const MeshRegistry& meshes) const {
     encoder.beginRenderPass(target);
 
-    const bool drawObjects = !objects.empty();
-    const bool drawMesh = (mesh != nullptr) && mesh->valid();
-
-    if (drawObjects || drawMesh) {
+    if (!objects.empty()) {
         encoder.setViewport(target.extent);
         encoder.setScissor(target.extent);
     }
 
-    if (drawObjects) {
-        encoder.setPipeline(pipeline_);
-        encoder.setVertexBuffer(kVertexBinding, vertexBuffer_.buffer);
+    bool unitPipelineBound = false;
+    bool meshPipelineBound = false;
+    const GpuMeshEntry* boundEntry = nullptr;
 
-        for (const WorldObject* object : objects) {
-            const TrianglePushConstants constants{
-                .transform = object->transform,
-                .color = {object->color.x, object->color.y, object->color.z, 1.0f},
-            };
+    for (const WorldObject* object : objects) {
+        const GpuMeshEntry* entry = meshes.find(object->mesh);
+
+        const math::Mat4 transform =
+            (object->space == ObjectSpace::World ? (viewProjection * object->transform) : object->transform);
+
+        const TrianglePushConstants constants{
+            .transform = transform,
+            .color = {object->color.x, object->color.y, object->color.z, 1.0f},
+        };
+
+        if (entry != nullptr) {
+            if (!meshPipelineBound) {
+                encoder.setPipeline(indexedPipeline_);
+                meshPipelineBound = true;
+                unitPipelineBound = false;
+                boundEntry = nullptr;
+            }
+
+            if (boundEntry != entry) {
+                encoder.setVertexBuffer(kVertexBinding, entry->mesh.vertexBuffer.buffer);
+                if (entry->draw.indexed()) {
+                    encoder.setIndexBuffer(entry->mesh.indexBuffer.buffer, 0, rhi::IndexType::U32);
+                }
+                boundEntry = entry;
+            }
+
+            encoder.pushConstants(rhi::ShaderStage::Vertex, std::as_bytes(std::span{&constants, 1}));
+
+            if (entry->draw.indexed()) {
+                encoder.drawIndexed(entry->draw.indexCount, 1, entry->draw.firstIndex, entry->draw.vertexOffset, 0);
+            } else {
+                encoder.draw(entry->draw.vertexCount, 1, entry->draw.firstVertex, 0);
+            }
+        } else {
+            if (!unitPipelineBound) {
+                encoder.setPipeline(pipeline_);
+                encoder.setVertexBuffer(kVertexBinding, vertexBuffer_.buffer);
+                unitPipelineBound = true;
+                meshPipelineBound = false;
+                boundEntry = nullptr;
+            }
 
             encoder.pushConstants(rhi::ShaderStage::Vertex, std::as_bytes(std::span{&constants, 1}));
             encoder.draw(kUnitTriangleVertexCount, 1, 0, 0);
-        }
-    }
-
-    if (drawMesh) {
-        NXT_ASSERT_MSG(mesh->vertexStride == kCpuVertexStride,
-                       "업로드된 메시의 정점 stride가 pipeline과 다르다.");
-
-        const TrianglePushConstants constants{
-            .transform = math::Mat4::identity(),
-            .color = {1.0f, 0.55f, 0.15f, 1.0f},
-        };
-
-        encoder.setPipeline(indexedPipeline_);
-        encoder.setVertexBuffer(kVertexBinding, mesh->vertexBuffer.buffer);
-        encoder.pushConstants(rhi::ShaderStage::Vertex, std::as_bytes(std::span{&constants, 1}));
-
-        if (mesh->indexed()) {
-            encoder.setIndexBuffer(mesh->indexBuffer.buffer, 0, rhi::IndexType::U32);
-            encoder.drawIndexed(mesh->indexCount, 1, 0, 0, 0);
-        } else {
-            encoder.draw(mesh->vertexCount, 1, 0, 0);
         }
     }
 

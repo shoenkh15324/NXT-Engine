@@ -135,7 +135,10 @@ vk::DebugUtilsMessengerEXT createDebugMessenger(vk::Instance instance) {
     createInfo.messageType = vk::DebugUtilsMessageTypeFlagBitsEXT::eGeneral |
                              vk::DebugUtilsMessageTypeFlagBitsEXT::eValidation |
                              vk::DebugUtilsMessageTypeFlagBitsEXT::ePerformance;
-    createInfo.pfnUserCallback = &debugUtilsCallback;
+    // vk::PFN_DebugUtilsMessengerCallbackEXT는 vk::Bool32 반환형을 쓰므로 C 시그니처
+    // 함수 포인터를 그대로 대입할 수 없다. Vulkan-Hpp 자신도 setPfnUserCallback()에서
+    // reinterpret_cast로 맞춘다.
+    createInfo.pfnUserCallback = reinterpret_cast<vk::PFN_DebugUtilsMessengerCallbackEXT>(&debugUtilsCallback);
 
     const auto created = instance.createDebugUtilsMessengerEXT(createInfo);
     VK_CHECK(created.result);
