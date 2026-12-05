@@ -29,8 +29,9 @@ function(nxt_discover_tests_by_source TARGET)
     set(ctest_include_file "${CMAKE_CURRENT_BINARY_DIR}/${TARGET}_by_source_include-${args_hash}.cmake")
     set(ctest_tests_file "${CMAKE_CURRENT_BINARY_DIR}/${TARGET}_by_source_tests-${args_hash}.cmake")
 
-    # 소스 목록을 -D 하나로 넘기기 위해 ';' 대신 '|'로 잇는다. 스크립트가 다시 나눈다.
-    string(REPLACE ";" "|" sources_arg "${ARG_SOURCES}")
+    # 소스 목록을 -D 하나로 넘기기 위해 ';' 대신 ','로 잇는다. 스크립트가 다시 나눈다.
+    # '|'는 Windows cmd에서 인용부호가 풀리면 파이프로 해석되므로 쓰지 않는다.
+    string(REPLACE ";" "," sources_arg "${ARG_SOURCES}")
 
     add_custom_command(
         TARGET ${TARGET}

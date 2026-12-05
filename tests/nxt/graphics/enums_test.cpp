@@ -136,7 +136,7 @@ TEST_SUITE("graphics::rhi::BufferUsage") {
         CHECK(usage == BufferUsage::Vertex);
     }
 
-    TEST_CASE("None과의 OR 연산은 기존 용도를 유지한다") {
+    TEST_CASE("None과의 OR 연산은 기존 버퍼 용도를 유지한다") {
         constexpr BufferUsage usage = BufferUsage::Vertex | BufferUsage::None;
 
         CHECK(usage == BufferUsage::Vertex);
@@ -189,7 +189,7 @@ TEST_SUITE("graphics::rhi::ImageUsage") {
         CHECK(usage == ImageUsage::Sampled);
     }
 
-    TEST_CASE("None과의 OR 연산은 기존 용도를 유지한다") {
+    TEST_CASE("None과의 OR 연산은 기존 이미지 용도를 유지한다") {
         constexpr ImageUsage usage = ImageUsage::Sampled | ImageUsage::None;
 
         CHECK(usage == ImageUsage::Sampled);
