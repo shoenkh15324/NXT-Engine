@@ -1,12 +1,18 @@
+#include <array>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <format>
+#include <nxt/assets/types/cpu_mesh.hpp>
 #include <nxt/core/diagnostics/log.hpp>
 #include <nxt/core/diagnostics/profiler.hpp>
 #include <nxt/core/time/timer.hpp>
 #include <nxt/engine/engine.hpp>
+#include <nxt/math/aabb.hpp>
 #include <nxt/math/frustum.hpp>
+#include <nxt/renderer/mesh/mesh_upload.hpp>
+#include <optional>
+#include <span>
 #include <string>
 #include <thread>
 #include <utility>
@@ -34,6 +40,9 @@ constexpr std::size_t kEventQueueCapacity = 1024;
  */
 constexpr std::size_t kJobQueueCapacity = 64;
 
+/// @brief GPU 업로드를 기다리는 메시 요청의 상한이다.
+constexpr std::size_t kMaxPendingMeshes = 16;
+
 /**
  * @brief EngineDesc의 worker 수를 실제 worker 수로 바꾼다.
  *
@@ -46,6 +55,38 @@ constexpr std::size_t kJobQueueCapacity = 64;
 [[nodiscard]]
 std::size_t resolveWorkerCount(std::size_t requested) noexcept {
     return (requested == 0) ? jobs::defaultWorkerCount() : requested;
+}
+
+/**
+ * @brief glTF의 column-major 16개 float를 Mat4로 옮긴다.
+ */
+[[nodiscard]]
+math::Mat4 columnMajorMat4(const std::array<float, 16>& elements) noexcept {
+    math::Mat4 matrix;
+    for (std::uint32_t row = 0; row < 4; ++row) {
+        for (std::uint32_t column = 0; column < 4; ++column) {
+            matrix(row, column) = elements[(column * 4u) + row];
+        }
+    }
+    return matrix;
+}
+
+/// @brief CpuBounds를 math::Aabb로 옮긴다.
+[[nodiscard]]
+math::Aabb cpuBoundsToAabb(const assets::CpuBounds& bounds) noexcept {
+    return {
+        .min = {bounds.min[0], bounds.min[1], bounds.min[2]},
+        .max = {bounds.max[0], bounds.max[1], bounds.max[2]},
+    };
+}
+
+/// @brief EngineDesc에서 로딩 설정을 만든다.
+[[nodiscard]]
+assets::AsyncLoadConfig makeLoadConfig(const EngineDesc& desc) {
+    assets::AsyncLoadConfig config;
+    config.contentRoot = desc.contentRoot;
+    config.workerCount = (desc.loadWorkerCount == 0) ? 1 : desc.loadWorkerCount;
+    return config;
 }
 
 } // namespace
@@ -80,6 +121,12 @@ Engine::Engine(const EngineDesc& desc, std::unique_ptr<platform::window::Window>
     // 스레드를 만들지 않는다. 스레드 생성 실패는 복구하지 않는다 (ThreadSource 계약)
     scheduler_.start(threadSource_);
     NXT_LOG_INFO(Engine, Jobs, "worker pool ready: workers={}", scheduler_.workerCount());
+
+    // 로딩은 프레임 Scheduler와 분리한다. 긴 파싱이 cull()의 waitIdle()을
+    // 막지 않게 하기 위해서다(phase2.md §2).
+    assetLoader_ = std::make_unique<assets::AsyncMeshLoader>(assetManager_, makeLoadConfig(desc));
+    assetLoader_->start();
+    NXT_LOG_INFO(Assets, Loaders, "load worker pool ready: workers={}", assetLoader_->workerCount());
 
     // 파이프라인이 두 부착물의 형식을 알아야 하므로 swapchain 뒤에 만든다. 깊이 형식은
     // 프레임 루프가 이미지를 만들 때 쓰는 값과 같아야 한다. 렌더러는 컬링을 스케줄러에
@@ -127,9 +174,12 @@ Engine::Engine(const EngineDesc& desc, std::unique_ptr<platform::window::Window>
 }
 
 Engine::~Engine() {
-    // 소유 관계의 역순이다. 프레임 루프가 마지막 cull을 끝내고 fence와 waitIdle까지
-    // 마친 뒤에 worker를 세운다. 그 다음 렌더러를 버린다 — 렌더러가 든 청크 목록을
-    // worker가 더 이상 만지지 않는 시점이어야 한다.
+    // 로딩 worker를 먼저 멈춘다. 이후에는 AssetManager·이벤트 큐를 만지지 않는다.
+    if (assetLoader_) {
+        assetLoader_->stop();
+        assetLoader_->join();
+    }
+
     frameLoop_.reset();
     scheduler_.stop();
     scheduler_.join();
@@ -234,6 +284,16 @@ void Engine::logFrameSummary() {
                      eventTotals_.published, eventTotals_.processed, eventTotals_.dispatched, eventTotals_.unregistered,
                      eventTotals_.invalid, eventTotals_.dropped);
     }
+
+    if ((assetTotals_.loadEvents != 0) || (assetTotals_.uploads != 0) || (assetTotals_.uploadDropped != 0)) {
+        NXT_LOG_INFO(Assets, Loaders,
+                     "assets: loadEvents={} completed={} failed={} stale={} uploads={} bytes={} "
+                     "deferred={} dropped={}",
+                     assetTotals_.loadEvents, assetTotals_.loadCompleted, assetTotals_.loadFailed,
+                     assetTotals_.loadStale, assetTotals_.uploads, assetTotals_.uploadBytes,
+                     assetTotals_.uploadDeferred, assetTotals_.uploadDropped);
+    }
+    assetTotals_ = {};
     eventTotals_ = {};
 
     if (summary.frames == 0) {
@@ -293,6 +353,125 @@ bool Engine::publishEvent(const event::Event& event) noexcept {
     return eventQueue_.publish(event);
 }
 
+assets::MeshHandle Engine::requestMesh(std::string path, renderer::WorldObject placement) {
+    placement.mesh = {};
+    placement.bounds = {};
+
+    if (pendingMeshes_.size() >= kMaxPendingMeshes) {
+        NXT_LOG_ERROR(Assets, Loaders, "mesh request rejected: pending={} path={}", pendingMeshes_.size(), path);
+        return {};
+    }
+
+    const assets::MeshHandle handle = assetLoader_->request(std::move(path));
+    if (!handle.valid()) {
+        NXT_LOG_ERROR(Assets, Loaders, "mesh request rejected: loader busy");
+        return handle;
+    }
+
+    pendingMeshes_.push_back(PendingMesh{.handle = handle, .placement = placement});
+    return handle;
+}
+
+void Engine::pumpAssets() {
+    if (!assetLoader_) {
+        return;
+    }
+
+    const assets::AsyncLoadFrameStats loaded = assetLoader_->pump();
+    assetTotals_.loadEvents += loaded.events;
+    assetTotals_.loadCompleted += loaded.completed;
+    assetTotals_.loadFailed += loaded.failed;
+    assetTotals_.loadStale += loaded.stale;
+
+    std::uint64_t byteBudget = assets::gltf::kGltfBudgets.uploadBytesPerFrame;
+    std::uint32_t uploads = 0;
+
+    for (std::size_t index = 0; index < pendingMeshes_.size();) {
+        PendingMesh& pending = pendingMeshes_[index];
+        const std::optional<assets::AssetState> state = assetManager_.state(pending.handle);
+
+        if (!state) {
+            // 요청이 unload됐다. 이미 완료된 결과도 여기서 버린다.
+            ++assetTotals_.uploadDropped;
+            pendingMeshes_.erase(pendingMeshes_.begin() + static_cast<std::ptrdiff_t>(index));
+            continue;
+        }
+
+        if (*state == assets::AssetState::Failed) {
+            // 실패는 AsyncMeshLoader::pump()가 이미 loadFailed로 셌다.
+            NXT_LOG_ERROR(Assets, Loaders, "mesh load failed: error={} path={}",
+                          static_cast<int>(assetManager_.error(pending.handle).value_or(assets::gltf::GltfError::None)),
+                          assetManager_.path(pending.handle));
+            ++assetTotals_.uploadDropped;
+            pendingMeshes_.erase(pendingMeshes_.begin() + static_cast<std::ptrdiff_t>(index));
+            continue;
+        }
+
+        if (*state != assets::AssetState::CpuReady) {
+            ++index;
+            continue;
+        }
+
+        if (uploads >= assets::gltf::kGltfBudgets.uploadsPerFrame) {
+            ++assetTotals_.uploadDeferred;
+            ++index;
+            continue;
+        }
+
+        const assets::CpuMesh* mesh = assetManager_.resolve(pending.handle);
+        if (mesh == nullptr) {
+            ++index;
+            continue;
+        }
+
+        const renderer::MeshUploadData uploadData{
+            .vertices = std::as_bytes(std::span{mesh->vertices}),
+            .vertexStride = static_cast<std::uint32_t>(sizeof(assets::CpuVertex)),
+            .indices = mesh->indices,
+        };
+
+        // 단일 자원의 절대 상한이다. 넘으면 분할하지 않고 명시적으로 실패시킨다.
+        const renderer::MeshUploadPlan hardLimit =
+            renderer::planMeshUpload(uploadData, assets::gltf::kGltfBudgets.uploadBytesPerFrame);
+        if (!hardLimit.ok()) {
+            NXT_LOG_ERROR(Renderer, Mesh, "mesh upload limit exceeded: error={} path={}",
+                          static_cast<int>(hardLimit.error), assetManager_.path(pending.handle));
+            ++assetTotals_.uploadDropped;
+            pendingMeshes_.erase(pendingMeshes_.begin() + static_cast<std::ptrdiff_t>(index));
+            continue;
+        }
+
+        // 이번 프레임 예산이 모자라면 다음 프레임으로 미룬다.
+        if (hardLimit.layout.stagingBytes > byteBudget) {
+            ++assetTotals_.uploadDeferred;
+            ++index;
+            continue;
+        }
+
+        // upload()가 fence를 기다린 뒤 반환하므로, 이 시점은 GPU 완료 후이다.
+        const renderer::MeshHandle gpuMesh = renderer_->createMesh(uploadData);
+        if (!gpuMesh.valid()) {
+            NXT_LOG_ERROR(Renderer, Mesh, "mesh upload failed: path={}", assetManager_.path(pending.handle));
+            ++assetTotals_.uploadDropped;
+            pendingMeshes_.erase(pendingMeshes_.begin() + static_cast<std::ptrdiff_t>(index));
+            continue;
+        }
+
+        const math::Mat4 worldTransform = pending.placement.transform * columnMajorMat4(mesh->transform);
+        pending.placement.mesh = gpuMesh;
+        pending.placement.transform = worldTransform;
+        pending.placement.bounds = math::transformed(cpuBoundsToAabb(mesh->bounds), worldTransform);
+        world_.add(pending.placement);
+
+        byteBudget -= hardLimit.layout.stagingBytes;
+        ++uploads;
+        ++assetTotals_.uploads;
+        assetTotals_.uploadBytes += hardLimit.layout.stagingBytes;
+
+        pendingMeshes_.erase(pendingMeshes_.begin() + static_cast<std::ptrdiff_t>(index));
+    }
+}
+
 Engine::PumpResult Engine::pumpFrame() {
     window_->pollEvents();
     if (!window_->isOpen()) {
@@ -309,6 +488,9 @@ Engine::PumpResult Engine::pumpFrame() {
     eventTotals_.unregistered += events.unregistered;
     eventTotals_.invalid += events.invalid;
     eventTotals_.dropped += events.dropped;
+
+    // 완료된 파싱을 반영하고, 예산 안에서 GPU 업로드·World 게시를 한다.
+    pumpAssets();
 
     // 최소화. 그릴 영역이 없어 acquire가 계속 실패하므로 프레임을 부르지 않는다.
     // pollEvents는 이벤트를 기다리지 않고 즉시 돌아오므로, 여기서 쉬지 않으면 CPU를 100% 쓴다.

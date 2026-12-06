@@ -4,6 +4,7 @@ set(NXT_ASSETS_TEST_SOURCES
     gltf_contract_test.cpp
     asset_manager.cpp
     gltf_loader_test.cpp
+    async_mesh_loader_test.cpp
 )
 
 add_executable(nxt_assets_tests

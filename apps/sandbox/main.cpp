@@ -65,6 +65,7 @@ int main(int argc, char* argv[]) {
         .fragmentShader = fragmentShader,
         .culling = options.culling,
         .workerCount = options.workerCount,
+        .contentRoot = options.contentRoot,
         .presentMode = options.presentMode,
         .profiler = options.profiler,
     });

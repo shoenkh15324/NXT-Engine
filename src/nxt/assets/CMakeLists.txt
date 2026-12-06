@@ -16,6 +16,7 @@ FetchContent_MakeAvailable(cgltf)
 
 add_library(nxt_assets STATIC
     asset_manager.cpp
+    async_mesh_loader.cpp
     gltf/gltf_loader.cpp
     gltf/cgltf_impl.c
 )
@@ -25,7 +26,9 @@ target_sources(nxt_assets
         FILE_SET HEADERS
         BASE_DIRS "${PROJECT_SOURCE_DIR}/src"
         FILES
+            events.hpp
             asset_manager.hpp
+            async_mesh_loader.hpp
             gltf/gltf_contract.hpp
             gltf/gltf_loader.hpp
             types/asset_type.hpp

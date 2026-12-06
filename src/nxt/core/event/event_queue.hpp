@@ -87,6 +87,19 @@ public:
     [[nodiscard]]
     EventFrameStats consume(const Dispatcher& dispatcher);
 
+    /**
+     * @brief 생산자가 살아 있어도 큐를 비운다.
+     *
+     * consume()과 같지만 "이번 경계의 발행 수 == 처리 수"를 요구하지 않는다.
+     * 완료 이벤트를 계속 내는 worker가 있는 프레임 경계에서 쓴다. 처리 수가
+     * 발행 수보다 작을 수 있으며, 남은 이벤트는 다음 호출에서 꺼낸다.
+     * 누적 발행 수와 누적 처리 수는 같다.
+     *
+     * @note 소비자 스레드 하나만 부른다. 생산자와 동시에 불러도 된다.
+     */
+    [[nodiscard]]
+    EventFrameStats consumeAvailable(const Dispatcher& dispatcher);
+
     /// @brief 저장 가능한 최대 이벤트 수를 반환한다.
     [[nodiscard]]
     std::size_t capacity() const noexcept;
@@ -100,6 +113,9 @@ public:
     bool empty() const noexcept;
 
 private:
+    [[nodiscard]]
+    EventFrameStats consumeImpl(const Dispatcher& dispatcher, bool requireQuiescent);
+
     /// @brief 이벤트를 보관하는 MPSC 링 버퍼이다.
     concurrency::MpscQueue<Event> queue_;
 

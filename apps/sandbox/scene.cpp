@@ -1,22 +1,19 @@
 #include "scene.hpp"
 
 #include <algorithm>
-#include <array>
 #include <cmath>
-#include <nxt/assets/gltf/gltf_loader.hpp>
+#include <nxt/assets/types/asset_type.hpp>
 #include <nxt/core/diagnostics/log.hpp>
 #include <nxt/engine/engine.hpp>
 #include <nxt/math/aabb.hpp>
 #include <nxt/math/mat4.hpp>
 #include <nxt/renderer/world/world.hpp>
-#include <span>
 
 namespace nxt::sandbox {
 
 namespace {
 
 namespace assets = ::nxt::assets;
-namespace gltf = ::nxt::assets::gltf;
 namespace math = ::nxt::math;
 namespace renderer = ::nxt::renderer;
 
@@ -25,29 +22,6 @@ constexpr math::Aabb kUnitTriangleBounds{
     .min = {-0.5f, -0.5f, 0.0f},
     .max = {0.5f, 0.5f, 0.0f},
 };
-
-/**
- * @brief glTF의 column-major 16개 float를 Mat4로 옮긴다.
- */
-[[nodiscard]]
-math::Mat4 columnMajorMat4(const std::array<float, 16>& elements) noexcept {
-    math::Mat4 matrix;
-    for (std::uint32_t row = 0; row < 4; ++row) {
-        for (std::uint32_t column = 0; column < 4; ++column) {
-            matrix(row, column) = elements[(column * 4u) + row];
-        }
-    }
-    return matrix;
-}
-
-/// @brief CpuBounds를 math::Aabb로 옮긴다.
-[[nodiscard]]
-math::Aabb cpuBoundsToAabb(const assets::CpuBounds& bounds) noexcept {
-    return {
-        .min = {bounds.min[0], bounds.min[1], bounds.min[2]},
-        .max = {bounds.max[0], bounds.max[1], bounds.max[2]},
-    };
-}
 
 /**
  * @brief 메시 인덱스별 고정 배치이다.
@@ -106,42 +80,22 @@ void buildBenchmarkWorld(renderer::World& world, std::uint32_t objectCount) {
 
 bool buildMeshWorld(engine::Engine& engine, const std::filesystem::path& contentRoot,
                     const std::vector<std::string>& meshPaths) {
+    (void)contentRoot; // EngineDesc::contentRoot가 경로 기준을 소유한다.
+
     for (std::size_t meshIndex = 0; meshIndex < meshPaths.size(); ++meshIndex) {
-        const std::string& meshPath = meshPaths[meshIndex];
-        const gltf::GltfLoadResult loaded = gltf::loadGltfFile(contentRoot, meshPath);
-        if (!loaded.ok()) {
-            NXT_LOG_ERROR(Assets, Loaders, "mesh load failed: error={} path={} detail={}",
-                          static_cast<int>(loaded.error), meshPath, loaded.detail);
-            return false;
-        }
-
-        NXT_LOG_INFO(Assets, Loaders, "mesh loaded: vertices={} indices={} indexed={}", loaded.mesh.vertexCount(),
-                     loaded.mesh.indexCount(), loaded.mesh.indexed());
-
-        const renderer::MeshHandle handle = engine.createMesh(renderer::MeshUploadData{
-            .vertices = std::as_bytes(std::span{loaded.mesh.vertices}),
-            .vertexStride = static_cast<std::uint32_t>(sizeof(assets::CpuVertex)),
-            .indices = loaded.mesh.indices,
-        });
+        const assets::MeshHandle handle =
+            engine.requestMesh(meshPaths[meshIndex], renderer::WorldObject{
+                                                         .transform = math::translation(meshPosition(meshIndex)),
+                                                         .color = meshColor(meshIndex),
+                                                         .space = renderer::ObjectSpace::World,
+                                                     });
         if (!handle.valid()) {
-            NXT_LOG_ERROR(Assets, Loaders, "mesh upload failed: path={}", meshPath);
+            NXT_LOG_ERROR(Assets, Loaders, "mesh request rejected: path={}", meshPaths[meshIndex]);
             return false;
         }
-
-        const math::Mat4 nodeTransform = columnMajorMat4(loaded.mesh.transform);
-        const math::Aabb localBounds = cpuBoundsToAabb(loaded.mesh.bounds);
-        const math::Mat4 worldTransform = math::translation(meshPosition(meshIndex)) * nodeTransform;
-
-        engine.world().add(renderer::WorldObject{
-            .transform = worldTransform,
-            .bounds = math::transformed(localBounds, worldTransform),
-            .color = meshColor(meshIndex),
-            .mesh = handle,
-            .space = renderer::ObjectSpace::World,
-        });
     }
 
-    NXT_LOG_INFO(Renderer, World, "mesh world built: objects={}", engine.world().objectCount());
+    NXT_LOG_INFO(Assets, Loaders, "mesh load requested: count={}", meshPaths.size());
     return true;
 }
 

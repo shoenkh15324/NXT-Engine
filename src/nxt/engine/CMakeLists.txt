@@ -27,6 +27,7 @@ target_link_libraries(nxt_engine
     PUBLIC nxt_platform
     PUBLIC nxt_graphics
     PUBLIC nxt_renderer
+    PUBLIC nxt_assets
 )
 
 if(MSVC)
