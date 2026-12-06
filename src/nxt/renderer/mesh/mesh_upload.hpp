@@ -152,6 +152,10 @@ struct GpuMesh {
     std::uint32_t vertexCount = 0;
     std::uint32_t indexCount = 0;
     std::uint32_t vertexStride = 0;
+
+    /// @brief device-local 버퍼가 차지하는 바이트 수이다. 소유량 로그·검증에 쓴다.
+    std::uint64_t vertexBytes = 0;
+    std::uint64_t indexBytes = 0;
 };
 
 /**

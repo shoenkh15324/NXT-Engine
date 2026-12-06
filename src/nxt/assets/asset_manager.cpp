@@ -1,4 +1,5 @@
 #include <nxt/assets/asset_manager.hpp>
+#include <nxt/core/diagnostics/assert.hpp>
 #include <utility>
 
 namespace nxt::assets {
@@ -19,6 +20,7 @@ MeshHandle AssetManager::request(std::string path) {
     request.path = std::move(path);
     request.state = AssetState::Queued;
     request.error = gltf::GltfError::None;
+    ++liveCount_;
     return handle;
 }
 
@@ -41,6 +43,8 @@ bool AssetManager::complete(MeshHandle handle, CpuMesh mesh) {
     request->mesh = std::move(mesh);
     request->error = gltf::GltfError::None;
     request->state = AssetState::CpuReady;
+    cpuBytes_ += request->mesh.byteSize();
+    ++cpuReady_;
     return true;
 }
 
@@ -78,7 +82,17 @@ bool AssetManager::unload(MeshHandle handle) noexcept {
         return false;
     }
 
-    requests_[index] = Request{};
+    Request& request = requests_[index];
+    if (request.state == AssetState::CpuReady) {
+        NXT_ASSERT(cpuReady_ > 0);
+        NXT_ASSERT(cpuBytes_ >= request.mesh.byteSize());
+        --cpuReady_;
+        cpuBytes_ -= request.mesh.byteSize();
+    }
+    request = Request{};
+
+    NXT_ASSERT(liveCount_ > 0);
+    --liveCount_;
     return true;
 }
 

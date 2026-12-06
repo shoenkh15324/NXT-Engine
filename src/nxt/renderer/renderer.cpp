@@ -1,3 +1,4 @@
+#include <nxt/core/diagnostics/assert.hpp>
 #include <nxt/core/diagnostics/log.hpp>
 #include <nxt/renderer/draw_list.hpp>
 #include <nxt/renderer/renderer.hpp>
@@ -26,7 +27,13 @@ Renderer::Renderer(const rhi::Device& device, jobs::Scheduler& scheduler, rhi::F
 
 Renderer::~Renderer() {
     // Engine이 프레임 루프를 먼저 파괴하며 fence와 waitIdle을 마친 뒤에 부른다.
+    const MeshRegistryStats stats = meshes_.stats();
     meshes_.clear(device_);
+
+    // clear()가 모든 GPU 버퍼를 파괴했는지 확인한다. 여기서 0이 아니면 소유자가 남은 것이다.
+    NXT_ASSERT(meshes_.stats().count == 0);
+    NXT_ASSERT(meshes_.stats().gpuBytes == 0);
+    NXT_LOG_INFO(Renderer, Mesh, "gpu meshes cleared: count={} bytes={}", stats.count, stats.gpuBytes);
 }
 
 void Renderer::cull(const World& world, const math::Frustum& frustum, bool cullingEnabled, DrawList& output) {
@@ -45,8 +52,7 @@ std::uint32_t Renderer::record(rhi::CommandEncoder& encoder, const FrameContext&
         recordedVisibleCount_ = visibleCount;
     }
 
-    pass_.record(encoder, makeRenderPassDesc(context, kClearColor), context.drawList, context.viewProjection,
-                 meshes_);
+    pass_.record(encoder, makeRenderPassDesc(context, kClearColor), context.drawList, context.viewProjection, meshes_);
 
     return static_cast<std::uint32_t>(visibleCount);
 }
@@ -66,7 +72,7 @@ MeshHandle Renderer::createMesh(const MeshUploadData& data) {
         draw.vertexCount = uploaded->vertexCount;
     }
 
-    const MeshHandle handle = meshes_.add(std::move(*uploaded), draw);
+    const MeshHandle handle = meshes_.add(device_, std::move(*uploaded), draw);
     if (!handle.valid()) {
         NXT_LOG_ERROR(Renderer, Mesh, "mesh registry is full");
         return {};

@@ -12,6 +12,8 @@
 #include <nxt/core/event/event_queue.hpp>
 #include <nxt/core/jobs/scheduler.hpp>
 #include <nxt/core/jobs/std_thread_source.hpp>
+#include <nxt/core/time/time.hpp>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -164,6 +166,12 @@ private:
         MeshHandle handle{};
         CpuMesh mesh;
         gltf::GltfError error{gltf::GltfError::None};
+        std::string detail;
+        std::uint64_t readNs{0};
+        std::uint64_t parseNs{0};
+        std::optional<core::time::Timestamp> requestedAt;
+        std::optional<core::time::Timestamp> parseStartedAt;
+        std::optional<core::time::Timestamp> parseFinishedAt;
     };
 
     void submit(MeshHandle handle, std::string path);

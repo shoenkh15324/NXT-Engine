@@ -86,9 +86,10 @@ int main(int argc, char* argv[]) {
     // 만들어진 수를 찍는다.
     if (options.benchmark) {
         NXT_LOG_INFO(Engine, None,
-                     "benchmark: settings objects={} frames={} warmup={} workers={} culling={} profiler={} "
-                     "present={} build={}",
-                     options.objectCount, options.benchmarkFrames, options.benchmarkWarmup,
+                     "benchmark: settings objects={} meshes={} content={} frames={} warmup={} workers={} "
+                     "culling={} profiler={} present={} build={}",
+                     options.meshPaths.empty() ? options.objectCount : 0, options.meshPaths.size(),
+                     options.contentRoot.string(), options.benchmarkFrames, options.benchmarkWarmup,
                      engineInstance->workerCount(), options.culling ? "on" : "off", options.profiler ? "on" : "off",
                      nxt::sandbox::presentModeName(options.presentMode), NXT_BUILD_TYPE);
     }

@@ -1,11 +1,14 @@
+#include <nxt/core/diagnostics/assert.hpp>
 #include <nxt/renderer/mesh/mesh_registry.hpp>
 #include <utility>
 
 namespace nxt::renderer {
 
-MeshHandle MeshRegistry::add(GpuMesh mesh, MeshDrawRange draw) {
+MeshHandle MeshRegistry::add(const rhi::Device& device, GpuMesh mesh, MeshDrawRange draw) {
     const MeshHandle handle = handles_.create();
     if (!handle.valid()) {
+        // 소유권을 넘겨받았으므로 등록에 실패하면 여기서 버퍼를 해제한다.
+        mesh.destroy(device);
         return {};
     }
 
@@ -13,6 +16,8 @@ MeshHandle MeshRegistry::add(GpuMesh mesh, MeshDrawRange draw) {
         entries_.resize(static_cast<std::size_t>(handle.index()) + 1u);
     }
 
+    gpuBytes_ += mesh.vertexBytes + mesh.indexBytes;
+    ++count_;
     entries_[handle.index()].emplace(GpuMeshEntry{std::move(mesh), draw});
     return handle;
 }
@@ -36,6 +41,12 @@ bool MeshRegistry::remove(const rhi::Device& device, MeshHandle handle) noexcept
         return false;
     }
 
+    const std::uint64_t bytes = entry->mesh.vertexBytes + entry->mesh.indexBytes;
+    NXT_ASSERT(count_ > 0);
+    NXT_ASSERT(gpuBytes_ >= bytes);
+    --count_;
+    gpuBytes_ -= bytes;
+
     entry->mesh.destroy(device);
     entry.reset();
     handles_.destroy(handle);
@@ -49,6 +60,9 @@ void MeshRegistry::clear(const rhi::Device& device) noexcept {
             entry.reset();
         }
     }
+
+    count_ = 0;
+    gpuBytes_ = 0;
 }
 
 } // namespace nxt::renderer
