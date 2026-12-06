@@ -20,6 +20,14 @@ bool EventQueue::publish(const Event& event) noexcept {
 }
 
 EventFrameStats EventQueue::consume(const Dispatcher& dispatcher) {
+    return consumeImpl(dispatcher, true);
+}
+
+EventFrameStats EventQueue::consumeAvailable(const Dispatcher& dispatcher) {
+    return consumeImpl(dispatcher, false);
+}
+
+EventFrameStats EventQueue::consumeImpl(const Dispatcher& dispatcher, bool requireQuiescent) {
     EventFrameStats stats;
 
     // 큐를 먼저 비운 뒤 발행 수를 읽는다. 호출자가 생산자를 멈춘 뒤 부르므로
@@ -34,8 +42,10 @@ EventFrameStats EventQueue::consume(const Dispatcher& dispatcher) {
     stats.dropped = dropped - consumedDropped_;
     consumedDropped_ = dropped;
 
-    NXT_ASSERT_MSG(stats.processed == stats.published,
-                   "이벤트 큐의 발행 수와 처리 수가 다르다. 생산자가 아직 돌고 있는지 확인한다.");
+    if (requireQuiescent) {
+        NXT_ASSERT_MSG(stats.processed == stats.published,
+                       "이벤트 큐의 발행 수와 처리 수가 다르다. 생산자가 아직 돌고 있는지 확인한다.");
+    }
 
     for (const Event& event : drained_) {
         switch (dispatcher.dispatch(event)) {

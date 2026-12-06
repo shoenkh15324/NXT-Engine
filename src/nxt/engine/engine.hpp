@@ -2,7 +2,11 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <memory>
+#include <nxt/assets/asset_manager.hpp>
+#include <nxt/assets/async_mesh_loader.hpp>
+#include <nxt/assets/types/asset_type.hpp>
 #include <nxt/core/event/dispatcher.hpp>
 #include <nxt/core/event/event.hpp>
 #include <nxt/core/event/event_queue.hpp>
@@ -16,14 +20,17 @@
 #include <nxt/renderer/renderer.hpp>
 #include <nxt/renderer/world/world.hpp>
 #include <span>
+#include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 namespace nxt::engine {
 
 namespace rhi = ::nxt::graphics::rhi;
 namespace jobs = ::nxt::core::jobs;
 namespace event = ::nxt::core::event;
+namespace assets = ::nxt::assets;
 
 /**
  * @brief Engine을 만들 때 필요한 설정이다.
@@ -52,6 +59,12 @@ struct EngineDesc {
 
     /// @brief 컬링 잡을 실행할 worker 수이다. 0이면 hardware_concurrency()를 쓴다.
     std::size_t workerCount = 0;
+
+    /// @brief glTF 경로의 기준 디렉터리이다.
+    std::filesystem::path contentRoot{"content"};
+
+    /// @brief 로딩 전용 worker 수이다. 0이면 1로 본다. 프레임 worker와 분리된다.
+    std::size_t loadWorkerCount = 1;
 
     /// @brief 화면 제시 방식이다. Fifo는 vsync로 프레임을 주사율에 묶는다.
     ///
@@ -209,6 +222,25 @@ public:
     [[nodiscard]]
     renderer::MeshHandle createMesh(const renderer::MeshUploadData& data);
 
+    /**
+     * @brief glTF 메시를 비동기로 요청한다. 첫 프레임 전에 부른다.
+     *
+     * 파싱은 로딩 전용 worker가 한다. 완료 이벤트는 프레임 경계에서 소비되고,
+     * CPU 준비 후 uploadBytesPerFrame·uploadsPerFrame 예산 안에서 GPU로 올린다.
+     * Renderer::createMesh()가 fence를 기다린 뒤에만 World에 추가하므로,
+     * draw 가능 상태는 GPU 완료 후에만 게시된다.
+     *
+     * @param[in] path      contentRoot 기준 상대 경로.
+     * @param[in] placement WorldObject의 transform·color·space이다. mesh·bounds는
+     *                      무시하고 로딩 결과로 채운다. transform에는 로딩된
+     *                      노드 변환이 앞에 곱해진다.
+     * @return 요청 핸들. 거부되면 무효 핸들.
+     *
+     * @note 메인 스레드에서만 부른다. 로딩 결과는 run() 중에 반영된다.
+     */
+    [[nodiscard]]
+    assets::MeshHandle requestMesh(std::string path, renderer::WorldObject placement);
+
 private:
     /**
      * @brief 이미 만든 창을 넘겨받아 나머지 서브시스템을 조립한다.
@@ -238,6 +270,24 @@ private:
         WindowClosed,
     };
 
+    /// @brief 아직 GPU 업로드를 기다리는 메시 요청이다.
+    struct PendingMesh {
+        assets::MeshHandle handle{};
+        renderer::WorldObject placement{};
+    };
+
+    /// @brief 로딩·업로드 누적 통계이다. logFrameSummary()가 비운다.
+    struct AssetTotals {
+        std::uint64_t loadEvents{0};
+        std::uint64_t loadCompleted{0};
+        std::uint64_t loadFailed{0};
+        std::uint64_t loadStale{0};
+        std::uint64_t uploads{0};
+        std::uint64_t uploadBytes{0};
+        std::uint64_t uploadDeferred{0};
+        std::uint64_t uploadDropped{0};
+    };
+
     /**
      * @brief 프레임 하나를 실행한다.
      *
@@ -246,6 +296,9 @@ private:
      */
     [[nodiscard]]
     PumpResult pumpFrame();
+
+    /// @brief 완료 이벤트를 소비하고 예산 안에서 GPU 업로드·World 게시를 한다.
+    void pumpAssets();
 
     /**
      * @brief 지금까지 모인 프레임 지표를 한 줄로 남기고 비운다.
@@ -284,6 +337,18 @@ private:
 
     /// @brief 보고 구간에 처리한 이벤트 누적이다. logFrameSummary()가 비운다.
     event::EventFrameStats eventTotals_{};
+
+    /// @brief CPU 메시 요청과 CpuReady 결과를 소유한다.
+    assets::AssetManager assetManager_;
+
+    /// @brief 로딩 전용 Scheduler를 소유하는 비동기 로더이다.
+    std::unique_ptr<assets::AsyncMeshLoader> assetLoader_;
+
+    /// @brief CPU 준비 후 업로드 예산을 기다리는 요청들이다.
+    std::vector<PendingMesh> pendingMeshes_;
+
+    /// @brief 로딩·업로드 누적 통계이다.
+    AssetTotals assetTotals_{};
 
     /// @brief 씬을 기록하는 렌더러를 소유한다.
     std::unique_ptr<renderer::Renderer> renderer_;
