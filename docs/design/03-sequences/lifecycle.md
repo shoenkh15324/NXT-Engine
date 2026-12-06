@@ -44,22 +44,22 @@ Framebuffer가 ImageView를 참조하므로 프레임 자원을 먼저 없애고
 
 ```mermaid
 flowchart TD
-    A[1. 로딩 worker 중지 (AsyncMeshLoader stop/join)] --> B[2. 실행 중인 pending 메시 요청 정리 (unload)]
-    B --> C[3. FrameLoop 해제]
-    C --> C1[모든 submit fence 대기 + Device waitIdle]
-    C --> C2[지연 삭제 목록 처리]
-    C --> C3[프레임 자원 해제]
-    C --> C4[깊이 View / Image / Memory 해제]
-    C --> D[4. Scheduler::stop() - worker에 종료 요청]
-    D --> E[5. Scheduler::join() - worker 스레드 join (큐 드레인 포함)]
-    E --> F[6. Renderer 해제]
-    F --> F1[TrianglePass의 정점 버퍼·메모리와 파이프라인·레이아웃 해제]
-    F --> F2[2-A7: MeshRegistry clear 후 count=0, gpuBytes=0 assert·로그]
-    F --> G[7. Swapchain 해제]
-    G --> H[8. Device 해제]
-    H --> I[9. Surface 해제]
-    I --> J[10. Instance 해제]
-    J --> K[11. Window 해제]
+    A[1. 로딩 worker 중지 (AsyncMeshLoader stop/join)] --> B[2. 실행 중인 pending 메시 요청 정리 (unload)"]
+    B --> C["3. FrameLoop 해제"]
+    C --> C1["모든 submit fence 대기 + Device waitIdle"]
+    C --> C2["지연 삭제 목록 처리"]
+    C --> C3["프레임 자원 해제"]
+    C --> C4["깊이 View / Image / Memory 해제"]
+    C --> D["4. Scheduler::stop() - worker에 종료 요청"]
+    D --> E["5. Scheduler::join() - worker 스레드 join (큐 드레인 포함)"]
+    E --> F["6. Renderer 해제"]
+    F --> F1["TrianglePass의 정점 버퍼·메모리와 파이프라인·레이아웃 해제"]
+    F --> F2["2-A7: MeshRegistry clear 후 count=0, gpuBytes=0 assert·로그"]
+    F --> G["7. Swapchain 해제"]
+    G --> H["8. Device 해제"]
+    H --> I["9. Surface 해제"]
+    I --> J["10. Instance 해제"]
+    J --> K["11. Window 해제"]
 
     classDef step fill:#e1f5fe,stroke:#01579b
     class A,B,C,C1,C2,C3,C4,D,E,F,F1,F2,G,H,I,J,K step

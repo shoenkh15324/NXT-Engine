@@ -8,20 +8,20 @@ Sandbox의 초기화부터 서브시스템 조립까지의 흐름을 설명합�
 
 ```mermaid
 flowchart TD
-    A[main()] --> A1[셰이더 SPIR-V 파일 읽기]
-    A --> B[Engine::create()]
-    B --> B1[Window 생성]
-    B --> B2[Engine 생성자]
-    B2 --> B2a[StdThreadSource 생성]
-    B2 --> B2b[Scheduler(worker 수, 큐 용량) 생성]
-    B2 --> B2c[Instance → Surface → Device → Swapchain 생성]
-    B2 --> B2d[Renderer(device, scheduler, ...) 생성 → TrianglePass 생성자]
-    B2 --> B2e[Scheduler::start(threadSource) - worker 스레드 시작]
-    B2 --> B2f[FrameLoop 생성 및 record 람다 등록]
-    A --> C[buildWorld() → WorldObject들의 변환·경계·색상 저장]
-    A --> D[Engine::run()]
-    D --> D1[pumpFrame() 반복]
-    A --> E[Engine 소멸 및 자원 해제]
+    A[main()] --> A1[셰이더 SPIR-V 파일 읽기"]
+    A --> B["Engine::create()"]
+    B --> B1["Window 생성"]
+    B --> B2["Engine 생성자"]
+    B2 --> B2a["StdThreadSource 생성"]
+    B2 --> B2b["Scheduler(worker 수, 큐 용량) 생성"]
+    B2 --> B2c["Instance → Surface → Device → Swapchain 생성"]
+    B2 --> B2d["Renderer(device, scheduler, ...) 생성 → TrianglePass 생성자"]
+    B2 --> B2e["Scheduler::start(threadSource) - worker 스레드 시작"]
+    B2 --> B2f["FrameLoop 생성 및 record 람다 등록"]
+    A --> C["buildWorld() → WorldObject들의 변환·경계·색상 저장"]
+    A --> D["Engine::run()"]
+    D --> D1["pumpFrame() 반복"]
+    A --> E["Engine 소멸 및 자원 해제"]
 
     classDef root fill:#e1f5fe,stroke:#01579b
     classDef node fill:#e8f5e9,stroke:#1b5e20

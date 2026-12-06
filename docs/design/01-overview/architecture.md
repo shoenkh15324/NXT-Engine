@@ -13,23 +13,23 @@ NXT Engine은 다음과 같은 레이어로 구성됩니다.
 ```mermaid
 flowchart BT
     subgraph App["앱 (Sandbox)"]
-        A[앱 (Sandbox)]
+        A["앱 (Sandbox)"]
     end
     subgraph Engine["엔진"]
-        E[Engine - 서브시스템 조립 및 관리]
+        E["Engine - 서브시스템 조립 및 관리"]
     end
     subgraph Renderer["렌더러"]
-        R[Renderer - 실제 GPU 그림 그리기]
-        assets[assets - 메시 파일 로딩 (2-A)]
+        R["Renderer - 실제 GPU 그림 그리기"]
+        assets["assets - 메시 파일 로딩 (2-A)"]
     end
     subgraph Core["코어 (Jobs, Time, Diagnostics)"]
-        C[core - 병렬 처리, 시간, 로깅]
+        C["core - 병렬 처리, 시간, 로깅"]
     end
     subgraph Graphics["그래픽스 (RHI + Vulkan 백엔드)"]
-        G[graphics - GPU와 통신하는 최하위 층]
+        G["graphics - GPU와 통신하는 최하위 층"]
     end
     subgraph Platform["플랫폼 (윈도우, 파일 시스템)"]
-        P[platform - 운영체제와 연결]
+        P["platform - 운영체제와 연결"]
     end
 
     A --> E
@@ -80,33 +80,33 @@ flowchart BT
 ```mermaid
 flowchart LR
     subgraph FS["파일 시스템 (platform)"]
-        FS1[.gltf / .glb 읽기]
+        FS1[".gltf / .glb 읽기"]
     end
     subgraph GLTF["glTF 파싱 (assets/gltf_loader)"]
-        GLTF1[JSON/바이너리 파싱]
-        GLTF2[CpuMesh 생성 - CPU 메모리]
+        GLTF1["JSON/바이너리 파싱"]
+        GLTF2["CpuMesh 생성 - CPU 메모리"]
     end
     subgraph Loader["비동기 로딩 (assets/AsyncMeshLoader)"]
-        L1[worker 스레드에서 파싱]
-        L2[완료 이벤트 생성]
-        L3[메인 스레드 전달]
+        L1["worker 스레드에서 파싱"]
+        L2["완료 이벤트 생성"]
+        L3["메인 스레드 전달"]
     end
     subgraph AM["애셋 관리 (assets/AssetManager)"]
-        AM1[CpuMesh 보관 - 핸들로 관리]
-        AM2[unload 시 해제]
+        AM1["CpuMesh 보관 - 핸들로 관리"]
+        AM2["unload 시 해제"]
     end
     subgraph Uploader["GPU 업로드 (renderer/MeshUploader)"]
-        U1[CpuMesh → staging]
-        U2[staging → device-local GPU 버퍼]
-        U3[GpuMesh 생성]
+        U1["CpuMesh → staging"]
+        U2["staging → device-local GPU 버퍼"]
+        U3["GpuMesh 생성"]
     end
     subgraph Registry["메시 등록 (renderer/MeshRegistry)"]
-        Reg1[GpuMesh + 핸들 보관]
-        Reg2[World에 핸들 전달]
+        Reg1["GpuMesh + 핸들 보관"]
+        Reg2["World에 핸들 전달"]
     end
     subgraph Draw["그리기 (renderer/Renderer)"]
-        D1[WorldObject 메시 핸들 조회]
-        D2[GPU 버퍼 draw 호출]
+        D1["WorldObject 메시 핸들 조회"]
+        D2["GPU 버퍼 draw 호출"]
     end
 
     FS1 --> GLTF1

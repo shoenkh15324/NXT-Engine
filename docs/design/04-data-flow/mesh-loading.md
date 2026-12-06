@@ -11,21 +11,21 @@ glTF 파일이 어떻게 읽혀서 화면에 그려지는지, 그리고 오류�
 ```mermaid
 flowchart LR
     subgraph FS["파일 시스템 (platform)"]
-        FS1[.gltf / .glb 읽기]
+        FS1[".gltf / .glb 읽기"]
     end
     subgraph GLTF["glTF 파싱 (gltf_loader)"]
-        GLTF1[JSON/바이너리 파싱]
-        GLTF2[CpuMesh 구조체 - 메모리]
+        GLTF1["JSON/바이너리 파싱"]
+        GLTF2["CpuMesh 구조체 - 메모리"]
     end
     subgraph Uploader["GPU 업로드 (MeshUploader)"]
-        U1[정점·인덱스 배열]
-        U2[device-local 버퍼 - GPU 메모리]
+        U1["정점·인덱스 배열"]
+        U2["device-local 버퍼 - GPU 메모리"]
     end
     subgraph AM["AssetManager (요청 소유권)"]
-        AM1[요청 상태 관리]
+        AM1["요청 상태 관리"]
     end
     subgraph Registry["MeshRegistry (GPU 핸들)"]
-        Reg1[GPU 핸들 보관]
+        Reg1["GPU 핸들 보관"]
     end
 
     FS1 --> GLTF1
@@ -146,10 +146,10 @@ flowchart LR
 
 ```mermaid
 flowchart TD
-    A[1. AsyncMeshLoader::stop() → join()] --> B[2. Engine: pendingMeshes_ unload()]
-    B --> C[3. AssetManager.stats() 0 assert·로그]
-    C --> D[4. Renderer::~Renderer(): MeshRegistry::clear()]
-    D --> E[count=0, gpuBytes=0 assert·로그]
+    A[1. AsyncMeshLoader::stop() → join()] --> B[2. Engine: pendingMeshes_ unload()"]
+    B --> C["3. AssetManager.stats() 0 assert·로그"]
+    C --> D["4. Renderer::~Renderer(): MeshRegistry::clear()"]
+    D --> E["count=0, gpuBytes=0 assert·로그"]
 
     classDef step fill:#e1f5fe,stroke:#01579b
     class A,B,C,D,E step

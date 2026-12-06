@@ -31,22 +31,22 @@
 
 ```mermaid
 flowchart TD
-    A[1. Scheduler::submit(job) 호출] --> A1[JobCounter에 "예상 완료 수" 추가 - counter_.add()]
-    A --> A2[라운드 로빈으로 다음 worker 선택]
-    A --> A3[worker의 전용 큐에 작업 푸시, 시그널 발생]
-    A3 --> B[2. Worker가 깨어남 - atomic::wait]
-    B --> B1[자신의 큐에서 작업 pop]
-    B1 --> B2[job.run() 실행]
-    B2 --> B3[JobCounter::complete() → 카운터 1 감소]
+    A[1. Scheduler::submit(job) 호출] --> A1[JobCounter에 예상 완료 수 추가 - counter_.add()]
+    A --> A2["라운드 로빈으로 다음 worker 선택"]
+    A --> A3["worker의 전용 큐에 작업 푸시, 시그널 발생"]
+    A3 --> B["2. Worker가 깨어남 - atomic::wait"]
+    B --> B1["자신의 큐에서 작업 pop"]
+    B1 --> B2["job.run() 실행"]
+    B2 --> B3["JobCounter::complete() → 카운터 1 감소"]
     B3 --> B4{카운터가 0인가?}
-    B4 -->|예| B5[notify_one()로 대기 중인 스레드 깨움]
-    B4 -->|아니오| B6[다음 작업 대기]
-    B5 --> C[3. Scheduler::waitIdle() 호출]
-    C --> C1[JobCounter::wait()로 카운터가 0이 될 때까지 블록]
-    C1 --> C2[모든 작업이 끝나면 반환]
-    C2 --> D[4. Scheduler::stop() → Scheduler::join()]
-    D --> D1[worker에게 종료 요청]
-    D1 --> D2[남은 큐의 작업을 모두 처리한 뒤 worker 스레드 종료]
+    B4 -->|예| B5["notify_one()로 대기 중인 스레드 깨움"]
+    B4 -->|아니오| B6["다음 작업 대기"]
+    B5 --> C["3. Scheduler::waitIdle() 호출"]
+    C --> C1["JobCounter::wait()로 카운터가 0이 될 때까지 블록"]
+    C1 --> C2["모든 작업이 끝나면 반환"]
+    C2 --> D["4. Scheduler::stop() → Scheduler::join()"]
+    D --> D1["worker에게 종료 요청"]
+    D1 --> D2["남은 큐의 작업을 모두 처리한 뒤 worker 스레드 종료"]
 
     classDef step fill:#e1f5fe,stroke:#01579b
     class A,A1,A2,A3,B,B1,B2,B3,B4,B5,B6,C,C1,C2,D,D1,D2 step
@@ -60,12 +60,12 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    A[1. parallelFor(scheduler, 0, 100000, chunkFn) 호출] --> B[2. 청크 수 = min(100000, 4 workers × 4) = 16개 청크]
-    B --> C[3. 각 청크 ≈ 6,250개 객체 범위]
-    C --> D[4. 16개 작업을 4개 worker에 라운드 로빈 배분]
-    D --> E[5. 각 worker가 자기 청크의 객체들만 프러스텀 교차 검사]
-    E --> F[6. waitIdle()로 16개 청크 모두 완료 대기]
-    F --> G[7. 청크 0 → 1 → ... → 15 순서로 DrawList에 병합 - 월드 순서 보존]
+    A[1. parallelFor(scheduler, 0, 100000, chunkFn) 호출] --> B[2. 청크 수 = min(100000, 4 workers × 4) = 16개 청크"]
+    B --> C["3. 각 청크 ≈ 6,250개 객체 범위"]
+    C --> D["4. 16개 작업을 4개 worker에 라운드 로빈 배분"]
+    D --> E["5. 각 worker가 자기 청크의 객체들만 프러스텀 교차 검사"]
+    E --> F["6. waitIdle()로 16개 청크 모두 완료 대기"]
+    F --> G["7. 청크 0 → 1 → ... → 15 순서로 DrawList에 병합 - 월드 순서 보존"]
 
     classDef step fill:#e8f5e9,stroke:#1b5e20
     class A,B,C,D,E,F,G step

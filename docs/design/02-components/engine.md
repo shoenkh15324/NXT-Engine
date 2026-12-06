@@ -45,13 +45,13 @@ Engine은 다음과 같은 일을 합니다.
 
 ```mermaid
 flowchart TD
-    A[1. Window 생성] --> B[2. Scheduler 생성]
-    B --> C[3. Instance → Surface → Device → Swapchain]
-    C --> D[4. Renderer 생성]
-    D --> E[5. Scheduler 시작]
-    E --> F[6. FrameLoop 생성]
-    F --> G[7. World에 객체 추가]
-    G --> H[8. run() 시작]
+    A[1. Window 생성] --> B[2. Scheduler 생성"]
+    B --> C["3. Instance → Surface → Device → Swapchain"]
+    C --> D["4. Renderer 생성"]
+    D --> E["5. Scheduler 시작"]
+    E --> F["6. FrameLoop 생성"]
+    F --> G["7. World에 객체 추가"]
+    G --> H["8. run() 시작"]
 
     classDef step fill:#e1f5fe,stroke:#01579b
     class A,B,C,D,E,F,G,H step
@@ -61,14 +61,14 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    A[while 창이 닫히지 않음] --> B[1. 이벤트 처리 (pollEvents)]
-    B --> C[2. 프레임 루프 실행 (frame())]
-    C --> C1[이전 프레임 GPU 작업 완료 대기 (fence)]
-    C --> C2[스와프체인 이미지 획득]
-    C --> C3[명령 버퍼 기록 (썰링, 그리기)]
-    C --> C4[GPU 제출 (submit)]
-    C --> C5[화면에 표시 (present)]
-    C --> D[3. 주기적으로 성능 요약 로그 출력]
+    A[while 창이 닫히지 않음] --> B[1. 이벤트 처리 (pollEvents)"]
+    B --> C["2. 프레임 루프 실행 (frame())"]
+    C --> C1["이전 프레임 GPU 작업 완료 대기 (fence)"]
+    C --> C2["스와프체인 이미지 획득"]
+    C --> C3["명령 버퍼 기록 (썰링, 그리기)"]
+    C --> C4["GPU 제출 (submit)"]
+    C --> C5["화면에 표시 (present)"]
+    C --> D["3. 주기적으로 성능 요약 로그 출력"]
     D --> A
 
     classDef step fill:#e8f5e9,stroke:#1b5e20
@@ -79,15 +79,15 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    A[1. 로딩 worker 중지 (AsyncMeshLoader stop/join)] --> B[2. pending 메시 요청 정리 (unload)]
-    B --> C[3. FrameLoop 해제 (fence 대기, waitIdle)]
-    C --> D[4. Scheduler 중지 및 종료 대기 (stop/join)]
-    D --> E[5. Renderer 해제 (GPU 메시, 파이프라인, 버퍼 해제)]
-    E --> F[6. Swapchain 해제]
-    F --> G[7. Device 해제]
-    G --> H[8. Surface 해제]
-    H --> I[9. Instance 해제]
-    I --> J[10. Window 해제]
+    A[1. 로딩 worker 중지 (AsyncMeshLoader stop/join)] --> B[2. pending 메시 요청 정리 (unload)"]
+    B --> C["3. FrameLoop 해제 (fence 대기, waitIdle)"]
+    C --> D["4. Scheduler 중지 및 종료 대기 (stop/join)"]
+    D --> E["5. Renderer 해제 (GPU 메시, 파이프라인, 버퍼 해제)"]
+    E --> F["6. Swapchain 해제"]
+    F --> G["7. Device 해제"]
+    G --> H["8. Surface 해제"]
+    H --> I["9. Instance 해제"]
+    I --> J["10. Window 해제"]
 
     classDef step fill:#fff3e0,stroke:#e65100
     class A,B,C,D,E,F,G,H,I,J step
@@ -103,16 +103,16 @@ Engine은 비동기 메시 로딩을 지원합니다.
 
 ```mermaid
 flowchart TD
-    A[1. 사용자가 --mesh 경로로 메시 요청] --> B[2. Engine::requestMesh() → AsyncMeshLoader::request()]
-    B --> B1[핸들 반환 - 즉시, 파싱 대기 안 함]
-    B --> B2[PendingMesh에 요청 시각 타이머 등록]
-    B1 --> C[3. worker 스레드가 파일 읽기 + glTF 파싱]
+    A[1. 사용자가 --mesh 경로로 메시 요청] --> B[2. Engine::requestMesh() → AsyncMeshLoader::request()"]
+    B --> B1["핸들 반환 - 즉시, 파싱 대기 안 함"]
+    B --> B2["PendingMesh에 요청 시각 타이머 등록"]
+    B1 --> C["3. worker 스레드가 파일 읽기 + glTF 파싱"]
     B2 --> C
-    C --> D[4. 완료 이벤트가 메인 스레드로 전달]
-    D --> E[5. pumpAssets()에서 처리]
-    E --> E1[성공: CpuMesh → GPU 업로드 → World에 게시 → CPU 사본 해제 (unload)]
-    E --> E2[실패: Failed 상태로 기록 → unload → 기존 씬 유지]
-    E1 --> F[6. 프레임 종료]
+    C --> D["4. 완료 이벤트가 메인 스레드로 전달"]
+    D --> E["5. pumpAssets()에서 처리"]
+    E --> E1["성공: CpuMesh → GPU 업로드 → World에 게시 → CPU 사본 해제 (unload)"]
+    E --> E2["실패: Failed 상태로 기록 → unload → 기존 씬 유지"]
+    E1 --> F["6. 프레임 종료"]
     E2 --> F
 
     classDef step fill:#e8f5e9,stroke:#1b5e20

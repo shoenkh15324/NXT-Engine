@@ -8,11 +8,11 @@
 
 ```mermaid
 flowchart TD
-    A[run()에서 pumpFrame() 반복] --> B[1. Window::pollEvents() - 창 이벤트 처리]
-    B --> C[2. Window::isOpen() - 창이 닫혔는지 확인]
-    C --> D[3. 창 크기 변경 확인 → 필요시 FrameLoop::recreate()]
-    D --> E[4. FrameLoop::frame() - 한 프레임 명령 기록·제출·표시]
-    E --> F[5. 주기적으로 logFrameSummary() - 성능 요약 로그]
+    A[run()에서 pumpFrame() 반복] --> B[1. Window::pollEvents() - 창 이벤트 처리"]
+    B --> C["2. Window::isOpen() - 창이 닫혔는지 확인"]
+    C --> D["3. 창 크기 변경 확인 → 필요시 FrameLoop::recreate()"]
+    D --> E["4. FrameLoop::frame() - 한 프레임 명령 기록·제출·표시"]
+    E --> F["5. 주기적으로 logFrameSummary() - 성능 요약 로그"]
     F --> A
 
     classDef step fill:#e1f5fe,stroke:#01579b
@@ -34,7 +34,7 @@ sequenceDiagram
     participant Swap as Swapchain
     participant Record as 등록된 record 람다
     participant Queue as GPU 큐 및 표시 경로
-    FrameRunner->>RHI: waitFence(fences[frameIndex])
+    FrameRunner->>RHI: waitFence(fences["frameIndex"])
     RHI-->>FrameRunner: 이 슬롯의 이전 제출 완료
     FrameRunner->>FrameRunner: deletion.collect(frameIndex)
     FrameRunner->>FrameRunner: completePendingSample(frameIndex)
