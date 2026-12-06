@@ -192,7 +192,7 @@ Engine::~Engine() {
     if (!pendingMeshes_.empty()) {
         NXT_LOG_INFO(Assets, Loaders, "shutdown: unloading pending meshes={}", pendingMeshes_.size());
         for (const PendingMesh& pending : pendingMeshes_) {
-            (void)assetManager_.unload(pending.handle);
+            (void)assetManager_.unload<assets::CpuMesh>(pending.handle);
         }
         pendingMeshes_.clear();
     }
@@ -414,7 +414,7 @@ void Engine::pumpAssets() {
 
     for (std::size_t index = 0; index < pendingMeshes_.size();) {
         PendingMesh& pending = pendingMeshes_[index];
-        const std::optional<assets::AssetState> state = assetManager_.state(pending.handle);
+        const std::optional<assets::AssetState> state = assetManager_.state<assets::CpuMesh>(pending.handle);
 
         if (!state) {
             // 요청이 unload됐다. 이미 완료된 결과도 여기서 버린다.
@@ -427,7 +427,7 @@ void Engine::pumpAssets() {
             // 실패 원인은 AsyncMeshLoader가 handle/path/error/category/detail로 이미 남겼다.
             // 여기서는 요청 소유권만 정리한다.
             ++assetTotals_.uploadDropped;
-            (void)assetManager_.unload(pending.handle);
+            (void)assetManager_.unload<assets::CpuMesh>(pending.handle);
             pendingMeshes_.erase(pendingMeshes_.begin() + static_cast<std::ptrdiff_t>(index));
             continue;
         }
@@ -443,7 +443,7 @@ void Engine::pumpAssets() {
             continue;
         }
 
-        const assets::CpuMesh* mesh = assetManager_.resolve(pending.handle);
+        const assets::CpuMesh* mesh = assetManager_.resolve<assets::CpuMesh>(pending.handle);
         if (mesh == nullptr) {
             ++index;
             continue;
@@ -460,9 +460,9 @@ void Engine::pumpAssets() {
             renderer::planMeshUpload(uploadData, assets::gltf::kGltfBudgets.uploadBytesPerFrame);
         if (!hardLimit.ok()) {
             NXT_LOG_ERROR(Renderer, Mesh, "mesh upload limit exceeded: error={} path={}",
-                          static_cast<int>(hardLimit.error), assetManager_.path(pending.handle));
+                          static_cast<int>(hardLimit.error), assetManager_.path<assets::CpuMesh>(pending.handle));
             ++assetTotals_.uploadDropped;
-            (void)assetManager_.unload(pending.handle);
+            (void)assetManager_.unload<assets::CpuMesh>(pending.handle);
             pendingMeshes_.erase(pendingMeshes_.begin() + static_cast<std::ptrdiff_t>(index));
             continue;
         }
@@ -479,9 +479,9 @@ void Engine::pumpAssets() {
         const renderer::MeshHandle gpuMesh = renderer_->createMesh(uploadData);
         const std::uint64_t uploadNs = (core::time::now() - uploadStart).ns();
         if (!gpuMesh.valid()) {
-            NXT_LOG_ERROR(Renderer, Mesh, "mesh upload failed: path={}", assetManager_.path(pending.handle));
+            NXT_LOG_ERROR(Renderer, Mesh, "mesh upload failed: path={}", assetManager_.path<assets::CpuMesh>(pending.handle));
             ++assetTotals_.uploadDropped;
-            (void)assetManager_.unload(pending.handle);
+            (void)assetManager_.unload<assets::CpuMesh>(pending.handle);
             pendingMeshes_.erase(pendingMeshes_.begin() + static_cast<std::ptrdiff_t>(index));
             continue;
         }
@@ -495,7 +495,7 @@ void Engine::pumpAssets() {
         NXT_LOG_INFO(Assets, Loaders,
                      "mesh upload timing: handle={} path={} staging={}B vertex={}B index={}B upload={:.3f}ms "
                      "requestToGpuReady={:.3f}ms",
-                     pending.handle.index(), assetManager_.path(pending.handle), hardLimit.layout.stagingBytes,
+                     pending.handle.index(), assetManager_.path<assets::CpuMesh>(pending.handle), hardLimit.layout.stagingBytes,
                      hardLimit.layout.vertexBytes, hardLimit.layout.indexBytes, nsToMs(uploadNs),
                      nsToMs(pending.requestTimer.elapsedNs()));
 
@@ -506,7 +506,7 @@ void Engine::pumpAssets() {
 
         // GPU 게시가 끝났으므로 CPU 사본과 요청 소유권을 즉시 정리한다.
         // 이 시점부터 requestMesh()가 돌려준 핸들은 stale이다.
-        (void)assetManager_.unload(pending.handle);
+        (void)assetManager_.unload<assets::CpuMesh>(pending.handle);
         pendingMeshes_.erase(pendingMeshes_.begin() + static_cast<std::ptrdiff_t>(index));
     }
 }

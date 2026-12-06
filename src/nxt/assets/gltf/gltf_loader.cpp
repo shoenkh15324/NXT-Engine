@@ -7,6 +7,7 @@
 #include <limits>
 #include <memory>
 #include <nxt/assets/gltf/gltf_loader.hpp>
+#include <nxt/assets/image/image_decoder.hpp>
 #include <nxt/core/time/timer.hpp>
 #include <nxt/platform/filesystem/filesystem.hpp>
 #include <optional>
@@ -234,7 +235,8 @@ bool decodeBase64(std::string_view text, std::vector<std::byte>& out) {
     return true;
 }
 
-GltfError decodeDataUri(std::string_view uri, std::vector<std::byte>& out, std::string& detail) {
+GltfError decodeDataUri(std::string_view uri, std::vector<std::byte>& out, std::string* mediaType,
+                        std::string& detail) {
     const std::size_t comma = uri.find(',');
     if (comma == std::string_view::npos) {
         detail = "data URI has no comma";
@@ -245,6 +247,10 @@ GltfError decodeDataUri(std::string_view uri, std::vector<std::byte>& out, std::
     if (!metadata.ends_with(";base64")) {
         detail = "data URI is not base64";
         return GltfError::UnsupportedUriScheme;
+    }
+
+    if (mediaType != nullptr) {
+        *mediaType = std::string{metadata.substr(0, metadata.size() - 7)};
     }
 
     if (!decodeBase64(uri.substr(comma + 1), out)) {
@@ -542,9 +548,35 @@ bool materialHasUnsupportedFeature(const cgltf_material& material, std::string& 
 
     if (material.has_pbr_metallic_roughness) {
         const auto& pbr = material.pbr_metallic_roughness;
-        if ((pbr.base_color_texture.texture != nullptr) || (pbr.metallic_roughness_texture.texture != nullptr)) {
-            detail = "textured PBR material is not supported";
+        if (pbr.metallic_roughness_texture.texture != nullptr) {
+            detail = "metallic-roughness texture is not supported";
             return true;
+        }
+
+        const cgltf_texture_view& baseColor = pbr.base_color_texture;
+        if (baseColor.texture != nullptr) {
+            if (baseColor.texcoord != 0) {
+                detail = "base color texture must use TEXCOORD_0";
+                return true;
+            }
+            if (baseColor.has_transform) {
+                detail = "texture transform is not supported";
+                return true;
+            }
+            if (baseColor.texture->has_basisu || baseColor.texture->has_webp) {
+                detail = "compressed base color texture is not supported";
+                return true;
+            }
+            if (baseColor.texture->image == nullptr) {
+                detail = "base color texture has no image";
+                return true;
+            }
+
+            const cgltf_image& image = *baseColor.texture->image;
+            if ((image.uri == nullptr) && (image.buffer_view == nullptr)) {
+                detail = "base color image has neither uri nor bufferView";
+                return true;
+            }
         }
     }
 
@@ -657,6 +689,63 @@ StageResult validatePrimitives(const cgltf_data& data, AccessorSet& vertexAccess
     return {};
 }
 
+/**
+ * @brief 메시의 모든 primitive가 같은 baseColorTexture를 쓰는지 검사한다.
+ *
+ * 한 메시는 한 번의 draw이므로 primitive마다 다른 텍스처를 쓸 수 없다.
+ * 텍스처가 있는 primitive는 TEXCOORD_0도 가져야 한다.
+ */
+StageResult validateBaseColorTextures(const cgltf_data& data) {
+    for (std::size_t i = 0; i < data.meshes_count; ++i) {
+        const cgltf_mesh& mesh = data.meshes[i];
+
+        const cgltf_texture* sharedTexture = nullptr;
+        cgltf_int sharedTexCoord = 0;
+        bool anyTextured = false;
+
+        for (std::size_t j = 0; j < mesh.primitives_count; ++j) {
+            const cgltf_primitive& primitive = mesh.primitives[j];
+            const cgltf_material* material = primitive.material;
+            if ((material == nullptr) || !material->has_pbr_metallic_roughness) {
+                continue;
+            }
+
+            const cgltf_texture_view& view = material->pbr_metallic_roughness.base_color_texture;
+            if (view.texture == nullptr) {
+                continue;
+            }
+
+            if (!anyTextured) {
+                anyTextured = true;
+                sharedTexture = view.texture;
+                sharedTexCoord = view.texcoord;
+            } else if ((view.texture != sharedTexture) || (view.texcoord != sharedTexCoord)) {
+                return fail(GltfError::UnsupportedMaterialFeature, "all primitives must share one base color texture");
+            }
+        }
+
+        if (!anyTextured) {
+            continue;
+        }
+
+        for (std::size_t j = 0; j < mesh.primitives_count; ++j) {
+            const cgltf_primitive& primitive = mesh.primitives[j];
+            const cgltf_material* material = primitive.material;
+            const bool hasTexture = (material != nullptr) && material->has_pbr_metallic_roughness &&
+                                    (material->pbr_metallic_roughness.base_color_texture.texture == sharedTexture);
+            if (!hasTexture) {
+                return fail(GltfError::UnsupportedMaterialFeature, "mesh mixes textured and untextured primitives");
+            }
+
+            if (cgltf_find_accessor(&primitive, cgltf_attribute_type_texcoord, 0) == nullptr) {
+                return fail(GltfError::MissingRequiredField, "TEXCOORD_0 is required for a base color texture");
+            }
+        }
+    }
+
+    return {};
+}
+
 // ---------------------------------------------------------------------------
 // 9. 외부 버퍼 참조 해석
 // ---------------------------------------------------------------------------
@@ -688,7 +777,7 @@ StageResult loadBuffers(cgltf_data& data, const GltfBufferReader& readBuffer, co
         if (isDataUri(uri)) {
             std::vector<std::byte> decoded;
             std::string detail;
-            const GltfError uriError = decodeDataUri(uri, decoded, detail);
+            const GltfError uriError = decodeDataUri(uri, decoded, nullptr, detail);
             if (uriError != GltfError::None) {
                 return fail(uriError, std::move(detail));
             }
@@ -991,7 +1080,157 @@ StageResult computeWorldTransform(const cgltf_node& node, std::array<float, 16>&
 }
 
 // ---------------------------------------------------------------------------
-// 12. 정점 0 검사와 CPU 메시 생성
+// 12. base color 이미지 참조
+// ---------------------------------------------------------------------------
+
+/**
+ * @brief 메시가 참조하는 baseColorTexture 이미지의 위치를 기록한다.
+ *
+ * 이미지 참조의 문제는 GltfImageRef::error로 남기고 메시 로딩을 실패시키지
+ * 않는다. 외부 파일은 경로만 담고 실제 읽기는 텍스처 요청이 담당한다.
+ */
+void resolveBaseColorImage(const cgltf_data& data, const cgltf_node& meshNode, std::optional<GltfImageRef>& out) {
+    out.reset();
+    if (meshNode.mesh == nullptr) {
+        return;
+    }
+
+    const cgltf_mesh& mesh = *meshNode.mesh;
+    const cgltf_texture_view* shared = nullptr;
+    for (std::size_t i = 0; i < mesh.primitives_count; ++i) {
+        const cgltf_material* material = mesh.primitives[i].material;
+        if ((material == nullptr) || !material->has_pbr_metallic_roughness) {
+            continue;
+        }
+
+        const cgltf_texture_view& view = material->pbr_metallic_roughness.base_color_texture;
+        if (view.texture != nullptr) {
+            shared = &view;
+            break;
+        }
+    }
+
+    if (shared == nullptr) {
+        return;
+    }
+
+    GltfImageRef ref;
+    const cgltf_texture& texture = *shared->texture;
+    ref.texCoord = static_cast<std::uint32_t>(shared->texcoord);
+    ref.textureIndex = static_cast<std::uint32_t>(&texture - data.textures);
+    if (texture.sampler != nullptr) {
+        ref.samplerIndex = static_cast<std::uint32_t>(texture.sampler - data.samplers);
+    }
+
+    if (texture.image == nullptr) {
+        ref.error = texture::TextureError::MissingImageSource;
+        ref.detail = "base color texture has no image";
+        out = std::move(ref);
+        return;
+    }
+
+    const cgltf_image& image = *texture.image;
+    ref.imageIndex = static_cast<std::uint32_t>(&image - data.images);
+    const std::string_view mimeType = viewOf(image.mime_type);
+    ref.mimeType = std::string{mimeType};
+
+    if (image.buffer_view != nullptr) {
+        ref.storage = texture::TextureStorage::BufferView;
+        if (mimeType.empty()) {
+            ref.error = texture::TextureError::UnsupportedMimeType;
+            ref.detail = "bufferView image requires a supported mimeType";
+            out = std::move(ref);
+            return;
+        }
+        if (!texture::formatFromMime(mimeType).has_value()) {
+            ref.error = texture::TextureError::UnsupportedMimeType;
+            ref.detail = "bufferView image mimeType is not PNG or JPEG";
+            out = std::move(ref);
+            return;
+        }
+
+        const cgltf_buffer_view& view = *image.buffer_view;
+        if ((view.buffer == nullptr) || (view.buffer->data == nullptr)) {
+            ref.error = texture::TextureError::ImageOutOfRange;
+            ref.detail = "bufferView image data is not available";
+            out = std::move(ref);
+            return;
+        }
+
+        const auto* begin = static_cast<const std::byte*>(view.buffer->data) + view.offset;
+        ref.bytes.assign(begin, begin + view.size);
+        out = std::move(ref);
+        return;
+    }
+
+    if (image.uri != nullptr) {
+        const std::string_view uri = viewOf(image.uri);
+
+        if (isDataUri(uri)) {
+            ref.storage = texture::TextureStorage::DataUriBase64;
+
+            std::string mediaType;
+            std::string detail;
+            const GltfError decodeError = decodeDataUri(uri, ref.bytes, &mediaType, detail);
+            if (decodeError != GltfError::None) {
+                ref.error = texture::TextureError::MalformedImage;
+                ref.detail = std::move(detail);
+                out = std::move(ref);
+                return;
+            }
+
+            if (!mediaType.empty()) {
+                ref.mimeType = mediaType;
+                if (!texture::formatFromMime(mediaType).has_value()) {
+                    ref.error = texture::TextureError::UnsupportedMimeType;
+                    ref.detail = "data URI image media type is not PNG or JPEG";
+                    out = std::move(ref);
+                    return;
+                }
+            }
+        } else {
+            ref.storage = texture::TextureStorage::ExternalFile;
+
+            const std::optional<std::string> decodedUri = percentDecode(uri);
+            if (!decodedUri.has_value()) {
+                ref.error = texture::TextureError::FileNotFound;
+                ref.detail = "image URI is not decodable";
+                out = std::move(ref);
+                return;
+            }
+            if (hasUriSchema(*decodedUri)) {
+                ref.error = texture::TextureError::UnsupportedUriScheme;
+                ref.detail = "only data URIs and relative image paths are supported";
+                out = std::move(ref);
+                return;
+            }
+            if (!texture::formatFromPath(*decodedUri).has_value()) {
+                ref.error = texture::TextureError::UnsupportedFormat;
+                ref.detail = "only .png, .jpg, and .jpeg images are supported";
+                out = std::move(ref);
+                return;
+            }
+            if (!mimeType.empty() && !texture::formatFromMime(mimeType).has_value()) {
+                ref.error = texture::TextureError::UnsupportedMimeType;
+                ref.detail = "image mimeType is not PNG or JPEG";
+                out = std::move(ref);
+                return;
+            }
+
+            ref.uri = *decodedUri;
+        }
+
+        out = std::move(ref);
+        return;
+    }
+
+    ref.error = texture::TextureError::MissingImageSource;
+    ref.detail = "image has neither uri nor bufferView";
+    out = std::move(ref);
+}
+
+// ---------------------------------------------------------------------------
+// 13. 정점 0 검사와 CPU 메시 생성
 // ---------------------------------------------------------------------------
 
 GltfLoadResult buildCpuMesh(const cgltf_node& meshNode, const GltfLimits& limits, const std::array<float, 16>& world) {
@@ -1162,6 +1401,9 @@ GltfLoadResult parseGltf(GltfContainer container, std::span<const std::byte> byt
     if (StageResult primitives = validatePrimitives(*data, vertexAccessors, indexAccessors); !primitives.ok()) {
         return failure(primitives.error, std::move(primitives.detail));
     }
+    if (StageResult textures = validateBaseColorTextures(*data); !textures.ok()) {
+        return failure(textures.error, std::move(textures.detail));
+    }
 
     BufferStorage storage;
     std::uint64_t totalBytes = bytes.size();
@@ -1191,7 +1433,12 @@ GltfLoadResult parseGltf(GltfContainer container, std::span<const std::byte> byt
         return failure(transform.error, std::move(transform.detail));
     }
 
-    return buildCpuMesh(*meshNode, limits, world);
+    std::optional<GltfImageRef> image;
+    resolveBaseColorImage(*data, *meshNode, image);
+
+    GltfLoadResult result = buildCpuMesh(*meshNode, limits, world);
+    result.image = std::move(image);
+    return result;
 }
 
 GltfLoadResult parseGltf(GltfContainer container, std::span<const std::byte> bytes, const GltfLimits& limits) {

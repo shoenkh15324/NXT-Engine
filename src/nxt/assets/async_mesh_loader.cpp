@@ -77,7 +77,7 @@ void AsyncMeshLoader::join() {
             continue;
         }
         NXT_LOG_WARN(Assets, Loaders, "discarding failed load: handle={} path={} error={} category={} detail={}",
-                     load->handle.index(), manager_.path(load->handle), gltf::toString(load->error),
+                     load->handle.index(), manager_.path<CpuMesh>(load->handle), gltf::toString(load->error),
                      gltf::toString(gltf::categoryOf(load->error)), load->detail);
     }
     pending_.clear();
@@ -97,20 +97,20 @@ MeshHandle AsyncMeshLoader::request(std::string path) {
         return MeshHandle::invalid();
     }
 
-    MeshHandle handle = manager_.request(std::move(path));
+    MeshHandle handle = manager_.request<CpuMesh>(std::move(path));
     if (!handle.valid()) {
         return MeshHandle::invalid();
     }
 
-    if (!manager_.beginLoad(handle)) {
-        const bool unloaded = manager_.unload(handle);
+    if (!manager_.beginLoad<CpuMesh>(handle)) {
+        const bool unloaded = manager_.unload<CpuMesh>(handle);
         NXT_ASSERT(unloaded);
         (void)unloaded;
         return MeshHandle::invalid();
     }
 
     ++inFlight_;
-    submit(handle, std::string{manager_.path(handle)});
+    submit(handle, std::string{manager_.path<CpuMesh>(handle)});
     return handle;
 }
 
@@ -165,11 +165,11 @@ void AsyncMeshLoader::onCompleted(const MeshLoadCompleted& completed) noexcept {
     const std::uint64_t publishNs = load->parseFinishedAt ? (now - *load->parseFinishedAt).ns() : 0;
 
     if (completed.error != gltf::GltfError::None) {
-        if (manager_.fail(completed.handle, completed.error)) {
+        if (manager_.fail<CpuMesh>(completed.handle, completed.error)) {
             NXT_LOG_ERROR(Assets, Loaders,
                           "mesh load failed: handle={} path={} error={} category={} detail={} "
                           "request={:.3f}ms",
-                          completed.handle.index(), manager_.path(completed.handle), gltf::toString(completed.error),
+                          completed.handle.index(), manager_.path<CpuMesh>(completed.handle), gltf::toString(completed.error),
                           gltf::toString(gltf::categoryOf(completed.error)), load->detail, nsToMs(requestToCpuReadyNs));
             ++frameStats_.failed;
         } else {
@@ -178,11 +178,11 @@ void AsyncMeshLoader::onCompleted(const MeshLoadCompleted& completed) noexcept {
         return;
     }
 
-    if (manager_.complete(completed.handle, std::move(load->mesh))) {
+    if (manager_.complete<CpuMesh>(completed.handle, std::move(load->mesh))) {
         NXT_LOG_INFO(Assets, Loaders,
                      "mesh load timing: handle={} path={} queue={:.3f}ms read={:.3f}ms parse={:.3f}ms "
                      "publish={:.3f}ms requestToCpuReady={:.3f}ms",
-                     completed.handle.index(), manager_.path(completed.handle), nsToMs(queueNs), nsToMs(load->readNs),
+                     completed.handle.index(), manager_.path<CpuMesh>(completed.handle), nsToMs(queueNs), nsToMs(load->readNs),
                      nsToMs(load->parseNs), nsToMs(publishNs), nsToMs(requestToCpuReadyNs));
         ++frameStats_.completed;
     } else {

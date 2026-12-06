@@ -14,11 +14,31 @@ FetchContent_Declare(cgltf
 )
 FetchContent_MakeAvailable(cgltf)
 
+# stb_image v2.30, commit 1da9ade1e66195252114f5da497f244704a6c58d
+# (public domain / MIT). PNG·JPEG만 컴파일한다.
+FetchContent_Declare(stb
+    URL https://github.com/nothings/stb/archive/1da9ade1e66195252114f5da497f244704a6c58d.tar.gz
+    URL_HASH SHA256=A7A4EA23658CF7EA7B2E7F7F499CB01BBD39D36B17EB4C08F988131405E5032A
+    DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+)
+FetchContent_MakeAvailable(stb)
+
+add_library(nxt_stb_image STATIC
+    image/stb_image_impl.c
+)
+target_include_directories(nxt_stb_image SYSTEM PRIVATE "${stb_SOURCE_DIR}")
+if(MSVC)
+    target_compile_options(nxt_stb_image PRIVATE /W0)
+else()
+    target_compile_options(nxt_stb_image PRIVATE -w)
+endif()
+
 add_library(nxt_assets STATIC
-    asset_manager.cpp
     async_mesh_loader.cpp
     gltf/gltf_loader.cpp
     gltf/cgltf_impl.c
+    gltf/gltf_texture.cpp
+    image/image_decoder.cpp
 )
 
 target_sources(nxt_assets
@@ -31,20 +51,25 @@ target_sources(nxt_assets
             async_mesh_loader.hpp
             gltf/gltf_contract.hpp
             gltf/gltf_loader.hpp
+            gltf/gltf_texture.hpp
             types/asset_type.hpp
             types/cpu_mesh.hpp
+            types/cpu_image.hpp
+            texture/texture_contract.hpp
+            image/image_decoder.hpp
 )
 
 target_include_directories(nxt_assets
     PUBLIC "${PROJECT_SOURCE_DIR}/src"
 )
 target_include_directories(nxt_assets
-    SYSTEM PRIVATE "${cgltf_SOURCE_DIR}"
+    SYSTEM PRIVATE "${cgltf_SOURCE_DIR}" "${stb_SOURCE_DIR}"
 )
 
 target_link_libraries(nxt_assets
     PUBLIC nxt_core
     PUBLIC nxt_platform
+    PRIVATE nxt_stb_image
 )
 
 if(MSVC)

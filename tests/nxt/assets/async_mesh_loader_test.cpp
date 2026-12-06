@@ -20,6 +20,7 @@ using nxt::assets::AssetState;
 using nxt::assets::AsyncLoadConfig;
 using nxt::assets::AsyncLoadFrameStats;
 using nxt::assets::AsyncMeshLoader;
+using nxt::assets::CpuMesh;
 using nxt::assets::MeshHandle;
 
 nxt::assets::gltf::GltfLoadResult makeTriangleResult() {
@@ -73,11 +74,11 @@ TEST_CASE("AsyncMeshLoader는 파싱을 기다리지 않고 pump에서 완료를
     const MeshHandle handle = loader.request("triangle.gltf");
     REQUIRE(handle.valid());
     CHECK(loader.inFlight() == 1);
-    CHECK(manager.state(handle) == AssetState::Loading);
+    CHECK(manager.state<CpuMesh>(handle) == AssetState::Loading);
 
     // 파싱이 막혀 있어도 요청은 이미 반환했고 프레임은 계속 돈다.
     CHECK(loader.pump().completed == 0);
-    CHECK(manager.state(handle) == AssetState::Loading);
+    CHECK(manager.state<CpuMesh>(handle) == AssetState::Loading);
 
     release.store(true, std::memory_order_release);
 
@@ -89,9 +90,9 @@ TEST_CASE("AsyncMeshLoader는 파싱을 기다리지 않고 pump에서 완료를
 
     CHECK(stats.completed == 1);
     CHECK(loader.inFlight() == 0);
-    CHECK(manager.state(handle) == AssetState::CpuReady);
-    REQUIRE(manager.resolve(handle) != nullptr);
-    CHECK(manager.resolve(handle)->indexCount() == 3);
+    CHECK(manager.state<CpuMesh>(handle) == AssetState::CpuReady);
+    REQUIRE(manager.resolve<CpuMesh>(handle) != nullptr);
+    CHECK(manager.resolve<CpuMesh>(handle)->indexCount() == 3);
 
     loader.stop();
     loader.join();
@@ -118,7 +119,7 @@ TEST_CASE("AsyncMeshLoader는 in-flight 한도를 지키고 언로드된 완료�
     CHECK_FALSE(loader.request("second.gltf").valid());
 
     // 완료 전에 해제해도 worker는 안전하게 끝나고 결과는 폐기된다.
-    REQUIRE(manager.unload(first));
+    REQUIRE(manager.unload<CpuMesh>(first));
 
     release.store(true, std::memory_order_release);
 
@@ -129,7 +130,7 @@ TEST_CASE("AsyncMeshLoader는 in-flight 한도를 지키고 언로드된 완료�
     }
     CHECK(staleStats.stale == 1);
     CHECK(loader.inFlight() == 0);
-    CHECK_FALSE(manager.state(first).has_value());
+    CHECK_FALSE(manager.state<CpuMesh>(first).has_value());
 
     const MeshHandle second = loader.request("second.gltf");
     REQUIRE(second.valid());
@@ -140,7 +141,7 @@ TEST_CASE("AsyncMeshLoader는 in-flight 한도를 지키고 언로드된 완료�
         std::this_thread::yield();
     }
     CHECK(completedStats.completed == 1);
-    CHECK(manager.state(second) == AssetState::CpuReady);
+    CHECK(manager.state<CpuMesh>(second) == AssetState::CpuReady);
 
     loader.stop();
     loader.join();
@@ -174,17 +175,17 @@ TEST_CASE("실제 fixture의 오류가 비동기 완료 경로에서도 같은 �
 
         if (fixture.expectedError == nxt::assets::gltf::GltfError::None) {
             CHECK(stats.completed == 1);
-            CHECK(manager.state(handle) == AssetState::CpuReady);
-            REQUIRE(manager.resolve(handle) != nullptr);
-            CHECK(manager.resolve(handle)->vertexCount() > 0);
+            CHECK(manager.state<CpuMesh>(handle) == AssetState::CpuReady);
+            REQUIRE(manager.resolve<CpuMesh>(handle) != nullptr);
+            CHECK(manager.resolve<CpuMesh>(handle)->vertexCount() > 0);
         } else {
             CHECK(stats.failed == 1);
-            CHECK(manager.state(handle) == AssetState::Failed);
-            REQUIRE(manager.error(handle).has_value());
-            CHECK(static_cast<int>(*manager.error(handle)) == static_cast<int>(fixture.expectedError));
+            CHECK(manager.state<CpuMesh>(handle) == AssetState::Failed);
+            REQUIRE(manager.error<CpuMesh>(handle).has_value());
+            CHECK(static_cast<int>(*manager.error<CpuMesh>(handle)) == static_cast<int>(fixture.expectedError));
         }
 
-        REQUIRE(manager.unload(handle));
+        REQUIRE(manager.unload<CpuMesh>(handle));
     }
 
     loader.stop();
@@ -218,9 +219,9 @@ TEST_CASE("한 요청의 실패는 이미 준비된 다른 요청을 건드리�
     CHECK(stats.completed == 1);
     CHECK(stats.failed == 1);
 
-    CHECK(manager.state(good) == AssetState::CpuReady);
-    REQUIRE(manager.resolve(good) != nullptr);
-    CHECK(manager.state(bad) == AssetState::Failed);
+    CHECK(manager.state<CpuMesh>(good) == AssetState::CpuReady);
+    REQUIRE(manager.resolve<CpuMesh>(good) != nullptr);
+    CHECK(manager.state<CpuMesh>(bad) == AssetState::Failed);
 
     loader.stop();
     loader.join();
@@ -252,10 +253,10 @@ TEST_CASE("종료 중 미완료 로딩은 결과를 반영하지 않고 소유�
     // join()은 남은 결과를 버리므로 요청은 Loading에 머문다.
     CHECK(loader.inFlight() == 0);
     CHECK_FALSE(loader.running());
-    CHECK(manager.state(handle) == AssetState::Loading);
-    CHECK(manager.resolve(handle) == nullptr);
+    CHECK(manager.state<CpuMesh>(handle) == AssetState::Loading);
+    CHECK(manager.resolve<CpuMesh>(handle) == nullptr);
 
-    REQUIRE(manager.unload(handle));
+    REQUIRE(manager.unload<CpuMesh>(handle));
     CHECK(manager.stats().liveRequests == 0);
     CHECK(manager.stats().cpuBytes == 0);
 }
@@ -275,8 +276,8 @@ TEST_CASE("로딩 중 소멸자로 끝나도 hang 없이 worker와 결과를 정
     }
 
     // 소멸자가 stop/join한 뒤이므로 결과는 반영되지 않았고, 요청은 남아 있다.
-    CHECK(manager.state(handle) == AssetState::Loading);
-    REQUIRE(manager.unload(handle));
+    CHECK(manager.state<CpuMesh>(handle) == AssetState::Loading);
+    REQUIRE(manager.unload<CpuMesh>(handle));
     CHECK(manager.stats().liveRequests == 0);
     CHECK(manager.stats().cpuBytes == 0);
 }

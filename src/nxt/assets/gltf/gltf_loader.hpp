@@ -5,7 +5,9 @@
 #include <filesystem>
 #include <functional>
 #include <nxt/assets/gltf/gltf_contract.hpp>
+#include <nxt/assets/texture/texture_contract.hpp>
 #include <nxt/assets/types/cpu_mesh.hpp>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -13,10 +15,32 @@
 
 namespace nxt::assets::gltf {
 
+/**
+ * @brief 메시의 baseColorTexture가 가리키는 이미지 참조이다.
+ *
+ * 메시 요청은 이 참조만 만들고 이미지 바이트를 GPU에 올리지 않는다.
+ * 외부 파일은 `uri`만 담고, data URI·bufferView는 이미 메모리에 있으므로
+ * `bytes`에 복사한다. 이미지 참조 자체의 문제는 `error`로 남겨 메시 로딩을
+ * 실패시키지 않는다. 텍스처 요청이 이 오류를 원래 핸들과 함께 보고한다.
+ */
+struct GltfImageRef {
+    texture::TextureError error{texture::TextureError::None};
+    std::string detail;
+    texture::TextureStorage storage{texture::TextureStorage::ExternalFile};
+    std::uint32_t imageIndex{0};
+    std::uint32_t textureIndex{0};
+    std::uint32_t samplerIndex{texture::kNoSamplerIndex};
+    std::uint32_t texCoord{0};
+    std::string mimeType;
+    std::string uri;
+    std::vector<std::byte> bytes;
+};
+
 /// @brief 로더의 성공·실패 결과이다.
 struct GltfLoadResult {
     GltfError error = GltfError::None;
     CpuMesh mesh;
+    std::optional<GltfImageRef> image;
     std::string detail;
 
     /// @brief 메인 파일 + 외부 버퍼 읽기 시간이다.
