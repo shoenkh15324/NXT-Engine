@@ -8,7 +8,7 @@
 
 ```mermaid
 flowchart TD
-    A[run()에서 pumpFrame() 반복] --> B[1. Window::pollEvents() - 창 이벤트 처리"]
+    A["run()에서 pumpFrame() 반복"] --> B["1. Window::pollEvents() - 창 이벤트 처리"]
     B --> C["2. Window::isOpen() - 창이 닫혔는지 확인"]
     C --> D["3. 창 크기 변경 확인 → 필요시 FrameLoop::recreate()"]
     D --> E["4. FrameLoop::frame() - 한 프레임 명령 기록·제출·표시"]

@@ -146,7 +146,7 @@ flowchart LR
 
 ```mermaid
 flowchart TD
-    A[1. AsyncMeshLoader::stop() → join()] --> B[2. Engine: pendingMeshes_ unload()"]
+    A["1. AsyncMeshLoader::stop() → join()"] --> B["2. Engine: pendingMeshes_ unload()"]
     B --> C["3. AssetManager.stats() 0 assert·로그"]
     C --> D["4. Renderer::~Renderer(): MeshRegistry::clear()"]
     D --> E["count=0, gpuBytes=0 assert·로그"]

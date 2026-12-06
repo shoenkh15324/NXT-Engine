@@ -8,7 +8,7 @@ Sandbox의 초기화부터 서브시스템 조립까지의 흐름을 설명합�
 
 ```mermaid
 flowchart TD
-    A[main()] --> A1[셰이더 SPIR-V 파일 읽기"]
+    A["main()"] --> A1["셰이더 SPIR-V 파일 읽기"]
     A --> B["Engine::create()"]
     B --> B1["Window 생성"]
     B --> B2["Engine 생성자"]

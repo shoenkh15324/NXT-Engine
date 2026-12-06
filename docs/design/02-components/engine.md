@@ -45,7 +45,7 @@ Engine은 다음과 같은 일을 합니다.
 
 ```mermaid
 flowchart TD
-    A[1. Window 생성] --> B[2. Scheduler 생성"]
+    A["1. Window 생성"] --> B["2. Scheduler 생성"]
     B --> C["3. Instance → Surface → Device → Swapchain"]
     C --> D["4. Renderer 생성"]
     D --> E["5. Scheduler 시작"]
@@ -61,7 +61,7 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    A[while 창이 닫히지 않음] --> B[1. 이벤트 처리 (pollEvents)"]
+    A["while 창이 닫히지 않음"] --> B["1. 이벤트 처리 (pollEvents)"]
     B --> C["2. 프레임 루프 실행 (frame())"]
     C --> C1["이전 프레임 GPU 작업 완료 대기 (fence)"]
     C --> C2["스와프체인 이미지 획득"]
@@ -79,7 +79,7 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    A[1. 로딩 worker 중지 (AsyncMeshLoader stop/join)] --> B[2. pending 메시 요청 정리 (unload)"]
+    A["1. 로딩 worker 중지 (AsyncMeshLoader stop/join)"] --> B["2. pending 메시 요청 정리 (unload)"]
     B --> C["3. FrameLoop 해제 (fence 대기, waitIdle)"]
     C --> D["4. Scheduler 중지 및 종료 대기 (stop/join)"]
     D --> E["5. Renderer 해제 (GPU 메시, 파이프라인, 버퍼 해제)"]
@@ -103,7 +103,7 @@ Engine은 비동기 메시 로딩을 지원합니다.
 
 ```mermaid
 flowchart TD
-    A[1. 사용자가 --mesh 경로로 메시 요청] --> B[2. Engine::requestMesh() → AsyncMeshLoader::request()"]
+    A["1. 사용자가 --mesh 경로로 메시 요청"] --> B["2. Engine::requestMesh() → AsyncMeshLoader::request()"]
     B --> B1["핸들 반환 - 즉시, 파싱 대기 안 함"]
     B --> B2["PendingMesh에 요청 시각 타이머 등록"]
     B1 --> C["3. worker 스레드가 파일 읽기 + glTF 파싱"]

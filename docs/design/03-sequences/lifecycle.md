@@ -44,7 +44,7 @@ Framebuffer가 ImageView를 참조하므로 프레임 자원을 먼저 없애고
 
 ```mermaid
 flowchart TD
-    A[1. 로딩 worker 중지 (AsyncMeshLoader stop/join)] --> B[2. 실행 중인 pending 메시 요청 정리 (unload)"]
+    A["1. 로딩 worker 중지 (AsyncMeshLoader stop/join)"] --> B["2. 실행 중인 pending 메시 요청 정리 (unload)"]
     B --> C["3. FrameLoop 해제"]
     C --> C1["모든 submit fence 대기 + Device waitIdle"]
     C --> C2["지연 삭제 목록 처리"]

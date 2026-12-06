@@ -31,7 +31,7 @@
 
 ```mermaid
 flowchart TD
-    A[1. Scheduler::submit(job) 호출] --> A1[JobCounter에 예상 완료 수 추가 - counter_.add()]
+    A["1. Scheduler::submit(job) 호출"] --> A1["JobCounter에 예상 완료 수 추가 - counter_.add()"]
     A --> A2["라운드 로빈으로 다음 worker 선택"]
     A --> A3["worker의 전용 큐에 작업 푸시, 시그널 발생"]
     A3 --> B["2. Worker가 깨어남 - atomic::wait"]
@@ -60,7 +60,7 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    A[1. parallelFor(scheduler, 0, 100000, chunkFn) 호출] --> B[2. 청크 수 = min(100000, 4 workers × 4) = 16개 청크"]
+    A["1. parallelFor(scheduler, 0, 100000, chunkFn) 호출"] --> B["2. 청크 수 = min(100000, 4 workers × 4) = 16개 청크"]
     B --> C["3. 각 청크 ≈ 6,250개 객체 범위"]
     C --> D["4. 16개 작업을 4개 worker에 라운드 로빈 배분"]
     D --> E["5. 각 worker가 자기 청크의 객체들만 프러스텀 교차 검사"]

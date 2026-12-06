@@ -12,7 +12,7 @@
 
 ```mermaid
 flowchart LR
-    A[파일 읽기] --> B[glTF 파싱"]
+    A["파일 읽기"] --> B["glTF 파싱"]
     B --> C["CPU 메시(CpuMesh) 생성"]
     C --> D["GPU 업로드"]
     D --> E["그리기"]

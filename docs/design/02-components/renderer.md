@@ -50,7 +50,7 @@ Renderer는 다음과 같은 일을 합니다.
 
 ```mermaid
 flowchart TD
-    A[1. AssetManager가 CpuMesh 준비 - 파싱 완료] --> B[2. Engine::pumpAssets()가 MeshUploadData 생성"]
+    A["1. AssetManager가 CpuMesh 준비 - 파싱 완료"] --> B["2. Engine::pumpAssets()가 MeshUploadData 생성"]
     B --> C["3. MeshUploader::upload()가 GPU로 복사"]
     C --> C1["staging 버퍼에 데이터 쓰기"]
     C --> C2["device-local 버퍼로 복사 - command buffer 제출"]
@@ -74,7 +74,7 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    A[1. 카메라 프러스텀(frustum) 계산] --> B[2. 각 객체의 경계 상자(AABB)가 프러스텀과 교차하는지 검사"]
+    A["1. 카메라 프러스텀(frustum) 계산"] --> B["2. 각 객체의 경계 상자(AABB)가 프러스텀과 교차하는지 검사"]
     B --> C["3. 교차하는 객체만 DrawList에 추가"]
     C --> D["4. DrawList를 순서대로 그리기 명령 기록"]
 
