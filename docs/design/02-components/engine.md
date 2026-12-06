@@ -43,49 +43,54 @@ Engine은 다음과 같은 일을 합니다.
 
 ### 초기화
 
-```text
-1. Window 생성 (운영체제 창)
-2. Scheduler 생성 (잡 스케줄러, worker 스레드 준비)
-3. Vulkan Instance → Surface → Device → Swapchain 생성
-4. Renderer 생성 (파이프라인, 업로더 준비)
-5. Scheduler 시작 (worker 스레드 기동)
-6. FrameLoop 생성 (프레임 자원 준비)
-7. World에 객체 추가 (buildWorld 또는 --mesh로 메시 요청)
-8. run() 시작
+```mermaid
+flowchart TD
+    A[1. Window 생성] --> B[2. Scheduler 생성]
+    B --> C[3. Instance → Surface → Device → Swapchain]
+    C --> D[4. Renderer 생성]
+    D --> E[5. Scheduler 시작]
+    E --> F[6. FrameLoop 생성]
+    F --> G[7. World에 객체 추가]
+    G --> H[8. run() 시작]
+
+    classDef step fill:#e1f5fe,stroke:#01579b
+    class A,B,C,D,E,F,G,H step
 ```
 
 ### 실행
 
-`run()`은 다음과 같은 루프를 돌립니다.
+```mermaid
+flowchart TD
+    A[while 창이 닫히지 않음] --> B[1. 이벤트 처리 (pollEvents)]
+    B --> C[2. 프레임 루프 실행 (frame())]
+    C --> C1[이전 프레임 GPU 작업 완료 대기 (fence)]
+    C --> C2[스와프체인 이미지 획득]
+    C --> C3[명령 버퍼 기록 (썰링, 그리기)]
+    C --> C4[GPU 제출 (submit)]
+    C --> C5[화면에 표시 (present)]
+    C --> D[3. 주기적으로 성능 요약 로그 출력]
+    D --> A
 
-```text
-while (창이 닫히지 않음) {
-    1. 이벤트 처리 (pollEvents)
-    2. 프레임 루프 실행 (frame())
-       - 이전 프레임의 GPU 작업 완료 대기 (fence)
-       - 스와프체인 이미지 획득
-       - 명령 버퍼 기록 (썰링, 그리기)
-       - GPU 제출 (submit)
-       - 화면에 표시 (present)
-    3. 주기적으로 성능 요약 로그 출력
-}
+    classDef step fill:#e8f5e9,stroke:#1b5e20
+    class A,B,C,C1,C2,C3,C4,C5,D step
 ```
 
 ### 종료
 
-소멸자에서 다음 순서로 자원을 해제합니다.
+```mermaid
+flowchart TD
+    A[1. 로딩 worker 중지 (AsyncMeshLoader stop/join)] --> B[2. pending 메시 요청 정리 (unload)]
+    B --> C[3. FrameLoop 해제 (fence 대기, waitIdle)]
+    C --> D[4. Scheduler 중지 및 종료 대기 (stop/join)]
+    D --> E[5. Renderer 해제 (GPU 메시, 파이프라인, 버퍼 해제)]
+    E --> F[6. Swapchain 해제]
+    F --> G[7. Device 해제]
+    G --> H[8. Surface 해제]
+    H --> I[9. Instance 해제]
+    I --> J[10. Window 해제]
 
-```text
-1. 로딩 worker 중지 (AsyncMeshLoader stop/join)
-2. 실행 중인 pending 메시 요청 정리 (unload)
-3. FrameLoop 해제 (fence 대기, waitIdle, 프레임 자원 해제)
-4. Scheduler 중지 및 종료 대기 (stop/join)
-5. Renderer 해제 (GPU 메시, 파이프라인, 버퍼 해제)
-6. Swapchain 해제
-7. Device 해제
-8. Surface 해제
-9. Instance 해제
-10. Window 해제
+    classDef step fill:#fff3e0,stroke:#e65100
+    class A,B,C,D,E,F,G,H,I,J step
 ```
 
 **중요**: FrameLoop가 먼저 해제되어야 합니다. FrameLoop에 등록된 람다가 Renderer와 World를 참조하므로, Renderer보다 먼저 사라져야 dangling 참조를 방지할 수 있습니다.
@@ -96,17 +101,22 @@ while (창이 닫히지 않음) {
 
 Engine은 비동기 메시 로딩을 지원합니다.
 
-```text
-1. 사용자가 --mesh 경로로 메시 요청
-2. Engine::requestMesh() → AsyncMeshLoader::request()
-   - 핸들 반환 (즉시, 파싱 대기 안 함)
-   - PendingMesh에 요청 시각 타이머 등록
-3. worker 스레드가 파일 읽기 + glTF 파싱
-4. 완료 이벤트가 메인 스레드로 전달
-5. pumpAssets()에서 처리:
-   - 성공: CpuMesh → GPU 업로드 → World에 게시 → CPU 사본 해제 (unload)
-   - 실패: Failed 상태로 기록 → unload → 기존 씬 유지
-6. 프레임 종료
+```mermaid
+flowchart TD
+    A[1. 사용자가 --mesh 경로로 메시 요청] --> B[2. Engine::requestMesh() → AsyncMeshLoader::request()]
+    B --> B1[핸들 반환 - 즉시, 파싱 대기 안 함]
+    B --> B2[PendingMesh에 요청 시각 타이머 등록]
+    B1 --> C[3. worker 스레드가 파일 읽기 + glTF 파싱]
+    B2 --> C
+    C --> D[4. 완료 이벤트가 메인 스레드로 전달]
+    D --> E[5. pumpAssets()에서 처리]
+    E --> E1[성공: CpuMesh → GPU 업로드 → World에 게시 → CPU 사본 해제 (unload)]
+    E --> E2[실패: Failed 상태로 기록 → unload → 기존 씬 유지]
+    E1 --> F[6. 프레임 종료]
+    E2 --> F
+
+    classDef step fill:#e8f5e9,stroke:#1b5e20
+    class A,B,B1,B2,C,D,E,E1,E2,F step
 ```
 
 2-A7에서는 실패 시에도 기존에 그려지던 메시가 계속 유지되고, 종료 시 모든 자원이 정리되는 것을 검증합니다.

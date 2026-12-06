@@ -6,13 +6,17 @@
 
 ## 1. 프레임 루프
 
-```text
-run()에서 pumpFrame() 반복:
-  1. Window::pollEvents() — 창 이벤트 처리
-  2. Window::isOpen() — 창이 닫혔는지 확인
-  3. 창 크기 변경 확인 → 필요시 FrameLoop::recreate()
-  4. FrameLoop::frame() — 한 프레임 명령 기록·제출·표시
-  5. 주기적으로 logFrameSummary() — 성능 요약 로그
+```mermaid
+flowchart TD
+    A[run()에서 pumpFrame() 반복] --> B[1. Window::pollEvents() - 창 이벤트 처리]
+    B --> C[2. Window::isOpen() - 창이 닫혔는지 확인]
+    C --> D[3. 창 크기 변경 확인 → 필요시 FrameLoop::recreate()]
+    D --> E[4. FrameLoop::frame() - 한 프레임 명령 기록·제출·표시]
+    E --> F[5. 주기적으로 logFrameSummary() - 성능 요약 로그]
+    F --> A
+
+    classDef step fill:#e1f5fe,stroke:#01579b
+    class A,B,C,D,E,F step
 ```
 
 `pumpFrame()`은 `Presented` · `Skipped` · `WindowClosed`를 돌려줍니다.
@@ -48,7 +52,7 @@ sequenceDiagram
         FrameRunner->>RHI: endCommandBuffer()
         FrameRunner->>RHI: resetFence()
         FrameRunner->>RHI: submit(commandBuffer, wait, signal, fence)
-        RHI->>Queue: queue.submit()
+        FrameRunner->>Queue: queue.submit()
         FrameRunner->>FrameRunner: profiler.endFrame()
         FrameRunner->>Swap: present(imageIndex, signalSemaphore)
         Swap->>Queue: presentKHR()
@@ -63,9 +67,7 @@ GPU timestamp 명령은 timestamp query pool 지원 시에만 기록합니다.
 
 프레임 슬롯의 fence는 처음부터 신호된 상태로 생성되므로 첫 프레임의 대기도 진행할 수 있습니다.
 
----
-
-## 3. Acquire와 Present 결과 처리
+Acquire와 present의 결과 처리는 다음처럼 다르다. 그 밖의 오류는 `VK_CHECK`로 처리한다.
 
 | 결과 | acquireNextImage | present |
 |---|---|---|
@@ -78,9 +80,9 @@ GPU timestamp 명령은 timestamp query pool 지원 시에만 기록합니다.
 | `frameIndex` | CPU가 재사용할 프레임 자원 묶음의 번호 |
 | `imageIndex` | acquire가 선택한 Swapchain 이미지 번호 |
 
-두 인덱스는 같은 값이라고 가정하면 안 됩니다.
+두 인덱스는 같은 값이라고 가정하면 안 된다.
 
-Acquire semaphore는 프레임 슬롯별, present가 기다릴 semaphore는 Swapchain 이미지별로 선택합니다.
+Acquire semaphore는 프레임 슬롯별, present가 기다릴 semaphore는 Swapchain 이미지별로 선택한다.
 
 | 동기화 객체 | 신호 | 대기 |
 |---|---|---|
@@ -88,8 +90,8 @@ Acquire semaphore는 프레임 슬롯별, present가 기다릴 semaphore는 Swap
 | Render 완료 semaphore | 제출한 렌더링 작업 완료 | present |
 | Fence | 제출한 작업 완료 | CPU의 프레임 슬롯 재사용 |
 
-Acquire 반환은 이미지 인덱스를 얻었다는 뜻입니다. 이미지 사용 가능 시점은 semaphore가 연결합니다.
-`submit()`과 `present()`의 성공 반환은 GPU 작업이나 실제 화면 표시가 끝났다는 뜻이 아닙니다.
-Fence는 present 완료를 보장하지 않습니다.
+Acquire 반환은 이미지 인덱스를 얻었다는 뜻이다. 이미지 사용 가능 시점은 semaphore가 연결한다.
+`submit()`과 `present()`의 성공 반환은 GPU 작업이나 실제 화면 표시가 끝났다는 뜻이 아니다.
+Fence는 present 완료를 보장하지 않는다.
 
 핵심 코드: [`src/nxt/engine/frame_loop.cpp`](../../../src/nxt/engine/frame_loop.cpp), [`src/nxt/graphics/backends/vulkan/frame/vulkan_command_buffer.cpp`](../../../src/nxt/graphics/backends/vulkan/frame/vulkan_command_buffer.cpp), [`src/nxt/graphics/backends/vulkan/frame/vulkan_swapchain.cpp`](../../../src/nxt/graphics/backends/vulkan/frame/vulkan_swapchain.cpp).

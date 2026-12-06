@@ -48,19 +48,22 @@ Renderer는 다음과 같은 일을 합니다.
 
 ## 3. 메시가 GPU에 올라가는 과정
 
-```
-1. AssetManager가 CpuMesh를 준비 (파싱 완료)
-2. Engine::pumpAssets()가 MeshUploadData 생성
-3. MeshUploader::upload()가 GPU로 복사
-   - staging 버퍼에 데이터 쓰기
-   - device-local 버퍼로 복사 (command buffer 제출)
-   - fence로 GPU 완료 대기
-   - staging, command buffer, fence 파괴
-4. GpuMesh 생성 (device-local 버퍼 참조)
-5. MeshRegistry::add()로 등록, 핸들 반환
-   - 핸들 고갈 시 GpuMesh 버퍼 즉시 파괴 (누수 방지)
-6. WorldObject에 메시 핸들 할당
-7. 다음 프레임부터 draw 호출에 사용
+```mermaid
+flowchart TD
+    A[1. AssetManager가 CpuMesh 준비 - 파싱 완료] --> B[2. Engine::pumpAssets()가 MeshUploadData 생성]
+    B --> C[3. MeshUploader::upload()가 GPU로 복사]
+    C --> C1[staging 버퍼에 데이터 쓰기]
+    C --> C2[device-local 버퍼로 복사 - command buffer 제출]
+    C --> C3[fence로 GPU 완료 대기]
+    C --> C4[staging, command buffer, fence 파괴]
+    C --> D[4. GpuMesh 생성 - device-local 버퍼 참조]
+    D --> E[5. MeshRegistry::add()로 등록, 핸들 반환]
+    E --> E1[핸들 고갈 시 GpuMesh 버퍼 즉시 파괴 - 누수 방지]
+    E --> F[6. WorldObject에 메시 핸들 할당]
+    F --> G[7. 다음 프레임부터 draw 호출에 사용]
+
+    classDef step fill:#e1f5fe,stroke:#01579b
+    class A,B,C,C1,C2,C3,C4,D,E,E1,F,G step
 ```
 
 ---
@@ -69,11 +72,14 @@ Renderer는 다음과 같은 일을 합니다.
 
 썰링은 화면에 보이지 않는 객체를 미리 걸러내는 작업입니다.
 
-```text
-1. 카메라 프러스텀(frustum) 계산
-2. 각 객체의 경계 상자(AABB)가 프러스텀과 교차하는지 검사
-3. 교차하는 객체만 DrawList에 추가
-4. DrawList를 순서대로 그리기 명령 기록
+```mermaid
+flowchart TD
+    A[1. 카메라 프러스텀(frustum) 계산] --> B[2. 각 객체의 경계 상자(AABB)가 프러스텀과 교차하는지 검사]
+    B --> C[3. 교차하는 객체만 DrawList에 추가]
+    C --> D[4. DrawList를 순서대로 그리기 명령 기록]
+
+    classDef step fill:#e8f5e9,stroke:#1b5e20
+    class A,B,C,D step
 ```
 
 병렬 썰링은 객체 범위를 여러 청크로 나누어 worker 스레드들이 동시에 검사합니다. `Scheduler::waitIdle()`로 모든 청크가 끝나면, 청크 순서대로 DrawList에 병합합니다(월드 순서 보존).

@@ -8,27 +8,49 @@ glTF 파일이 어떻게 읽혀서 화면에 그려지는지, 그리고 오류�
 
 ## 1. 전체 데이터 흐름
 
-```
-┌─────────────┐     ┌──────────────┐     ┌─────────────┐     ┌──────────────┐
-│   파일 시스템 │     │   glTF 파싱   │     │  CPU 메시   │     │  GPU 업로드   │
-│  (platform)   │────▶│ (gltf_loader)│────▶│  (CpuMesh)  │────▶│ (MeshUploader)│
-└─────────────┘     └──────────────┘     └─────────────┘     └──────────────┘
-       │                        │                  │                  │
-       ▼                        ▼                  ▼                  ▼
-  .gltf / .glb           CpuMesh 구조체      정점·인덱스 배열   device-local 버퍼
-                                                    (메모리)         (GPU 메모리)
-                                                        │                  │
-                                                        ▼                  ▼
-                                              ┌─────────────────┐     ┌──────────────┐
-                                              │   AssetManager  │     │ MeshRegistry │
-                                              │  (요청 소유권)  │────▶│  (GPU 핸들)    │
-                                              └─────────────────┘     └──────────────┘
-                                                        │                  │
-                                                        ▼                  ▼
-                                              CPU 해제 (unload)      World에 게시
-                                                        │                  │
-                                                        ▼                  ▼
-                                                   메모리 해제         draw 호출 사용
+```mermaid
+flowchart LR
+    subgraph FS["파일 시스템 (platform)"]
+        FS1[.gltf / .glb 읽기]
+    end
+    subgraph GLTF["glTF 파싱 (gltf_loader)"]
+        GLTF1[JSON/바이너리 파싱]
+        GLTF2[CpuMesh 구조체 - 메모리]
+    end
+    subgraph Uploader["GPU 업로드 (MeshUploader)"]
+        U1[정점·인덱스 배열]
+        U2[device-local 버퍼 - GPU 메모리]
+    end
+    subgraph AM["AssetManager (요청 소유권)"]
+        AM1[요청 상태 관리]
+    end
+    subgraph Registry["MeshRegistry (GPU 핸들)"]
+        Reg1[GPU 핸들 보관]
+    end
+
+    FS1 --> GLTF1
+    GLTF1 --> GLTF2
+    GLTF2 --> U1
+    U1 --> U2
+    U2 --> Reg1
+    AM1 -.->|소유권 추적| FS1
+    AM1 -.->|소유권 추적| GLTF2
+    AM1 -.->|소유권 추적| U2
+
+    FS1 -.->|CPU 해제 (unload)| AM1
+    Reg1 -.->|World에 게시| AM1
+
+    classDef fs fill:#e1f5fe,stroke:#01579b
+    classDef gltf fill:#e8f5e9,stroke:#1b5e20
+    classDef uploader fill:#fff3e0,stroke:#e65100
+    classDef am fill:#f3e5f5,stroke:#4a148c
+    classDef registry fill:#e0f2f1,stroke:#004d40
+
+    class FS1 fs
+    class GLTF1,GLTF2 gltf
+    class U1,U2 uploader
+    class AM1 am
+    class Reg1 registry
 ```
 
 ---
@@ -58,8 +80,14 @@ glTF 파일이 어떻게 읽혀서 화면에 그려지는지, 그리고 오류�
 ### 단계 4: 애셋 관리 (assets/AssetManager)
 
 - 각 요청을 핸들로 식별하고 상태를 관리합니다.
-  ```
-  Queued → Loading → CpuReady 또는 Failed
+  ```mermaid
+  stateDiagram-v2
+      [*] --> Queued
+      Queued --> Loading : beginLoad()
+      Loading --> CpuReady : complete()
+      Loading --> Failed : fail()
+      CpuReady --> [*] : unload()
+      Failed --> [*] : unload()
   ```
 - `CpuReady`인 경우 CPU 메시 메모리를 보관합니다.
 - `unload()`로 메모리를 해제합니다.
@@ -115,10 +143,17 @@ glTF 파일이 어떻게 읽혀서 화면에 그려지는지, 그리고 오류�
 | GPU 바이트 | `MeshRegistry.gpuBytes` | 0 |
 
 종료 순서:
-1. `AsyncMeshLoader::stop()` → `join()`: worker 종료, 미완료 결과 폐기, 이벤트 큐 drain
-2. Engine: 남은 `pendingMeshes_`를 `unload()`
-3. `AssetManager.stats()`가 0임을 assert·로그
-4. `Renderer::~Renderer()`: `MeshRegistry::clear()`, `count=0`·`gpuBytes=0` assert·로그
+
+```mermaid
+flowchart TD
+    A[1. AsyncMeshLoader::stop() → join()] --> B[2. Engine: pendingMeshes_ unload()]
+    B --> C[3. AssetManager.stats() 0 assert·로그]
+    C --> D[4. Renderer::~Renderer(): MeshRegistry::clear()]
+    D --> E[count=0, gpuBytes=0 assert·로그]
+
+    classDef step fill:#e1f5fe,stroke:#01579b
+    class A,B,C,D,E step
+```
 
 ---
 

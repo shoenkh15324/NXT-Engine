@@ -10,8 +10,15 @@
 
 3D 메시(.gltf, .glb 파일)를 읽어 화면에 그리려면 다음 과정이 필요합니다.
 
-```
-파일 읽기 → glTF 파싱 → CPU 메시(CpuMesh) 생성 → GPU 업로드 → 그리기
+```mermaid
+flowchart LR
+    A[파일 읽기] --> B[glTF 파싱]
+    B --> C[CPU 메시(CpuMesh) 생성]
+    C --> D[GPU 업로드]
+    D --> E[그리기]
+
+    classDef step fill:#e1f5fe,stroke:#01579b
+    class A,B,C,D,E step
 ```
 
 이 중에서 **파일 읽기와 파싱은 시간이 오래 걸릴 수 있습니다.** 이것을 메인 스레드에서 하면 프레임이 멈춥니다. 그래서 2-A6에서 비동기 로딩을 도입했고, 2-A7에서 오류와 종료를 검증했습니다.
@@ -34,11 +41,14 @@
 
 AssetManager는 각 메시 요청을 **핸들(Handle)**로 식별하고, 상태를 관리합니다.
 
-```
-상태 전이:
-  Queued(요청됨) → Loading(파싱 중) → CpuReady(준비 완료)
-                                          ↘
-                                           Failed(실패)
+```mermaid
+stateDiagram-v2
+    [*] --> Queued
+    Queued --> Loading : beginLoad()
+    Loading --> CpuReady : complete()
+    Loading --> Failed : fail()
+    CpuReady --> [*] : unload()
+    Failed --> [*] : unload()
 ```
 
 ### 주요 메서드
@@ -71,24 +81,15 @@ AssetManager는 각 메시 요청을 **핸들(Handle)**로 식별하고, 상태�
 
 AsyncMeshLoader는 파일 읽기와 파싱을 **별도 worker 스레드**에서 수행합니다.
 
-```
-메인 스레드                    워커 스레드
-   │                               │
-   ├─ request() ─────────────────► │
-   │   (핸들 즉시 반환, 대기 안 함)  │
-   │                               ├─ 파일 읽기
-   │                               ├─ glTF 파싱
-   │                               │
-   │ ◄── 완료 이벤트 ───────────────┤
-   │   pump()에서 소비             │
-   │                               │
-   ├─ stop() ───────────────────► │
-   │   (새 요청 거부)              │
-   │                               │
-   ├─ join() ───────────────────► │
-   │   (worker 종료 대기,          │
-   │    미완료 결과 폐기)          │
-   │                               ▼
+```mermaid
+sequenceDiagram
+    participant Main as 메인 스레드
+    participant Worker as 워커 스레드
+    Main->>Worker: request() - 핸들 즉시 반환, 대기 안 함
+    Worker->>Worker: 파일 읽기 + glTF 파싱
+    Worker-->>Main: 완료 이벤트 (pump()에서 소비)
+    Main->>Worker: stop() - 새 요청 거부
+    Main->>Worker: join() - worker 종료 대기, 미완료 결과 폐기
 ```
 
 ### 2-A7 추가: join() 정리
