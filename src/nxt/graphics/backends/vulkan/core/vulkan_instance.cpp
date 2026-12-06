@@ -43,7 +43,7 @@ std::uint32_t projectVersion() noexcept {
 VKAPI_ATTR VkBool32 VKAPI_CALL debugUtilsCallback(VkDebugUtilsMessageSeverityFlagBitsEXT severity,
                                                   VkDebugUtilsMessageTypeFlagsEXT type,
                                                   const VkDebugUtilsMessengerCallbackDataEXT* callbackData,
-                                                  void* userData) noexcept {
+                                                  void* userData) {
     (void)type;
     (void)userData;
 
@@ -135,7 +135,12 @@ vk::DebugUtilsMessengerEXT createDebugMessenger(vk::Instance instance) {
     createInfo.messageType = vk::DebugUtilsMessageTypeFlagBitsEXT::eGeneral |
                              vk::DebugUtilsMessageTypeFlagBitsEXT::eValidation |
                              vk::DebugUtilsMessageTypeFlagBitsEXT::ePerformance;
-    createInfo.pfnUserCallback = &debugUtilsCallback;
+    createInfo.pfnUserCallback =
+#if defined(_MSC_VER)
+        reinterpret_cast<vk::PFN_DebugUtilsMessengerCallbackEXT>(&debugUtilsCallback);
+#else
+        reinterpret_cast<PFN_vkDebugUtilsMessengerCallbackEXT>(&debugUtilsCallback);
+#endif
 
     const auto created = instance.createDebugUtilsMessengerEXT(createInfo);
     VK_CHECK(created.result);
