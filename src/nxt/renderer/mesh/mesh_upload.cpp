@@ -210,8 +210,10 @@ std::optional<GpuMesh> MeshUploader::upload(const MeshUploadData& data) {
     rhi::destroyFence(device_, fence);
     rhi::destroyBuffer(device_, staging);
 
-    NXT_LOG_DEBUG(Renderer, Mesh, "mesh uploaded: vertices={} indices={} vertexBytes={} indexBytes={} indexed={}",
-                  layout.vertexCount, layout.indexCount, layout.vertexBytes, layout.indexBytes, layout.indexed);
+    NXT_LOG_DEBUG(Renderer, Mesh,
+                  "mesh uploaded: vertices={} indices={} vertexBytes={} indexBytes={} stagingBytes={} indexed={}",
+                  layout.vertexCount, layout.indexCount, layout.vertexBytes, layout.indexBytes, layout.stagingBytes,
+                  layout.indexed);
 
     GpuMesh mesh;
     mesh.vertexBuffer = vertex;
@@ -219,6 +221,8 @@ std::optional<GpuMesh> MeshUploader::upload(const MeshUploadData& data) {
     mesh.vertexCount = layout.vertexCount;
     mesh.indexCount = layout.indexCount;
     mesh.vertexStride = data.vertexStride;
+    mesh.vertexBytes = layout.vertexBytes;
+    mesh.indexBytes = layout.indexBytes;
     return mesh;
 }
 

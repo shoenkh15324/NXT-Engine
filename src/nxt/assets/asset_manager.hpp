@@ -12,6 +12,17 @@
 namespace nxt::assets {
 
 /**
+ * @brief 살아 있는 요청과 CPU 메시가 차지하는 양이다.
+ *
+ * 종료 시 모든 값이 0이면 AssetManager가 결과·경로 소유권을 남기지 않았다는 뜻이다.
+ */
+struct AssetManagerStats {
+    std::size_t liveRequests{0};
+    std::size_t cpuReady{0};
+    std::uint64_t cpuBytes{0};
+};
+
+/**
  * @brief CPU 메시 요청과 결과를 슬롯·세대 핸들로 소유한다.
  *
  * 요청은 `Queued -> Loading -> CpuReady` 또는 `Failed`로만 진행한다.
@@ -79,6 +90,17 @@ public:
     [[nodiscard]]
     std::string_view path(MeshHandle handle) const noexcept;
 
+    /**
+     * @brief 살아 있는 요청·CPU 메시 보유량을 반환한다.
+     *
+     * unload() 뒤에는 해당 요청의 몫이 즉시 빠진다. 종료 검증은 이 값이
+     * 전부 0인지로 확인한다.
+     */
+    [[nodiscard]]
+    AssetManagerStats stats() const noexcept {
+        return AssetManagerStats{liveCount_, cpuReady_, cpuBytes_};
+    }
+
 private:
     struct Request {
         std::string path;
@@ -97,6 +119,11 @@ private:
 
     /// 참조 안정성 때문에 deque를 쓴다. 자세한 이유는 클래스 주석 참고.
     std::deque<Request> requests_;
+
+    /// @brief stats()가 돌려주는 보유량이다. request/complete/unload에서만 바뀐다.
+    std::size_t liveCount_{0};
+    std::size_t cpuReady_{0};
+    std::uint64_t cpuBytes_{0};
 };
 
 } // namespace nxt::assets

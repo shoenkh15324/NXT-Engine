@@ -1,7 +1,9 @@
+#include <cstdint>
 #include <doctest/doctest.h>
 #include <nxt/assets/asset_manager.hpp>
 #include <nxt/assets/types/cpu_mesh.hpp>
 #include <string>
+#include <utility>
 
 namespace {
 
@@ -174,4 +176,50 @@ TEST_CASE("CpuReady 포인터는 다른 요청 추가로 무효화되지 않는�
     CHECK(manager.resolve(first) == pointer);
     CHECK(pointer->vertexCount() == 1u);
     CHECK(pointer->vertices[0].position[0] == doctest::Approx(1.0f));
+}
+
+TEST_CASE("stats는 요청·CPU 메시 보유량을 세고 unload 뒤 0으로 돌아간다.") {
+    AssetManager manager;
+
+    CHECK(manager.stats().liveRequests == 0);
+    CHECK(manager.stats().cpuReady == 0);
+    CHECK(manager.stats().cpuBytes == 0);
+
+    const auto handle = manager.request("mesh.gltf");
+    REQUIRE(handle.valid());
+    CHECK(manager.stats().liveRequests == 1);
+    CHECK(manager.stats().cpuReady == 0);
+
+    REQUIRE(manager.beginLoad(handle));
+    CHECK(manager.stats().liveRequests == 1);
+
+    CpuMesh mesh = makeMesh(1.0f);
+    const std::uint64_t expectedBytes = mesh.byteSize();
+    CHECK(expectedBytes > 0);
+    REQUIRE(manager.complete(handle, std::move(mesh)));
+
+    CHECK(manager.stats().liveRequests == 1);
+    CHECK(manager.stats().cpuReady == 1);
+    CHECK(manager.stats().cpuBytes == expectedBytes);
+
+    REQUIRE(manager.unload(handle));
+    CHECK(manager.stats().liveRequests == 0);
+    CHECK(manager.stats().cpuReady == 0);
+    CHECK(manager.stats().cpuBytes == 0);
+}
+
+TEST_CASE("Failed 요청은 unload 전까지 live로 세고 CPU 바이트는 늘리지 않는다.") {
+    AssetManager manager;
+
+    const auto handle = manager.request("missing.gltf");
+    REQUIRE(handle.valid());
+    REQUIRE(manager.beginLoad(handle));
+    REQUIRE(manager.fail(handle, GltfError::FileNotFound));
+
+    CHECK(manager.stats().liveRequests == 1);
+    CHECK(manager.stats().cpuReady == 0);
+    CHECK(manager.stats().cpuBytes == 0);
+
+    REQUIRE(manager.unload(handle));
+    CHECK(manager.stats().liveRequests == 0);
 }

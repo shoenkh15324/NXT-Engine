@@ -7,6 +7,7 @@
 #include <limits>
 #include <memory>
 #include <nxt/assets/gltf/gltf_loader.hpp>
+#include <nxt/core/time/timer.hpp>
 #include <nxt/platform/filesystem/filesystem.hpp>
 #include <optional>
 #include <string>
@@ -636,8 +637,7 @@ StageResult validatePrimitives(const cgltf_data& data, AccessorSet& vertexAccess
                 }
                 if ((primitive.indices->component_type != cgltf_component_type_r_16u) &&
                     (primitive.indices->component_type != cgltf_component_type_r_32u)) {
-                    return fail(GltfError::UnsupportedComponentType,
-                                "indices must be unsigned short or unsigned int");
+                    return fail(GltfError::UnsupportedComponentType, "indices must be unsigned short or unsigned int");
                 }
                 if (primitive.indices->is_sparse) {
                     return fail(GltfError::UnsupportedAccessorType, "sparse indices are not supported");
@@ -994,8 +994,7 @@ StageResult computeWorldTransform(const cgltf_node& node, std::array<float, 16>&
 // 12. 정점 0 검사와 CPU 메시 생성
 // ---------------------------------------------------------------------------
 
-GltfLoadResult buildCpuMesh(const cgltf_node& meshNode, const GltfLimits& limits,
-                            const std::array<float, 16>& world) {
+GltfLoadResult buildCpuMesh(const cgltf_node& meshNode, const GltfLimits& limits, const std::array<float, 16>& world) {
     const cgltf_mesh& mesh = *meshNode.mesh;
 
     std::uint64_t totalVertices = 0;
@@ -1222,24 +1221,34 @@ GltfLoadResult loadGltfFile(const std::filesystem::path& contentRoot, std::strin
         return failure(GltfError::FileNotFound, "path is outside the content root or is not safe");
     }
 
+    core::time::Timer mainReadTimer;
     platform::filesystem::FileReadResult file = platform::filesystem::readFile(*resolved, limits.maxFileBytes);
+    const std::uint64_t mainReadNs = mainReadTimer.elapsedNs();
+
     if (!file.ok()) {
         std::string detail;
         const GltfError fileError = mapReadError(file.error, detail);
-        return failure(fileError, std::move(detail));
+        GltfLoadResult result = failure(fileError, std::move(detail));
+        result.readNs = mainReadNs;
+        return result;
     }
 
     const std::filesystem::path directory = resolved->parent_path();
 
-    const GltfBufferReader reader = [&directory, &limits](std::string_view relativeUri, std::uint64_t,
-                                                          std::vector<std::byte>& out) -> GltfError {
+    std::uint64_t bufferReadNs = 0;
+
+    const GltfBufferReader reader = [&directory, &limits, &bufferReadNs](std::string_view relativeUri, std::uint64_t,
+                                                                         std::vector<std::byte>& out) -> GltfError {
         const std::optional<std::filesystem::path> bufferPath =
             platform::filesystem::resolveContainedPath(directory, relativeUri);
         if (!bufferPath.has_value()) {
             return GltfError::FileNotFound;
         }
 
+        core::time::Timer bufferReadTimer;
         platform::filesystem::FileReadResult buffer = platform::filesystem::readFile(*bufferPath, limits.maxFileBytes);
+        bufferReadNs += bufferReadTimer.elapsedNs();
+
         if (!buffer.ok()) {
             switch (buffer.error) {
                 case platform::filesystem::FileReadError::None:
@@ -1258,7 +1267,16 @@ GltfLoadResult loadGltfFile(const std::filesystem::path& contentRoot, std::strin
         return GltfError::None;
     };
 
-    return parseGltf(container, std::span<const std::byte>{file.bytes.data(), file.bytes.size()}, reader, limits);
+    core::time::Timer parseTimer;
+    GltfLoadResult result =
+        parseGltf(container, std::span<const std::byte>{file.bytes.data(), file.bytes.size()}, reader, limits);
+    const std::uint64_t parseTotalNs = parseTimer.elapsedNs();
+
+    // parseTimer는 외부 버퍼 읽기도 포함하므로 그것만 빼고, 메인 파일 읽기는
+    // parseTimer 밖에서 쟀으므로 빼지 않는다.
+    result.readNs = mainReadNs + bufferReadNs;
+    result.parseNs = (parseTotalNs > bufferReadNs) ? (parseTotalNs - bufferReadNs) : 0;
+    return result;
 }
 
 } // namespace nxt::assets::gltf

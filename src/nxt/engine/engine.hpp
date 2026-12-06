@@ -12,6 +12,7 @@
 #include <nxt/core/event/event_queue.hpp>
 #include <nxt/core/jobs/scheduler.hpp>
 #include <nxt/core/jobs/std_thread_source.hpp>
+#include <nxt/core/time/timer.hpp>
 #include <nxt/engine/frame_loop.hpp>
 #include <nxt/graphics/rhi/rhi.hpp>
 #include <nxt/platform/window/window.hpp>
@@ -236,6 +237,9 @@ public:
      *                      노드 변환이 앞에 곱해진다.
      * @return 요청 핸들. 거부되면 무효 핸들.
      *
+     * @note 반환된 핸들은 GPU 게시(World 추가) 직후 무효가 된다. CPU 사본은
+     *       게시 후 해제되고 GPU 자원은 Renderer가 소유한다. 이후 상태 조회나
+     *       unload에 이 핸들을 쓰면 stale로 처리된다.
      * @note 메인 스레드에서만 부른다. 로딩 결과는 run() 중에 반영된다.
      */
     [[nodiscard]]
@@ -274,6 +278,9 @@ private:
     struct PendingMesh {
         assets::MeshHandle handle{};
         renderer::WorldObject placement{};
+
+        /// @brief requestMesh() 시점부터 GPU 게시까지의 지연을 잰다.
+        core::time::Timer requestTimer;
     };
 
     /// @brief 로딩·업로드 누적 통계이다. logFrameSummary()가 비운다.

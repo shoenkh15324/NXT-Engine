@@ -20,6 +20,16 @@ struct GpuMeshEntry {
 };
 
 /**
+ * @brief 레지스트리가 소유한 GPU 메시 수와 device-local 바이트 수이다.
+ *
+ * clear() 뒤 두 값이 모두 0이면 GPU 버퍼 소유자가 남지 않았다는 뜻이다.
+ */
+struct MeshRegistryStats {
+    std::size_t count{0};
+    std::uint64_t gpuBytes{0};
+};
+
+/**
  * @brief GPU Mesh 핸들과 draw 범위를 소유한다.
  *
  * WorldObject는 핸들만 들고, 실제 버퍼와 범위는 이 레지스트리가 소유한다.
@@ -39,10 +49,13 @@ public:
     /**
      * @brief GPU Mesh를 등록하고 핸들을 반환한다.
      *
-     * @return 등록에 성공하면 유효 핸들, 슬롯 고갈이면 무효 핸들.
+     * 핸들 슬롯이 고갈되면 넘겨받은 mesh의 버퍼를 즉시 파괴하고 무효 핸들을
+     * 반환한다. 소유권을 넘겼는데 조용히 버리면 GPU 버퍼가 새기 때문이다.
+     *
+     * @return 등록에 성공하면 유효 핸들, 슬롯이 고갈되면 무효 핸들.
      */
     [[nodiscard]]
-    MeshHandle add(GpuMesh mesh, MeshDrawRange draw);
+    MeshHandle add(const rhi::Device& device, GpuMesh mesh, MeshDrawRange draw);
 
     /// @brief 핸들이 가리키는 항목을 반환한다. 없으면 nullptr.
     [[nodiscard]]
@@ -58,12 +71,22 @@ public:
      */
     void clear(const rhi::Device& device) noexcept;
 
+    /// @brief 현재 소유한 GPU 메시 수와 바이트 수를 반환한다.
+    [[nodiscard]]
+    MeshRegistryStats stats() const noexcept {
+        return MeshRegistryStats{count_, gpuBytes_};
+    }
+
 private:
     /// @brief 세대 핸들을 발급·검증한다.
     handle::HandleManager<GpuMeshTag> handles_;
 
     /// @brief handle.index()와 같은 인덱스에 놓이는 항목이다.
     std::vector<std::optional<GpuMeshEntry>> entries_;
+
+    /// @brief stats()가 돌려주는 보유량이다. add/remove/clear에서만 바뀐다.
+    std::size_t count_{0};
+    std::uint64_t gpuBytes_{0};
 };
 
 } // namespace nxt::renderer

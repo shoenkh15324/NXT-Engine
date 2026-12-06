@@ -19,6 +19,12 @@ struct GltfLoadResult {
     CpuMesh mesh;
     std::string detail;
 
+    /// @brief 메인 파일 + 외부 버퍼 읽기 시간이다.
+    std::uint64_t readNs = 0;
+
+    /// @brief 파일 읽기를 제외한 파싱 시간이다.
+    std::uint64_t parseNs = 0;
+
     [[nodiscard]]
     bool ok() const noexcept {
         return error == GltfError::None;

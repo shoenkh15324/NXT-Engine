@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <format>
 #include <nxt/assets/types/cpu_mesh.hpp>
+#include <nxt/core/diagnostics/assert.hpp>
 #include <nxt/core/diagnostics/log.hpp>
 #include <nxt/core/diagnostics/profiler.hpp>
 #include <nxt/core/time/timer.hpp>
@@ -42,6 +43,11 @@ constexpr std::size_t kJobQueueCapacity = 64;
 
 /// @brief GPU 업로드를 기다리는 메시 요청의 상한이다.
 constexpr std::size_t kMaxPendingMeshes = 16;
+
+/// @brief 나노초를 밀리초 실수로 바꾼다. 지연 로그에 쓴다.
+constexpr double nsToMs(std::uint64_t ns) noexcept {
+    return static_cast<double>(ns) / 1.0e6;
+}
 
 /**
  * @brief EngineDesc의 worker 수를 실제 worker 수로 바꾼다.
@@ -174,11 +180,30 @@ Engine::Engine(const EngineDesc& desc, std::unique_ptr<platform::window::Window>
 }
 
 Engine::~Engine() {
-    // 로딩 worker를 먼저 멈춘다. 이후에는 AssetManager·이벤트 큐를 만지지 않는다.
+    // 로딩 worker를 먼저 멈춘다. join()은 남은 결과와 이벤트를 버리므로
+    // 이후에는 AssetManager·이벤트 큐를 만지지 않는다.
     if (assetLoader_) {
         assetLoader_->stop();
         assetLoader_->join();
     }
+
+    // 아직 GPU 게시 전인 요청을 해제한다. 여기서 놓치면 Failed 경로와
+    // CpuReady 상태의 CPU 메시가 프로세스 종료까지 남는다.
+    if (!pendingMeshes_.empty()) {
+        NXT_LOG_INFO(Assets, Loaders, "shutdown: unloading pending meshes={}", pendingMeshes_.size());
+        for (const PendingMesh& pending : pendingMeshes_) {
+            (void)assetManager_.unload(pending.handle);
+        }
+        pendingMeshes_.clear();
+    }
+
+    // 종료 시 결과 소유자가 남지 않았음을 로그와 assert로 확인한다.
+    const assets::AssetManagerStats assetStats = assetManager_.stats();
+    NXT_ASSERT(assetStats.liveRequests == 0);
+    NXT_ASSERT(assetStats.cpuReady == 0);
+    NXT_ASSERT(assetStats.cpuBytes == 0);
+    NXT_LOG_INFO(Assets, Loaders, "assets shutdown: live={} cpuReady={} cpuBytes={}", assetStats.liveRequests,
+                 assetStats.cpuReady, assetStats.cpuBytes);
 
     frameLoop_.reset();
     scheduler_.stop();
@@ -362,13 +387,14 @@ assets::MeshHandle Engine::requestMesh(std::string path, renderer::WorldObject p
         return {};
     }
 
+    core::time::Timer requestTimer;
     const assets::MeshHandle handle = assetLoader_->request(std::move(path));
     if (!handle.valid()) {
         NXT_LOG_ERROR(Assets, Loaders, "mesh request rejected: loader busy");
         return handle;
     }
 
-    pendingMeshes_.push_back(PendingMesh{.handle = handle, .placement = placement});
+    pendingMeshes_.push_back(PendingMesh{.handle = handle, .placement = placement, .requestTimer = requestTimer});
     return handle;
 }
 
@@ -398,11 +424,10 @@ void Engine::pumpAssets() {
         }
 
         if (*state == assets::AssetState::Failed) {
-            // 실패는 AsyncMeshLoader::pump()가 이미 loadFailed로 셌다.
-            NXT_LOG_ERROR(Assets, Loaders, "mesh load failed: error={} path={}",
-                          static_cast<int>(assetManager_.error(pending.handle).value_or(assets::gltf::GltfError::None)),
-                          assetManager_.path(pending.handle));
+            // 실패 원인은 AsyncMeshLoader가 handle/path/error/category/detail로 이미 남겼다.
+            // 여기서는 요청 소유권만 정리한다.
             ++assetTotals_.uploadDropped;
+            (void)assetManager_.unload(pending.handle);
             pendingMeshes_.erase(pendingMeshes_.begin() + static_cast<std::ptrdiff_t>(index));
             continue;
         }
@@ -437,6 +462,7 @@ void Engine::pumpAssets() {
             NXT_LOG_ERROR(Renderer, Mesh, "mesh upload limit exceeded: error={} path={}",
                           static_cast<int>(hardLimit.error), assetManager_.path(pending.handle));
             ++assetTotals_.uploadDropped;
+            (void)assetManager_.unload(pending.handle);
             pendingMeshes_.erase(pendingMeshes_.begin() + static_cast<std::ptrdiff_t>(index));
             continue;
         }
@@ -449,10 +475,13 @@ void Engine::pumpAssets() {
         }
 
         // upload()가 fence를 기다린 뒤 반환하므로, 이 시점은 GPU 완료 후이다.
+        const core::time::Timestamp uploadStart = core::time::now();
         const renderer::MeshHandle gpuMesh = renderer_->createMesh(uploadData);
+        const std::uint64_t uploadNs = (core::time::now() - uploadStart).ns();
         if (!gpuMesh.valid()) {
             NXT_LOG_ERROR(Renderer, Mesh, "mesh upload failed: path={}", assetManager_.path(pending.handle));
             ++assetTotals_.uploadDropped;
+            (void)assetManager_.unload(pending.handle);
             pendingMeshes_.erase(pendingMeshes_.begin() + static_cast<std::ptrdiff_t>(index));
             continue;
         }
@@ -463,11 +492,21 @@ void Engine::pumpAssets() {
         pending.placement.bounds = math::transformed(cpuBoundsToAabb(mesh->bounds), worldTransform);
         world_.add(pending.placement);
 
+        NXT_LOG_INFO(Assets, Loaders,
+                     "mesh upload timing: handle={} path={} staging={}B vertex={}B index={}B upload={:.3f}ms "
+                     "requestToGpuReady={:.3f}ms",
+                     pending.handle.index(), assetManager_.path(pending.handle), hardLimit.layout.stagingBytes,
+                     hardLimit.layout.vertexBytes, hardLimit.layout.indexBytes, nsToMs(uploadNs),
+                     nsToMs(pending.requestTimer.elapsedNs()));
+
         byteBudget -= hardLimit.layout.stagingBytes;
         ++uploads;
         ++assetTotals_.uploads;
         assetTotals_.uploadBytes += hardLimit.layout.stagingBytes;
 
+        // GPU 게시가 끝났으므로 CPU 사본과 요청 소유권을 즉시 정리한다.
+        // 이 시점부터 requestMesh()가 돌려준 핸들은 stale이다.
+        (void)assetManager_.unload(pending.handle);
         pendingMeshes_.erase(pendingMeshes_.begin() + static_cast<std::ptrdiff_t>(index));
     }
 }

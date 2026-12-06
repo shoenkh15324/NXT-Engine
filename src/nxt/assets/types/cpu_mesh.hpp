@@ -59,6 +59,13 @@ struct CpuMesh {
         return indices.size();
     }
 
+    /// @brief 정점·인덱스 버퍼가 차지하는 바이트 수이다. 소유량 로그·검증에 쓴다.
+    [[nodiscard]]
+    std::uint64_t byteSize() const noexcept {
+        return (static_cast<std::uint64_t>(vertices.size()) * sizeof(CpuVertex)) +
+               (static_cast<std::uint64_t>(indices.size()) * sizeof(std::uint32_t));
+    }
+
     std::vector<CpuVertex> vertices;
     std::vector<std::uint32_t> indices;
     CpuBounds bounds{};
