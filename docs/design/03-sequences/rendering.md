@@ -1,0 +1,126 @@
+# 썰링과 그리기 시퀀스
+
+월드에 있는 객체들을 어떻게 썰링하고 GPU에 그리는지 설명합니다.
+
+---
+
+## 1. 썰링과 그리기 명령
+
+```mermaid
+sequenceDiagram
+    participant FrameRunner as FrameLoop
+    participant Record as record 람다
+    participant World
+    participant Renderer
+    participant Jobs as Scheduler/Worker
+    participant Pass as TrianglePass
+    participant Encoder as CommandEncoder
+    FrameRunner->>Record: record_(encoder, FrameTarget)
+    Record->>Renderer: cull(world, frustum, culling, drawList)  ← 병렬 컬링 진입점
+    Renderer->>Jobs: parallelFor(scheduler, 0, world.size(), chunkFn)
+    Note over Jobs: worker 수 × 4 청크 상한으로 분할
+    par 각 worker (청크마다)
+        Jobs->>Worker: 잡 제출 (begin, end 범위)
+        Worker->>World: 해당 범위 AABB-프러스텀 교차 검사
+        Worker->>Worker: 보이는 포인터를 DrawListChunk에 push_back
+    end
+    Jobs->>Renderer: waitIdle()  ← 모든 청크 완료 대기
+    Renderer->>Renderer: 청크 순서대로 DrawList에 병합 (월드 순서 보존)
+    Record->>Renderer: record(encoder, FrameContext, world)
+    Renderer->>Pass: record(encoder, RenderPassDesc, drawList)
+    Pass->>Encoder: beginRenderPass(target)
+    opt 그릴 물체가 있음
+        Pass->>Encoder: setPipeline / setViewport / setScissor
+        Pass->>Encoder: setVertexBuffer(공유 삼각형 버퍼)
+        loop 물체마다
+            Pass->>Encoder: pushConstants(변환 행렬, 색상)
+            Pass->>Encoder: draw(3, 1, 0, 0)
+        end
+    end
+    Pass->>Encoder: endRenderPass()
+    Pass-->>Renderer: 명령 기록 완료
+    Renderer-->>Record: drawList의 물체 수
+    Record-->>FrameRunner: draw call 수
+```
+
+---
+
+## 2. 병렬 컬링 (1-B8)
+
+- `Renderer::cull()`이 `Scheduler`를 통해 `parallelFor`로 청크를 worker에 제출합니다.
+- 각 worker는 자기 청크만 훑고 `DrawListChunk`(64바이트 정렬, 캐시 라인 분리)에 씁니다.
+- `waitIdle()`로 모든 청크 완료를 기다린 뒤, 청크 순서(=월드 순서)로 `DrawList`에 병합합니다.
+- 컬링이 꺼져 있으면(`cullingEnabled=false`) 교차 검사 없이 모든 오브젝트를 담습니다.
+- 결과는 순차 `buildDrawList()`와 draw 순서·개수까지 같습니다.
+
+명령 기록과 GPU 실행은 서로 다른 시점입니다. 다음 데이터 흐름은 submit 후 GPU가 실행합니다.
+
+```text
+정점 버퍼 → 위치 속성 location 0 → triangle.vert의 inPosition
+WorldObject.transform → pushConstants → object.transform
+WorldObject.color     → pushConstants → object.color
+
+triangle.vert
+  gl_Position = object.transform * vec4(inPosition, 1.0)
+  fragColor = object.color.rgb
+       ↓ 정점 처리·클리핑·래스터화 및 보간
+triangle.frag
+  outColor = vec4(fragColor, 1.0)
+       ↓ 색상 출력
+색상 이미지에 결과 기록
+```
+
+`buildWorld()`는 `translation({x, y, 0.5}) * scale(s)`를 만듭니다.
+이는 원본 정점 배열을 행렬로 바꾸는 과정이 아닙니다. 좌표 `(vx, vy, vz)`에 적용하면
+`(s*vx+x, s*vy+y, s*vz+0.5)`가 되는 별도의 행렬입니다.
+현재 데모는 카메라의 view·projection 행렬 없이 결과를 clip 공간에 직접 출력합니다.
+
+핵심 코드: [`src/nxt/renderer/draw_list.cpp`](../../../src/nxt/renderer/draw_list.cpp), [`src/nxt/renderer/renderer.cpp`](../../../src/nxt/renderer/renderer.cpp), [`shaders/triangle.vert`](../../../shaders/triangle.vert), [`shaders/triangle.frag`](../../../shaders/triangle.frag).
+
+---
+
+## 3. 이미지와 Render Pass 준비
+
+```mermaid
+sequenceDiagram
+    participant FrameRunner as FrameLoop 초기화
+    participant RHI
+    participant Encoder as beginRenderPass
+    participant Vulkan
+    FrameRunner->>RHI: createImage(깊이 형식, extent, 용도)
+    RHI->>Vulkan: createImage()
+    RHI->>Vulkan: getImageMemoryRequirements()
+    RHI->>Vulkan: allocateMemory() / bindImageMemory()
+    RHI-->>FrameRunner: ImageAllocation(image, memory)
+    FrameRunner->>RHI: createImageView(image, format)
+    RHI->>Vulkan: createImageView(aspect, mip, layer 범위)
+    RHI-->>FrameRunner: depthView
+    Note over Encoder: 매 프레임의 Render Pass 시작 시
+    Encoder->>Encoder: 지난 Framebuffer 해제
+    opt Render Pass가 없거나 색상·깊이 형식이 달라짐
+        Encoder->>Encoder: 기존 Render Pass가 있으면 해제
+        Encoder->>Vulkan: createRenderPass(colorFormat, depthFormat)
+    end
+    Encoder->>Vulkan: createFramebuffer(colorView, depthView, extent)
+    Encoder->>Encoder: 배경색과 초기 깊이 clearValues 구성
+    Encoder->>Vulkan: commandBuffer.beginRenderPass(beginInfo)
+```
+
+Swapchain의 색상 이미지는 Swapchain 경로에서 확보하고, 깊이 이미지는 `createDepthTarget()`이 별도로 만듭니다.
+Render Pass 시작의 Vulkan 호출은 GPU 명령을 기록합니다. Clear도 GPU 실행 시 수행됩니다.
+이 경로는 같은 슬롯의 이전 제출 완료와 command buffer 초기화 이후에 진입합니다.
+
+| 객체 | 역할 |
+|---|---|
+| Memory | 이미지 데이터를 저장할 메모리 |
+| Image | 메모리에 연결된 이미지 자원 |
+| ImageView | 이미지의 형식과 aspect·밉·레이어 접근 범위를 지정 |
+| RenderPass | 부착물 형식, Clear·Store, 레이아웃, Subpass 사용 규칙 |
+| Framebuffer | 실제 색상·깊이 ImageView와 크기를 연결 |
+
+색상은 Clear 후 결과를 Store하고, 최종 레이아웃을 PresentSrc로 바꾼다.
+깊이는 Clear 후 패스 안에서 사용하고, 패스 종료 후 내용 보존은 요구하지 않는다.
+`endRenderPass()`에서 Framebuffer를 즉시 파괴하지 않고, 다음 안전한 재사용 시점까지 유지한다.
+파이프라인 생성에 쓰는 호환용 Render Pass와 명령 기록용 Render Pass는 별개 객체이며 구성이 호환돼야 한다.
+
+핵심 코드: [`src/nxt/graphics/backends/vulkan/resource/vulkan_image.cpp`](../../../src/nxt/graphics/backends/vulkan/resource/vulkan_image.cpp), [`src/nxt/graphics/backends/vulkan/frame/vulkan_command_buffer.cpp`](../../../src/nxt/graphics/backends/vulkan/frame/vulkan_command_buffer.cpp).

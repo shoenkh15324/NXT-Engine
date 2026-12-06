@@ -441,7 +441,7 @@ add_executable(nxt_core_stress_tests
 
 ## Next Steps
 
-1. **Explore Architecture** → [docs/design/sequences.md](docs/design/sequences.md)
+1. **Explore Architecture** → [docs/design/README.md](docs/design/README.md)
 2. **Read Roadmap** → [docs/roadmap/phase1.md](docs/roadmap/phase1.md)
 3. **Run Baseline** → [docs/benchmarks/phase1-baseline.md](docs/benchmarks/phase1-baseline.md)
 4. **Contribute** → See [CONTRIBUTING](README.md#contributing) in README

@@ -1,0 +1,86 @@
+# 엔진 초기화 시퀀스
+
+Sandbox의 초기화부터 서브시스템 조립까지의 흐름을 설명합니다.
+
+---
+
+## 1. 전체 호출 관계
+
+```text
+main()
+  ├─ 셰이더 SPIR-V 파일 읽기
+  ├─ Engine::create()
+  │   ├─ Window 생성
+  │   └─ Engine 생성자
+  │       ├─ StdThreadSource 생성
+  │       ├─ Scheduler(worker 수, 큐 용량) 생성
+  │       ├─ Instance → Surface → Device → Swapchain 생성
+  │       ├─ Renderer(device, scheduler, ...) 생성 → TrianglePass 생성자
+  │       ├─ Scheduler::start(threadSource)  ← worker 스레드 시작
+  │       └─ FrameLoop 생성 및 record 람다 등록
+  ├─ buildWorld() → WorldObject들의 변환·경계·색상 저장
+  ├─ Engine::run()
+  │   └─ pumpFrame() 반복
+  └─ Engine 소멸 및 자원 해제
+```
+
+핵심 코드: [`apps/sandbox/main.cpp`](../../../apps/sandbox/main.cpp), [`src/nxt/engine/engine.cpp`](../../../src/nxt/engine/engine.cpp).
+
+---
+
+## 2. 초기화 시퀀스 다이어그램
+
+```mermaid
+sequenceDiagram
+    participant Main as main
+    participant Engine
+    participant Window
+    participant RHI
+    participant Renderer
+    participant Pass as TrianglePass
+    participant FrameRunner as FrameLoop
+    participant Jobs as Scheduler
+    Main->>Main: loadSpirv(vertex, fragment)
+    Main->>Engine: Engine::create(desc)
+    Engine->>Window: createWindow(desc.window)
+    Window-->>Engine: Window
+    Engine->>Engine: Engine(desc, window)
+    Engine->>Engine: StdThreadSource 생성 (threadSource_)
+    Engine->>Jobs: Scheduler(workerCount, 64) 생성 (scheduler_)
+    Engine->>RHI: Instance::create()
+    Engine->>RHI: instance.createSurface(window.native())
+    Engine->>RHI: instance.createDevice(surface)
+    Note over RHI: GPU와 graphics·present 지원 큐 패밀리 선택
+    Engine->>RHI: Swapchain::create(device, surface)
+    Engine->>Renderer: Renderer(device, scheduler, formats, shaders)
+    Renderer->>Pass: 멤버 pass_ 생성
+    Pass->>Pass: 파이프라인 생성 및 createUnitTriangle()
+    Engine->>Jobs: scheduler_.start(threadSource_)  ← worker 스레드 시작
+    Engine->>FrameRunner: FrameLoop::create(device, swapchain, record 람다)
+    FrameRunner->>FrameRunner: createDepthTarget()
+    FrameRunner->>FrameRunner: createFrames()
+    Engine-->>Main: Engine
+    Main->>Main: buildWorld(engine.world(), objectCount)
+    Main->>Engine: run()
+```
+
+---
+
+## 3. 컴포넌트 설명
+
+| 컴포넌트 | 설명 |
+|---|---|
+| **StdThreadSource** | 실제 `std::thread`를 만들어 worker에 넘김. 테스트용 `FakeThreadSource`와 교체 가능. |
+| **Scheduler** | `WorkerPool`을 소유하고 라운드 로빈 제출·`waitIdle()`을 제공. `workerCount=0`이면 `hardware_concurrency()`(0→1 보정)를 사용. |
+| **Instance** | Vulkan 사용의 시작점. |
+| **Surface** | 운영체제 창과 Vulkan의 화면 표시 경로를 연결. |
+| **Device** | 선택한 GPU를 사용하기 위한 논리 장치. |
+| **Swapchain** | 표시할 이미지들을 관리. |
+| **FrameLoop** | 공유 깊이 이미지와 프레임 슬롯별 command buffer, encoder, fence, acquire semaphore, timestamp query pool을 준비. Present용 semaphore는 Swapchain 이미지별로 사용. |
+
+---
+
+## 4. 참고 사항
+
+- `record` 람다는 등록할 때 실행되지 않습니다. `FrameLoop::frame()`이 나중에 호출합니다.
+- 캡처한 Renderer·World·DrawList 포인터는 객체를 복사하지 않으므로, 참조 대상은 프레임 루프보다 오래 살아야 합니다.

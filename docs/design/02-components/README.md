@@ -1,0 +1,15 @@
+# 02-components — 개별 컴포넌트 설계
+
+이 폴더는 NXT Engine의 **각 모듈별 설계**를 설명합니다.
+
+각 컴포넌트가 어떤 책임을 가지는지, 내부 구조는 어떻게 되는지, 다른 컴포넌트와 어떻게 연결되는지를 다룹니다.
+
+## 문서 목록
+
+| 문서 | 설명 |
+|---|---|
+| [engine.md](engine.md) | Engine, FrameLoop, World — 엔진 조립과 프레임 루프 |
+| [renderer.md](renderer.md) | Renderer, MeshRegistry, MeshUploader, TrianglePass — 렌더링 파이프라인 |
+| [jobs.md](jobs.md) | Scheduler, WorkerPool, Worker, JobCounter — 병렬 잡 시스템 |
+| [assets.md](assets.md) | AssetManager, AsyncMeshLoader, glTF 로더 — 메시 로딩 |
+| [rhi.md](rhi.md) | RHI, Vulkan 백엔드 — 그래픽스 하드웨어 인터페이스 |

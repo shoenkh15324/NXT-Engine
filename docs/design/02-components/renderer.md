@@ -1,0 +1,94 @@
+# Renderer 컴포넌트 설계
+
+Renderer는 월드에 있는 객체들을 실제로 GPU로 그리는 역할을 합니다.
+
+이 문서는 Renderer, MeshRegistry, MeshUploader, TrianglePass가 어떤 책임을 가지는지 설명합니다.
+
+---
+
+## 1. Renderer의 책임
+
+Renderer는 다음과 같은 일을 합니다.
+
+| 책임 | 설명 |
+|---|---|
+| **썰링 (Culling)** | 화면에 보이지 않는 객체를 걸러냄 (병렬 처리 가능) |
+| **그리기 명령 기록** | CommandEncoder에 draw 호출 등을 기록 |
+| **메시 GPU 등록** | MeshRegistry에 GPU 메시 등록, 핸들 반환 |
+| **메시 GPU 해제** | MeshRegistry에서 메시 제거, GPU 버퍼 파괴 |
+| **RenderPass 관리** | 색상·깊이 이미지로 RenderPass 시작·종료 |
+
+---
+
+## 2. 핵심 클래스
+
+### Renderer
+- `src/nxt/renderer/renderer.hpp`, `renderer.cpp`
+- 썰링과 그리기 명령 기록을 총괄합니다.
+- `MeshRegistry`를 소유해서 GPU 메시의 수명도 함께 관리합니다.
+
+### MeshRegistry (메시 레지스트리)
+- `src/nxt/renderer/mesh/mesh_registry.hpp`, `mesh_registry.cpp`
+- GPU에 올라간 메시(정점·인덱스 버퍼)와 그 그리기 범위를 핸들과 함께 보관합니다.
+- WorldObject는 실제 버퍼를 직접 가지지 않고, 이 레지스트리의 핸들만 들고 있습니다.
+- 2-A7에서 `count/gpuBytes` 보유량 카운터를 추가해서, 종료 시 모든 GPU 자원이 해제되었는지 assert로 검증합니다.
+
+### MeshUploader (메시 업로더)
+- `src/nxt/renderer/mesh/mesh_upload.hpp`, `mesh_upload.cpp`
+- CPU 메모리에 있는 메시 데이터를 GPU로 복사합니다.
+- staging 영역에 데이터를 채우고, device-local 버퍼로 복사하며, fence로 완료를 기다립니다.
+- 업로드 후 staging, command buffer, fence를 모두 파괴합니다.
+
+### TrianglePass (삼각형 패스)
+- `src/nxt/renderer/passes/triangle_pass.hpp`, `triangle_pass.cpp`
+- 현재 엔진이 지원하는 유일한 렌더 패스입니다.
+- 정점 3개짜리 삼각형을 그립니다. 추후 텍스처, 조명 등 패스가 추가될 예정입니다.
+
+---
+
+## 3. 메시가 GPU에 올라가는 과정
+
+```
+1. AssetManager가 CpuMesh를 준비 (파싱 완료)
+2. Engine::pumpAssets()가 MeshUploadData 생성
+3. MeshUploader::upload()가 GPU로 복사
+   - staging 버퍼에 데이터 쓰기
+   - device-local 버퍼로 복사 (command buffer 제출)
+   - fence로 GPU 완료 대기
+   - staging, command buffer, fence 파괴
+4. GpuMesh 생성 (device-local 버퍼 참조)
+5. MeshRegistry::add()로 등록, 핸들 반환
+   - 핸들 고갈 시 GpuMesh 버퍼 즉시 파괴 (누수 방지)
+6. WorldObject에 메시 핸들 할당
+7. 다음 프레임부터 draw 호출에 사용
+```
+
+---
+
+## 4. 썰링 (Culling)
+
+썰링은 화면에 보이지 않는 객체를 미리 걸러내는 작업입니다.
+
+```text
+1. 카메라 프러스텀(frustum) 계산
+2. 각 객체의 경계 상자(AABB)가 프러스텀과 교차하는지 검사
+3. 교차하는 객체만 DrawList에 추가
+4. DrawList를 순서대로 그리기 명령 기록
+```
+
+병렬 썰링은 객체 범위를 여러 청크로 나누어 worker 스레드들이 동시에 검사합니다. `Scheduler::waitIdle()`로 모든 청크가 끝나면, 청크 순서대로 DrawList에 병합합니다(월드 순서 보존).
+
+---
+
+## 5. 코드 위치
+
+| 파일 | 역할 |
+|---|---|
+| `src/nxt/renderer/renderer.hpp` | Renderer 클래스 선언 |
+| `src/nxt/renderer/renderer.cpp` | Renderer 구현 |
+| `src/nxt/renderer/mesh/mesh_registry.hpp` | MeshRegistry 선언 |
+| `src/nxt/renderer/mesh/mesh_registry.cpp` | MeshRegistry 구현 |
+| `src/nxt/renderer/mesh/mesh_upload.hpp` | MeshUploader, GpuMesh 선언 |
+| `src/nxt/renderer/mesh/mesh_upload.cpp` | MeshUploader 구현 |
+| `src/nxt/renderer/passes/triangle_pass.hpp` | TrianglePass 선언 |
+| `src/nxt/renderer/passes/triangle_pass.cpp` | TrianglePass 구현 |

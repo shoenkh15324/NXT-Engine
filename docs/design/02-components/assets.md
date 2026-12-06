@@ -1,0 +1,159 @@
+# 애셋 로딩 (Assets) 설계
+
+애셋 로딩은 glTF 파일을 읽어 CPU 메시로 파싱하고, GPU에 올릴 준비를 하는 모듈입니다.
+
+이 문서는 AssetManager, AsyncMeshLoader, glTF 로더의 책임을 설명합니다. 2-A(메시 로딩)와 2-A7(오류·종료 검증)의 핵심 영역입니다.
+
+---
+
+## 1. 애셋 로딩이 필요한 이유
+
+3D 메시(.gltf, .glb 파일)를 읽어 화면에 그리려면 다음 과정이 필요합니다.
+
+```
+파일 읽기 → glTF 파싱 → CPU 메시(CpuMesh) 생성 → GPU 업로드 → 그리기
+```
+
+이 중에서 **파일 읽기와 파싱은 시간이 오래 걸릴 수 있습니다.** 이것을 메인 스레드에서 하면 프레임이 멈춥니다. 그래서 2-A6에서 비동기 로딩을 도입했고, 2-A7에서 오류와 종료를 검증했습니다.
+
+---
+
+## 2. 핵심 클래스
+
+| 클래스 | 역할 | 파일 |
+|---|---|---|
+| **AssetManager** | CPU 메시 요청·완료·실패 상태 관리 | `src/nxt/assets/asset_manager.hpp/.cpp` |
+| **AsyncMeshLoader** | 비동기 파일 읽기·파싱, 완료 이벤트 전달 | `src/nxt/assets/async_mesh_loader.hpp/.cpp` |
+| **gltf_loader** | glTF 파일 파싱, CpuMesh 생성 | `src/nxt/assets/gltf/gltf_loader.hpp/.cpp` |
+| **CpuMesh** | 파싱된 CPU 메시 데이터 (정점, 인덱스, 경계) | `src/nxt/assets/types/cpu_mesh.hpp` |
+| **GltfError** | 오류 분류 (파일 없음, 손상 JSON, 미지원 등) | `src/nxt/assets/gltf/gltf_contract.hpp` |
+
+---
+
+## 3. AssetManager — 요청 소유권 관리
+
+AssetManager는 각 메시 요청을 **핸들(Handle)**로 식별하고, 상태를 관리합니다.
+
+```
+상태 전이:
+  Queued(요청됨) → Loading(파싱 중) → CpuReady(준비 완료)
+                                          ↘
+                                           Failed(실패)
+```
+
+### 주요 메서드
+
+| 메서드 | 설명 |
+|---|---|
+| `request(path)` | 새 요청 등록, 핸들 반환, 상태 Queued |
+| `beginLoad(handle)` | 상태를 Loading으로 변경 |
+| `complete(handle, mesh)` | CpuReady로 완료, CPU 메시 소유 |
+| `fail(handle, error)` | Failed로 완료, 오류 코드 기록 |
+| `unload(handle)` | 요청 해제, 핸들 무효화, CPU 메시 메모리 해제 |
+| `resolve(handle)` | CpuReady인 경우 CPU 메시 포인터 반환 |
+| `state(handle)` | 현재 상태 반환 |
+| `error(handle)` | Failed인 경우 오류 코드 반환 |
+| `stats()` | liveRequests, cpuReady, cpuBytes 보유량 반환 (2-A7 추가) |
+
+### 2-A7 추가: 보유량 카운터
+
+종료 시 모든 자원이 정리되었는지 검증하기 위해 다음 카운터를 추가했습니다.
+
+- `liveRequests`: 살아 있는 요청 수
+- `cpuReady`: CpuReady 상태인 메시 수
+- `cpuBytes`: CpuReady 메시가 차지하는 CPU 바이트 수
+
+종료 시 이 세 값이 모두 0이어야 합니다.
+
+---
+
+## 4. AsyncMeshLoader — 비동기 로딩
+
+AsyncMeshLoader는 파일 읽기와 파싱을 **별도 worker 스레드**에서 수행합니다.
+
+```
+메인 스레드                    워커 스레드
+   │                               │
+   ├─ request() ─────────────────► │
+   │   (핸들 즉시 반환, 대기 안 함)  │
+   │                               ├─ 파일 읽기
+   │                               ├─ glTF 파싱
+   │                               │
+   │ ◄── 완료 이벤트 ───────────────┤
+   │   pump()에서 소비             │
+   │                               │
+   ├─ stop() ───────────────────► │
+   │   (새 요청 거부)              │
+   │                               │
+   ├─ join() ───────────────────► │
+   │   (worker 종료 대기,          │
+   │    미완료 결과 폐기)          │
+   │                               ▼
+```
+
+### 2-A7 추가: join() 정리
+
+`join()`은 worker가 끝난 뒤 다음을 수행합니다.
+
+- `pending_`(미완료 요청 목록) 비우기
+- `inFlight_`를 0으로 리셋
+- 완료 이벤트 큐 drain
+- discarded(폐기된 요청 수), drained(소비된 이벤트 수), wait 시간 로그
+- 종료 중 실패한 로드는 `discarding failed load`로 원인 로그
+
+---
+
+## 5. glTF 로더 — 파일 읽기와 파싱
+
+glTF 파일을 읽고 CpuMesh로 변환합니다.
+
+### 지원하는 포맷
+- `.gltf`: JSON 텍스트 형태
+- `.glb`: 바이너리 컨테이너 형태
+
+### 지원하는 기능
+- 위치(POSITION), UV0(TEXCOORD_0) 정점 속성
+- 인덱스 버퍼(인덱스 draw) 및 비인덱스 draw
+- 외부 버퍼(.bin 파일 참조)
+
+### 오류 분류 (GltfError)
+
+| 오류 | 범주 | 의미 |
+|---|---|---|
+| `file_not_found` | io | 파일이 없음 |
+| `file_unreadable` | io | 파일을 읽을 수 없음 |
+| `file_too_large` | io | 파일 크기 상한 초과 |
+| `malformed_json` | schema | JSON 문법 오류 |
+| `malformed_container` | container | GLB magic/길이 오류 |
+| `accessor_out_of_range` | data | accessor가 bufferView를 벗어남 |
+| `unsupported_primitive_mode` | unsupported | TRIANGLES 외 모드 |
+| `unsupported_attribute` | unsupported | 지원하지 않는 속성 (JOINTS_0 등) |
+| `unsupported_extension` | unsupported | 필수 확장 미지원 |
+| `unsupported_component_type` | unsupported | uint8 인덱스 등 |
+| `unsupported_format` | unsupported | .obj 등 미지원 확장자 |
+| `unsupported_material_feature` | unsupported | 텍스처 PBR 등 |
+| `size_limit_exceeded` | budget | 정점 수 상한 초과 |
+
+### 2-A7 추가: 시간 계측
+
+`GltfLoadResult`에 다음 필드를 추가했습니다.
+
+- `readNs`: 메인 파일 읽기 + 외부 버퍼 읽기 시간 (나노초)
+- `parseNs`: 파일 읽기를 제외한 파싱 시간 (나노초)
+
+이를 통해 병목이 파일 읽기인지 파싱인지 추적할 수 있습니다.
+
+---
+
+## 6. 코드 위치
+
+| 파일 | 역할 |
+|---|---|
+| `src/nxt/assets/asset_manager.hpp` | AssetManager 선언 |
+| `src/nxt/assets/asset_manager.cpp` | AssetManager 구현 |
+| `src/nxt/assets/async_mesh_loader.hpp` | AsyncMeshLoader 선언 |
+| `src/nxt/assets/async_mesh_loader.cpp` | AsyncMeshLoader 구현 |
+| `src/nxt/assets/gltf/gltf_loader.hpp` | glTF 로더 선언 |
+| `src/nxt/assets/gltf/gltf_loader.cpp` | glTF 로더 구현 |
+| `src/nxt/assets/gltf/gltf_contract.hpp` | GltfError, 예산 상수 등 계약 |
+| `src/nxt/assets/types/cpu_mesh.hpp` | CpuMesh 선언 |
