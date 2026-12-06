@@ -23,6 +23,8 @@
 - `TRIANGLES`(`mode` 4)
 - identity/TRS/matrix 노드 변환, 부모-자식 계층
 - `baseColorFactor` 단색, `alphaMode` OPAQUE, `doubleSided` false
+-  - 2-B1부터 `baseColorTexture`(TEXCOORD_0, texCoord 0)를 허용한다. 이미지 디코딩 계약은
+    [texture-contract.md](texture-contract.md)에 있다.
 
 지원 밖 입력은 **요청 전체를 실패**시킨다. 일부 primitive나 속성만 조용히 생략하지 않는다.
 
@@ -96,9 +98,12 @@
 | 항목 | 지원 | 비고 |
 |---|---|---|
 | `baseColorFactor` | O | 단색 |
-| `baseColorTexture` 등 텍스처 참조 | X | `unsupported_material_feature` |
+| `baseColorTexture` | O (2-B1) | `TEXCOORD_0`만, texCoord 0 |
+| `metallicRoughnessTexture`·`normalTexture`·`occlusionTexture`·`emissiveTexture` | X | `unsupported_material_feature` |
+| 텍스처 참조마다 다른 이미지·sampler 조합(같은 메시 안) | X | `unsupported_material_feature` |
 | `alphaMode` MASK/BLEND | X | `unsupported_material_feature` |
 | `doubleSided: true` | X | `unsupported_material_feature` |
+| `KHR_texture_transform` | X | `unsupported_material_feature` |
 
 ## 4. 전체 실패 정책
 
@@ -132,10 +137,12 @@
 | 6 | `extensionsRequired`, skins/animations/morph | `unsupported_extension`, `unsupported_scene_feature` |
 | 7 | 선언 예산(정점·인덱스·노드·primitive·외부 참조) | `size_limit_exceeded`, `too_many_primitives` |
 | 8 | primitive·속성·accessor type/component·재질 | `unsupported_*` |
-| 9 | 외부 버퍼 참조 해석 | `file_not_found` |
-| 10 | accessor 범위, stride, 인덱스 값 | `accessor_out_of_range`, `invalid_stride`, `index_out_of_range` |
-| 11 | 노드 변환 | `invalid_node_transform` |
-| 12 | 정점 0 | `empty_mesh` |
+| 9 | 메시 primitive별 base color 텍스처 일치·TEXCOORD_0 | `unsupported_material_feature`, `missing_required_field` |
+| 10 | 외부 버퍼 참조 해석 | `file_not_found` |
+| 11 | accessor 범위, stride, 인덱스 값 | `accessor_out_of_range`, `invalid_stride`, `index_out_of_range` |
+| 12 | 노드 변환 | `invalid_node_transform` |
+| 13 | 정점 0 | `empty_mesh` |
+| 14 | base color 이미지 참조(2-B1, 메시 실패 없음) | `GltfImageRef::error` |
 
 7번이 10번보다 먼저이므로, 선언한 정점 수가 상한을 넘는 fixture는 실제 버퍼 범위와
 무관하게 `size_limit_exceeded`로 끝난다.
@@ -160,7 +167,7 @@
 | `UnsupportedAttribute` | `unsupported_attribute` | unsupported | POSITION/TEXCOORD_0 외 | `unsupported_attribute.gltf` |
 | `UnsupportedAccessorType` | `unsupported_accessor_type` | unsupported | `VEC3`/`VEC2`/`SCALAR` 불일치 | 2-A3 단위 테스트 |
 | `UnsupportedComponentType` | `unsupported_component_type` | unsupported | float32/u16/u32 외 | `unsupported_index_type.gltf` |
-| `UnsupportedMaterialFeature` | `unsupported_material_feature` | unsupported | 텍스처·alpha·doubleSided | `unsupported_texture_reference.gltf` |
+| `UnsupportedMaterialFeature` | `unsupported_material_feature` | unsupported | baseColorTexture 외 텍스처·alpha·doubleSided | `unsupported_texture_reference.gltf` |
 | `AccessorOutOfRange` | `accessor_out_of_range` | data | accessor가 bufferView 범위를 넘음 | `corrupt_accessor_range.gltf` |
 | `InvalidStride` | `invalid_stride` | data | byteStride 정렬·크기 위반 | 2-A3 단위 테스트 |
 | `IndexOutOfRange` | `index_out_of_range` | data | 인덱스 >= 정점 수 | 2-A3 단위 테스트 |
@@ -194,7 +201,8 @@ fixture는 테스트 전용이며 엔진 콘텐츠(`content/`)가 아니다. 경
 | `unsupported_format` | `fixtures/gltf/unsupported_format.obj` | 입력 | 28 | `0xe2f946b065b2ae47` | `unsupported_format` | `.obj` 입력 |
 | `missing_external_buffer` | `fixtures/gltf/missing_external_buffer.gltf` | 입력 | 1860 | `0x5d0ff097ff394140` | `file_not_found` | 외부 `.bin` 누락 |
 | `oversized_vertex_count` | `fixtures/gltf/oversized_vertex_count.gltf` | 입력 | 1867 | `0xba080f573882117f` | `size_limit_exceeded` | 예산 검사가 범위 검사보다 먼저 |
-| `unsupported_texture_reference` | `fixtures/gltf/unsupported_texture_reference.gltf` | 입력 | 2079 | `0xba5283fae168fec2` | `unsupported_material_feature` | `baseColorTexture` |
+| `unsupported_texture_reference` | `fixtures/gltf/unsupported_texture_reference.gltf` | 입력 | 1848 | `0xe725b0ee4044da84` | `unsupported_material_feature` | `normalTexture` |
+| `textured_missing_image` | `fixtures/gltf/textured_missing_image.gltf` | 입력 | 2079 | `0xba5283fae168fec2` | 성공 | 2-B1 `baseColorTexture` 참조. 이미지 누락은 텍스처 요청에서 보고 |
 | `missing_input` | `fixtures/gltf/missing_input.gltf` | 입력 | — | — | `file_not_found` | 최상위 경로 누락 |
 
 ## 8. 프레임·업로드 예산

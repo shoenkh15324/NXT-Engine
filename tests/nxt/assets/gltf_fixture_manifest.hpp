@@ -61,9 +61,11 @@ inline constexpr FixtureFile kFixtures[] = {
     {"oversized_vertex_count", "fixtures/gltf/oversized_vertex_count.gltf", FixtureRole::Input, true,
      0xba080f573882117fULL, Error::SizeLimitExceeded, "예산 검사가 범위 검사보다 먼저"},
     {"unsupported_texture_reference", "fixtures/gltf/unsupported_texture_reference.gltf", FixtureRole::Input, true,
-     0xba5283fae168fec2ULL, Error::UnsupportedMaterialFeature, "baseColorTexture"},
+     0xe725b0ee4044da84ULL, Error::UnsupportedMaterialFeature, "normalTexture 참조"},
     {"missing_input", "fixtures/gltf/missing_input.gltf", FixtureRole::Input, false, 0x0000000000000000ULL,
      Error::FileNotFound, "최상위 경로 누락"},
+    {"textured_missing_image", "fixtures/gltf/textured_missing_image.gltf", FixtureRole::Input, true,
+     0xba5283fae168fec2ULL, Error::None, "baseColorTexture 참조, 이미지 누락은 텍스처 요청에서 보고"},
 };
 
 } // namespace nxt::test::gltf

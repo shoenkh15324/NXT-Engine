@@ -25,7 +25,8 @@
 | `unsupported_format.obj` | `.obj` 입력 |
 | `missing_external_buffer.gltf` | 외부 `.bin` 누락 |
 | `oversized_vertex_count.gltf` | 선언 정점 수가 예산 초과 |
-| `unsupported_texture_reference.gltf` | `baseColorTexture` |
+| `unsupported_texture_reference.gltf` | `normalTexture` 참조 (2-B1) |
+| `textured_missing_image.gltf` | `baseColorTexture` 참조, 이미지 누락은 텍스처 요청에서 보고 (2-B1) |
 
 `missing_input.gltf`는 의도적으로 없다. 경로 누락 테스트에 쓴다.
 
