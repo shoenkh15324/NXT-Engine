@@ -12,7 +12,7 @@ Renderer는 다음과 같은 일을 합니다.
 
 | 책임 | 설명 |
 |---|---|
-| **썰링 (Culling)** | 화면에 보이지 않는 객체를 걸러냄 (병렬 처리 가능) |
+| **컬링 (Culling)** | 화면에 보이지 않는 객체를 걸러냄 (병렬 처리 가능) |
 | **그리기 명령 기록** | CommandEncoder에 draw 호출 등을 기록 |
 | **메시 GPU 등록** | MeshRegistry에 GPU 메시 등록, 핸들 반환 |
 | **메시 GPU 해제** | MeshRegistry에서 메시 제거, GPU 버퍼 파괴 |
@@ -24,7 +24,7 @@ Renderer는 다음과 같은 일을 합니다.
 
 ### Renderer
 - `src/nxt/renderer/renderer.hpp`, `renderer.cpp`
-- 썰링과 그리기 명령 기록을 총괄합니다.
+- 컬링과 그리기 명령 기록을 총괄합니다.
 - `MeshRegistry`를 소유해서 GPU 메시의 수명도 함께 관리합니다.
 
 ### MeshRegistry (메시 레지스트리)
@@ -68,9 +68,9 @@ flowchart TD
 
 ---
 
-## 4. 썰링 (Culling)
+## 4. 컬링 (Culling)
 
-썰링은 화면에 보이지 않는 객체를 미리 걸러내는 작업입니다.
+컬링은 화면에 보이지 않는 객체를 미리 걸러내는 작업입니다.
 
 ```mermaid
 flowchart TD
@@ -82,7 +82,7 @@ flowchart TD
     class A,B,C,D step
 ```
 
-병렬 썰링은 객체 범위를 여러 청크로 나누어 worker 스레드들이 동시에 검사합니다. `Scheduler::waitIdle()`로 모든 청크가 끝나면, 청크 순서대로 DrawList에 병합합니다(월드 순서 보존).
+병렬 컬링은 객체 범위를 여러 청크로 나누어 worker 스레드들이 동시에 검사합니다. `Scheduler::waitIdle()`로 모든 청크가 끝나면, 청크 순서대로 DrawList에 병합합니다(월드 순서 보존).
 
 ---
 

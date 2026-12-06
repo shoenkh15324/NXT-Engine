@@ -65,7 +65,7 @@ flowchart BT
 |---|---|---|
 | **앱** | `apps/sandbox` | 사용자 인터페이스, 명령행 인자, 메시 경로 지정 |
 | **Engine** | `Engine`, `FrameLoop`, `World` | 창, 디바이스, 렌더러 등을 조립하고 프레임 루프를 돌림 |
-| **Renderer** | `Renderer`, `MeshRegistry`, `MeshUploader`, `TrianglePass` | 월드 객체를 화면에 그림. 썰링, 그리기 명령 기록 |
+| **Renderer** | `Renderer`, `MeshRegistry`, `MeshUploader`, `TrianglePass` | 월드 객체를 화면에 그림. 컬링, 그리기 명령 기록 |
 | **assets** | `AssetManager`, `AsyncMeshLoader`, `gltf_loader` | glTF 파일을 읽고 CPU 메시로 파싱, GPU로 올릴 준비 |
 | **core** | `jobs`, `time`, `diagnostics` | 병렬 작업 스케줄링, 시간 측정, 로깅, assert |
 | **graphics** | `RHI`, Vulkan 백엔드 | Vulkan API 호출, 버퍼·이미지·파이프라인 생성 |
@@ -152,7 +152,7 @@ NXT Engine은 크게 두 가지 스레드 그룹을 가집니다.
 | 스레드 그룹 | 역할 | 예시 |
 |---|---|---|
 | **메인 스레드** | 이벤트 처리, 프레임 루프, 메시 요청, World 업데이트 | `Engine::run()`, `pumpFrame()` |
-| **워커 스레드** | 병렬 썰링, 메시 파일 읽기·파싱 | `Scheduler`의 worker, `AsyncMeshLoader`의 worker |
+| **워커 스레드** | 병렬 컬링, 메시 파일 읽기·파싱 | `Scheduler`의 worker, `AsyncMeshLoader`의 worker |
 
 메인 스레드가 프레임을 계속 그리는 동안, 워커 스레드가 메시 파일을 읽고 파싱합니다. 그래서 큰 파일을 로드해도 화면이 멈추지 않습니다.
 

@@ -37,7 +37,7 @@ flowchart LR
     AM1 -.->|소유권 추적| GLTF2
     AM1 -.->|소유권 추적| U2
 
-    FS1 -.->|CPU 해제 (unload)| AM1
+    FS1 -.->|CPU 해제 unload| AM1
     Reg1 -.->|World에 게시| AM1
 
     classDef fs fill:#e1f5fe,stroke:#01579b
