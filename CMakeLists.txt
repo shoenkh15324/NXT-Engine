@@ -74,6 +74,8 @@ find_package(Vulkan REQUIRED)
 list(APPEND CMAKE_MODULE_PATH "${PROJECT_SOURCE_DIR}/cmake")
 
 include(CompileShaders)
+include(CompilerCache)
+include(BuildConcurrency)
 
 # ============================================================
 # Engine

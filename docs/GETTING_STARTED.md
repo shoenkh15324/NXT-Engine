@@ -1,71 +1,71 @@
-# Getting Started with NXT Engine
+# NXT Engine 시작하기
 
-Complete setup guide for building, running, and developing with NXT Engine.
+NXT Engine의 빌드, 실행, 개발을 위한 전체 설정 가이드입니다.
 
 ---
 
-## Prerequisites
+## 사전 요구사항
 
-### Required Tools
+### 필수 도구
 
-| Tool           | Minimum Version                | Windows                                         | Linux (Ubuntu/Debian)              | macOS                     |
-| -------------- | ------------------------------ | ----------------------------------------------- | ---------------------------------- | ------------------------- |
-| **CMake**      | 3.25                           | `winget install Kitware.CMake`                  | `sudo apt install cmake`           | `brew install cmake`      |
-| **Compiler**   | GCC 13 / Clang 16 / MSVC 19.40 | VS 2022 17.8+                                   | `sudo apt install g++-13 clang-16` | Xcode 15+                 |
-| **Vulkan SDK** | 1.3                            | [Lunarg Installer](https://vulkan.lunarg.com/)  | `sudo apt install vulkan-sdk`      | `brew install vulkan-sdk` |
-| **Ninja**      | 1.11                           | `winget install Ninja-build.Ninja`              | `sudo apt install ninja-build`     | `brew install ninja`      |
-| **Python**     | 3.8                            | Included in VS / `winget install Python.Python` | `sudo apt install python3`         | `brew install python`     |
-| **Git**        | 2.30                           | `winget install Git.Git`                        | `sudo apt install git`             | `brew install git`        |
+| 도구 | 최소 버전 | Windows | Linux (Ubuntu/Debian) | macOS |
+|------|-----------|---------|----------------------|-------|
+| **CMake** | 3.25 | `winget install Kitware.CMake` | `sudo apt install cmake` | `brew install cmake` |
+| **컴파일러** | GCC 13 / Clang 16 / MSVC 19.40 | VS 2022 17.8+ | `sudo apt install g++-13 clang-16` | Xcode 15+ |
+| **Vulkan SDK** | 1.3 | [Lunarg 설치 프로그램](https://vulkan.lunarg.com/) | `sudo apt install vulkan-sdk` | `brew install vulkan-sdk` |
+| **Ninja** | 1.11 | `winget install Ninja-build.Ninja` | `sudo apt install ninja-build` | `brew install ninja` |
+| **Python** | 3.8 | VS에 포함 / `winget install Python.Python` | `sudo apt install python3` | `brew install python` |
+| **Git** | 2.30 | `winget install Git.Git` | `sudo apt install git` | `brew install git` |
 
-### GPU & Driver Requirements
+### GPU 및 드라이버 요구사항
 
-| Platform    | Requirement                                                |
-| ----------- | ---------------------------------------------------------- |
-| **Windows** | NVIDIA 550+ / AMD 24.3+ / Intel 31.0+ (Vulkan 1.3 support) |
-| **Linux**   | Mesa 23.3+ (AMD/Intel), NVIDIA 550+ proprietary            |
-| **WSL2**    | Windows 11 22H2+, WSLg, GPU driver in Windows host         |
+| 플랫폼 | 요구사항 |
+|---------|----------|
+| **Windows** | NVIDIA 550+ / AMD 24.3+ / Intel 31.0+ (Vulkan 1.3 지원) |
+| **Linux** | Mesa 23.3+ (AMD/Intel), NVIDIA 550+ 전용 드라이버 |
+| **WSL2** | Windows 11 22H2+, WSLg, Windows 호스트의 GPU 드라이버 |
 
-### Verify Installation
+### 설치 확인
 
 ```bash
-# All platforms
+# 모든 플랫폼 공통
 cmake --version          # 3.25+
 ninja --version          # 1.11+
 python3 --version        # 3.8+
-vulkaninfo --summary     # Shows GPU + Vulkan 1.3
+vulkaninfo --summary     # GPU + Vulkan 1.3 확인
 
-# Linux only
+# Linux 전용
 g++ --version            # 13+
 clang --version          # 16+
 
 # Windows (PowerShell)
-cl                       # MSVC version
+cl                       # MSVC 버전
 ```
 
 ---
 
-## Quick Start
+## 빠른 시작
 
-### 1. Clone Repository
+### 1. 저장소 복제
 
 ```bash
 git clone https://github.com/your-org/NXT-Engine.git
 cd NXT-Engine
 
-# Configure line endings (important for cross-platform)
+# 크로스 플랫폼을 위해 라인 엔딩 설정 (중요)
 git config core.autocrlf input
 ```
 
-### 2. Configure & Build
+### 2. 구성 및 빌드
 
 #### Linux / WSL2 (GCC)
 
 ```bash
-# Debug + Tests (development)
+# Debug + 테스트 (개발용)
 cmake --preset gcc
 cmake --build --preset gcc-debug
 
-# Release + Tests (performance)
+# Release + 테스트 (성능 측정용)
 cmake --preset gcc-release
 cmake --build --preset gcc-release
 ```
@@ -73,76 +73,74 @@ cmake --build --preset gcc-release
 #### Windows (MSVC)
 
 ```powershell
-# Debug + Tests
+# Debug + 테스트
 cmake --preset msvc
 cmake --build --preset msvc-debug
 
-# Release + Tests
+# Release + 테스트
 cmake --preset msvc
 cmake --build --preset msvc-release
 ```
 
-### 3. Run Tests
+### 3. 테스트 실행
 
 ```bash
-# Fast: functional tests only (~2 sec)
+# 빠른 테스트: 기능 테스트만 (~2초)
 ctest --preset gcc -L default
 
-# Full: includes 100-round stress tests (~2 min)
+# 전체 테스트: 100회 스트레스 테스트 포함 (~2분)
 ctest --preset gcc
 
-# ThreadSanitizer (Linux/WSL2 only)
+# ThreadSanitizer (Linux/WSL2만)
 ./tools/linux/tsan_test_runner.sh ctest --preset gcc-tsan -L stress
 
-# List individual test cases
+# 개별 테스트 케이스 나열
 ctest --preset gcc -N
 
-# Run one test case by name
+# 이름으로 테스트 케이스 실행
 ctest --preset gcc -R '^core::event_queue::EventQueue는 capacity를 보존'
 
-# Run every test case of one module (source file)
+# 모듈(소스 파일) 단위 테스트 실행
 ctest --preset gcc -R '^core::mpsc_queue::'
 
-# Run every test case of one suite
+# 스위트 단위 테스트 실행
 ctest --preset gcc -R '^core::'
 ```
 
-Each doctest `TEST_CASE` is registered as a separate CTest test. Names have the
-form `<suite>::<module>::<test case>`, so the suite and source-file groups can
-be selected with a regex.
+각 `doctest`의 `TEST_CASE`는 별도의 CTest 테스트로 등록됩니다. 이름 형식은 `<스위트>::<모듈>::<테스트 케이스>`이므로, 정규식으로 스위트와 소스 파일 그룹을 선택할 수 있습니다.
 
-### 4. Run Sandbox
+### 4. 샌드박스 실행
 
 ```bash
-# Basic run (100k objects, culling on, auto workers)
+# 기본 실행 (10만 오브젝트, 컬링 켬, 자동 워커)
 ./build/gcc/apps/sandbox/sandbox --log-level info
 
-# Baseline measurement (culling OFF)
+# 베이스라인 측정 (컬링 끔)
 ./build/gcc/apps/sandbox/sandbox --objects 100000 --culling off --present immediate --log-level info
 
-# Baseline measurement (culling ON, 4 workers)
+# 베이스라인 측정 (컬링 켬, 4 워커)
 ./build/gcc/apps/sandbox/sandbox --objects 100000 --culling on --workers 4 --present immediate --log-level info
 ```
 
 ---
 
-## Build Presets Reference
+## 빌드 프리셋 참고
 
-| Preset         | Generator | Config         | Tests | Sanitizer | Use Case            |
-| -------------- | --------- | -------------- | ----- | --------- | ------------------- |
-| `gcc`          | Ninja     | Debug          | ✅    | ❌        | Daily development   |
-| `gcc-release`  | Ninja     | RelWithDebInfo | ✅    | ❌        | Performance testing |
-| `gcc-tsan`     | Ninja     | Debug          | ✅    | ✅        | Data race detection |
-| `gcc-bench`    | Ninja     | RelWithDebInfo | ❌    | ❌        | Benchmarks          |
-| `msvc`         | Ninja     | Debug          | ✅    | ❌        | Windows dev         |
-| `msvc-release` | Ninja     | Release        | ✅    | ❌        | Windows perf        |
-| `msvc-bench`   | Ninja     | RelWithDebInfo | ❌    | ❌        | Windows bench       |
-| `mingw`        | Ninja     | Debug          | ✅    | ❌        | MinGW cross-compile |
+| 프리셋 | 생성기 | 구성 | 테스트 | 샌디타이저 | 용도 |
+|--------|--------|------|--------|-----------|------|
+| `gcc` | Ninja | Debug | ✅ | ❌ | 일상 개발 |
+| `gcc-release` | Ninja | RelWithDebInfo | ✅ | ❌ | 성능 테스트 |
+| `gcc-tsan` | Ninja | Debug | ✅ | ✅ | 데이터 레이스 탐지 |
+| `gcc-bench` | Ninja | RelWithDebInfo | ❌ | ❌ | 벤치마크 |
+| `msvc` | Ninja | Debug | ✅ | ❌ | Windows 개발 |
+| `msvc-release` | Ninja | Release | ✅ | ❌ | Windows 성능 |
+| `msvc-bench` | Ninja | RelWithDebInfo | ❌ | ❌ | Windows 벤치마크 |
+| `mingw` | Ninja | Debug | ✅ | ❌ | MinGW 크로스 컴파일 |
 
-### Manual Configuration (Advanced)
+### 수동 구성 (고급)
 
 ```bash
-# Custom build directory
+# 커스텀 빌드 디렉터리
 cmake -B build/custom \
   -DCMAKE_BUILD_TYPE=Debug \
   -DNXT_BUILD_TESTS=ON \
@@ -154,62 +152,62 @@ cmake --build build/custom
 
 ---
 
-## Sandbox Options
+## 샌드박스 옵션
 
 ```bash
 ./sandbox [options]
 
 Options:
-  --objects N           Object count (default: 100000, min: 1)
-  --culling on|off      Frustum culling (default: on)
-  --workers N           Worker threads, 0 = auto (default: 0)
-  --present MODE        fifo | mailbox | immediate (default: fifo)
+  --objects N           오브젝트 수 (기본: 100000, 최소: 1)
+  --culling on|off      프러스텀 컬링 (기본: on)
+  --workers N           워커 스레드 수, 0 = 자동 (기본: 0)
+  --present MODE        fifo | mailbox | immediate (기본: fifo)
   --log-level LEVEL     trace | debug | info | warn | error | fatal
-  --profiler on|off     Enable CPU scope profiling (default: on)
-  --benchmark           Run fixed frames, print one report, exit
-  --frames N            Benchmark frames to measure (default: 600)
-  --warmup N            Frames to discard before measuring (default: 60)
+  --profiler on|off     CPU 스코프 프로파일링 활성화 (기본: on)
+  --benchmark           고정 프레임 실행 후 리포트 1회 출력 후 종료
+  --frames N            벤치마크 측정 프레임 수 (기본: 600)
+  --warmup N            측정 전 버릴 프레임 수 (기본: 60)
 ```
 
-`--frames` · `--warmup`는 `--benchmark`와 함께 쓸 때만 유효하다.
+`--frames`와 `--warmup`은 `--benchmark`와 함께 쓸 때만 유효합니다.
 
-### Preset Examples
+### 프리셋 예시
 
 ```bash
-# Minimum: verify it runs
+# 최소 실행 확인
 ./sandbox --objects 1000 --log-level warn
 
-# Development: see frame breakdown
+# 개발: 프레임 세부 내역 확인
 ./sandbox --objects 50000 --culling on --workers 4 --log-level info
 
-# Benchmark: consistent measurement
+# 벤치마크: 일관된 측정
 ./sandbox --objects 100000 --culling on --workers 4 --present immediate --log-level info
 
-# Benchmark mode: fixed frames, one report, auto exit
+# 벤치마크 모드: 고정 프레임, 리포트 1회, 자동 종료
 ./sandbox --benchmark --objects 100000 --frames 1200 --warmup 120 --present immediate
 ```
 
-### Understanding Output
+### 출력 이해하기
 
 ```
 frame: n=60 cpu p50=2.89 p95=3.12ms gpu p50=0.68 p95=0.74ms fence p50=0.01 p95=0.02ms draws=65025
 cpu : record p50=2.10 p95=2.45ms cull p50=0.39 p95=0.51ms submit p50=0.04 p95=0.05ms
 ```
 
-| Field           | Meaning                                   |
-| --------------- | ----------------------------------------- |
-| `n`             | Frames in this summary window             |
-| `cpu p50/p95`   | CPU frame time (median / 95th percentile) |
-| `gpu p50/p95`   | GPU frame time (from timestamp queries)   |
-| `fence p50/p95` | CPU wait for GPU (should be ~0)           |
-| `draws`         | Draw calls submitted                      |
-| `record`        | Command recording total                   |
-| `cull`          | Parallel culling time (subset of record)  |
-| `submit`        | Vulkan submit + present                   |
+| 필드 | 의미 |
+|------|------|
+| `n` | 이 요약 윈도우의 프레임 수 |
+| `cpu p50/p95` | CPU 프레임 시간 (중앙값 / 95백분위수) |
+| `gpu p50/p95` | GPU 프레임 시간 (타임스탬프 쿼리 기준) |
+| `fence p50/p95` | CPU가 GPU를 기다린 시간 (0에 가까워야 함) |
+| `draws` | 제출된 드로우 콜 수 |
+| `record` | 명령 기록 총 시간 |
+| `cull` | 병렬 컬링 시간 (record의 부분집합) |
+| `submit` | Vulkan 제출 + present 시간 |
 
-### Benchmark Report
+### 벤치마크 리포트
 
-`--benchmark`는 중간 요약 대신 마지막에 `benchmark:` 리포트를 한 번 남기고 스스로 종료한다.
+`--benchmark`는 중간 요약 대신 마지막에 `benchmark:` 리포트를 한 번 남기고 스스로 종료합니다.
 
 ```
 [INFO][Engine] benchmark: settings objects=100000 frames=1200 warmup=120 workers=16 culling=on profiler=on present=immediate build=RelWithDebInfo
@@ -218,61 +216,165 @@ cpu : record p50=2.10 p95=2.45ms cull p50=0.39 p95=0.51ms submit p50=0.04 p95=0.
 [INFO][Engine][FrameLoop] benchmark: segments record p50=2.861 p95=3.675ms cull p50=0.407 p95=0.436ms submit p50=0.017 p95=0.033ms
 ```
 
-`wall`은 워밍업을 뺀 측정 구간이고, `fps`는 그 구간의 실제 제시 프레임률이다.
-`fps*`는 `1000 / cpu p50` 상한이다. 설정 비교는
-`tools/win32/measure-benchmark.ps1`이 로그를 파싱해 표로 만든다.
+`wall`은 워밍업을 뺀 측정 구간이고, `fps`는 그 구간의 실제 프레임률입니다.
+`fps*`는 `1000 / cpu p50` 상한입니다. 설정 비교는 `tools/win32/measure-benchmark.ps1`이 로그를 파싱해 표로 만듭니다.
 
 ---
 
-## Running with ThreadSanitizer (Linux/WSL2)
+## ThreadSanitizer로 실행하기 (Linux/WSL2)
 
-TSan detects data races. On WSL2, ASLR must be disabled.
+TSan은 데이터 레이스를 탐지합니다. WSL2에서는 ASLR을 비활성화해야 합니다.
 
-### Using Wrapper Script (Recommended)
+### 래퍼 스크립트 사용 (권장)
 
 ```bash
-# Configure TSan build
+# TSan 빌드 구성
 cmake --preset gcc-tsan
 cmake --build --preset gcc-tsan
 
-# Run stress tests with ASLR disabled
+# ASLR 비활성화 후 스트레스 테스트 실행
 ./tools/linux/tsan_test_runner.sh ctest --preset gcc-tsan -L stress
 ```
 
-### Manual Execution
+### 수동 실행
 
 ```bash
-# Set ASLR off for this session
+# 현재 세션에서 ASLR 끄기
 setarch "$(uname -m)" -R bash
 
-# Then run tests
+# 테스트 실행
 ctest --preset gcc-tsan -L stress
 ```
 
-### Expected Results
+### 기대 결과
 
-- **All tests pass** — No data races in `nxt::` code
-- **0 TSan reports** — every `default` test case
-- **Timeouts** — `core_stress/*` 180s, `renderer_stress/*` 120s
+- **모든 테스트 통과** — `nxt::` 코드에 데이터 레이스 없음
+- **TSan 리포트 0건** — 모든 `default` 테스트 케이스
+- **타임아웃** — `core_stress/*` 180초, `renderer_stress/*` 120초
 
 ---
 
-## IDE Setup
+## 컴파일러 캐시 (선택 사항)
 
-### VS Code (Recommended)
+ccache/sccache는 컴파일 결과를 캐시해 재빌드 속도를 높입니다. CMake 모듈이 자동으로 감지하므로 별도 설정 없이 설치만 하면 동작합니다.
 
-**Extensions:**
+### 설치
+
+```bash
+# Ubuntu / WSL2
+sudo apt install ccache
+
+# Windows (MSVC) — sccache 권장
+winget install Mozilla.sccache
+
+# macOS
+brew install ccache
+```
+
+### 동작 방식
+
+- `NXT_USE_COMPILER_CACHE=ON`(기본값)이면 configure 시 PATH에서 `ccache`/`sccache`를 찾음
+- 이미 `CMAKE_C_COMPILER_LAUNCHER` / `CMAKE_CXX_COMPILER_LAUNCHER`가 설정돼 있으면(예: `CMakeUserPresets.json`) 그 값 존중
+- 찾지 못하면 메시지만 출력하고 **캐시 없이 빌드** (실패하지 않음)
+- MSVC + 캐시 조합이면 `/Z7`(Embedded PDB)로 자동 전환해 PDB 충돌 방지
+
+### 끄기 / 강제 지정
+
+```bash
+# 캐시 비활성화
+cmake --preset gcc -DNXT_USE_COMPILER_CACHE=OFF
+
+# 특정 프로그램 강제 지정
+cmake --preset gcc -DNXT_COMPILER_CACHE_PROGRAM=/usr/bin/ccache
+```
+
+---
+
+## 머신별 오버라이드 (CMakeUserPresets.json)
+
+공유 프리셋(`CMakePresets.json`)에는 플랫폼·머신 종속 값이 없습니다.
+각 PC에서 `CMakeUserPresets.json`을 만들어 다음을 지정합니다.
+
+- 컴파일러 캐시 경로 고정
+- 빌드 병렬도(`jobs`)
+- 툴체인 파일, 추가 캐시 변수
+
+> ⚠️ **절대 커밋하지 마세요.** `.gitignore`에 포함돼 있습니다.
+
+### 예시: Linux 12코어 + ccache 고정
+
+`CMakeUserPresets.json`:
+
+```json
+{
+  "version": 6,
+  "configurePresets": [
+    {
+      "name": "gcc-local",
+      "inherits": "gcc",
+      "cacheVariables": {
+        "NXT_COMPILER_CACHE_PROGRAM": "/usr/bin/ccache"
+      }
+    }
+  ],
+  "buildPresets": [
+    {
+      "name": "gcc-debug-local",
+      "inherits": "gcc-debug",
+      "jobs": 8
+    }
+  ]
+}
+```
+
+사용법:
+
+```bash
+# 공유 프리셋 상속 + 로컬 값 적용
+cmake --preset gcc-local
+cmake --build --preset gcc-debug-local
+```
+
+### 예시: Windows MSVC + sccache 고정
+
+```json
+{
+  "version": 6,
+  "configurePresets": [
+    {
+      "name": "msvc-local",
+      "inherits": "msvc",
+      "cacheVariables": {
+        "NXT_COMPILER_CACHE_PROGRAM": "C:/Users/you/sccache.exe"
+      }
+    }
+  ],
+  "buildPresets": [
+    {
+      "name": "msvc-debug-local",
+      "inherits": "msvc-debug",
+      "jobs": 8
+    }
+  ]
+}
+```
+
+---
+
+## IDE 설정
+
+### VS Code (권장)
+
+**확장 프로그램:**
 
 - `ms-vscode.cpptools` (C/C++ IntelliSense)
-- `ms-vscode.cmake-tools` (CMake integration)
+- `ms-vscode.cmake-tools` (CMake 연동)
 - `llvm-vs-code-extensions.vscode-clangd` (Clangd LSP)
-- `bierner.markdown-mermaid` (Mermaid diagrams in README)
+- `bierner.markdown-mermaid` (README의 Mermaid 다이어그램)
 
-**Settings (`.vscode/settings.json`):**
+**설정 (`.vscode/settings.json`):**
 
-`.vscode/` is machine-local (ignored by git), so each machine needs the two
-`cmake.ctest.*` lines. Without `testSuiteDelimiter`, CMake Tools shows every
-CTest entry as a flat list — on every OS.
+`.vscode/`는 머신 로컬(git 무시 대상이므로), 각 머신에서 아래 두 `cmake.ctest.*` 줄이 필요합니다. `testSuiteDelimiter`가 없으면 CMake Tools가 모든 CTest 항목을 평평한 목록으로 보여줍니다(모든 OS 공통).
 
 ```json
 {
@@ -283,21 +385,14 @@ CTest entry as a flat list — on every OS.
 }
 ```
 
-Use `build/gcc` instead of `build/msvc` for the GCC preset (Linux/WSL). The
-delimiter is a regular expression; `::` needs no escaping, but `.` would need
-`\\.`.
+GCC 프리셋(Linux/WSL)에는 `build/gcc`를 `build/msvc` 대신 사용합니다.
+delimiter는 정규 표현식이며, `::`는 이스케이프 불필요하지만 `.`는 `\\.`로 이스케이프 필요합니다.
 
-`cmake.ctest.testSuiteDelimiter` makes the VS Code Testing view group CTest names
-by `::`, so a name like `core::mpsc_queue::MpscQueue는 ...` appears as
-`core` → `mpsc_queue` → test case in the tree.
+`cmake.ctest.testSuiteDelimiter`는 VS Code Testing 뷰가 CTest 이름을 `::`로 그룹화하게 합니다. 따라서 `core::mpsc_queue::MpscQueue는 ...` 같은 이름이 `core` → `mpsc_queue` → 테스트 케이스 트리로 보입니다.
 
-Test names are generated by `tests/nxt/cmake/DiscoverTestsBySource.cmake`. On
-Windows the discovery step must read the test executable's UTF-8 output through
-a file (`OUTPUT_FILE` + `file(READ ... ENCODING UTF-8)`); reading it through
-`OUTPUT_VARIABLE` decodes the bytes as the system code page (CP949) and corrupts
-Korean test names.
+테스트 이름은 `tests/nxt/cmake/DiscoverTestsBySource.cmake`에서 생성됩니다. Windows에서는 디스커버리 단계가 테스트 실행 파일의 UTF-8 출력을 파일(`OUTPUT_FILE` + `file(READ ... ENCODING UTF-8)`)로 읽어야 하며, `OUTPUT_VARIABLE`로 읽으면 시스템 코드 페이지(CP949)로 디코딩돼 한글 테스트 이름이 깨집니다.
 
-**Tasks (`.vscode/tasks.json`):**
+**작업 (`.vscode/tasks.json`):**
 
 ```json
 {
@@ -322,40 +417,40 @@ Korean test names.
 
 ### CLion
 
-1. **File → Open** → Select `CMakeLists.txt`
+1. **File → Open** → `CMakeLists.txt` 선택
 2. **Toolchains**: GCC 13 / Clang 16 / MSVC
-3. **CMake Profiles**: Add `gcc`, `gcc-release`, `gcc-tsan` from `CMakePresets.json`
+3. **CMake Profiles**: `CMakePresets.json`에서 `gcc`, `gcc-release`, `gcc-tsan` 추가
 4. **Run Configurations**: `ctest` with `--preset gcc -L default`
 
 ### Visual Studio 2022
 
-1. **Open → CMake** → Select folder
-2. **CMake Settings**: Auto-detects `CMakePresets.json`
-3. **Select Target**: `sandbox` or `nxt_core_tests`
+1. **Open → CMake** → 폴더 선택
+2. **CMake Settings**: `CMakePresets.json` 자동 감지
+3. **Select Target**: `sandbox` 또는 `nxt_core_tests`
 4. **Debug → Start** (F5)
 
 ---
 
-## Project Structure
+## 프로젝트 구조
 
 ```
 NXT-Engine/
-├── apps/sandbox/           # Demo application
+├── apps/sandbox/           # 데모 애플리케이션
 ├── docs/
-│   ├── benchmarks/         # Performance data
-│   ├── design/             # Architecture sequences
-│   ├── roadmap/            # Phase planning
-│   └── issues/             # Platform workarounds
-├── shaders/                # GLSL source
+│   ├── benchmarks/         # 성능 데이터
+│   ├── design/             # 아키텍처 시퀀스
+│   ├── roadmap/            # 단계별 계획
+│   └── issues/             # 플랫폼 우회 방법
+├── shaders/                # GLSL 소스
 ├── src/nxt/
-│   ├── core/               # Diagnostics, memory, jobs, time
-│   ├── math/               # Linear algebra, geometry
-│   ├── platform/           # Window abstraction
-│   ├── graphics/           # RHI + Vulkan backend
-│   ├── renderer/           # Scene, culling, passes
-│   ├── engine/             # Composition, frame loop
-│   └── assets/             # Resource loading (planned)
-├── tests/nxt/              # Unit + stress tests
+│   ├── core/               # 진단, 메모리, 잡, 시간
+│   ├── math/               # 선형 대수, 기하
+│   ├── platform/           # 윈도우 추상화
+│   ├── graphics/           # RHI + Vulkan 백엔드
+│   ├── renderer/           # 씬, 컬링, 패스
+│   ├── engine/             # 합성, 프레임 루프
+│   └── assets/             # 리소스 로딩 (예정)
+├── tests/nxt/              # 단위 + 스트레스 테스트
 ├── tools/
 │   ├── linux/              # tsan_test_runner.sh
 │   └── win32/              # measure-baseline.ps1, measure-benchmark.ps1
@@ -367,93 +462,93 @@ NXT-Engine/
 
 ---
 
-## Common Issues
+## 자주 발생하는 문제
 
 ### TSan: "unexpected memory mapping"
 
-**Cause:** WSL2 ASLR conflicts with TSan's reserved memory region.
+**원인:** WSL2 ASLR이 TSan의 예약 메모리 영역과 충돌.
 
-**Fix:** Use `./tools/linux/tsan_test_runner.sh` or `setarch "$(uname -m)" -R`.
+**해결:** `./tools/linux/tsan_test_runner.sh` 또는 `setarch "$(uname -m)" -R` 사용.
 
 ---
 
 ### Vulkan: "No suitable GPU found"
 
-**Cause:** No Vulkan 1.3 compatible GPU/driver.
+**원인:** Vulkan 1.3 호환 GPU/드라이버가 없음.
 
-**Fix:**
+**해결:**
 
-- Windows: Update GPU driver
-- Linux: `sudo apt install mesa-vulkan-drivers` (AMD/Intel) or NVIDIA proprietary
-- WSL2: Ensure Windows host has Vulkan driver, WSLg enabled
+- Windows: GPU 드라이버 업데이트
+- Linux: `sudo apt install mesa-vulkan-drivers` (AMD/Intel) 또는 NVIDIA 전용 드라이버
+- WSL2: Windows 호스트에 Vulkan 드라이버 설치, WSLg 활성화 확인
 
 ---
 
-### Build: "CMAKE_CXX_COMPILER not found"
+### 빌드: "CMAKE_CXX_COMPILER not found"
 
-**Cause:** Compiler not in PATH or wrong preset.
+**원인:** 컴파일러가 PATH에 없거나 잘못된 프리셋 사용.
 
-**Fix:**
+**해결:**
 
 ```bash
-# Linux: install g++-13
+# Linux: g++-13 설치
 sudo apt install g++-13
 
-# Use explicit compiler
+# 명시적 컴파일러 지정
 cmake -B build -DCMAKE_CXX_COMPILER=g++-13 -GNinja
 ```
 
 ---
 
-### Test Hang / Timeout
+### 테스트 행 / 타임아웃
 
-**Cause:** Job submitted after `scheduler.stop()`, or `JobCounter` destroyed early.
+**원인:** `scheduler.stop()` 이후 잡 제출, 또는 `JobCounter` 조기 소멸.
 
-**Debug:**
+**디버깅:**
 
 ```bash
-# Run single test with verbose output
+# 단일 테스트 상세 출력으로 실행
 ctest --preset gcc -R '^core::scheduler::Scheduler' -V
 
-# Or run the binary directly
+# 또는 바이너리 직접 실행
 ./build/gcc/tests/nxt/core/nxt_core_tests --test-case="Scheduler*" --log-level trace
 
-# Check for missing waitIdle()
+# waitIdle() 누락 확인
 grep -rn "scheduler.stop()" src/
 ```
 
 ---
 
-### Link Error: "undefined reference to doctest::..."
+### 링크 에러: "undefined reference to doctest::..."
 
-**Cause:** Test target missing `main.cpp` (which has `DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN`).
+**원인:** 테스트 타겟에 `main.cpp`가 없음 (`DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN` 포함 필요).
 
-**Fix:** Ensure test CMakeLists includes `main.cpp`:
+**해결:** 테스트 CMakeLists에 `main.cpp` 포함:
 
 ```cmake
 add_executable(nxt_core_stress_tests
-    main.cpp          # ← required
+    main.cpp          # ← 필수
     job_stress_test.cpp
 )
 ```
 
 ---
 
-## Next Steps
+## 다음 단계
 
-1. **Explore Architecture** → [docs/design/README.md](docs/design/README.md)
-2. **Read Roadmap** → [docs/roadmap/phase1.md](docs/roadmap/phase1.md)
-3. **Run Baseline** → [docs/benchmarks/phase1-baseline.md](docs/benchmarks/phase1-baseline.md)
-4. **Contribute** → See [CONTRIBUTING](README.md#contributing) in README
-
----
-
-## Support
-
-- **Issues**: GitHub Issues for bugs/features
-- **Discussions**: GitHub Discussions for questions
-- **Documentation**: `/docs` folder for design docs
+1. **아키텍처 탐색** → [docs/design/README.md](docs/design/README.md)
+2. **로드맵 읽기** → [docs/roadmap/phase1.md](docs/roadmap/phase1.md)
+3. **베이스라인 실행** → [docs/benchmarks/phase1-baseline.md](docs/benchmarks/phase1-baseline.md)
+4. **기여하기** → README의 [CONTRIBUTING](README.md#contributing) 참고
 
 ---
 
-_Last updated: 2026-11-29_
+## 지원
+
+- **이슈**: GitHub Issues (버그/기능 요청)
+- **토론**: GitHub Discussions (질문)
+- **문서**: `/docs` 폴더의 설계 문서
+
+---
+
+_마지막 업데이트: 2026-11-29_
