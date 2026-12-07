@@ -11,6 +11,8 @@ add_library(nxt_renderer STATIC
     passes/triangle_pass.cpp
     mesh/mesh_upload.cpp
     mesh/mesh_registry.cpp
+    texture/texture_upload.cpp
+    texture/texture_registry.cpp
 )
 
 target_sources(nxt_renderer
@@ -26,6 +28,9 @@ target_sources(nxt_renderer
             mesh/mesh_upload.hpp
             mesh/mesh_handle.hpp
             mesh/mesh_registry.hpp
+            texture/texture_handle.hpp
+            texture/texture_upload.hpp
+            texture/texture_registry.hpp
             world/world.hpp
             passes/triangle_pass.hpp
 )

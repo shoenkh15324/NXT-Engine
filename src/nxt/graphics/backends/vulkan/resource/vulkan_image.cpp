@@ -43,6 +43,7 @@ ImageAllocation createImage(const Device& device, const ImageDesc& desc) {
     NXT_ASSERT_MSG((desc.extent.width > 0) && (desc.extent.height > 0), "크기가 0인 이미지는 만들 수 없다.");
     NXT_ASSERT_MSG(desc.format != Format::Undefined, "형식이 정해지지 않은 이미지는 만들 수 없다.");
     NXT_ASSERT_MSG(static_cast<std::uint32_t>(desc.usage) != 0, "용도가 없는 이미지는 만들 수 없다.");
+    NXT_ASSERT_MSG(desc.mipLevels > 0, "밉 단계가 0인 이미지는 만들 수 없다.");
 
     const vk::Device vkDevice = vulkan::toVulkanDevice(device).device();
 
@@ -50,7 +51,7 @@ ImageAllocation createImage(const Device& device, const ImageDesc& desc) {
     createInfo.imageType = vk::ImageType::e2D;
     createInfo.format = vulkan::toVulkan(desc.format);
     createInfo.extent = vk::Extent3D{desc.extent.width, desc.extent.height, 1};
-    createInfo.mipLevels = 1;
+    createInfo.mipLevels = desc.mipLevels;
     createInfo.arrayLayers = 1;
     createInfo.samples = vk::SampleCountFlagBits::e1;
     createInfo.tiling = vk::ImageTiling::eOptimal;
@@ -73,8 +74,9 @@ ImageAllocation createImage(const Device& device, const ImageDesc& desc) {
     VK_CHECK(vkDevice.bindImageMemory(created.value, vkMemory, 0));
 
     const ImageAllocation allocation{vulkan::fromVkHandle<ImageTag>(created.value), memory};
-    NXT_LOG_DEBUG(Graphics, Vulkan, "image created: image={:#x} memory={:#x} extent={}x{} format={} allocated={}",
-                  allocation.image.value(), memory.value(), desc.extent.width, desc.extent.height,
+    NXT_LOG_DEBUG(Graphics, Vulkan,
+                  "image created: image={:#x} memory={:#x} extent={}x{} mips={} format={} allocated={}",
+                  allocation.image.value(), memory.value(), desc.extent.width, desc.extent.height, desc.mipLevels,
                   vk::to_string(createInfo.format), requirements.size);
     return allocation;
 }
@@ -97,14 +99,15 @@ void destroyImage(const Device& device, const ImageAllocation& allocation) {
 ImageView createImageView(const Device& device, const ImageViewDesc& desc) {
     NXT_ASSERT_MSG(desc.image.valid(), "유효하지 않은 image로 image view를 만들려 했다.");
     NXT_ASSERT_MSG(desc.format != Format::Undefined, "형식이 정해지지 않은 image view는 만들 수 없다.");
+    NXT_ASSERT_MSG(desc.mipLevelCount > 0, "밉 범위가 0인 image view는 만들 수 없다.");
 
     vk::ImageViewCreateInfo createInfo{};
     createInfo.image = vulkan::toVkHandle<vk::Image>(desc.image);
     createInfo.viewType = vk::ImageViewType::e2D;
     createInfo.format = vulkan::toVulkan(desc.format);
     createInfo.subresourceRange.aspectMask = vulkan::imageAspectMask(desc.format);
-    createInfo.subresourceRange.baseMipLevel = 0;
-    createInfo.subresourceRange.levelCount = 1;
+    createInfo.subresourceRange.baseMipLevel = desc.baseMipLevel;
+    createInfo.subresourceRange.levelCount = desc.mipLevelCount;
     createInfo.subresourceRange.baseArrayLayer = 0;
     createInfo.subresourceRange.layerCount = 1;
 
@@ -112,8 +115,9 @@ ImageView createImageView(const Device& device, const ImageViewDesc& desc) {
     VK_CHECK(created.result);
 
     const ImageView view = vulkan::fromVkHandle<ImageViewTag>(created.value);
-    NXT_LOG_DEBUG(Graphics, Vulkan, "image view created: view={:#x} image={:#x} format={}", view.value(),
-                  desc.image.value(), vk::to_string(createInfo.format));
+    NXT_LOG_DEBUG(Graphics, Vulkan, "image view created: view={:#x} image={:#x} mip={} count={} format={}",
+                  view.value(), desc.image.value(), desc.baseMipLevel, desc.mipLevelCount,
+                  vk::to_string(createInfo.format));
     return view;
 }
 
@@ -123,6 +127,18 @@ void destroyImageView(const Device& device, const ImageView& view) {
     const vk::ImageView vkView = vulkan::toVkHandle<vk::ImageView>(view);
     vulkan::toVulkanDevice(device).device().destroyImageView(vkView);
     NXT_LOG_DEBUG(Graphics, Vulkan, "image view destroyed: view={:#x}", view.value());
+}
+
+bool supportsLinearBlit(const Device& device, Format format) {
+    if (format == Format::Undefined) {
+        return false;
+    }
+
+    const vk::FormatProperties properties =
+        vulkan::toVulkanDevice(device).physicalDevice().getFormatProperties(vulkan::toVulkan(format));
+    const vk::FormatFeatureFlags required = vk::FormatFeatureFlagBits::eBlitSrc | vk::FormatFeatureFlagBits::eBlitDst |
+                                            vk::FormatFeatureFlagBits::eSampledImageFilterLinear;
+    return (properties.optimalTilingFeatures & required) == required;
 }
 
 } // namespace nxt::graphics::rhi

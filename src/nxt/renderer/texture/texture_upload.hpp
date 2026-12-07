@@ -1,0 +1,214 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <nxt/graphics/rhi/rhi.hpp>
+#include <optional>
+#include <span>
+
+namespace nxt::renderer {
+
+namespace rhi = ::nxt::graphics::rhi;
+
+/// @brief 2-B가 GPU로 올리는 이미지의 픽셀당 바이트 수이다. RGBA8이다.
+inline constexpr std::uint64_t kTextureBytesPerPixel = 4;
+
+/// @brief base color 텍스처의 지정 형식이다. sRGB 해석은 sampler가 맡는다.
+inline constexpr rhi::Format kBaseColorTextureFormat = rhi::Format::B8G8R8A8Srgb;
+
+/// @brief 일반 수치 데이터의 지정 형식이다.
+inline constexpr rhi::Format kLinearTextureFormat = rhi::Format::R8G8B8A8Unorm;
+
+/**
+ * @brief GPU로 올릴 CPU 이미지의 밉 0이다.
+ *
+ * assets::CpuImage에 의존하지 않도록 픽셀 뷰만 받는다. 호출자가
+ * TexturePixelFormat을 rhi::Format으로 매핑해 넘긴다.
+ *
+ * @note pixels는 width * height * 4 바이트여야 한다. 행 우선이고 첫 행이 위쪽이다.
+ */
+struct TextureUploadData {
+    /// @brief 밉 0의 RGBA8 픽셀 바이트이다.
+    std::span<const std::byte> pixels;
+
+    /// @brief 이미지의 가로 크기이다. 0이면 안 된다.
+    std::uint32_t width = 0;
+
+    /// @brief 이미지의 세로 크기이다. 0이면 안 된다.
+    std::uint32_t height = 0;
+
+    /// @brief 픽셀 형식이다. R8G8B8A8Unorm 또는 R8G8B8A8Srgb만 지원한다.
+    rhi::Format format = kBaseColorTextureFormat;
+};
+
+/**
+ * @brief 주어진 크기에서 만들 수 있는 밉 단계 수를 반환한다.
+ *
+ * 가장 큰 변이 1이 될 때까지 절반으로 줄인 수에 0단계를 더한다.
+ * 예로 2048x2048은 12단계, 4x2는 3단계다.
+ */
+[[nodiscard]]
+constexpr std::uint32_t mipLevelCount(std::uint32_t width, std::uint32_t height) noexcept {
+    std::uint32_t extent = (width > height) ? width : height;
+    std::uint32_t levels = 1;
+    while (extent > 1) {
+        extent >>= 1;
+        ++levels;
+    }
+    return levels;
+}
+
+/**
+ * @brief 기준 크기에서 level번째 밉의 한 번 크기를 반환한다.
+ *
+ * 각 단계에서 절반으로 줄이고 최소 1을 유지한다.
+ */
+[[nodiscard]]
+constexpr std::uint32_t mipExtent(std::uint32_t baseExtent, std::uint32_t level) noexcept {
+    const std::uint32_t shifted = (level >= 32) ? 0 : (baseExtent >> level);
+    return (shifted > 0) ? shifted : 1;
+}
+
+/// @brief 업로드 계획을 세울 때 발견한 오류이다.
+enum class TextureUploadError : std::uint8_t {
+    /// @brief 성공이다.
+    None = 0,
+    /// @brief 픽셀이 하나도 없다.
+    EmptyPixels,
+    /// @brief 가로 또는 세로가 0이다.
+    InvalidExtent,
+    /// @brief 2-B가 지원하지 않는 형식이다.
+    UnsupportedFormat,
+    /// @brief 픽셀 바이트 수가 width * height * 4와 다르다.
+    PixelSizeMismatch,
+    /// @brief 크기 계산이 64비트를 넘는다.
+    SizeOverflow,
+    /// @brief 한 번에 올릴 수 있는 바이트 상한을 넘는다.
+    ByteLimitExceeded,
+};
+
+/// @brief 계산된 밉 체인과 staging 크기이다.
+struct TextureUploadPlan {
+    /// @brief 오류 코드이다.
+    TextureUploadError error = TextureUploadError::None;
+
+    /// @brief 이미지 가로 크기이다.
+    std::uint32_t width = 0;
+
+    /// @brief 이미지 세로 크기이다.
+    std::uint32_t height = 0;
+
+    /// @brief 만들 밉 단계 수이다.
+    std::uint32_t mipLevels = 0;
+
+    /// @brief 밉 0의 바이트 수이다. staging 크기와 같다.
+    std::uint64_t mip0Bytes = 0;
+
+    /// @brief 전체 밉 체인이 차지하는 논리 바이트 수이다. 소유량 로그에 쓴다.
+    std::uint64_t gpuBytes = 0;
+
+    /// @brief host-visible staging 버퍼의 바이트 수이다.
+    std::uint64_t stagingBytes = 0;
+
+    [[nodiscard]]
+    bool ok() const noexcept {
+        return error == TextureUploadError::None;
+    }
+};
+
+/**
+ * @brief 업로드 크기와 밉 단계 수를 계산하고 예산을 검사한다.
+ *
+ * GPU를 건드리지 않으므로 단위 테스트에서 그대로 검증할 수 있다.
+ *
+ * @param[in] data      올릴 데이터.
+ * @param[in] byteLimit staging에 쓸 수 있는 최대 바이트.
+ * @return 계산 결과. 실패하면 error가 None이 아니다.
+ */
+[[nodiscard]]
+TextureUploadPlan planTextureUpload(const TextureUploadData& data, std::uint64_t byteLimit);
+
+/// @brief 2-B2 텍스처 업로드 예산이다.
+struct TextureUploadLimits {
+    /// @brief 한 번의 업로드에서 staging -> GPU로 복사하는 최대 바이트이다.
+    std::uint64_t bytesPerUpload = 16ull * 1024ull * 1024ull;
+};
+
+/**
+ * @brief device-local image와 그 image view를 가진 GPU 텍스처이다.
+ *
+ * 업로드가 끝난 뒤 view는 모든 밉을 포함한다. image layout은
+ * ShaderReadOnlyOptimal이며, 2-B3이 descriptor에 연결한다.
+ *
+ * @note 복사하면 핸들이 중복 소유된다. 복사를 금지하고 이동만 허용한다.
+ * @note 소멸자가 image를 해제하지 않는다. GPU 사용이 끝난 뒤 destroy()를
+ *       명시적으로 부른다.
+ */
+struct GpuTexture {
+    GpuTexture() = default;
+    ~GpuTexture() = default;
+
+    GpuTexture(const GpuTexture&) = delete;
+    GpuTexture& operator=(const GpuTexture&) = delete;
+    GpuTexture(GpuTexture&&) = default;
+    GpuTexture& operator=(GpuTexture&&) = default;
+
+    [[nodiscard]]
+    bool valid() const noexcept {
+        return image.image.valid() && view.valid();
+    }
+
+    /**
+     * @brief image view와 image를 해제한다.
+     *
+     * GPU가 이 텍스처를 읽는 제출이 모두 끝난 뒤에 부르낟.
+     */
+    void destroy(const rhi::Device& device) noexcept;
+
+    rhi::ImageAllocation image;
+    rhi::ImageView view;
+    rhi::Format format = rhi::Format::Undefined;
+    std::uint32_t width = 0;
+    std::uint32_t height = 0;
+    std::uint32_t mipLevels = 0;
+
+    /// @brief 전체 밉 체인이 차지하는 논리 바이트 수이다. 소유량 로그·검증에 쓴다.
+    std::uint64_t gpuBytes = 0;
+};
+
+/**
+ * @brief staging → device-local image 복사와 GPU mipmap 생성을 수행한다.
+ *
+ * 2-B2는 한 번에 하나를 동기로 올린다. staging은 fence가 신호된 뒤에만 해제한다.
+ * 비동기 예산·분할 처리는 2-B4의 측정 결과를 본 뒤 확장한다.
+ *
+ * @note Thread safety: thread-safe하지 않다. 렌더 스레드 하나에서만 쓴다.
+ * @note GpuTexture를 교체할 때는 이전 텍스처를 쓰는 제출이 끝난 뒤에 destroy()한다.
+ */
+class TextureUploader {
+public:
+    /**
+     * @param[in] device     이미지를 만들 디바이스. 이 객체보다 오래 산다.
+     * @param[in] limits     업로드 예산.
+     */
+    explicit TextureUploader(const rhi::Device& device, TextureUploadLimits limits = {});
+
+    ~TextureUploader();
+
+    TextureUploader(const TextureUploader&) = delete;
+    TextureUploader& operator=(const TextureUploader&) = delete;
+
+    /**
+     * @brief 밉 0을 올리고 GPU blit으로 나머지 밉을 만들 뒤 fence를 기다린다.
+     *
+     * @return 성공하면 GPU 텍스처. 예산·형식·blit 지원이 맞지 않으면 nullopt.
+     */
+    [[nodiscard]]
+    std::optional<GpuTexture> upload(const TextureUploadData& data);
+
+private:
+    const rhi::Device& device_;
+    TextureUploadLimits limits_;
+};
+
+} // namespace nxt::renderer

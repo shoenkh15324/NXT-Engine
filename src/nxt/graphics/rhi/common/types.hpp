@@ -13,4 +13,13 @@ struct Extent2D {
     std::uint32_t height = 0;
 };
 
+/// @brief 이미지 안의 2차원 위치이다. 픽셀 단위이다.
+struct Offset2D {
+    /// @brief 가로 위치.
+    std::uint32_t x = 0;
+
+    /// @brief 세로 위치.
+    std::uint32_t y = 0;
+};
+
 } // namespace nxt::graphics::rhi

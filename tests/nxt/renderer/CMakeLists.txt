@@ -5,6 +5,7 @@ add_executable(nxt_renderer_tests
     main.cpp
     draw_list_test.cpp
     mesh_upload_test.cpp
+    texture_upload_test.cpp
 )
 
 target_link_libraries(nxt_renderer_tests PRIVATE

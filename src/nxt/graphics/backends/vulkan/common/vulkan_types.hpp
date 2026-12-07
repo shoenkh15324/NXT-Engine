@@ -26,6 +26,8 @@ inline vk::Format toVulkan(rhi::Format format) noexcept {
             return vk::Format::eUndefined;
         case rhi::Format::R8G8B8A8Unorm:
             return vk::Format::eR8G8B8A8Unorm;
+        case rhi::Format::R8G8B8A8Srgb:
+            return vk::Format::eR8G8B8Srgb;
         case rhi::Format::B8G8R8A8Unorm:
             return vk::Format::eB8G8R8A8Unorm;
         case rhi::Format::B8G8R8A8Srgb:
@@ -150,10 +152,14 @@ inline vk::PipelineStageFlags toVulkan(rhi::PipelineStage stage) noexcept {
     switch (stage) {
         case rhi::PipelineStage::None:
             return {};
+        case rhi::PipelineStage::TopOfPipe:
+            return vk::PipelineStageFlagBits::eTopOfPipe;
         case rhi::PipelineStage::Transfer:
             return vk::PipelineStageFlagBits::eTransfer;
         case rhi::PipelineStage::VertexInput:
             return vk::PipelineStageFlagBits::eVertexInput;
+        case rhi::PipelineStage::FragmentShader:
+            return vk::PipelineStageFlagBits::eFragmentShader;
     }
 
     NXT_ASSERT(false && "rhi::PipelineStage 값이 매핑되지 않았다");
@@ -168,10 +174,14 @@ inline vk::AccessFlags toVulkan(rhi::Access access) noexcept {
             return {};
         case rhi::Access::TransferWrite:
             return vk::AccessFlagBits::eTransferWrite;
+        case rhi::Access::TransferRead:
+            return vk::AccessFlagBits::eTransferRead;
         case rhi::Access::VertexAttributeRead:
             return vk::AccessFlagBits::eVertexAttributeRead;
         case rhi::Access::IndexRead:
             return vk::AccessFlagBits::eIndexRead;
+        case rhi::Access::ShaderRead:
+            return vk::AccessFlagBits::eShaderRead;
     }
 
     NXT_ASSERT(false && "rhi::Access 값이 매핑되지 않았다");
@@ -362,6 +372,24 @@ inline vk::ImageUsageFlags toVulkan(rhi::ImageUsage usage) noexcept {
     }
 
     return flags;
+}
+
+/// @brief rhi::ImageLayout을 대응하는 vk::ImageLayout으로 옮긴다.
+[[nodiscard]]
+inline vk::ImageLayout toVulkan(rhi::ImageLayout layout) noexcept {
+    switch (layout) {
+        case rhi::ImageLayout::Undefined:
+            return vk::ImageLayout::eUndefined;
+        case rhi::ImageLayout::TransferDstOptimal:
+            return vk::ImageLayout::eTransferDstOptimal;
+        case rhi::ImageLayout::TransferSrcOptimal:
+            return vk::ImageLayout::eTransferSrcOptimal;
+        case rhi::ImageLayout::ShaderReadOnlyOptimal:
+            return vk::ImageLayout::eShaderReadOnlyOptimal;
+    }
+
+    NXT_ASSERT(false && "rhi::ImageLayout 값이 매핑되지 않았다");
+    return vk::ImageLayout::eUndefined;
 }
 
 } // namespace nxt::graphics::vulkan

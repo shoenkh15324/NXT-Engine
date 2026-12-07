@@ -16,6 +16,10 @@ enum class Format : std::uint8_t {
     Undefined = 0,
     /// @brief 8비트씩 R, G, B, A 순서의 정규화 값. 범위는 [0, 1].
     R8G8B8A8Unorm,
+    /// @brief 8비트씩 R, G, B, A 순서이며 sRGB 감응 곡선을 거친 값.
+    ///
+    /// `assets::texture::TexturePixelFormat::Rgba8Srgb`를 GPU로 올릴 때 쓴다.
+    R8G8B8A8Srgb,
     /// @brief 8비트씩 B, G, R, A 순서의 정규화 값. 범위는 [0, 1].
     ///
     /// Win32 스왑체인이 기본으로 주는 형식이다.
@@ -125,8 +129,14 @@ enum class PipelineStage : std::uint8_t {
     None = 0,
     /// @brief buffer copy가 일어나서 전송 단계이다.
     Transfer,
+    /// @brief 이전 작업과의 실행 의존성을 만들지 않는 시작점이다.
+    ///
+    /// Undefined layout에서 나가는 첫 barrier처럼 이전 접근이 없는 전이에 쓴다.
+    TopOfPipe,
     /// @brief 정점·인덱스를 읽는 단계이다.
     VertexInput,
+    /// @brief 프래그먼트 셰이더가 텍스처를 읽는 단계이다.
+    FragmentShader,
 };
 
 /// @brief buffer barrier에서 맞출 접근 종류이다.
@@ -135,10 +145,14 @@ enum class Access : std::uint8_t {
     None = 0,
     /// @brief 전송 단계의 쓰기이다.
     TransferWrite,
+    /// @brief 전송 단계의 읽기이다. mipmap blit의 원본 읽기에 쓴다.
+    TransferRead,
     /// @brief 정점 속성 읽기이다.
     VertexAttributeRead,
     /// @brief 인덱스 읽기이다.
     IndexRead,
+    /// @brief 셰이더가 텍스처를 읽는다.
+    ShaderRead,
 };
 
 /**
@@ -235,6 +249,26 @@ constexpr ImageUsage& operator|=(ImageUsage& lhs, ImageUsage rhs) noexcept {
     lhs = lhs | rhs;
     return lhs;
 }
+
+/**
+ * @brief image가 GPU에서 어떤 layout으로 쓰이는지 나타낸다.
+ *
+ * 2-B2는 업로드·밉 생성·셰이더 읽기에 필요한 네 가지만 표현한다.
+ * render pass attachment layout은 기존처럼 render pass가 소유한다.
+ */
+enum class ImageLayout : std::uint8_t {
+    /// @brief 아직 layout이 정해지지 않았다. 첫 전이의 oldLayout이다.
+    Undefined = 0,
+
+    /// @brief 전송 복사의 대상이다.
+    TransferDstOptimal,
+
+    /// @brief 전송 복사·blit의 원본이다.
+    TransferSrcOptimal,
+
+    /// @brief 셰이더가 텍스처로 읽는다.
+    ShaderReadOnlyOptimal,
+};
 
 /**
  * @brief 깊이 테스트가 새 조각의 깊이를 버퍼의 값과 비교하는 방법이다.

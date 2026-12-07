@@ -55,6 +55,97 @@ struct BufferCopy {
 };
 
 /**
+ * @brief buffer의 픽셀을 image의 한 밉으로 복사하는 영역이다.
+ *
+ * bufferRowLength와 bufferImageHeight가 0이면 데이터가 밉 크기에 맞춰
+ * 빈틈없이 채워졌다고 본다. 2-B2는 CpuImage의 행 우선 RGBA8 데이터를 그대로
+ * 올리므로 둘 다 0을 쓴다.
+ */
+struct BufferImageCopy {
+    /// @brief 원본 buffer 안의 시작 바이트이다. 4바이트 배수여야 한다.
+    std::uint64_t bufferOffset = 0;
+
+    /// @brief 한 행의 텍셀 수이다. 0이면 imageExtent.width로 본다.
+    std::uint32_t bufferRowLength = 0;
+
+    /// @brief 한 이미지의 행 수이다. 0이면 imageExtent.height로 본다.
+    std::uint32_t bufferImageHeight = 0;
+
+    /// @brief 복사 대상 밉 단계이다.
+    std::uint32_t mipLevel = 0;
+
+    /// @brief 대상 이미지 안의 시작 위치이다.
+    Offset2D imageOffset{};
+
+    /// @brief 복사할 픽셀 크기이다. 0이면 안 된다.
+    Extent2D imageExtent;
+};
+
+/**
+ * @brief image의 한 밉 범위에 실행·메모리 의존성을 만든다.
+ *
+ * oldLayout이 Undefined인 첫 전이는 sourceStage = TopOfPipe,
+ * sourceAccess = None을 쓴다. 2-B2는 색 이미지만 다루므로 aspect는 항상 color다.
+ */
+struct ImageBarrier{
+    /// @brief 전이 전 layout이다.
+    ImageLayout oldLayout = ImageLayout::Undefined;
+
+    /// @brief 전이 후 layout이다.
+    ImageLayout newLayout = ImageLayout::Undefined;
+
+    /// @brief 이전 명령의 단계이다.
+    PipelineStage sourceStage = PipelineStage::None;
+
+    /// @brief 이전 명령의 접근이다.
+    Access sourceAccess = Access::None;
+
+    /// @brief 이후 명령의 단계이다.
+    PipelineStage destinationStage = PipelineStage::None;
+
+    /// @brief 이후 명령의 접근이다.
+    Access destinationAccess = Access::None;
+
+    /// @brief 전이를 시작하는 밉 단계이다.
+    std::uint32_t baseMipLevel = 0;
+
+    /// @brief 전이할 밉 단계 수이다. 1 이상이어야 한다.
+    std::uint32_t mipLevelCount = 1;
+};
+
+/**
+ * @brief 한 밉을 다음 밉으로 확대·축소 복사하는 영역이다.
+ *
+ * 2-B2는 같은 이미지의 level N-1을 level N으로 blit해 mipmap을 만든다.
+ * offset은 항상 (0,0)-(extent)이고 filter는 linear다.
+ */
+struct ImageBlit {
+    /// @brief 원본 이미지이다.
+    Image source;
+
+    /// @brief 원본 image의 현재 layout이다.
+    ImageLayout sourceLayout = ImageLayout::TransferSrcOptimal;
+
+    /// @brief 원본 밉 단계이다.
+    std::uint32_t sourceMipLevel = 0;
+
+    /// @brief 원본으로 읽을 크기이다.
+    Extent2D sourceExtent;
+
+    /// @brief 대상 이미지이다.
+    Image destination;
+
+    /// @brief 대상 image의 현재 layout이다.
+    ImageLayout destinationLayout = ImageLayout::TransferDstOptimal;
+
+    /// @brief 대상 밉 단계이다.
+    std::uint32_t destinationMipLevel = 0;
+
+    /// @brief 대상으로 쓸 크기이다.
+    Extent2D destinationExtent;
+};
+
+/**
  * @brief attachment를 clear할 때 채우는 색이다.
  *
  * 성분 범위는 [0, 1]이다. Vulkan의 VkClearColorValue와 같은 float 표기다.
@@ -280,6 +371,39 @@ public:
      */
     virtual void bufferBarrier(const Buffer& buffer, PipelineStage sourceStage, Access sourceAccess,
                                PipelineStage destinationStage, Access destinationAccess) = 0;
+
+    /**
+     * @brief buffer의 픽셀을 image의 한 밉으로 복사한다.
+     *
+     * render pass 밖에서만 기록한다. 대상 image는 미리
+     * ImageLayout::TransferDstOptimal로 전이해야 한다.
+     *
+     * @param[in] source      원본 buffer. BufferUsage::TransferSrc여야 한다.
+     * @param[in] destination 대상 image. ImageUsage::TransferDst여야 한다.
+     * @param[in] region      복사 구간.
+     */
+    virtual void copyBufferToImage(const Buffer& source, const Image& destination, const BufferImageCopy& region) = 0;
+
+    /**
+     * @brief image의 한 밉 범위에 실행·메모리 의존성을 만든다.
+     *
+     * render pass 밖에서만 기록한다. 업로드 복사, 밉 blit, 셰이더 읽기 사이의
+     * layout 전이를 이 명령으로 기록한다.
+     *
+     * @param[in] image   대상 image.
+     * @param[in] barrier 전이 범위와 단계·접근.
+     */
+    virtual void imageBarrier(const Image& image, const ImageBarrier& barrier) = 0;
+
+    /**
+     * @brief 한 밉을 다음 밉으로 선형 필터 blit한다.
+     *
+     * render pass 밖에서만 기록한다. 원본과 대상은 미리 각각
+     * TransferSrcOptimal · TransferDstOptimal로 전이해야 한다.
+     *
+     * @param[in] blit 원본·대상 image, 밉, 크기.
+     */
+    virtual void blitImage(const ImageBlit& blit) = 0;
 
     /**
      * @brief 인덱스 버퍼를 묶는다.

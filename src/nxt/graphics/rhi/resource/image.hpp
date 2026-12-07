@@ -66,6 +66,9 @@ struct ImageDesc {
      * 경로는 스테이징 버퍼에서 복사하는 쪽을 먼저 넣는다 (phase0.md B4).
      */
     MemoryProperty memoryProperty = MemoryProperty::DeviceLocal;
+
+    /// @brief 밉 단계 수이다. 1이면 밉 생성이 없다. 1 이상이어야 한다.
+    std::uint32_t mipLevels = 1;
 };
 
 /**
@@ -117,7 +120,7 @@ void destroyImage(const Device& device, const ImageAllocation& allocation);
 /**
  * @brief image view를 만드는 데 필요한 설정이다.
  *
- * Phase 0은 2차원 · 밉 0단계 · 배열 0겹만 본다. 그래서 남은 값은 대상과 형식뿐이다.
+ * 2-B2부터 `mipLevels`로 밉 단계 수를 표현한다. 2차원 · 배열 1겹은 그대로다.
  */
 struct ImageViewDesc {
     /// @brief 뷰가 가리킬 이미지이다. 유효해야 한다.
@@ -125,6 +128,12 @@ struct ImageViewDesc {
 
     /// @brief 이미지의 픽셀 형식이다. image를 만든 형식과 같아야 한다.
     Format format = Format::Undefined;
+
+    /// @brief 뷰가 시작하는 밉 단계이다.
+    std::uint32_t baseMipLevel = 0;
+
+    /// @brief 뷰가 포함하는 밉 단계 수이다. 1 이상이어야 한다.
+    std::uint32_t mipLevelCount = 1;
 };
 
 /**
@@ -152,5 +161,20 @@ ImageView createImageView(const Device& device, const ImageViewDesc& desc);
  * @param[in] view   해제할 view. swapchain이 소유한 view는 넘기지 않는다.
  */
 void destroyImageView(const Device& device, const ImageView& view);
+
+/**
+ * @brief 형식이 선형 필터 blit을 지원하는지 확인한다.
+ *
+ * 2-B2는 GPU blit으로 mipmap을 만든다. Vulkan은 R8G8B8A8 UNORM/SRGB에 대해
+ * blit src/dst와 선형 필터를 요구하지만, 드라이버가 실제로 보고한 기능을
+ * 확인해 미지원 장치에서 조용히 1밉만 만들지 않는다.
+ *
+ * @param[in] device     확인할 디바이스.
+ * @param[in] format     확인할 형식.
+ *
+ * @return blit src/dst와 선형 필터를 모두 지원하면 true.
+ */
+[[nodiscard]]
+bool supportsLinearBlit(const Device& device, Format format);
 
 } // namespace nxt::graphics::rhi
