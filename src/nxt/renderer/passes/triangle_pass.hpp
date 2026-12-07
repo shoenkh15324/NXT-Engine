@@ -6,6 +6,7 @@
 #include <nxt/renderer/mesh/mesh.hpp>
 #include <nxt/renderer/mesh/mesh_registry.hpp>
 #include <nxt/renderer/mesh/mesh_upload.hpp>
+#include <nxt/renderer/texture/texture_registry.hpp>
 #include <nxt/renderer/world/world.hpp>
 #include <span>
 
@@ -28,18 +29,16 @@ public:
     /**
      * @brief 파이프라인과 단위 삼각형 정점 버퍼를 만들고 그릴 준비를 한다.
      *
-     * 셰이더 모듈은 파이프라인 생성에만 쓰이므로 여기서 만들고 바로 해제한다.
-     * 단위 삼각형용과 업로드 메시용 파이프라인을 하나씩 만든다 — 정점 stride가
-     * 다르기 때문이다.
-     *
      * @param[in] device         파이프라인을 만들 디바이스. 이 객체보다 오래 산다.
      * @param[in] colorFormat    색 부착물의 형식. RenderPassDesc::colorFormat과 같아야 한다.
      * @param[in] depthFormat    깊이 부착물의 형식. RenderPassDesc::depthFormat과 같아야 한다.
      * @param[in] vertexShader   버텍스 단계 SPIR-V 워드 배열.
      * @param[in] fragmentShader 프래그먼트 단계 SPIR-V 워드 배열.
+     * @param[in] textureLayout  base color 텍스처의 descriptor set layout. 이 객체보다 오래 산다.
      */
     TrianglePass(const rhi::Device& device, rhi::Format colorFormat, rhi::Format depthFormat,
-                 std::span<const std::uint32_t> vertexShader, std::span<const std::uint32_t> fragmentShader);
+                 std::span<const std::uint32_t> vertexShader, std::span<const std::uint32_t> fragmentShader,
+                 const rhi::DescriptorSetLayout& textureLayout);
 
     /**
      * @brief 파이프라인과 정점 버퍼를 해제한다.
@@ -47,6 +46,14 @@ public:
      * GPU가 아직 쓰고 있을 수 있으므로 device.waitIdle() 뒤에 부른다 (frame.md §9).
      */
     ~TrianglePass();
+
+    /**
+     * @brief 파이프라인과 정점 버퍼를 해제한다. 여러 번 불러도 안전하다.
+     *
+     * 파이프라인 layout이 descriptor set layout을 참조하므로, set layout을
+     * 파괴하기 전에 호출해야 한다.
+     */
+    void destroy() noexcept;
 
     TrianglePass(const TrianglePass&) = delete;
     TrianglePass& operator=(const TrianglePass&) = delete;
@@ -56,26 +63,29 @@ public:
     /**
      * @brief 오브젝트를 기록한다.
      *
-     * World 공간 오브젝트는 viewProjection * transform을, Clip 공간 오브젝트는
-     * transform을 그대로 push constant로 넘긴다. mesh 핸들이 유효하면
-     * MeshRegistry에서 GPU Mesh와 draw 범위를 찾아 그린다.
+     * 오브젝트마다 base color descriptor set을 묶는다. 텍스처 핸들이 무효이거나
+     * 레지스트리에 없으면 fallbackSet을 묶고 `useTexture = 0`으로 넘겨 프래그먼트가
+     * 샘플링을 건너뛰게 한다.
      *
      * @param[in,out] encoder        기록 중인 command buffer의 창구.
      * @param[in]     target         부착물 · 크기 · clear 값.
      * @param[in]     objects        draw 순서대로 정렬된 오브젝트 목록.
      * @param[in]     viewProjection 이번 프레임의 월드 → clip 변환.
      * @param[in]     meshes         GPU Mesh 핸들 레지스트리.
+     * @param[in]     textures       GPU Texture 핸들 레지스트리.
+     * @param[in]     fallbackTexture 텍스처 없는 오브젝트의 set을 채울 1x1 텍스처.
      */
     void record(rhi::CommandEncoder& encoder, const rhi::RenderPassDesc& target,
                 std::span<const WorldObject* const> objects, const math::Mat4& viewProjection,
-                const MeshRegistry& meshes) const;
+                const MeshRegistry& meshes, const TextureRegistry& textures, TextureHandle fallbackTexture) const;
 
 private:
-    /// @brief 정점 stride와 속성 배치로 파이프라인을 만든다.
+    /// @brief 정점 stride와 속성 배치, descriptor layout으로 파이프라인을 만든다.
     [[nodiscard]]
     rhi::GraphicsPipeline createPipeline(const rhi::Shader& vertexShader, const rhi::Shader& fragmentShader,
                                          rhi::Format colorFormat, rhi::Format depthFormat, std::uint32_t vertexStride,
-                                         std::span<const rhi::VertexAttribute> attributes) const;
+                                         std::span<const rhi::VertexAttribute> attributes,
+                                         const rhi::DescriptorSetLayout& textureLayout) const;
 
     /// @brief 단위 삼각형 정점 세 개를 담은 정점 버퍼를 만든다.
     void createUnitTriangle();

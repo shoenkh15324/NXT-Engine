@@ -2,7 +2,7 @@
 
 Renderer는 월드에 있는 객체들을 실제로 GPU로 그리는 역할을 합니다.
 
-이 문서는 Renderer, MeshRegistry, MeshUploader, TrianglePass가 어떤 책임을 가지는지 설명합니다.
+이 문서는 Renderer, MeshRegistry, MeshUploader, TextureRegistry, TextureUploader, TrianglePass가 어떤 책임을 가지는지 설명합니다.
 
 ---
 
@@ -16,6 +16,9 @@ Renderer는 다음과 같은 일을 합니다.
 | **그리기 명령 기록** | CommandEncoder에 draw 호출 등을 기록 |
 | **메시 GPU 등록** | MeshRegistry에 GPU 메시 등록, 핸들 반환 |
 | **메시 GPU 해제** | MeshRegistry에서 메시 제거, GPU 버퍼 파괴 |
+| **텍스처 GPU 등록** | TextureRegistry에 GPU 텍스처 등록, 핸들 반환 |
+| **텍스처 GPU 해제** | TextureRegistry에서 텍스처 제거, image·view·descriptor set 파괴 |
+| **Sampler·descriptor 소유** | base color sampler, set layout, pool을 Renderer가 소유 |
 | **RenderPass 관리** | 색상·깊이 이미지로 RenderPass 시작·종료 |
 
 ---
@@ -42,7 +45,24 @@ Renderer는 다음과 같은 일을 합니다.
 ### TrianglePass (삼각형 패스)
 - `src/nxt/renderer/passes/triangle_pass.hpp`, `triangle_pass.cpp`
 - 현재 엔진이 지원하는 유일한 렌더 패스입니다.
-- 정점 3개짜리 삼각형을 그립니다. 추후 텍스처, 조명 등 패스가 추가될 예정입니다.
+- 단위 삼각형과 업로드 메시를 그리며, 2-B3부터 base color 텍스처를 UV로 샘플링합니다.
+- 오브젝트마다 descriptor set을 묶고, `transform`·`color`·`useTexture`를 push constant로 넘깁니다.
+
+### TextureRegistry (텍스처 레지스트리)
+- `src/nxt/renderer/texture/texture_registry.hpp`, `texture_registry.cpp`
+- GPU 텍스처(image, view, descriptor set)를 핸들과 함께 보관합니다.
+- `WorldObject`는 실제 image를 직접 가지지 않고 이 레지스트리의 `TextureHandle`만 들고 있습니다.
+- 해제 시 descriptor set을 pool로 돌려준 뒤 view와 image를 파괴합니다.
+
+### TextureUploader (텍스처 업로더)
+- `src/nxt/renderer/texture/texture_upload.hpp`, `texture_upload.cpp`
+- CPU 이미지를 staging에 채우고 device-local image로 복사한 뒤 mipmap을 생성합니다.
+- 업로드가 끝나면 image view를 만들고, 공유 sampler와 함께 descriptor set을 한 번 기록합니다.
+
+### TextureSampler (base color sampler 설정)
+- `src/nxt/renderer/texture/texture_sampler.hpp`
+- set 번호·binding 번호와 base color sampler 파라미터를 한곳에 모읍니다.
+- 2-B는 mag/min/mipmap `Linear`, U/V `Repeat`인 sampler 하나를 모든 base color 텍스처가 공유합니다.
 
 ---
 
@@ -65,6 +85,36 @@ flowchart TD
     classDef step fill:#e1f5fe,stroke:#01579b
     class A,B,C,C1,C2,C3,C4,D,E,E1,F,G step
 ```
+
+---
+
+## 3.1 텍스처가 GPU에 올라가는 과정 (2-B3)
+
+```mermaid
+flowchart TD
+    A["1. Engine::createTextureFromGltf()가 glTF base color 이미지 요청"] --> B["2. assets가 PNG/JPEG를 RGBA8 CpuImage로 디코딩"]
+    B --> C["3. Engine이 TexturePixelFormat을 RHI format으로 매핑"]
+    C --> D["4. TextureUploader::upload()"]
+    D --> D1["staging에 밉 0 기록"]
+    D --> D2["buffer-to-image copy"]
+    D --> D3["blit으로 나머지 밉 생성"]
+    D --> D4["모든 밉을 ShaderReadOnlyOptimal로 전이"]
+    D --> D5["image view 생성"]
+    D --> D6["descriptor set 발급 + image view/sampler 기록"]
+    D --> E["5. TextureRegistry::add()로 등록, TextureHandle 반환"]
+    E --> F["6. WorldObject.texture에 핸들 할당"]
+    F --> G["7. TrianglePass가 오브젝트마다 set 0을 bind"]
+    G --> H["8. triangle.frag가 UV로 sampler2D sampling"]
+
+    classDef step fill:#e1f5fe,stroke:#01579b
+    classDef upload fill:#fff3e0,stroke:#e65100
+    class A,B,C,E,F,G,H step
+    class D,D1,D2,D3,D4,D5,D6 upload
+```
+
+- descriptor set은 텍스처가 registry에 등록되기 전에 만들어지므로 어떤 프레임도 아직 이 set을 쓰지 않습니다. 등록 후에는 다시 기록하지 않습니다.
+- 텍스처가 없는 오브젝트는 Renderer가 만든 1x1 흰색 텍스처의 set을 묶고 `useTexture = 0`으로 sampling을 생략합니다. 이 흰색 텍스처는 실패 대체가 아니라 binding filler입니다.
+- 텍스처 로드 실패는 해당 오브젝트만 `baseColorFactor` 단색으로 남깁니다.
 
 ---
 
@@ -98,3 +148,8 @@ flowchart TD
 | `src/nxt/renderer/mesh/mesh_upload.cpp` | MeshUploader 구현 |
 | `src/nxt/renderer/passes/triangle_pass.hpp` | TrianglePass 선언 |
 | `src/nxt/renderer/passes/triangle_pass.cpp` | TrianglePass 구현 |
+| `src/nxt/renderer/texture/texture_registry.hpp` | TextureRegistry 선언 |
+| `src/nxt/renderer/texture/texture_registry.cpp` | TextureRegistry 구현 |
+| `src/nxt/renderer/texture/texture_upload.hpp` | TextureUploader, GpuTexture 선언 |
+| `src/nxt/renderer/texture/texture_upload.cpp` | TextureUploader 구현 |
+| `src/nxt/renderer/texture/texture_sampler.hpp` | base color set·binding·sampler 설정 |

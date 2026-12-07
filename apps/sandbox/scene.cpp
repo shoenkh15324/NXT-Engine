@@ -79,14 +79,29 @@ void buildBenchmarkWorld(renderer::World& world, std::uint32_t objectCount) {
 }
 
 bool buildMeshWorld(engine::Engine& engine, const std::filesystem::path& contentRoot,
-                    const std::vector<std::string>& meshPaths) {
+                    const std::vector<std::string>& meshPaths, const std::vector<std::string>& texturePaths) {
     (void)contentRoot; // EngineDesc::contentRoot가 경로 기준을 소유한다.
 
+    std::size_t textured = 0;
     for (std::size_t meshIndex = 0; meshIndex < meshPaths.size(); ++meshIndex) {
+        renderer::TextureHandle texture{};
+        if (meshIndex < texturePaths.size()) {
+            texture = engine.createTextureFromGltf(texturePaths[meshIndex]);
+            if (texture.valid()) {
+                ++textured;
+            } else {
+                // 텍스처 실패는 그 메시만 단색으로 남긴다. 메시·기존 씬은 바꾸지 않는다
+                // (texture-contract.md §6).
+                NXT_LOG_WARN(Assets, Loaders, "texture unavailable, using base color factor: path={}",
+                             texturePaths[meshIndex]);
+            }
+        }
+
         const assets::MeshHandle handle =
             engine.requestMesh(meshPaths[meshIndex], renderer::WorldObject{
                                                          .transform = math::translation(meshPosition(meshIndex)),
                                                          .color = meshColor(meshIndex),
+                                                         .texture = texture,
                                                          .space = renderer::ObjectSpace::World,
                                                      });
         if (!handle.valid()) {
@@ -95,7 +110,7 @@ bool buildMeshWorld(engine::Engine& engine, const std::filesystem::path& content
         }
     }
 
-    NXT_LOG_INFO(Assets, Loaders, "mesh load requested: count={}", meshPaths.size());
+    NXT_LOG_INFO(Assets, Loaders, "mesh load requested: count={} textures={}", meshPaths.size(), textured);
     return true;
 }
 

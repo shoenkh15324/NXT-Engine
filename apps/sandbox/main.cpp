@@ -76,7 +76,8 @@ int main(int argc, char* argv[]) {
     // --mesh가 있으면 파일별 GPU Mesh를 World 공간에 배치하고, 없으면 Phase 1의
     // clip 공간 10만 삼각형 회귀 월드를 만든다.
     if (!options.meshPaths.empty()) {
-        if (!nxt::sandbox::buildMeshWorld(*engineInstance, options.contentRoot, options.meshPaths)) {
+        if (!nxt::sandbox::buildMeshWorld(*engineInstance, options.contentRoot, options.meshPaths,
+                                          options.texturePaths)) {
             return 1;
         }
     }

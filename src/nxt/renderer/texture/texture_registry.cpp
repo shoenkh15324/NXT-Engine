@@ -4,11 +4,11 @@
 
 namespace nxt::renderer {
 
-TextureHandle TextureRegistry::add(const rhi::Device& device, GpuTexture texture) {
+TextureHandle TextureRegistry::add(const rhi::Device& device, const rhi::DescriptorPool& pool, GpuTexture texture) {
     const TextureHandle handle = handles_.create();
     if (!handle.valid()) {
-        // 소유권을 넘겨받았으므로 등록에 실패하면 여기서 image를 해제한다.
-        texture.destroy(device);
+        // 소유권을 넘겨받았으므로 등록에 실패하면 여기서 자원을 해제한다.
+        texture.destroy(device, pool);
         return {};
     }
 
@@ -31,7 +31,8 @@ const GpuTexture* TextureRegistry::find(TextureHandle handle) const noexcept {
     return entry ? &*entry : nullptr;
 }
 
-bool TextureRegistry::remove(const rhi::Device& device, TextureHandle handle) noexcept {
+bool TextureRegistry::remove(const rhi::Device& device, const rhi::DescriptorPool& pool,
+                             TextureHandle handle) noexcept {
     if (!handles_.contains(handle) || (handle.index() >= entries_.size())) {
         return false;
     }
@@ -47,16 +48,16 @@ bool TextureRegistry::remove(const rhi::Device& device, TextureHandle handle) no
     --count_;
     gpuBytes_ -= bytes;
 
-    entry->destroy(device);
+    entry->destroy(device, pool);
     entry.reset();
     handles_.destroy(handle);
     return true;
 }
 
-void TextureRegistry::clear(const rhi::Device& device) noexcept {
+void TextureRegistry::clear(const rhi::Device& device, const rhi::DescriptorPool& pool) noexcept {
     for (std::optional<GpuTexture>& entry : entries_) {
         if (entry) {
-            entry->destroy(device);
+            entry->destroy(device, pool);
             entry.reset();
         }
     }

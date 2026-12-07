@@ -15,6 +15,7 @@ Engine은 다음과 같은 일을 합니다.
 | **서브시스템 조립** | 창, 디바이스, 스와프체인, 렌더러, 프레임 루프, 잡 스케줄러 등을 생성 |
 | **프레임 루프 실행** | `run()`으로 창이 닫힐 때까지 `pumpFrame()`을 반복 |
 | **메시 요청** | `requestMesh()`로 비동기 메시 로딩을 요청 |
+| **텍스처 요청** | `createTextureFromGltf()`로 base color 텍스처를 동기 디코딩·업로드 |
 | **애셋 처리** | `pumpAssets()`로 완료된 메시 결과를 CPU·GPU에 반영 |
 | **자원 해제** | 소멸자에서 모든 서브시스템을 역순으로 해제 |
 
@@ -35,7 +36,7 @@ Engine은 다음과 같은 일을 합니다.
 ### World
 - `src/nxt/renderer/world/world.hpp`, `world.cpp`
 - 월드 객체(WorldObject)들을 보관합니다.
-- 각 객체는 변환 행렬, 색상, 메시 핸들을 가집니다.
+- 각 객체는 변환 행렬, 색상, 메시 핸들, 텍스처 핸들을 가집니다.
 
 ---
 
@@ -120,6 +121,36 @@ flowchart TD
 ```
 
 2-A7에서는 실패 시에도 기존에 그려지던 메시가 계속 유지되고, 종료 시 모든 자원이 정리되는 것을 검증합니다.
+
+---
+
+## 4.1 텍스처 요청과 처리 (2-B3)
+
+2-B3의 base color 텍스처는 메시와 달리 **동기** 경로입니다. 첫 프레임 전에
+`createTextureFromGltf()`를 호출하면 디코딩과 GPU 업로드가 그 호출 안에서 끝납니다.
+
+```mermaid
+flowchart TD
+    A["1. 앱이 --texture 경로로 요청"] --> B["2. Engine::createTextureFromGltf()"]
+    B --> C["3. assets::gltf::loadGltfTexture() - 디코딩"]
+    C --> D{"성공?"}
+    D -->|"예"| E["4. TexturePixelFormat → RHI format"]
+    E --> F["5. Renderer::createTexture() - 업로드 + descriptor set"]
+    F --> G["6. TextureHandle 반환 → WorldObject.texture"]
+    D -->|"no_texture_reference"| H["INFO 로그 + 무효 핸들"]
+    D -->|"실패"| I["ERROR 로그 + 무효 핸들"]
+    H --> J["7. baseColorFactor 단색 경로"]
+    I --> J
+
+    classDef step fill:#e1f5fe,stroke:#01579b
+    classDef fail fill:#ffebee,stroke:#b71c1c
+    class A,B,C,D,E,F,G step
+    class H,I,J fail
+```
+
+- `no_texture_reference`는 실패가 아니므로 INFO/WARN만 남기고 단색으로 그립니다.
+- 실제 디코딩·업로드 실패만 ERROR로 남기며, 메시와 기존 씬은 바뀌지 않습니다.
+- 비동기 텍스처 로딩은 2-B4에서 측정한 뒤 확장할 범위입니다.
 
 ---
 

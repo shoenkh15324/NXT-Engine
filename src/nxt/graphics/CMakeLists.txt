@@ -85,4 +85,6 @@ target_sources(nxt_graphics
             rhi/resource/shader.hpp
             rhi/resource/pipeline.hpp
             rhi/resource/buffer.hpp
+            rhi/resource/sampler.hpp
+            rhi/resource/descriptor.hpp
 )

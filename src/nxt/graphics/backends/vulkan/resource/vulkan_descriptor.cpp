@@ -1,0 +1,139 @@
+#include <array>
+#include <cstdint>
+#include <nxt/core/diagnostics/assert.hpp>
+#include <nxt/core/diagnostics/log.hpp>
+#include <nxt/graphics/backends/vulkan/common/vulkan_check.hpp>
+#include <nxt/graphics/backends/vulkan/common/vulkan_types.hpp>
+#include <nxt/graphics/backends/vulkan/core/vulkan_device.hpp>
+#include <nxt/graphics/rhi/resource/descriptor.hpp>
+#include <vector>
+
+namespace nxt::graphics::rhi {
+
+DescriptorSetLayout createDescriptorSetLayout(const Device& device, const DescriptorSetLayoutDesc& desc) {
+    NXT_ASSERT_MSG(!desc.bindings.empty(), "binding이 하나도 없는 descriptor set layout은 만들 수 없다.");
+
+    std::vector<vk::DescriptorSetLayoutBinding> bindings;
+    bindings.reserve(desc.bindings.size());
+    for (const DescriptorBinding& binding : desc.bindings) {
+        NXT_ASSERT_MSG(binding.type == DescriptorType::CombinedImageSampler,
+                       "2-B3은 combined image sampler binding만 지원한다.");
+
+        vk::DescriptorSetLayoutBinding vkBinding{};
+        vkBinding.binding = binding.binding;
+        vkBinding.descriptorType = vulkan::toVulkan(binding.type);
+        vkBinding.descriptorCount = 1;
+        vkBinding.stageFlags = vulkan::toVulkan(binding.stage);
+        bindings.push_back(vkBinding);
+    }
+
+    vk::DescriptorSetLayoutCreateInfo createInfo{};
+    createInfo.bindingCount = static_cast<std::uint32_t>(bindings.size());
+    createInfo.pBindings = bindings.data();
+
+    const auto created = vulkan::toVulkanDevice(device).device().createDescriptorSetLayout(createInfo);
+    VK_CHECK(created.result);
+
+    const DescriptorSetLayout layout = vulkan::fromVkHandle<DescriptorSetLayoutTag>(created.value);
+    NXT_LOG_DEBUG(Graphics, Vulkan, "descriptor set layout created: layout={:#x} bindings={}", layout.value(),
+                  bindings.size());
+    return layout;
+}
+
+void destroyDescriptorSetLayout(const Device& device, const DescriptorSetLayout& layout) {
+    NXT_ASSERT_MSG(layout.valid(), "유효하지 않은 descriptor set layout을 해제하려 했다.");
+
+    vulkan::toVulkanDevice(device).device().destroyDescriptorSetLayout(
+        vulkan::toVkHandle<vk::DescriptorSetLayout>(layout));
+    NXT_LOG_DEBUG(Graphics, Vulkan, "descriptor set layout destroyed: layout={:#x}", layout.value());
+}
+
+DescriptorPool createDescriptorPool(const Device& device, const DescriptorPoolDesc& desc) {
+    NXT_ASSERT_MSG(desc.maxSets > 0, "set 수가 0인 descriptor pool은 만들 수 없다.");
+    NXT_ASSERT_MSG(desc.combinedImageSamplers > 0, "descriptor가 0개인 pipeline pool은 만들 수 없다.");
+
+    const std::array<vk::DescriptorPoolSize, 1> sizes{{
+        vk::DescriptorPoolSize{vk::DescriptorType::eCombinedImageSampler, desc.combinedImageSamplers},
+    }};
+
+    vk::DescriptorPoolCreateInfo createInfo{};
+    // 텍스처를 해제할 때 set을 하나씩 돌려주므로 free가 가능해야 한다.
+    createInfo.flags = vk::DescriptorPoolCreateFlagBits::eFreeDescriptorSet;
+    createInfo.maxSets = desc.maxSets;
+    createInfo.poolSizeCount = static_cast<std::uint32_t>(sizes.size());
+    createInfo.pPoolSizes = sizes.data();
+
+    const auto created = vulkan::toVulkanDevice(device).device().createDescriptorPool(createInfo);
+    VK_CHECK(created.result);
+
+    const DescriptorPool pool = vulkan::fromVkHandle<DescriptorPoolTag>(created.value);
+    NXT_LOG_DEBUG(Graphics, Vulkan, "descriptor pool created: pool={:#x} maxSets={} samplers={}", pool.value(),
+                  desc.maxSets, desc.combinedImageSamplers);
+    return pool;
+}
+
+void destroyDescriptorPool(const Device& device, const DescriptorPool& pool) {
+    NXT_ASSERT_MSG(pool.valid(), "유효하지 않은 descriptor pool을 해제하려 했다.");
+
+    vulkan::toVulkanDevice(device).device().destroyDescriptorPool(vulkan::toVkHandle<vk::DescriptorPool>(pool));
+    NXT_LOG_DEBUG(Graphics, Vulkan, "descriptor pool destroyed: pool={:#x}", pool.value());
+}
+
+DescriptorSet allocateDescriptorSet(const Device& device, const DescriptorPool& pool,
+                                    const DescriptorSetLayout& layout) {
+    NXT_ASSERT_MSG(pool.valid(), "유효하지 않은 descriptor pool에서 set을 발급하려 했다.");
+    NXT_ASSERT_MSG(layout.valid(), "유효하지 않은 descriptor set layout으로 set을 발급하려 했다.");
+
+    const vk::DescriptorSetLayout vkLayout = vulkan::toVkHandle<vk::DescriptorSetLayout>(layout);
+
+    vk::DescriptorSetAllocateInfo allocateInfo{};
+    allocateInfo.descriptorPool = vulkan::toVkHandle<vk::DescriptorPool>(pool);
+    allocateInfo.descriptorSetCount = 1;
+    allocateInfo.pSetLayouts = &vkLayout;
+
+    const auto allocated = vulkan::toVulkanDevice(device).device().allocateDescriptorSets(allocateInfo);
+    VK_CHECK(allocated.result);
+    NXT_ASSERT_MSG(allocated.value.size() == 1, "set을 하나 요청했는데 다른 수가 돌아왔다.");
+
+    const DescriptorSet set = vulkan::fromVkHandle<DescriptorSetTag>(allocated.value.front());
+    NXT_LOG_DEBUG(Graphics, Vulkan, "descriptor set allocated: set={:#x} layout={:#x}", set.value(), layout.value());
+    return set;
+}
+
+void freeDescriptorSet(const Device& device, const DescriptorPool& pool, const DescriptorSet& set) {
+    if (!set.valid()) {
+        return;
+    }
+
+    NXT_ASSERT_MSG(pool.valid(), "유효하지 않은 descriptor pool로 set을 돌려주려 했다.");
+
+    const vk::DescriptorSet vkSet = vulkan::toVkHandle<vk::DescriptorSet>(set);
+    vulkan::toVulkanDevice(device).device().freeDescriptorSets(vulkan::toVkHandle<vk::DescriptorPool>(pool), 1, &vkSet);
+    NXT_LOG_DEBUG(Graphics, Vulkan, "descriptor set freed: set={:#x}", set.value());
+}
+
+void updateCombinedImageSampler(const Device& device, const DescriptorSet& set, std::uint32_t binding,
+                                const ImageView& view, const Sampler& sampler) {
+    NXT_ASSERT_MSG(set.valid(), "유효하지 않은 descriptor set을 갱신하려 했다.");
+    NXT_ASSERT_MSG(view.valid(), "유효하지 않은 image view를 descriptor에 묶으려 했다.");
+    NXT_ASSERT_MSG(sampler.valid(), "유효하지 않은 sampler를 descriptor에 묶으려 했다.");
+
+    // 2-B2의 업로드가 마지막에 전체 밉을 ShaderReadOnlyOptimal로 전이했다. 이 layout이
+    // 실제 image layout과 다르면 검증 레이어가 draw에서 거부한다.
+    vk::DescriptorImageInfo imageInfo{};
+    imageInfo.imageLayout = vk::ImageLayout::eShaderReadOnlyOptimal;
+    imageInfo.imageView = vulkan::toVkHandle<vk::ImageView>(view);
+    imageInfo.sampler = vulkan::toVkHandle<vk::Sampler>(sampler);
+
+    vk::WriteDescriptorSet write{};
+    write.dstSet = vulkan::toVkHandle<vk::DescriptorSet>(set);
+    write.dstBinding = binding;
+    write.dstArrayElement = 0;
+    write.descriptorCount = 1;
+    write.descriptorType = vk::DescriptorType::eCombinedImageSampler;
+    write.pImageInfo = &imageInfo;
+
+    vulkan::toVulkanDevice(device).device().updateDescriptorSets(1, &write, 0, nullptr);
+}
+
+} // namespace nxt::graphics::rhi

@@ -119,6 +119,57 @@ enum class IndexType : std::uint8_t {
 };
 
 /**
+ * @brief 텍스처를 샘플링할 때 텍셀 사이를 채우는 방식이다.
+ *
+ * VkFilter를 옮긴 것이다. 2-B는 base color 텍스처 하나만 다루므로 두 값이면 충분한다.
+ */
+enum class Filter : std::uint8_t {
+    /// @brief 가장 가까운 텍셀을 쓴다.
+    Nearest = 0,
+    /// @brief 주변 텍셀을 가증 평균한다.
+    Linear,
+};
+
+/**
+ * @brief 두 밉 단계 사이를 고르는 방식이다.
+ *
+ * VkSamplerMipmapMode를 옮긴 것이다. Nearest는 가까운 한 단계를, Linear는 두 단계를
+ * 섞는다. 2-B2가 만든 밉 체인을 실제로 활용하는 값은 Linear다.
+ */
+enum class MipmapMode : std::uint8_t {
+    /// @brief 가까운 한 밉 단계를 쓴다.
+    Nearest = 0,
+    /// @brief 두 밉 단계를 선형 보간한다.
+    Linear,
+};
+
+/**
+ * @brief UV가 [0, 1] 밖으로 나갈 때 읽는 방식이다.
+ *
+ * VkSamplerAddressMode를 옮겼다. 2-B는 base color 텍스처의 기본값인 Repeat만 쓰고,
+ * 나머지는 후속 단계가 쓴다.
+ */
+enum class AddressMode : std::uint8_t {
+    /// @brief 반대쪽 끝과 이어 붙인다.
+    Repeat = 0,
+    /// @brief 반대쪽 끝과 이어 붙이되 방향을 뒤집는다.
+    MirroredRepeat,
+    /// @brief 가장자리 텍셀을 늘린다.
+    ClampToEdge,
+};
+
+/**
+ * @brief descriptor 하나가 셰이더에 무엇을 넘기는지 나타낸다.
+ *
+ * 2-B3은 base color 텍스처 하나만 연결하므로 combined image sampler 하나만 있다.
+ * uniform buffer·storage image는 필요해질 때 추가한다.
+ */
+enum class DescriptorType : std::uint8_t {
+    /// @brief sampler와 image view를 함께 묶은 텍스처 바인딩이다.
+    CombinedImageSampler = 0,
+};
+
+/**
  * @brief buffer barrier에서 동기화할 파이프라인 단계이다.
  *
  * 2-A4는 업로드 복사(Transfer)와 정점·인덱스 읽기(VertexInput)만 쓴다.

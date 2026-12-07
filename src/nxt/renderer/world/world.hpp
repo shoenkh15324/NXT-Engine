@@ -6,6 +6,7 @@
 #include <nxt/math/mat4.hpp>
 #include <nxt/math/vec3.hpp>
 #include <nxt/renderer/mesh/mesh_handle.hpp>
+#include <nxt/renderer/texture/texture_handle.hpp>
 #include <span>
 #include <vector>
 
@@ -40,8 +41,11 @@ struct WorldObject {
     /// @brief transform을 적용한 뒤의 축 정렬 경계 상자이다.
     math::Aabb bounds{};
 
-    /// @brief 프래그먼트에 넘길 색이다. 알파는 1로 고정한다.
+    /// @brief 프래그먼트의 base color factor이다. 텍스처가 있으면 여기에 곱한다.
     math::Vec3 color{1.0f, 1.0f, 1.0f};
+
+    /// @brief 그릴 base color 텍스처 핸들이다. 무효면 color 단색으로 그린다.
+    TextureHandle texture{};
 
     /// @brief 그릴 GPU Mesh 핸들이다. 무효면 단위 삼각형을 그린다.
     MeshHandle mesh{};

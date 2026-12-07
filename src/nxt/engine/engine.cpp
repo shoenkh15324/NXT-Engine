@@ -3,6 +3,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <format>
+#include <nxt/assets/gltf/gltf_texture.hpp>
+#include <nxt/assets/texture/texture_contract.hpp>
 #include <nxt/assets/types/cpu_mesh.hpp>
 #include <nxt/core/diagnostics/assert.hpp>
 #include <nxt/core/diagnostics/log.hpp>
@@ -112,7 +114,8 @@ std::unique_ptr<Engine> Engine::create(const EngineDesc& desc) {
 Engine::Engine(const EngineDesc& desc, std::unique_ptr<platform::window::Window> window)
     : window_(std::move(window)),
       scheduler_(resolveWorkerCount(desc.workerCount), kJobQueueCapacity),
-      eventQueue_(kEventQueueCapacity) {
+      eventQueue_(kEventQueueCapacity),
+      contentRoot_(desc.contentRoot) {
     // surface는 창의 핸들을 참조하므로 창을 만든 뒤에 만든다. device와 swapchain은
     // surface를 거쳐 창에 묶인다.
     instance_ = rhi::Instance::create(rhi::InstanceDesc{.appName = desc.appName});
@@ -374,6 +377,42 @@ renderer::MeshHandle Engine::createMesh(const renderer::MeshUploadData& data) {
     return renderer_->createMesh(data);
 }
 
+renderer::TextureHandle Engine::createTextureFromGltf(std::string_view relativePath) {
+    assets::gltf::TextureLoadResult loaded = assets::gltf::loadGltfTexture(contentRoot_, relativePath);
+    if (!loaded.ok()) {
+        // no_texture_reference는 실패가 아니라 baseColorFactor 단색 경로이다
+        // (texture-contract.md §6). 실패로 로그를 남기면 정상 씬이 오류처럼 보인다.
+        if (loaded.error == assets::texture::TextureError::NoTextureReference) {
+            NXT_LOG_INFO(Assets, Loaders, "texture not referenced: path={} detail={}", relativePath, loaded.detail);
+        } else {
+            NXT_LOG_ERROR(Assets, Loaders, "texture load failed: path={} error={} detail={}", relativePath,
+                          assets::texture::toString(loaded.error), loaded.detail);
+        }
+        return {};
+    }
+
+    // 계약의 색 공간 매핑이다: sRGB는 sRGB image, 선형 수치는 UNORM image.
+    const rhi::Format format = (loaded.image.format == assets::texture::TexturePixelFormat::Rgba8Linear)
+                                   ? rhi::Format::R8G8B8A8Unorm
+                                   : rhi::Format::R8G8B8A8Srgb;
+
+    const renderer::TextureHandle handle = renderer_->createTexture(renderer::TextureUploadData{
+        .pixels = std::as_bytes(std::span{loaded.image.pixels}),
+        .width = loaded.image.width,
+        .height = loaded.image.height,
+        .format = format,
+    });
+    if (!handle.valid()) {
+        NXT_LOG_ERROR(Renderer, Texture, "texture upload failed: path={} size={}x{}", relativePath, loaded.image.width,
+                      loaded.image.height);
+        return {};
+    }
+
+    NXT_LOG_INFO(Assets, Loaders, "texture ready: path={} size={}x{} samplerIndex={}", relativePath, loaded.image.width,
+                 loaded.image.height, loaded.samplerIndex);
+    return handle;
+}
+
 bool Engine::publishEvent(const event::Event& event) noexcept {
     return eventQueue_.publish(event);
 }
@@ -479,7 +518,8 @@ void Engine::pumpAssets() {
         const renderer::MeshHandle gpuMesh = renderer_->createMesh(uploadData);
         const std::uint64_t uploadNs = (core::time::now() - uploadStart).ns();
         if (!gpuMesh.valid()) {
-            NXT_LOG_ERROR(Renderer, Mesh, "mesh upload failed: path={}", assetManager_.path<assets::CpuMesh>(pending.handle));
+            NXT_LOG_ERROR(Renderer, Mesh, "mesh upload failed: path={}",
+                          assetManager_.path<assets::CpuMesh>(pending.handle));
             ++assetTotals_.uploadDropped;
             (void)assetManager_.unload<assets::CpuMesh>(pending.handle);
             pendingMeshes_.erase(pendingMeshes_.begin() + static_cast<std::ptrdiff_t>(index));
@@ -495,9 +535,9 @@ void Engine::pumpAssets() {
         NXT_LOG_INFO(Assets, Loaders,
                      "mesh upload timing: handle={} path={} staging={}B vertex={}B index={}B upload={:.3f}ms "
                      "requestToGpuReady={:.3f}ms",
-                     pending.handle.index(), assetManager_.path<assets::CpuMesh>(pending.handle), hardLimit.layout.stagingBytes,
-                     hardLimit.layout.vertexBytes, hardLimit.layout.indexBytes, nsToMs(uploadNs),
-                     nsToMs(pending.requestTimer.elapsedNs()));
+                     pending.handle.index(), assetManager_.path<assets::CpuMesh>(pending.handle),
+                     hardLimit.layout.stagingBytes, hardLimit.layout.vertexBytes, hardLimit.layout.indexBytes,
+                     nsToMs(uploadNs), nsToMs(pending.requestTimer.elapsedNs()));
 
         byteBudget -= hardLimit.layout.stagingBytes;
         ++uploads;

@@ -31,6 +31,7 @@ target_sources(nxt_renderer
             texture/texture_handle.hpp
             texture/texture_upload.hpp
             texture/texture_registry.hpp
+            texture/texture_sampler.hpp
             world/world.hpp
             passes/triangle_pass.hpp
 )

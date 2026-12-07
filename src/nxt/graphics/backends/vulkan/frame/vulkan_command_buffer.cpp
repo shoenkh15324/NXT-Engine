@@ -214,6 +214,20 @@ public:
         boundPipeline_ = pipeline;
     }
 
+    void bindDescriptorSet(const rhi::DescriptorSet& set, std::uint32_t firstSet) override {
+        NXT_ASSERT_MSG(passActive_, "render pass 밖에서 descriptor set을 묶으려 했다.");
+        NXT_ASSERT_MSG(set.valid(), "유효하지 않은 descriptor set을 묶으려 했다.");
+        NXT_ASSERT_MSG(boundPipeline_.valid(), "pipeline을 묶기 전에 descriptor set을 묶으려 했다.");
+
+        // Vulkan은 set을 바인딩할 때 pipeline layout이 필요하다. 그 layout은
+        // createGraphicsPipeline()이 디바이스에 등록해 둔 것이다 (vulkan_pipeline.cpp).
+        const vk::PipelineLayout layout = device_.pipelineLayout(boundPipeline_.value());
+        NXT_ASSERT_MSG(static_cast<bool>(layout), "pipeline layout을 찾지 못했다.");
+
+        const vk::DescriptorSet vkSet = toVkHandle<vk::DescriptorSet>(set);
+        commandBuffer_.bindDescriptorSets(vk::PipelineBindPoint::eGraphics, layout, firstSet, 1, &vkSet, 0, nullptr);
+    }
+
     void setViewport(const rhi::Extent2D& extent) override {
         NXT_ASSERT_MSG(passActive_, "render pass 밖에서 viewport를 정하려 했다.");
         NXT_ASSERT_MSG((extent.width > 0) && (extent.height > 0), "viewport의 크기가 0이다.");

@@ -32,22 +32,52 @@ NXT Engine은 현재 Vulkan만 지원하지만, 향후 DirectX, Metal 등을 추
 | Semaphore | GPU 큐 작업 순서 조정 | `VkSemaphore` |
 | CommandBuffer | GPU 명령 기록 | `VkCommandBuffer` |
 | Pipeline | 그래픽스 파이프라인 상태 | `VkPipeline` |
+| Sampler | 텍스처를 읽는 필터·주소 규칙 | `VkSampler` |
+| DescriptorSetLayout | set 하나의 binding 모양 | `VkDescriptorSetLayout` |
+| DescriptorPool | descriptor set 발급·회수 | `VkDescriptorPool` |
+| DescriptorSet | 셰이더가 읽는 binding 묶음 | `VkDescriptorSet` |
 
 ---
 
-## 3. Vulkan 백엔드
+## 3. Sampler와 descriptor (2-B3)
+
+2-B3은 base color 텍스처 하나를 셰이더에 연결하기 위한 최소 경로만 추가했습니다.
+
+| RHI API | 역할 |
+|---|---|
+| `createSampler()` / `destroySampler()` | 필터·밉·주소 모드를 가진 sampler 생성·해제 |
+| `createDescriptorSetLayout()` | set 번호별 binding 모양 정의 |
+| `createDescriptorPool()` / `destroyDescriptorPool()` | set 발급·회수 |
+| `allocateDescriptorSet()` / `freeDescriptorSet()` | 텍스처 하나당 set 하나 |
+| `updateCombinedImageSampler()` | image view + sampler를 binding에 기록 |
+| `CommandEncoder::bindDescriptorSet()` | 기록 중인 pipeline에 set 바인딩 |
+| `GraphicsPipelineDesc::descriptorSetLayouts` | pipeline layout에 들어갈 set layout 순서 |
+
+수명 규칙은 다음과 같습니다.
+
+- descriptor set layout과 pool은 set보다 오래 살아야 합니다.
+- set은 텍스처 업로드 직후 한 번만 기록하고 프레임 중 다시 쓰지 않습니다.
+- pipeline layout이 set layout을 참조하므로 pipeline을 set layout보다 먼저 해제합니다.
+- 텍스처를 해제할 때 set을 pool로 돌려준 뒤 image view·image를 해제합니다.
+
+Vulkan 백엔드는 `VulkanDevice`에 pipeline별 `VkPipelineLayout`을 기억해 두고
+`bindDescriptorSet()`에서 해당 layout으로 `vkCmdBindDescriptorSets`를 호출합니다.
+
+---
+
+## 4. Vulkan 백엔드
 
 실제 Vulkan 호출은 `src/nxt/graphics/backends/vulkan/`에 있습니다.
 
 | 하위 폴더 | 내용 |
 |---|---|
-| `resource/` | 버퍼, 이미지, 셰이더, 파이프라인 생성 |
+| `resource/` | 버퍼, 이미지, 셰이더, 파이프라인, sampler, descriptor 생성 |
 | `frame/` | 명령 버퍼, 스와프체인, 프레임 자원 |
 | `backend/` | Vulkan 인스턴스, 디바이스 초기화 |
 
 ---
 
-## 4. 검증 레이어 (Validation Layer)
+## 5. 검증 레이어 (Validation Layer)
 
 개발 시 `VK_LAYER_KHRONOS_validation`을 활성화합니다.
 
@@ -57,9 +87,11 @@ NXT Engine은 현재 Vulkan만 지원하지만, 향후 DirectX, Metal 등을 추
 
 ---
 
-## 5. 코드 위치
+## 6. 코드 위치
 
 | 파일 | 역할 |
 |---|---|
 | `src/nxt/graphics/rhi/rhi.hpp` | RHI 인터페이스 선언 |
+| `src/nxt/graphics/rhi/resource/sampler.hpp` | Sampler 생성·해제 |
+| `src/nxt/graphics/rhi/resource/descriptor.hpp` | descriptor set layout·pool·set |
 | `src/nxt/graphics/backends/vulkan/` | Vulkan 백엔드 구현 |

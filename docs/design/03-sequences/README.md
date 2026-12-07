@@ -10,7 +10,7 @@
 |---|---|
 | [initialization.md](initialization.md) | 엔진 초기화 — 창, 디바이스, 렌더러, 잡 시스템 조립 |
 | [frame.md](frame.md) | 프레임 처리 — 이벤트 → 명령 기록 → 제출 → 표시 |
-| [rendering.md](rendering.md) | 컬링과 그리기 — 병렬 컬링, DrawList, RenderPass |
+| [rendering.md](rendering.md) | 컬링과 그리기 — 병렬 컬링, DrawList, descriptor binding, RenderPass |
 | [performance.md](performance.md) | 프레임 성능 표본 — Profiler, FrameStats, p50/p95 |
 | [lifecycle.md](lifecycle.md) | 리사이즈와 종료 — recreate, 역순 해제, Scheduler stop/join |
 | [job-runtime.md](job-runtime.md) | 잡 런타임 상세 — Scheduler→WorkerPool→Worker→JobCounter 시퀀스 |

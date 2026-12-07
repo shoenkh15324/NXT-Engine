@@ -58,6 +58,14 @@ struct Options {
 
     /// @brief 업로드해 그릴 glTF 경로들이다. 비어 있으면 단위 삼각형 월드를 그린다.
     std::vector<std::string> meshPaths;
+
+    /**
+     * @brief --texture로 준 glTF 경로들이다.
+     *
+     * meshPaths와 같은 인덱스끼리 짝을 이룬다. 개수가 적으면 남는 메시는
+     * baseColorFactor 단색으로 그린다.
+     */
+    std::vector<std::string> texturePaths;
 };
 
 /**

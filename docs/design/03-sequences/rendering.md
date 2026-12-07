@@ -31,10 +31,11 @@ sequenceDiagram
     Pass->>Encoder: beginRenderPass(target)
     opt 그릴 물체가 있음
         Pass->>Encoder: setPipeline / setViewport / setScissor
-        Pass->>Encoder: setVertexBuffer(공유 삼각형 버퍼)
+        Pass->>Encoder: setVertexBuffer(공유 삼각형 버퍼 또는 메시 버퍼)
         loop 물체마다
-            Pass->>Encoder: pushConstants(변환 행렬, 색상)
-            Pass->>Encoder: draw(3, 1, 0, 0)
+            Pass->>Encoder: bindDescriptorSet(오브젝트 텍스처 set, 0)
+            Pass->>Encoder: pushConstants(변환 행렬, 색상, useTexture)
+            Pass->>Encoder: draw(...)
         end
     end
     Pass->>Encoder: endRenderPass()
@@ -57,18 +58,31 @@ sequenceDiagram
 
 ```text
 정점 버퍼 → 위치 속성 location 0 → triangle.vert의 inPosition
+정점 버퍼 → UV 속성 location 1 → triangle.vert의 inTexCoord
+WorldObject.texture → descriptor set 0 binding 0 → triangle.frag의 sampler2D
 WorldObject.transform → pushConstants → object.transform
 WorldObject.color     → pushConstants → object.color
+texture 유무          → pushConstants params.x → object.params.x
 
 triangle.vert
-  gl_Position = object.transform * vec4(inPosition, 1.0)
-  fragColor = object.color.rgb
-       ↓ 정점 처리·클리핑·래스터화 및 보간
+  gl_Position   = object.transform * vec4(inPosition, 1.0)
+  fragColor     = object.color.rgb
+  fragTexCoord  = inTexCoord
+  fragUseTexture = object.params.x   (flat)
+
 triangle.frag
-  outColor = vec4(fragColor, 1.0)
+  base = vec4(fragColor, 1.0)
+  if (fragUseTexture > 0.5)
+      base *= texture(baseColorTexture, fragTexCoord)
+  outColor = base
        ↓ 색상 출력
 색상 이미지에 결과 기록
 ```
+
+descriptor set은 텍스처 업로드가 끝난 직후 한 번만 기록합니다. 프레임 중에는
+`bindDescriptorSet()`으로 이미 기록된 set만 묶으므로, in-flight 제출과 갱신이
+경쟁하지 않습니다. 텍스처가 없는 오브젝트는 1x1 흰색 binding filler를 묶고
+`useTexture = 0`으로 sampling을 생략합니다.
 
 `buildWorld()`는 `translation({x, y, 0.5}) * scale(s)`를 만듭니다.
 이는 원본 정점 배열을 행렬로 바꾸는 과정이 아닙니다. 좌표 `(vx, vy, vz)`에 적용하면

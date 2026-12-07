@@ -1,13 +1,15 @@
 # 텍스처 입력 계약 (2-B1)
 
-> [phase2.md](../roadmap/phase2.md) 2-B1의 산출물이다. 2-B2 · 2-B3 · 2-B4는 이 계약을
-> 바꾸지 않고 구현한다. 계약을 바꿔야 하면 이 문서, fixture, `texture_contract.hpp`,
-> fixture manifest를 같은 커밋에서 갱신한다.
+> [phase2.md](../roadmap/phase2.md) 2-B1의 산출물이다. 2-B2 · 2-B3는 이 계약을
+> 바꾸지 않고 구현했고, 2-B4가 이 위에서 비용을 측정한다. 계약을 바꿔야 하면 이 문서,
+> fixture, `texture_contract.hpp`, fixture manifest를 같은 커밋에서 갱신한다.
 >
 > - 계약 코드: `src/nxt/assets/texture/texture_contract.hpp`
 > - CPU 픽셀: `src/nxt/assets/types/cpu_image.hpp`
 > - 디코더: `src/nxt/assets/image/image_decoder.hpp/.cpp`
 > - glTF 이미지 참조: `src/nxt/assets/gltf/gltf_texture.hpp/.cpp`
+> - GPU 업로드·연결: `src/nxt/renderer/texture/texture_upload.hpp/.cpp`,
+>   `src/nxt/renderer/texture/texture_sampler.hpp`
 > - fixture: `tests/fixtures/texture/`, `tests/nxt/assets/texture_fixture_manifest.hpp`
 > - fixture 생성기: `tools/make_texture_fixtures.py`
 > - 계약 검증: `tests/nxt/assets/texture_contract_test.cpp`, `texture_loader_test.cpp`
@@ -66,6 +68,11 @@ decode 시간은 헤더 검사와 픽셀 디코딩을 포함하며, 파일 읽�
 `no_texture_reference`로 끝난다. 이는 오류가 아니라 **단색 대체**를 뜻하며,
 renderer는 `baseColorFactor`만 사용한다(2-B3). 자동 1x1 대체 텍스처를 만들지 않는다.
 
+> 구현 참고: renderer는 텍스처 없는 오브젝트도 같은 pipeline layout으로 그리기 위해
+> 내부에 1x1 흰색 텍스처를 하나 둔다. 이는 binding을 채우는 용도이며,
+> `useTexture = 0` push constant로 프래그먼트가 sampling을 생략하므로 실패 대체
+> 텍스처가 아니다. 이미지 로드가 실패한 경우에도 대체 텍스처를 만들지 않는다.
+
 ### 3.3 채널 변환
 
 | 입력 | 출력 RGBA8 |
@@ -103,6 +110,8 @@ renderer는 `baseColorFactor`만 사용한다(2-B3). 자동 1x1 대체 텍스처
 
 - 8-bit sRGB 값은 파일 바이트를 **그대로** 보존한다. 디코딩에서 선형화하지 않는다.
 - sRGB 해석은 `TexturePixelFormat`과 2-B2의 이미지 format, 2-B3의 sampler가 담당한다.
+  2-B3 구현은 base color에 `R8G8B8A8Srgb`, 선형 수치에 `R8G8B8A8Unorm`을 쓰며,
+  sRGB image를 읽을 때 Vulkan이 자동으로 선형화한다. 셰이더에서 `pow`를 하지 않는다.
 - PNG `gAMA`·`cHRM`·`iCCP` 청크는 읽지 않는다. 색 관리는 엔진의 이미지 format이 결정한다.
 - 일반 수치 데이터를 base color 경로로 읽지 않는다. 요청이 색 공간을 명시한다.
 
@@ -115,15 +124,17 @@ renderer는 `baseColorFactor`만 사용한다(2-B3). 자동 1x1 대체 텍스처
 - 스케일·회전을 담는 `KHR_texture_transform`은 지원하지 않는다.
 
 fixture `uv_quad.gltf`는 `(0,0)` UV를 위쪽 정점에, `(0,1)`을 아래쪽 정점에 둔다.
-픽셀 행 순서와 UV 방향이 함께 맞는지는 2-B3 sampling test 확인; 2-B1은 디코딩
-행 순서를 고정한다.
+2-B3 런타임에서 이 fixture가 의도한 UV 격자로 표시되는 것을 확인했다. 세로 뒤집기는
+하지 않으며, sampler의 V 주소 모드는 `Repeat`이다.
 
 ## 6. 실패와 대체 정책
 
 - 텍스처 실패는 **텍스처 요청만** 실패시킨다. 메시·기존 씬·GPU 자원은 바꾸지 않는다.
 - 이미지가 없거나 손상되거나 너무 크면 자동 대체 텍스처를 만들지 않는다.
 - 메시가 텍스처를 참조하지 않으면 `no_texture_reference`이며, renderer는
-  `baseColorFactor` 단색 경로를 쓴다.
+  `baseColorFactor` 단색 경로를 쓴다. 이 경우 엔진은 INFO 로그만 남긴다.
+- 실제 로드 실패(`file_not_found`, `malformed_image`, `size_limit_exceeded` 등)는
+  ERROR 로그로 남기고, 해당 오브젝트만 단색으로 그린다.
 - 실패는 요청 핸들, glTF 상대 경로(`sourcePath`), image·texture 인덱스, 오류 코드,
   상세 문자열로 보고한다. `AssetManager::textureError()`가 같은 슬롯에 남는다.
 - 같은 glTF를 다시 요청하면 새 텍스처 요청이다. 이전 실패를 재사용하지 않는다.
@@ -209,13 +220,63 @@ fixture `uv_quad.gltf`는 `(0,0)` UV를 위쪽 정점에, `(0,1)`을 아래쪽 �
 | `oversized_png_bytes` | `fixtures/texture/oversized.png` | 보조 | 16453 | `0x838f0e4fdfd8c7d6` | — | 4096x1 PNG 바이트 |
 | `unsupported_dds` | `fixtures/texture/texture.dds` | 보조 | 16 | `0x6281f0859730c576` | — | 미지원 DDS 바이트 |
 
-## 10. 2-B2 · 2-B3 인계
+## 10. 2-B2 · 2-B3 구현 결과 (완료)
 
-- 2-B2는 `CpuImage`를 host-visible staging에 채우고 buffer-to-image copy,
-  layout 전환, 밉 생성을 구현한다. `CpuImage`는 밉 0만 담는다.
-- 2-B2는 `TexturePixelFormat::Rgba8Srgb`를 sRGB 이미지 format으로, `Rgba8Linear`를
-  UNORM으로 매핑한다.
-- 2-B3은 `GltfImageRef::samplerIndex`와 `kBaseColorSampler`로 sampler·descriptor를
-  만들고, `TEXCOORD_0`를 정점 입력에 연결한다.
-- 텍스처 요청은 GPU 준비 전까지 `CpuReady`이며, 업로드 완료 전 sampling하지 않는다.
-- `no_texture_reference`는 실패가 아니라 `baseColorFactor` 단색 경로다.
+### 10.1 이미지 생성과 mipmap (2-B2)
+
+- `CpuImage`를 host-visible staging에 채우고 buffer-to-image copy로 밉 0을 올린다.
+- 이미지는 `Sampled | TransferDst | TransferSrc` usage로 만든다. 밉 체인은 이전 밉을
+  blit 원본으로 읽고, 밉이 하나뿐인 이미지도 최종 `ShaderReadOnlyOptimal` 전이 전에
+  `TransferSrcOptimal`을 거치기 때문이다.
+- `Rgba8Srgb`는 `R8G8B8A8Srgb`, `Rgba8Linear`는 `R8G8B8A8Unorm` image format으로
+  매핑한다.
+- 업로드는 fence로 완료를 기다린 뒤 image view를 만들고, staging·command buffer·fence를
+  파괴한다.
+
+### 10.2 Sampler와 descriptor (2-B3)
+
+| 항목 | 구현 |
+|---|---|
+| Sampler | mag/min `Linear`, mipmap `Linear`, U/V `Repeat`, anisotropy·compare 없음 |
+| Descriptor layout | set 0, binding 0, `CombinedImageSampler`, fragment 단계 |
+| Descriptor set | 텍스처마다 1개. 업로드 직후 한 번만 기록하고 이후 갱신하지 않음 |
+| Descriptor pool | 자유롭게 free할 수 있는 pool. 텍스처 해제 시 set을 반환 |
+| Pipeline layout | 두 TrianglePass pipeline이 같은 set 0 layout을 공유 |
+| 텍스처 없는 오브젝트 | 1x1 흰색 binding filler + `useTexture = 0` |
+| 수명 | sampler·set layout·pool > descriptor set. set layout은 그 layout을 쓰는 pipeline보다 오래 산다. |
+
+`GltfImageRef::samplerIndex`는 glTF sampler를 해석하는 데 쓰지만, 2-B는 base color
+텍스처 하나에 고정 sampler(`kBaseColorSampler`)를 쓴다. 샘플러별 분기는 2-B 범위 밖이다.
+
+### 10.3 셰이더 연결
+
+- 정점 입력: `location 0` position, `location 1` `TEXCOORD_0`.
+- push constant: `mat4 transform` + `vec4 color` + `vec4 params` (총 96바이트).
+  `params.x`가 `useTexture`이며 vertex 단계에서 flat varying으로 프래그먼트에 전달한다.
+- 프래그먼트: `layout(set = 0, binding = 0) uniform sampler2D baseColorTexture`.
+  `useTexture > 0.5`일 때만 `texture()`를 호출하고 `baseColorFactor`에 곱한다.
+- UV는 뒤집지 않는다. sRGB image는 Vulkan이 자동 선형화한다.
+
+### 10.4 런타임 검증
+
+Debug 빌드는 검증 레이어를 자동으로 켠다. 저장소 fixture로 아래를 확인했다.
+
+```bash
+# PNG 텍스처
+./build/gcc/apps/sandbox/sandbox \
+  --content tests/fixtures/texture \
+  --mesh uv_quad.gltf --texture uv_quad.gltf \
+  --benchmark --warmup 120 --frames 60 --log-level info
+
+# 서로 다른 텍스처 두 개 (PNG + JPEG)
+./build/gcc/apps/sandbox/sandbox \
+  --content tests/fixtures/texture \
+  --mesh uv_quad.gltf --mesh uv_quad.gltf \
+  --texture uv_quad.gltf --texture uv_quad_jpeg.gltf \
+  --benchmark --warmup 120 --frames 60 --log-level info
+```
+
+- 텍스처마다 `gpu texture ready ... set=0x...`가 서로 다른 set 값으로 출력된다.
+- `draws=2`, `textures=2`이며 `Validation Error`는 0건이다.
+- `untextured_quad.gltf`와 `missing_image.gltf`는 각각 INFO/WARN, ERROR/WARN으로
+  구분되고 화면은 `baseColorFactor` 단색이 된다.

@@ -27,7 +27,7 @@ inline vk::Format toVulkan(rhi::Format format) noexcept {
         case rhi::Format::R8G8B8A8Unorm:
             return vk::Format::eR8G8B8A8Unorm;
         case rhi::Format::R8G8B8A8Srgb:
-            return vk::Format::eR8G8B8Srgb;
+            return vk::Format::eR8G8B8A8Srgb;
         case rhi::Format::B8G8R8A8Unorm:
             return vk::Format::eB8G8R8A8Unorm;
         case rhi::Format::B8G8R8A8Srgb:
@@ -62,6 +62,62 @@ inline vk::ShaderStageFlags toVulkan(rhi::ShaderStage stage) noexcept {
 
     NXT_ASSERT(false && "rhi::ShaderStage 값이 매핑되지 않았다.");
     return vk::ShaderStageFlagBits::eVertex;
+}
+
+/// @brief rhi::Filter를 대응하는 vk::Filter로 옮긴다.
+[[nodiscard]]
+inline vk::Filter toVulkan(rhi::Filter filter) noexcept {
+    switch (filter) {
+        case rhi::Filter::Nearest:
+            return vk::Filter::eNearest;
+        case rhi::Filter::Linear:
+            return vk::Filter::eLinear;
+    }
+
+    NXT_ASSERT(false && "rhi::Filter 값이 매핑되지 않았다");
+    return vk::Filter::eNearest;
+}
+
+/// @brief rhi::MipmapMode를 대응하는 vk::SamplerMipmapMode로 옮긴다.
+[[nodiscard]]
+inline vk::SamplerMipmapMode toVulkan(rhi::MipmapMode mode) noexcept {
+    switch (mode) {
+        case rhi::MipmapMode::Nearest:
+            return vk::SamplerMipmapMode::eNearest;
+        case rhi::MipmapMode::Linear:
+            return vk::SamplerMipmapMode::eLinear;
+    }
+
+    NXT_ASSERT(false && "rhi::MipmapMode 값이 매핑되지 않았다");
+    return vk::SamplerMipmapMode::eNearest;
+}
+
+/// @brief rhi::AddressMode를 대응하는 vk::SamplerAddressMode로 옮긴다.
+[[nodiscard]]
+inline vk::SamplerAddressMode toVulkan(rhi::AddressMode mode) noexcept {
+    switch (mode) {
+        case rhi::AddressMode::Repeat:
+            return vk::SamplerAddressMode::eRepeat;
+        case rhi::AddressMode::MirroredRepeat:
+            return vk::SamplerAddressMode::eMirroredRepeat;
+        case rhi::AddressMode::ClampToEdge:
+            return vk::SamplerAddressMode::eClampToEdge;
+    }
+
+    NXT_ASSERT(false && "rhi::AddressMode 값이 매핑되지 않았다");
+    return vk::SamplerAddressMode::eRepeat;
+}
+
+/// @brief rhi::DescriptorType을 대응하는 vk::DescriptorType으로 옮긴다.
+[[nodiscard]]
+inline vk::DescriptorType toVulkan(rhi::DescriptorType type) noexcept {
+    switch (type) {
+        case rhi::DescriptorType::CombinedImageSampler:
+            return vk::DescriptorType::eCombinedImageSampler;
+    }
+
+    NXT_ASSERT(false && "rhi::DescriptorType 값이 매핑되지 않았다");
+    return vk::DescriptorType::eCombinedImageSampler;
 }
 
 /// @brief rhi::PresentMode을 대응하는 vk::PresentModeKHR로 옮긴다.

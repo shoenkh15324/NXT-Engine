@@ -11,9 +11,9 @@
 #include <nxt/renderer/mesh/mesh_upload.hpp>
 #include <nxt/renderer/passes/triangle_pass.hpp>
 #include <nxt/renderer/texture/texture_registry.hpp>
+#include <nxt/renderer/texture/texture_sampler.hpp>
 #include <nxt/renderer/texture/texture_upload.hpp>
 #include <nxt/renderer/world/world.hpp>
-#include <optional>
 #include <span>
 #include <vector>
 
@@ -127,8 +127,10 @@ public:
      * @brief CPU 이미지를 업로드하고 이 렌더러의 레지스트리에 등록한다.
      *
      * 밉 0을 staging에 올리고 GPU blit으로 나머지 밉을 만든 뒤 fence를 기다린다.
-     * 반환된 핸들은 업로드가 완료된 뒤에만 유효하다. Sampler·descriptor 연결은
-     * 2-B3이 맡는다.
+     * 반환된 핸들은 업로드가 완료된 뒤에만 유효하다.
+     *
+     * 업로드가 끝나면 image view를 공유 sampler와 묶은 descriptor set을 만들어
+     * 등록한다. 이 set은 다시 기록하지 않으므로 반환 뒤 바로 그릴 수 있다.
      *
      * @param[in] data 올릴 밉 0 픽셀과 크기·형식.
      * @return 등록된 GPU Texture 핸들. 실패하면 무효 핸들.
@@ -144,11 +146,28 @@ public:
     void destroyTexture(TextureHandle handle) noexcept;
 
 private:
+    /// @brief 텍스처 없는 오브젝트의 바인딩을 채울 1x1 흰색 텍스처를 만든다.
+    void createWhiteTexture();
+
     /// @brief 컬링 잡을 제출할 스케줄러이다. 이 객체보다 오래 산다.
     jobs::Scheduler& scheduler_;
 
     /// @brief 청크별 visible 목록이다. 프레임 사이에 재사용해 할당을 줄인다.
     std::vector<DrawListChunk> chunkLists_;
+
+    /// @brief base color 텍스처의 descriptor set layout이다. 파이프라인과 업로더가 공유한다.
+    rhi::DescriptorSetLayout textureSetLayout_;
+
+    /**
+     * @brief 텍스처 descriptor set을 발급하는 pool이다.
+     *
+     * set을 발급받은 텍스처보다 오래 살아야 한다. 그래서 textures_보다 먼저
+     * 선언하고, 소멸자에서 textures_를 비운 뒤에 파괴한다.
+     */
+    rhi::DescriptorPool texturePool_;
+
+    /// @brief 모든 base color 텍스처가 공유하는 sampler이다. 텍스처보다 오래 산다.
+    rhi::Sampler baseColorSampler_;
 
     /// @brief 메시를 그리는 패스이다. 셰이더 · 파이프라인 · 정점 버퍼를 소유한다.
     TrianglePass pass_;
@@ -173,6 +192,9 @@ private:
 
     /// @brief GPU Texture 핸들과 image·view를 소유한다.
     TextureRegistry textures_;
+
+    /// @brief 텍스처 없는 오브젝트의 descriptor set을 채우는 1x1 흰색 텍스처이다.
+    TextureHandle whiteTexture_{};
 };
 
 } // namespace nxt::renderer

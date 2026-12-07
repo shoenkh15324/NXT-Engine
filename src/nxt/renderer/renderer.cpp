@@ -1,7 +1,10 @@
+#include <array>
+#include <cstddef>
 #include <nxt/core/diagnostics/assert.hpp>
 #include <nxt/core/diagnostics/log.hpp>
 #include <nxt/renderer/draw_list.hpp>
 #include <nxt/renderer/renderer.hpp>
+#include <nxt/renderer/texture/texture_sampler.hpp>
 #include <utility>
 
 namespace nxt::renderer {
@@ -15,16 +18,38 @@ namespace {
  */
 constexpr rhi::ClearColor kClearColor{0.10f, 0.20f, 0.30f, 1.0f};
 
+/// @brief base color 텍스처가 쓰는 descriptor binding이다. triangle.frag와 같아야 한다.
+constexpr std::array<rhi::DescriptorBinding, 1> kTextureBindings{{baseColorTextureBinding()}};
+
+/**
+ * @brief descriptor pool이 발급할 수 있는 텍스처 set 수이다.
+ *
+ * 계약의 문서당 이미지 상한(8)보다 넉넉하고, 씬 하나가 한 프로세스에서 256장을
+ * 넘기지 않는다는 가정이다. 넘으면 allocateDescriptorSet()이 멈춘다.
+ */
+constexpr std::uint32_t kTextureDescriptorCapacity = 256;
+
+/// @brief 텍스처 없는 오브젝트의 set을 채우는 1x1 흰색 RGBA 픽셀이다.
+constexpr std::array<std::byte, 4> kWhitePixel{std::byte{0xFF}, std::byte{0xFF}, std::byte{0xFF}, std::byte{0xFF}};
+
 } // namespace
 
 Renderer::Renderer(const rhi::Device& device, jobs::Scheduler& scheduler, rhi::Format colorFormat,
                    rhi::Format depthFormat, std::span<const std::uint32_t> vertexShader,
                    std::span<const std::uint32_t> fragmentShader)
     : scheduler_(scheduler),
-      pass_(device, colorFormat, depthFormat, vertexShader, fragmentShader),
+      textureSetLayout_(
+          rhi::createDescriptorSetLayout(device, rhi::DescriptorSetLayoutDesc{.bindings = kTextureBindings})),
+      texturePool_(rhi::createDescriptorPool(
+          device, rhi::DescriptorPoolDesc{.maxSets = kTextureDescriptorCapacity,
+                                          .combinedImageSamplers = kTextureDescriptorCapacity})),
+      baseColorSampler_(rhi::createSampler(device, baseColorSamplerDesc())),
+      pass_(device, colorFormat, depthFormat, vertexShader, fragmentShader, textureSetLayout_),
       device_(device),
       uploader_(device),
-      textureUploader_(device) {}
+      textureUploader_(device, textureSetLayout_, texturePool_, baseColorSampler_) {
+    createWhiteTexture();
+}
 
 Renderer::~Renderer() {
     // Engine이 프레임 루프를 먼저 파괴하며 fence와 waitIdle을 마친 뒤에 부른다.
@@ -32,9 +57,9 @@ Renderer::~Renderer() {
     meshes_.clear(device_);
 
     const TextureRegistryStats textureStats = textures_.stats();
-    textures_.clear(device_);
+    textures_.clear(device_, texturePool_);
 
-    // clear()가 모든 GPU 버퍼를 파괴했는지 확인한다. 여기서 0이 아니면 소유자가 남은 것이다.
+    // clear()가 모든 GPU 자원을 파괴했는지 확인한다. 0이 아니면 소유자가 남은 것이다.
     NXT_ASSERT(meshes_.stats().count == 0);
     NXT_ASSERT(meshes_.stats().gpuBytes == 0);
     NXT_ASSERT(textures_.stats().count == 0);
@@ -42,6 +67,24 @@ Renderer::~Renderer() {
     NXT_LOG_INFO(Renderer, Mesh, "gpu meshes cleared: count={} bytes={}", meshStats.count, meshStats.gpuBytes);
     NXT_LOG_INFO(Renderer, Texture, "gpu textures cleared: count={} bytes={}", textureStats.count,
                  textureStats.gpuBytes);
+
+    // 파이프라인의 pipeline layout이 textureSetLayout_을 참조한다. layout을 버리기
+    // 전에 파이프라인을 먼저 해제한다. 소멸자에서 한 번 더 불러도 안전하다.
+    pass_.destroy();
+
+    // set을 모두 돌려준 뒤에 pool과 layout을 버린다. sampler는 마지막이다.
+    if (texturePool_.valid()) {
+        rhi::destroyDescriptorPool(device_, texturePool_);
+        texturePool_ = {};
+    }
+    if (textureSetLayout_.valid()) {
+        rhi::destroyDescriptorSetLayout(device_, textureSetLayout_);
+        textureSetLayout_ = {};
+    }
+    if (baseColorSampler_.valid()) {
+        rhi::destroySampler(device_, baseColorSampler_);
+        baseColorSampler_ = {};
+    }
 }
 
 void Renderer::cull(const World& world, const math::Frustum& frustum, bool cullingEnabled, DrawList& output) {
@@ -60,7 +103,8 @@ std::uint32_t Renderer::record(rhi::CommandEncoder& encoder, const FrameContext&
         recordedVisibleCount_ = visibleCount;
     }
 
-    pass_.record(encoder, makeRenderPassDesc(context, kClearColor), context.drawList, context.viewProjection, meshes_);
+    pass_.record(encoder, makeRenderPassDesc(context, kClearColor), context.drawList, context.viewProjection, meshes_,
+                 textures_, whiteTexture_);
 
     return static_cast<std::uint32_t>(visibleCount);
 }
@@ -104,20 +148,34 @@ TextureHandle Renderer::createTexture(const TextureUploadData& data) {
         return {};
     }
 
-    const TextureHandle handle = textures_.add(device_, std::move(*uploaded));
+    const TextureHandle handle = textures_.add(device_, texturePool_, std::move(*uploaded));
     if (!handle.valid()) {
         NXT_LOG_ERROR(Renderer, Texture, "texture registry is full");
         return {};
     }
 
     const GpuTexture* texture = textures_.find(handle);
-    NXT_LOG_INFO(Renderer, Texture, "gpu texture ready: handle={} size={}x{} mips={} bytes={}", handle.index(),
-                 texture->width, texture->height, texture->mipLevels, texture->gpuBytes);
+    NXT_LOG_INFO(Renderer, Texture, "gpu texture ready: handle={} size={}x{} mips={} bytes={} set={:#x}",
+                 handle.index(), texture->width, texture->height, texture->mipLevels, texture->gpuBytes,
+                 texture->descriptorSet.value());
     return handle;
 }
 
 void Renderer::destroyTexture(TextureHandle handle) noexcept {
-    textures_.remove(device_, handle);
+    textures_.remove(device_, texturePool_, handle);
+}
+
+void Renderer::createWhiteTexture() {
+    std::optional<GpuTexture> uploaded = textureUploader_.upload(TextureUploadData{
+        .pixels = kWhitePixel,
+        .width = 1,
+        .height = 1,
+        .format = kBaseColorTextureFormat,
+    });
+    NXT_ASSERT_MSG(uploaded.has_value(), "1x1 흰색 텍스처를 만들지 못했다.");
+
+    whiteTexture_ = textures_.add(device_, texturePool_, std::move(*uploaded));
+    NXT_ASSERT_MSG(whiteTexture_.valid(), "1x1 흰색 텍스처를 레지스트리에 등록하지 못했다.");
 }
 
 } // namespace nxt::renderer

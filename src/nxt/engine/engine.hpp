@@ -224,6 +224,23 @@ public:
     renderer::MeshHandle createMesh(const renderer::MeshUploadData& data);
 
     /**
+     * @brief glTF의 base color 이미지를 디코딩해 GPU 텍스처로 올린다. 첫 프레임 전에 부른다.
+     *
+     * 2-B3은 이 경로를 동기로 둔다. 디코딩과 업로드가 한 호출 안에서 끝나며,
+     * 반환된 핸들은 바로 WorldObject::texture에 넣을 수 있다. 프레임 예산 안의
+     * 비동기 텍스처 로딩은 2-B4의 측정 결과를 본 뒤 확장한다.
+     *
+     * 메시가 baseColorTexture를 참조하지 않으면(no_texture_reference) 이 함수는
+     * 무효 핸들을 돌려주고, 호출자는 baseColorFactor 단색 경로를 쓴다
+     * (texture-contract.md §6).
+     *
+     * @param[in] relativePath contentRoot 기준 glTF 경로.
+     * @return 등록된 GPU Texture 핸들. 디코딩·업로드에 실패하면 무효 핸들.
+     */
+    [[nodiscard]]
+    renderer::TextureHandle createTextureFromGltf(std::string_view relativePath);
+
+    /**
      * @brief glTF 메시를 비동기로 요청한다. 첫 프레임 전에 부른다.
      *
      * 파싱은 로딩 전용 worker가 한다. 완료 이벤트는 프레임 경계에서 소비되고,
@@ -372,6 +389,9 @@ private:
     /// @brief 프레임 루프를 소유한다. 렌더러 · 월드 · 카메라를 참조로 잡으므로
     ///        그보다 먼저 파괴한다 (멤버 선언 순서).
     std::unique_ptr<FrameLoop> frameLoop_;
+
+    /// @brief contentRoot 기준 경로를 푸는 데 쓴다. EngineDesc에서 복사한다.
+    std::filesystem::path contentRoot_;
 };
 
 } // namespace nxt::engine

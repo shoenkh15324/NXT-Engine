@@ -117,6 +117,10 @@ glTF 파일을 읽고 CpuMesh로 변환합니다.
 - 인덱스 버퍼(인덱스 draw) 및 비인덱스 draw
 - 외부 버퍼(.bin 파일 참조)
 
+`baseColorTexture` 참조는 메시 파싱을 실패시키지 않습니다. 메시에는 이미지 참조만
+남기고, 별도 텍스처 요청이 `gltf_texture`와 `image_decoder`를 통해 PNG/JPEG를
+RGBA8로 디코딩합니다. 상세 계약은 [texture-contract.md](../../assets/texture-contract.md)에 있습니다.
+
 ### 오류 분류 (GltfError)
 
 | 오류 | 범주 | 의미 |
@@ -132,7 +136,7 @@ glTF 파일을 읽고 CpuMesh로 변환합니다.
 | `unsupported_extension` | unsupported | 필수 확장 미지원 |
 | `unsupported_component_type` | unsupported | uint8 인덱스 등 |
 | `unsupported_format` | unsupported | .obj 등 미지원 확장자 |
-| `unsupported_material_feature` | unsupported | 텍스처 PBR 등 |
+| `unsupported_material_feature` | unsupported | baseColorTexture 외 재질 기능 |
 | `size_limit_exceeded` | budget | 정점 수 상한 초과 |
 
 ### 2-A7 추가: 시간 계측
@@ -157,4 +161,8 @@ glTF 파일을 읽고 CpuMesh로 변환합니다.
 | `src/nxt/assets/gltf/gltf_loader.hpp` | glTF 로더 선언 |
 | `src/nxt/assets/gltf/gltf_loader.cpp` | glTF 로더 구현 |
 | `src/nxt/assets/gltf/gltf_contract.hpp` | GltfError, 예산 상수 등 계약 |
+| `src/nxt/assets/gltf/gltf_texture.hpp/.cpp` | glTF base color 이미지 참조 해석 |
+| `src/nxt/assets/image/image_decoder.hpp/.cpp` | PNG/JPEG → RGBA8 디코딩 |
+| `src/nxt/assets/texture/texture_contract.hpp` | TextureError, 크기·색 공간·sampler 계약 |
 | `src/nxt/assets/types/cpu_mesh.hpp` | CpuMesh 선언 |
+| `src/nxt/assets/types/cpu_image.hpp` | CpuImage 선언 |

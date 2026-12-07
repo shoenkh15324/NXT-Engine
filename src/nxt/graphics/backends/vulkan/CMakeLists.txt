@@ -66,6 +66,8 @@ target_sources(nxt_graphics
         resource/vulkan_pipeline.cpp
         resource/vulkan_buffer.cpp
         resource/vulkan_image.cpp
+        resource/vulkan_sampler.cpp
+        resource/vulkan_descriptor.cpp
         frame/vulkan_swapchain.cpp
         frame/vulkan_command_buffer.cpp
         frame/vulkan_fence.cpp

@@ -13,6 +13,7 @@
 | 3 | [02-components/](02-components/README.md) | 개별 컴포넌트 설계. 각 모듈이 어떤 책임을 가지는지. |
 | 4 | [03-sequences/](03-sequences/README.md) | 실행 시퀀스. 초기화부터 프레임 처리, 종료까지의 흐름. |
 | 5 | [04-data-flow/mesh-loading.md](04-data-flow/mesh-loading.md) | 메시 로딩 데이터 흐름. 파일부터 GPU에 올리기까지. |
+| 6 | [04-data-flow/texture-loading.md](04-data-flow/texture-loading.md) | 텍스처 로딩 데이터 흐름. 이미지 디코딩부터 sampler·descriptor 연결까지. |
 
 ## 폴더별 역할
 

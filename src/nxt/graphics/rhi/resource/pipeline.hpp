@@ -4,6 +4,7 @@
 #include <nxt/graphics/rhi/common/enums.hpp>
 #include <nxt/graphics/rhi/common/handle.hpp>
 #include <nxt/graphics/rhi/resource/shader.hpp>
+#include <nxt/graphics/rhi/resource/descriptor.hpp>
 #include <span>
 
 namespace nxt::graphics::rhi {
@@ -105,7 +106,9 @@ struct DepthState {
  *
  * Phase 0은 버텍스·프래그먼트 두 단계만 썼고 pipeline layout이 비어 있었다.
  * Phase 1은 오브젝트별 변환·색을 push constant로 넘기므로 그 범위를 함께 받는다.
- * descriptor set은 아직 없다.
+ *
+ * 2-B3부터 descriptor set layout을 받아 pipeline layout에 넣는다. set 번호는
+ * descriptorSetLayouts의 순서다.
  *
  * 깊이 부착물은 항상 있다. Phase 0의 render pass가 색 부착물과 깊이 부착물을 함께
  * 쓰기 때문이다 (phase0.md B4). 그래서 depthFormat을 비워 둘 수 없고, 깊이 테스트를
@@ -138,6 +141,16 @@ struct GraphicsPipelineDesc {
 
     /// @brief push constant 범위이다. size가 0이면 빈 layout을 만든다.
     PushConstantRange pushConstants{};
+
+    /**
+     * @brief 이 파이프라인이 쓰는 descriptor set layout들이다. set 번호 순서다.
+     *
+     * 빈 span이면 descriptor를 쓰지 않는 파이프라인이다. layout은 호출자가 소유하며
+     * 이 파이프라인보다 오래 살아야 한다.
+     *
+     * @note createGraphicsPipeline()이 반환할 때까지만 유효하면 된다.
+     */
+    std::span<const DescriptorSetLayout> descriptorSetLayouts;
 };
 
 /**
