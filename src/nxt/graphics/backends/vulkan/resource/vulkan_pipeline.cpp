@@ -7,6 +7,7 @@
 #include <nxt/graphics/backends/vulkan/common/vulkan_types.hpp>
 #include <nxt/graphics/backends/vulkan/core/vulkan_device.hpp>
 #include <nxt/graphics/rhi/resource/pipeline.hpp>
+#include <span>
 #include <vector>
 
 namespace nxt::graphics::vulkan {
@@ -78,18 +79,29 @@ vk::RenderPass createCompatibleRenderPass(vk::Device device, rhi::Format colorFo
 }
 
 /**
- * @brief push constant 범위를 가진 pipeline layout을 만든다.
+ * @brief push constant 범위와 descriptor set layout을 가진 pipeline layout을 만든다.
  *
- * Phase 1은 오브젝트별 변환과 색을 push constant로 넘긴다. 범위의 size가 0이면
- * Phase 0처럼 push constant가 없는 layout을 만든다.
+ * descriptor set layout은 호출자가 소유한다. 여기서는 파이프라인 layout을 만드는
+ * 동안 그 핸들만 읽는다.
  *
- * @param[in] device layout을 만들 디바이스.
- * @param[in] range  push constant 범위. size가 0이면 쓰지 않는다.
+ * @param[in] device     layout을 만들 디바이스.
+ * @param[in] range      push constant 범위. size가 0이면 쓰지 않는다.
+ * @param[in] setLayouts set 번호 순서의 descriptor set layout들.
  * @return 만들어진 layout. 파이프라인을 파괴할 때 함께 파괴한다.
  */
 [[nodiscard]]
-vk::PipelineLayout createPipelineLayout(vk::Device device, const rhi::PushConstantRange& range) {
+vk::PipelineLayout createPipelineLayout(vk::Device device, const rhi::PushConstantRange& range,
+                                        std::span<const rhi::DescriptorSetLayout> setLayouts) {
+    std::vector<vk::DescriptorSetLayout> vkSetLayouts;
+    vkSetLayouts.reserve(setLayouts.size());
+    for (const rhi::DescriptorSetLayout& layout : setLayouts) {
+        NXT_ASSERT_MSG(layout.valid(), "유효하지 않은 descriptor set layout으로 pipeline을 만들려 했다.");
+        vkSetLayouts.push_back(toVkHandle<vk::DescriptorSetLayout>(layout));
+    }
+
     vk::PipelineLayoutCreateInfo createInfo{};
+    createInfo.setLayoutCount = static_cast<std::uint32_t>(vkSetLayouts.size());
+    createInfo.pSetLayouts = vkSetLayouts.empty() ? nullptr : vkSetLayouts.data();
 
     vk::PushConstantRange vkRange{};
     if (range.size > 0) {
@@ -290,7 +302,7 @@ struct CreatedGraphicsPipeline {
 [[nodiscard]]
 CreatedGraphicsPipeline createGraphicsPipelineHandle(vk::Device device, const rhi::GraphicsPipelineDesc& desc) {
     const vk::RenderPass renderPass = createCompatibleRenderPass(device, desc.colorFormat, desc.depthFormat);
-    const vk::PipelineLayout layout = createPipelineLayout(device, desc.pushConstants);
+    const vk::PipelineLayout layout = createPipelineLayout(device, desc.pushConstants, desc.descriptorSetLayouts);
 
     PipelineStates states;
     fillShaderStages(states, desc);

@@ -79,7 +79,11 @@ TextureUploadPlan planTextureUpload(const TextureUploadData& data, std::uint64_t
     return plan;
 }
 
-void GpuTexture::destroy(const rhi::Device& device) noexcept {
+void GpuTexture::destroy(const rhi::Device& device, const rhi::DescriptorPool& pool) noexcept {
+    if (descriptorSet.valid()) {
+        rhi::freeDescriptorSet(device, pool, descriptorSet);
+        descriptorSet = {};
+    }
     if (view.valid()) {
         rhi::destroyImageView(device, view);
         view = {};
@@ -96,9 +100,14 @@ void GpuTexture::destroy(const rhi::Device& device) noexcept {
     gpuBytes = 0;
 }
 
-TextureUploader::TextureUploader(const rhi::Device& device, TextureUploadLimits limits)
-    : device_{device}, limits_{limits} {
+TextureUploader::TextureUploader(const rhi::Device& device, const rhi::DescriptorSetLayout& setLayout,
+                                 const rhi::DescriptorPool& pool, const rhi::Sampler& sampler,
+                                 TextureUploadLimits limits)
+    : device_{device}, setLayout_{setLayout}, pool_{pool}, sampler_{sampler}, limits_{limits} {
     NXT_ASSERT_MSG(limits_.bytesPerUpload > 0, "텍스처 업로드 바이트 상한은 1 이상이어야 한다.");
+    NXT_ASSERT_MSG(setLayout_.valid(), "유효하지 않은 descriptor set layout으로 업로더를 만들었다.");
+    NXT_ASSERT_MSG(pool_.valid(), "유효하지 않은 descriptor pool로 업로더를 만들었다.");
+    NXT_ASSERT_MSG(sampler_.valid(), "유효하지 않은 sampler로 업로더를 만들었다.");
 
     NXT_LOG_DEBUG(Renderer, Texture, "texture uploader created: bytesPerUpload={}", limits_.bytesPerUpload);
 }
@@ -121,10 +130,11 @@ std::optional<GpuTexture> TextureUploader::upload(const TextureUploadData& data)
         return std::nullopt;
     }
 
-    rhi::ImageUsage usage = rhi::ImageUsage::Sampled | rhi::ImageUsage::TransferDst;
-    if (plan.mipLevels > 1) {
-        usage |= rhi::ImageUsage::TransferDst;
-    }
+    // 업로드 경로는 밉 0을 TransferDst로 채운 뒤 TransferSrc로 전이한다. 밉이
+    // 하나뿐이어도 최종 ShaderRead 전이 전에 TransferSrc를 거치고, 밉 체인은
+    // 이전 밉을 blit 원본으로 읽으므로 항상 필요하다.
+    const rhi::ImageUsage usage =
+        rhi::ImageUsage::Sampled | rhi::ImageUsage::TransferDst | rhi::ImageUsage::TransferSrc;
 
     const rhi::ImageAllocation image = rhi::createImage(device_, rhi::ImageDesc{
                                                                      .extent = {plan.width, plan.height},
@@ -261,13 +271,21 @@ std::optional<GpuTexture> TextureUploader::upload(const TextureUploadData& data)
                                                                   .mipLevelCount = plan.mipLevels,
                                                               });
 
-    NXT_LOG_DEBUG(Renderer, Texture, "texture uploaded: size={}x{} mips={} format={} stagingBytes={} gpuBytes={}",
-                  plan.width, plan.height, plan.mipLevels, static_cast<int>(data.format), plan.stagingBytes,
-                  plan.gpuBytes);
+    // set은 여기서 한 번만 기록한다. 이 텍스처는 아직 레지스트리에 없으므로 어떤
+    // 프레임도 이 set을 쓰고 있지 않다. 이후 다시 쓰지 않으므로 in-flight 제출과
+    // 경쟁하지 않는다.
+    const rhi::DescriptorSet descriptorSet = rhi::allocateDescriptorSet(device_, pool_, setLayout_);
+    rhi::updateCombinedImageSampler(device_, descriptorSet, kBaseColorTextureBinding, view, sampler_);
+
+    NXT_LOG_DEBUG(Renderer, Texture,
+                  "texture uploaded: size={}x{} mips={} format={} stagingBytes={} gpuBytes={} set={:#x}", plan.width,
+                  plan.height, plan.mipLevels, static_cast<int>(data.format), plan.stagingBytes, plan.gpuBytes,
+                  descriptorSet.value());
 
     GpuTexture texture;
     texture.image = image;
     texture.view = view;
+    texture.descriptorSet = descriptorSet;
     texture.format = data.format;
     texture.width = plan.width;
     texture.height = plan.height;

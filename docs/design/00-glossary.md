@@ -12,20 +12,38 @@
 NXT Engine의 중심 클래스입니다. 창(window), 디바이스, 렌더러, 월드, 프레임 루프 등을 모두 소유하고 조립합니다. 사용자가 가장 먼저 만들고, 가장 나중에 버립니다.
 
 ### World (월드)
-게임 속에 있는 모든 객체(WorldObject)의 모음입니다. 변환 행렬, 색상, 메시 핸들을持ち, 각 프레임마다 렌더러에 전달되어 그려집니다.
+게임 속에 있는 모든 객체(WorldObject)의 모음입니다. 변환 행렬, 색상, 메시·텍스처 핸들을 가지며, 각 프레임마다 렌더러에 전달되어 그려집니다.
 
 ### WorldObject (월드 객체)
-월드에 들어 있는 하나의 객체입니다. 위치(변환 행렬), 색상, 그릴 메시(mesh) 핸들을 가집니다.
+월드에 들어 있는 하나의 객체입니다. 위치(변환 행렬), 색상, 그릴 메시(mesh) 핸들, base color 텍스처 핸들을 가집니다.
 
 ---
 
 ## 렌더링 파이프라인
 
 ### Renderer (렌더러)
-월드에 있는 객체들을 실제로 화면에 그리는 역할을 합니다. 컬링(culling)과 그리기 명령 기록을 담당하고, 메시 GPU 버퍼를 소유합니다.
+월드에 있는 객체들을 실제로 화면에 그리는 역할을 합니다. 컬링(culling)과 그리기 명령 기록을 담당하고, 메시·텍스처 GPU 자원과 sampler·descriptor를 소유합니다.
 
 ### TrianglePass (삼각형 패스)
-현재 엔진이 지원하는 유일한 렌더 패스입니다. 정점 3개짜리 삼각형을 그립니다. 추후 텍스처, 조명 등 패스가 추가될 예정입니다.
+현재 엔진이 지원하는 유일한 렌더 패스입니다. 단위 삼각형과 업로드 메시를 그리고, 2-B3부터 base color 텍스처를 UV로 샘플링합니다.
+
+### TextureRegistry (텍스처 레지스트리)
+GPU에 올라간 텍스처(image, view, descriptor set)를 핸들과 함께 보관합니다. WorldObject는 실제 image를 직접 가지지 않고 이 레지스트리의 `TextureHandle`만 들고 있습니다.
+
+### TextureUploader (텍스처 업로더)
+CPU 이미지를 staging을 거쳐 device-local image로 복사하고 mipmap을 생성합니다. 업로드가 끝나면 image view와 descriptor set을 만들어 텍스처를 샘플링 가능한 상태로 넘깁니다.
+
+### Sampler (샘플러)
+텍스처를 읽을 때 텍셀 사이를 어떻게 채우고, UV가 범위를 벗어날 때 어떻게 처리할지 정하는 객체입니다. 2-B는 모든 base color 텍스처가 Linear 필터·Repeat 주소 모드의 sampler 하나를 공유합니다.
+
+### Descriptor Set (디스크립터 셋)
+셰이더가 읽는 텍스처 같은 자원을 binding 번호로 묶은 것입니다. 2-B3은 set 0, binding 0에 base color 텍스처 하나를 넣고, 텍스처마다 set을 하나씩 만들어 업로드 직후 한 번만 기록합니다.
+
+### Base Color Texture (베이스 컬러 텍스처)
+재질의 기본 색을 담은 텍스처입니다. 2-B는 glTF의 `baseColorTexture` 하나만 지원하며, `TEXCOORD_0` UV로 샘플링해 `baseColorFactor`에 곱합니다.
+
+### Binding Filler (바인딩 채움 텍스처)
+텍스처가 없는 오브젝트도 같은 pipeline layout으로 그리기 위해 묶는 1x1 흰색 텍스처입니다. `useTexture = 0`으로 sampling을 생략하므로 실패 대체 텍스처가 아닙니다.
 
 ### MeshRegistry (메시 레지스트리)
 GPU에 올라간 메시(정점·인덱스 버퍼)와 그 그리기 범위를 핸들과 함께 보관합니다. WorldObject는 실제 버퍼를 직접 가지지 않고, 이 레지스트리의 핸들만 들고 있습니다.

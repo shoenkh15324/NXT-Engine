@@ -63,12 +63,12 @@ flowchart BT
 
 | 레이어 | 주요 컴포넌트 | 책임 |
 |---|---|---|
-| **앱** | `apps/sandbox` | 사용자 인터페이스, 명령행 인자, 메시 경로 지정 |
+| **앱** | `apps/sandbox` | 사용자 인터페이스, 명령행 인자, 메시·텍스처 경로 지정 |
 | **Engine** | `Engine`, `FrameLoop`, `World` | 창, 디바이스, 렌더러 등을 조립하고 프레임 루프를 돌림 |
-| **Renderer** | `Renderer`, `MeshRegistry`, `MeshUploader`, `TrianglePass` | 월드 객체를 화면에 그림. 컬링, 그리기 명령 기록 |
-| **assets** | `AssetManager`, `AsyncMeshLoader`, `gltf_loader` | glTF 파일을 읽고 CPU 메시로 파싱, GPU로 올릴 준비 |
+| **Renderer** | `Renderer`, `MeshRegistry`, `MeshUploader`, `TextureRegistry`, `TextureUploader`, `TrianglePass` | 월드 객체를 화면에 그림. 컬링, 그리기 명령 기록, sampler·descriptor 소유 |
+| **assets** | `AssetManager`, `AsyncMeshLoader`, `gltf_loader`, `gltf_texture`, `image_decoder` | glTF 파일을 읽고 CPU 메시·이미지로 파싱, GPU로 올릴 준비 |
 | **core** | `jobs`, `time`, `diagnostics` | 병렬 작업 스케줄링, 시간 측정, 로깅, assert |
-| **graphics** | `RHI`, Vulkan 백엔드 | Vulkan API 호출, 버퍼·이미지·파이프라인 생성 |
+| **graphics** | `RHI`, Vulkan 백엔드 | Vulkan API 호출, 버퍼·이미지·파이프라인·sampler·descriptor 생성 |
 | **platform** | `Window`, `filesystem` | 운영체제 창, 파일 읽기 등 플랫폼 의존 기능 |
 
 ---
@@ -143,6 +143,11 @@ flowchart LR
 
 이 흐름은 2-A(메시 로딩) 단계에서 구현된 내용입니다. 2-A7은 이 흐름 중 **실패 시 기존 씬 유지**와 **종료 시 모든 자원 소유자 정리**를 검증하는 작업입니다.
 
+2-B3의 텍스처 경로는 이와 별개로 `--texture`에서 시작해 glTF 이미지 디코딩 →
+`TextureUploader` 업로드 → `TextureRegistry` 등록 → `TrianglePass`의 descriptor set
+binding으로 이어집니다. 자세한 흐름은
+[texture-loading.md](../04-data-flow/texture-loading.md)를 참고하세요.
+
 ---
 
 ## 4. 스레드 모델
@@ -165,6 +170,7 @@ NXT Engine은 크게 두 가지 스레드 그룹을 가집니다.
 | 엔진 진입점 | `apps/sandbox/main.cpp` |
 | 엔진 핵심 | `src/nxt/engine/engine.cpp`, `engine.hpp` |
 | 렌더러 | `src/nxt/renderer/renderer.cpp`, `renderer.hpp` |
+| 텍스처 업로드·registry | `src/nxt/renderer/texture/` |
 | 잡 시스템 | `src/nxt/core/jobs/` |
 | 애셋 로딩 | `src/nxt/assets/` |
 | RHI / Vulkan | `src/nxt/graphics/` |

@@ -231,6 +231,19 @@ bool parseArguments(int argc, char* argv[], Options& options) {
             continue;
         }
 
+        if (argument == "--texture") {
+            if ((index + 1) >= argc) {
+                std::fprintf(stderr, "--texture requires a glTF path\n");
+                return false;
+            }
+            options.texturePaths.emplace_back(argv[++index]);
+            if (options.texturePaths.back().empty()) {
+                std::fprintf(stderr, "--texture requires a non-empty path\n");
+                return false;
+            }
+            continue;
+        }
+
         std::fprintf(stderr, "unknown argument: %.*s\n", static_cast<int>(argument.size()), argument.data());
         return false;
     }

@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <nxt/graphics/rhi/rhi.hpp>
+#include <nxt/renderer/texture/texture_sampler.hpp>
 #include <optional>
 #include <span>
 
@@ -14,7 +15,7 @@ namespace rhi = ::nxt::graphics::rhi;
 inline constexpr std::uint64_t kTextureBytesPerPixel = 4;
 
 /// @brief base color 텍스처의 지정 형식이다. sRGB 해석은 sampler가 맡는다.
-inline constexpr rhi::Format kBaseColorTextureFormat = rhi::Format::B8G8R8A8Srgb;
+inline constexpr rhi::Format kBaseColorTextureFormat = rhi::Format::R8G8B8A8Srgb;
 
 /// @brief 일반 수치 데이터의 지정 형식이다.
 inline constexpr rhi::Format kLinearTextureFormat = rhi::Format::R8G8B8A8Unorm;
@@ -135,13 +136,14 @@ struct TextureUploadLimits {
 };
 
 /**
- * @brief device-local image와 그 image view를 가진 GPU 텍스처이다.
+ * @brief device-local image, image view와 그 descriptor set을 가진 GPU 텍스처이다.
  *
- * 업로드가 끝난 뒤 view는 모든 밉을 포함한다. image layout은
- * ShaderReadOnlyOptimal이며, 2-B3이 descriptor에 연결한다.
+ * 업로드가 끝난 뒤 view는 모든 밉을 포함하고, image layout은
+ * ShaderReadOnlyOptimal이다. descriptor set은 이 view와 공유 sampler를 묶으며,
+ * 업로드 시점에 한 번만 기록된다.
  *
  * @note 복사하면 핸들이 중복 소유된다. 복사를 금지하고 이동만 허용한다.
- * @note 소멸자가 image를 해제하지 않는다. GPU 사용이 끝난 뒤 destroy()를
+ * @note 소멸자가 자원을 해제하지 않는다. GPU 사용이 끝난 뒤 destroy()를
  *       명시적으로 부른다.
  */
 struct GpuTexture {
@@ -155,7 +157,7 @@ struct GpuTexture {
 
     [[nodiscard]]
     bool valid() const noexcept {
-        return image.image.valid() && view.valid();
+        return image.image.valid() && view.valid() && descriptorSet.valid();
     }
 
     /**
@@ -163,10 +165,14 @@ struct GpuTexture {
      *
      * GPU가 이 텍스처를 읽는 제출이 모두 끝난 뒤에 부르낟.
      */
-    void destroy(const rhi::Device& device) noexcept;
+    void destroy(const rhi::Device& device, const rhi::DescriptorPool& pool) noexcept;
 
     rhi::ImageAllocation image;
     rhi::ImageView view;
+
+    /// @brief 셰이더가 읽는 combined image sampler set이다. 없는 텍스처는 무효다.
+    rhi::DescriptorSet descriptorSet;
+
     rhi::Format format = rhi::Format::Undefined;
     std::uint32_t width = 0;
     std::uint32_t height = 0;
@@ -189,9 +195,13 @@ class TextureUploader {
 public:
     /**
      * @param[in] device     이미지를 만들 디바이스. 이 객체보다 오래 산다.
+     * @param[in] setLayout  이 텍스처가 쓸 descriptor set layout. 이 객체보다 오래 산다.
+     * @param[in] pool       set을 발급할 pool. 이 객체보다 오래 산다.
+     * @param[in] sampler    모든 텍스처가 공유하는 sampler. 이 객체보다 오래 산다.
      * @param[in] limits     업로드 예산.
      */
-    explicit TextureUploader(const rhi::Device& device, TextureUploadLimits limits = {});
+    TextureUploader(const rhi::Device& device, const rhi::DescriptorSetLayout& setLayout,
+                    const rhi::DescriptorPool& pool, const rhi::Sampler& sampler, TextureUploadLimits limits = {});
 
     ~TextureUploader();
 
@@ -199,7 +209,10 @@ public:
     TextureUploader& operator=(const TextureUploader&) = delete;
 
     /**
-     * @brief 밉 0을 올리고 GPU blit으로 나머지 밉을 만들 뒤 fence를 기다린다.
+     * @brief 밉 0을 올리고 GPU blit으로 나머지 밉을 만든 뒤 fence를 기다린다.
+     *
+     * fence가 신호된 뒤 view를 만들고, 그 view를 shared sampler와 함께 새
+     * descriptor set에 한 번 기록한다. 반환된 텍스처는 즉시 샘플링할 수 있다.
      *
      * @return 성공하면 GPU 텍스처. 예산·형식·blit 지원이 맞지 않으면 nullopt.
      */
@@ -208,6 +221,9 @@ public:
 
 private:
     const rhi::Device& device_;
+    const rhi::DescriptorSetLayout& setLayout_;
+    const rhi::DescriptorPool& pool_;
+    const rhi::Sampler& sampler_;
     TextureUploadLimits limits_;
 };
 

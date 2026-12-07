@@ -222,7 +222,7 @@ GPU 업로드에 필요한 CPU 데이터는 별도의 명시적 소유권 인계
   buffer-to-image copy, layout 전환, mipmap 생성, shader 읽기까지의 동기화를 구현한다.
 - **완료 조건:** 각 밉의 크기·전환이 검증되고 업로드 완료 전 샘플링과 staging 조기 해제가 없다.
 
-### 2-B3 — Sampler와 descriptor 연결
+### 2-B3 — Sampler와 descriptor 연결 (완료)
 
 - **목표:** 셰이더가 올바른 텍스처를 UV로 읽는다.
 - **작업 내용:** RHI와 renderer에 필요한 sampler·descriptor·pipeline layout 경로를 추가한다.

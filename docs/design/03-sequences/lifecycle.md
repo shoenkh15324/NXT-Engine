@@ -53,8 +53,10 @@ flowchart TD
     C --> D["4. Scheduler::stop() - worker에 종료 요청"]
     D --> E["5. Scheduler::join() - worker 스레드 join (큐 드레인 포함)"]
     E --> F["6. Renderer 해제"]
-    F --> F1["TrianglePass의 정점 버퍼·메모리와 파이프라인·레이아웃 해제"]
+    F --> F1["TrianglePass::destroy() - 파이프라인·정점 버퍼 해제"]
     F --> F2["2-A7: MeshRegistry clear 후 count=0, gpuBytes=0 assert·로그"]
+    F --> F3["TextureRegistry clear - descriptor set 반환 후 image view·image 해제"]
+    F --> F4["descriptor pool → set layout → sampler 순서로 해제"]
     F --> G["7. Swapchain 해제"]
     G --> H["8. Device 해제"]
     H --> I["9. Surface 해제"]
@@ -73,5 +75,11 @@ Scheduler는 Renderer보다 오래 살아야 합니다.
 `join()`이 끝날 때까지 `Renderer::chunkLists_`가 유효해야 하기 때문입니다.
 
 GPU 사용 종료를 확인한 뒤 각 자원을 해제하는 것이 공통 원칙입니다.
+
+2-B3의 descriptor는 다음 순서를 지켜야 합니다.
+
+- pipeline layout이 descriptor set layout을 참조하므로 pipeline을 set layout보다 먼저 해제합니다.
+- descriptor set은 텍스처보다 오래 살 수 없으므로 `TextureRegistry::clear()`에서 set을 먼저 pool로 돌려줍니다.
+- pool·set layout·sampler는 모든 set이 반환된 뒤에 해제합니다. sampler는 마지막입니다.
 
 핵심 코드: [`src/nxt/engine/engine.cpp`](../../../src/nxt/engine/engine.cpp) (`~Engine()`).

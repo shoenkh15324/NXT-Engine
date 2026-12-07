@@ -68,7 +68,8 @@ flowchart LR
 - JSON을 파싱하거나 GLB 컨테이너를 검사합니다.
 - 정점(POSITION), UV0(TEXCOORD_0) 속성을 추출합니다.
 - 외부 버퍼(.bin 참조)가 있으면 추가로 읽습니다.
-- 지원하지 않는 기능(TRIANGLE_STRIP, JOINTS_0, 텍스처 등)은 `Unsupported*` 오류로 반환.
+- 지원하지 않는 기능(TRIANGLE_STRIP, JOINTS_0, base color 외 재질 텍스처 등)은 `Unsupported*` 오류로 반환.
+- `baseColorTexture` 참조는 메시 로딩을 실패시키지 않고, 별도 텍스처 요청이 이미지를 디코딩한다([texture-loading.md](texture-loading.md)).
 
 ### 단계 3: 비동기 로딩 (assets/AsyncMeshLoader)
 

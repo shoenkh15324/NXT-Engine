@@ -44,24 +44,32 @@ public:
      * 핸들 슬롯이 고갈되면 넘겨받은 텍스처를 즉시 파괴하고 무효 핸들을
      * 반환한다. 소유권을 넘겼는데 조용히 버리면 GPU image가 새기 때문이다.
      *
+     * @param[in] device 등록할 텍스처를 만든 디바이스.
+     * @param[in] pool   텍스처의 descriptor set을 발급한 pool.
+     * @param[in] texture 넘겨받을 GPU 텍스처.
      * @return 등록에 성공하면 유효 핸들, 슬롯이 고갈되면 무효 핸들.
      */
     [[nodiscard]]
-    TextureHandle add(const rhi::Device& device, GpuTexture texture);
+    TextureHandle add(const rhi::Device& device, const rhi::DescriptorPool& pool, GpuTexture texture);
 
     /// @brief 핸들이 가리키는 텍스처를 반환한다. 없으면 nullptr.
     [[nodiscard]]
     const GpuTexture* find(TextureHandle handle) const noexcept;
 
-    /// @brief 핸들이 가리키는 GPU 텍스처를 해제하고 슬롯을 반납한다.
-    bool remove(const rhi::Device& device, TextureHandle handle) noexcept;
+    /**
+     * @brief 핸들이 가리키는 GPU 텍스처를 해제하고 슬롯을 반납한다.
+     *
+     * 이 텍스처를 참조하는 제출이 모두 끝난 뒤에 부른다.
+     */
+    bool remove(const rhi::Device& device, const rhi::DescriptorPool& pool, TextureHandle handle) noexcept;
 
     /**
      * @brief 모든 GPU 텍스처를 해제한다.
      *
-     * GPU가 더 이상 이 image를 읽지 않는 시점에 부른다.
+     * GPU가 더 이상 이 image를 읽지 않는 시점에 부른다. pool은 이 호출 뒤에도
+     * 살아 있어야 한다.
      */
-    void clear(const rhi::Device& device) noexcept;
+    void clear(const rhi::Device& device, const rhi::DescriptorPool& pool) noexcept;
 
     /// @brief 현재 소유한 GPU 텍스처 수와 논리 바이트 수를 반환한다.
     [[nodiscard]]

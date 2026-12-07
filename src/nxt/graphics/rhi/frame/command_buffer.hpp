@@ -9,6 +9,7 @@
 #include <nxt/graphics/rhi/frame/semaphore.hpp>
 #include <nxt/graphics/rhi/frame/swapchain.hpp>
 #include <nxt/graphics/rhi/resource/buffer.hpp>
+#include <nxt/graphics/rhi/resource/descriptor.hpp>
 #include <nxt/graphics/rhi/resource/image.hpp>
 #include <nxt/graphics/rhi/resource/pipeline.hpp>
 #include <span>
@@ -87,7 +88,7 @@ struct BufferImageCopy {
  * oldLayout이 Undefined인 첫 전이는 sourceStage = TopOfPipe,
  * sourceAccess = None을 쓴다. 2-B2는 색 이미지만 다루므로 aspect는 항상 color다.
  */
-struct ImageBarrier{
+struct ImageBarrier {
     /// @brief 전이 전 layout이다.
     ImageLayout oldLayout = ImageLayout::Undefined;
 
@@ -311,6 +312,17 @@ public:
      * @param[in] pipeline 묶을 파이프라인. 유효해야 한다.
      */
     virtual void setPipeline(const GraphicsPipeline& pipeline) = 0;
+
+    /**
+     * @brief 묶인 파이프라인의 descriptor set을 바인딩한다.
+     *
+     * setPipeline() 뒤에만 부를 수 있다. set의 layout은 그 파이프라인의
+     * descriptorSetLayouts 중 해당 set 번호와 호환되어야 한다.
+     *
+     * @param[in] set      바인딩할 set. 이미 기록되어 있어야 한다.
+     * @param[in] firstSet 이 set이 놓이는 첫 set 번호. 2-B3은 항상 0이다.
+     */
+    virtual void bindDescriptorSet(const DescriptorSet& set, std::uint32_t firstSet = 0) = 0;
 
     /**
      * @brief viewport를 render area 전체로 정한다.

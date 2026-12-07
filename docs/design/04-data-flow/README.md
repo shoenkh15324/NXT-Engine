@@ -9,3 +9,4 @@
 | 문서 | 설명 |
 |---|---|
 | [mesh-loading.md](mesh-loading.md) | 메시 로딩 — 파일 읽기부터 GPU 업로드, World 게시까지 |
+| [texture-loading.md](texture-loading.md) | 텍스처 로딩 — glTF 이미지 디코딩부터 sampler·descriptor 연결과 sampling까지 |

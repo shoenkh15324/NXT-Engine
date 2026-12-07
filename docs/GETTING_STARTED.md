@@ -167,6 +167,9 @@ Options:
   --benchmark           고정 프레임 실행 후 리포트 1회 출력 후 종료
   --frames N            벤치마크 측정 프레임 수 (기본: 600)
   --warmup N            측정 전 버릴 프레임 수 (기본: 60)
+  --content DIR         glTF·이미지 경로 기준 디렉터리 (기본: content)
+  --mesh PATH           그릴 glTF 경로 (반복 가능, content 기준)
+  --texture PATH        --mesh와 같은 인덱스에 붙일 base color glTF 경로 (반복 가능)
 ```
 
 `--frames`와 `--warmup`은 `--benchmark`와 함께 쓸 때만 유효합니다.
@@ -186,6 +189,33 @@ Options:
 # 벤치마크 모드: 고정 프레임, 리포트 1회, 자동 종료
 ./sandbox --benchmark --objects 100000 --frames 1200 --warmup 120 --present immediate
 ```
+
+### 텍스처 예시 (2-B3)
+
+```bash
+# 저장소 fixture로 PNG base color 텍스처 표시
+./build/gcc/apps/sandbox/sandbox \
+  --content tests/fixtures/texture \
+  --mesh uv_quad.gltf --texture uv_quad.gltf \
+  --log-level info
+
+# 서로 다른 텍스처 두 개 (PNG + JPEG), 자동 종료
+./build/gcc/apps/sandbox/sandbox \
+  --content tests/fixtures/texture \
+  --mesh uv_quad.gltf --mesh uv_quad.gltf \
+  --texture uv_quad.gltf --texture uv_quad_jpeg.gltf \
+  --benchmark --warmup 120 --frames 60 --log-level info
+
+# 텍스처 없는 오브젝트의 단색 fallback
+./build/gcc/apps/sandbox/sandbox \
+  --content tests/fixtures/texture --mesh uv_quad.gltf \
+  --benchmark --warmup 120 --frames 60 --log-level info
+```
+
+Debug 빌드는 검증 레이어를 자동으로 켭니다. `gpu texture ready ... set=0x...`가
+텍스처마다 서로 다른 값으로 나오고 `Validation Error`가 없으면 정상입니다.
+`--texture`는 `--mesh`와 같은 인덱스로 짝지어지며, `--mesh`보다 개수가 적으면
+남는 메시는 `baseColorFactor` 단색으로 그립니다.
 
 ### 출력 이해하기
 

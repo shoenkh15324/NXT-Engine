@@ -15,7 +15,7 @@ flowchart TD
     B2 --> B2a["StdThreadSource 생성"]
     B2 --> B2b["Scheduler(worker 수, 큐 용량) 생성"]
     B2 --> B2c["Instance → Surface → Device → Swapchain 생성"]
-    B2 --> B2d["Renderer(device, scheduler, ...) 생성 → TrianglePass 생성자"]
+    B2 --> B2d["Renderer(device, scheduler, ...) 생성 → sampler·descriptor layout/pool → TrianglePass → 1x1 흰색 텍스처"]
     B2 --> B2e["Scheduler::start(threadSource) - worker 스레드 시작"]
     B2 --> B2f["FrameLoop 생성 및 record 람다 등록"]
     A --> C["buildWorld() → WorldObject들의 변환·경계·색상 저장"]
@@ -58,8 +58,12 @@ sequenceDiagram
     Note over RHI: GPU와 graphics·present 지원 큐 패밀리 선택
     Engine->>RHI: Swapchain::create(device, surface)
     Engine->>Renderer: Renderer(device, scheduler, formats, shaders)
-    Renderer->>Pass: 멤버 pass_ 생성
+    Renderer->>RHI: createDescriptorSetLayout(base color set 0)
+    Renderer->>RHI: createDescriptorPool(256 sets)
+    Renderer->>RHI: createSampler(base color)
+    Renderer->>Pass: 멤버 pass_ 생성 (set layout 전달)
     Pass->>Pass: 파이프라인 생성 및 createUnitTriangle()
+    Renderer->>Renderer: createWhiteTexture() - 1x1 binding filler
     Engine->>Jobs: scheduler_.start(threadSource_)  ← worker 스레드 시작
     Engine->>FrameRunner: FrameLoop::create(device, swapchain, record 람다)
     FrameRunner->>FrameRunner: createDepthTarget()
@@ -82,6 +86,7 @@ sequenceDiagram
 | **Device** | 선택한 GPU를 사용하기 위한 논리 장치. |
 | **Swapchain** | 표시할 이미지들을 관리. |
 | **FrameLoop** | 공유 깊이 이미지와 프레임 슬롯별 command buffer, encoder, fence, acquire semaphore, timestamp query pool을 준비. Present용 semaphore는 Swapchain 이미지별로 사용. |
+| **Sampler · descriptor** | base color 텍스처용 set layout·pool·sampler를 Renderer가 만들고, 텍스처 없는 오브젝트를 위한 1x1 흰색 binding filler를 미리 등록. |
 
 ---
 
