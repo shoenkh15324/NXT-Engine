@@ -188,6 +188,8 @@ std::string_view toString(const LogSubsystem subsystem) noexcept {
             return "Material";
         case LogSubsystem::Mesh:
             return "Mesh";
+        case LogSubsystem::Texture:
+            return "Texture";
         case LogSubsystem::Passes:
             return "Passes";
         case LogSubsystem::World:

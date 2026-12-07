@@ -23,17 +23,25 @@ Renderer::Renderer(const rhi::Device& device, jobs::Scheduler& scheduler, rhi::F
     : scheduler_(scheduler),
       pass_(device, colorFormat, depthFormat, vertexShader, fragmentShader),
       device_(device),
-      uploader_(device) {}
+      uploader_(device),
+      textureUploader_(device) {}
 
 Renderer::~Renderer() {
     // Engine이 프레임 루프를 먼저 파괴하며 fence와 waitIdle을 마친 뒤에 부른다.
-    const MeshRegistryStats stats = meshes_.stats();
+    const MeshRegistryStats meshStats = meshes_.stats();
     meshes_.clear(device_);
+
+    const TextureRegistryStats textureStats = textures_.stats();
+    textures_.clear(device_);
 
     // clear()가 모든 GPU 버퍼를 파괴했는지 확인한다. 여기서 0이 아니면 소유자가 남은 것이다.
     NXT_ASSERT(meshes_.stats().count == 0);
     NXT_ASSERT(meshes_.stats().gpuBytes == 0);
-    NXT_LOG_INFO(Renderer, Mesh, "gpu meshes cleared: count={} bytes={}", stats.count, stats.gpuBytes);
+    NXT_ASSERT(textures_.stats().count == 0);
+    NXT_ASSERT(textures_.stats().gpuBytes == 0);
+    NXT_LOG_INFO(Renderer, Mesh, "gpu meshes cleared: count={} bytes={}", meshStats.count, meshStats.gpuBytes);
+    NXT_LOG_INFO(Renderer, Texture, "gpu textures cleared: count={} bytes={}", textureStats.count,
+                 textureStats.gpuBytes);
 }
 
 void Renderer::cull(const World& world, const math::Frustum& frustum, bool cullingEnabled, DrawList& output) {
@@ -86,6 +94,30 @@ MeshHandle Renderer::createMesh(const MeshUploadData& data) {
 
 void Renderer::destroyMesh(MeshHandle handle) noexcept {
     meshes_.remove(device_, handle);
+}
+
+TextureHandle Renderer::createTexture(const TextureUploadData& data) {
+    std::optional<GpuTexture> uploaded = textureUploader_.upload(data);
+    if (!uploaded) {
+        NXT_LOG_ERROR(Renderer, Texture, "texture upload failed: size={}x{} format={}", data.width, data.height,
+                      static_cast<int>(data.format));
+        return {};
+    }
+
+    const TextureHandle handle = textures_.add(device_, std::move(*uploaded));
+    if (!handle.valid()) {
+        NXT_LOG_ERROR(Renderer, Texture, "texture registry is full");
+        return {};
+    }
+
+    const GpuTexture* texture = textures_.find(handle);
+    NXT_LOG_INFO(Renderer, Texture, "gpu texture ready: handle={} size={}x{} mips={} bytes={}", handle.index(),
+                 texture->width, texture->height, texture->mipLevels, texture->gpuBytes);
+    return handle;
+}
+
+void Renderer::destroyTexture(TextureHandle handle) noexcept {
+    textures_.remove(device_, handle);
 }
 
 } // namespace nxt::renderer

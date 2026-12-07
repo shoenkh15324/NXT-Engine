@@ -275,6 +275,84 @@ public:
                                        nullptr, 1, &barrier, 0, nullptr);
     }
 
+    void copyBufferToImage(const rhi::Buffer& source, const rhi::Image& destination,
+                           const rhi::BufferImageCopy& region) override {
+        NXT_ASSERT_MSG(!passActive_, "render pass 안에서 buffer-to-image copy를 기록하려 했다.");
+        NXT_ASSERT_MSG(source.valid(), "유효하지 않은 source buffer에서 이미지로 복사하려 했다.");
+        NXT_ASSERT_MSG(destination.valid(), "유효하지 않은 destination image로 복사하려 했다.");
+        NXT_ASSERT_MSG((region.bufferOffset % 4) == 0, "buffer-to-image copy의 offset은 4바이트 배수여야 한다.");
+        NXT_ASSERT_MSG((region.imageExtent.width > 0) && (region.imageExtent.height > 0),
+                       "buffer-to-image copy의 크기가 0이다.");
+
+        vk::BufferImageCopy copy{};
+        copy.bufferOffset = region.bufferOffset;
+        copy.bufferRowLength = region.bufferRowLength;
+        copy.bufferImageHeight = region.bufferImageHeight;
+        copy.imageSubresource.aspectMask = vk::ImageAspectFlagBits::eColor;
+        copy.imageSubresource.mipLevel = region.mipLevel;
+        copy.imageSubresource.baseArrayLayer = 0;
+        copy.imageSubresource.layerCount = 1;
+        copy.imageOffset = vk::Offset3D{static_cast<std::int32_t>(region.imageOffset.x),
+                                        static_cast<std::int32_t>(region.imageOffset.y), 0};
+        copy.imageExtent = vk::Extent3D{region.imageExtent.width, region.imageExtent.height, 1};
+
+        commandBuffer_.copyBufferToImage(toVkHandle<vk::Buffer>(source), toVkHandle<vk::Image>(destination),
+                                         toVulkan(rhi::ImageLayout::TransferDstOptimal), 1, &copy);
+    }
+
+    void imageBarrier(const rhi::Image& image, const rhi::ImageBarrier& barrier) override {
+        NXT_ASSERT_MSG(!passActive_, "render pass 안에서 image barrier를 기록하려 했다.");
+        NXT_ASSERT_MSG(image.valid(), "유효하지 않은 image에 barrier를 기록하려 했다.");
+        NXT_ASSERT_MSG(barrier.mipLevelCount > 0, "밉 범위가 0인 image barrier를 기록하려 했다.");
+
+        vk::ImageMemoryBarrier vkBarrier = {};
+        vkBarrier.oldLayout = toVulkan(barrier.oldLayout);
+        vkBarrier.newLayout = toVulkan(barrier.newLayout);
+        vkBarrier.srcQueueFamilyIndex = vk::QueueFamilyIgnored;
+        vkBarrier.dstQueueFamilyIndex = vk::QueueFamilyIgnored;
+        vkBarrier.image = toVkHandle<vk::Image>(image);
+        vkBarrier.subresourceRange.aspectMask = vk::ImageAspectFlagBits::eColor;
+        vkBarrier.subresourceRange.baseMipLevel = barrier.baseMipLevel;
+        vkBarrier.subresourceRange.levelCount = barrier.mipLevelCount;
+        vkBarrier.subresourceRange.baseArrayLayer = 0;
+        vkBarrier.subresourceRange.layerCount = 1;
+        vkBarrier.srcAccessMask = toVulkan(barrier.sourceAccess);
+        vkBarrier.dstAccessMask = toVulkan(barrier.destinationAccess);
+
+        commandBuffer_.pipelineBarrier(toVulkan(barrier.sourceStage), toVulkan(barrier.destinationStage),
+                                       vk::DependencyFlags{}, 0, nullptr, 0, nullptr, 1, &vkBarrier);
+    }
+
+    void blitImage(const rhi::ImageBlit& blit) override {
+        NXT_ASSERT_MSG(!passActive_, "render pass 안에서 image blit을 기록하려 했다.");
+        NXT_ASSERT_MSG(blit.source.valid(), "유효하지 않은 source image를 blit하려 했다.");
+        NXT_ASSERT_MSG(blit.destination.valid(), "유효하지 않은 destination image로 blit하려 했다.");
+        NXT_ASSERT_MSG((blit.sourceExtent.width > 0) && (blit.sourceExtent.height), "blit source 크기가 0이다.");
+        NXT_ASSERT_MSG((blit.destinationExtent.width > 0) && (blit.destinationExtent.height),
+                       "blit destination 크기가 0이다.");
+
+        vk::ImageBlit region{};
+        region.srcSubresource.aspectMask = vk::ImageAspectFlagBits::eColor;
+        region.srcSubresource.mipLevel = blit.sourceMipLevel;
+        region.srcSubresource.baseArrayLayer = 0;
+        region.srcSubresource.layerCount = 1;
+        region.srcOffsets[0] = vk::Offset3D{0, 0, 0};
+        region.srcOffsets[1] = vk::Offset3D{static_cast<std::int32_t>(blit.sourceExtent.width),
+                                            static_cast<std::int32_t>(blit.sourceExtent.height), 1};
+
+        region.dstSubresource.aspectMask = vk::ImageAspectFlagBits::eColor;
+        region.dstSubresource.mipLevel = blit.destinationMipLevel;
+        region.dstSubresource.baseArrayLayer = 0;
+        region.dstSubresource.layerCount = 1;
+        region.dstOffsets[0] = vk::Offset3D{0, 0, 0};
+        region.dstOffsets[1] = vk::Offset3D{static_cast<std::int32_t>(blit.destinationExtent.width),
+                                            static_cast<std::int32_t>(blit.destinationExtent.height), 1};
+
+        commandBuffer_.blitImage(toVkHandle<vk::Image>(blit.source), toVulkan(blit.sourceLayout),
+                                 toVkHandle<vk::Image>(blit.destination), toVulkan(blit.destinationLayout), 1, &region,
+                                 vk::Filter::eLinear);
+    }
+
     void setIndexBuffer(const rhi::Buffer& buffer, std::uint64_t offset, rhi::IndexType type) override {
         NXT_ASSERT_MSG(passActive_, "render pass 밖에서 index buffer를 묶으려 했다.");
         NXT_ASSERT_MSG(buffer.valid(), "유효하지 않은 index buffer를 묶으려 했다.");

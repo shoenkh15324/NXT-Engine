@@ -10,6 +10,8 @@
 #include <nxt/renderer/mesh/mesh_registry.hpp>
 #include <nxt/renderer/mesh/mesh_upload.hpp>
 #include <nxt/renderer/passes/triangle_pass.hpp>
+#include <nxt/renderer/texture/texture_registry.hpp>
+#include <nxt/renderer/texture/texture_upload.hpp>
 #include <nxt/renderer/world/world.hpp>
 #include <optional>
 #include <span>
@@ -121,6 +123,26 @@ public:
      */
     void destroyMesh(MeshHandle handle) noexcept;
 
+    /**
+     * @brief CPU 이미지를 업로드하고 이 렌더러의 레지스트리에 등록한다.
+     *
+     * 밉 0을 staging에 올리고 GPU blit으로 나머지 밉을 만든 뒤 fence를 기다린다.
+     * 반환된 핸들은 업로드가 완료된 뒤에만 유효하다. Sampler·descriptor 연결은
+     * 2-B3이 맡는다.
+     *
+     * @param[in] data 올릴 밉 0 픽셀과 크기·형식.
+     * @return 등록된 GPU Texture 핸들. 실패하면 무효 핸들.
+     */
+    [[nodiscard]]
+    TextureHandle createTexture(const TextureUploadData& data);
+
+    /**
+     * @brief GPU Texture를 해제한다.
+     *
+     * 이 텍스처를 참조하는 제출이 모두 끝난 뒤에 부른다.
+     */
+    void destroyTexture(TextureHandle handle) noexcept;
+
 private:
     /// @brief 컬링 잡을 제출할 스케줄러이다. 이 객체보다 오래 산다.
     jobs::Scheduler& scheduler_;
@@ -145,6 +167,12 @@ private:
 
     /// @brief GPU Mesh 핸들과 draw 범위를 소유한다.
     MeshRegistry meshes_;
+
+    /// @brief staging → device-local image 복사와 mipmap 생성을 수행한다.
+    TextureUploader textureUploader_;
+
+    /// @brief GPU Texture 핸들과 image·view를 소유한다.
+    TextureRegistry textures_;
 };
 
 } // namespace nxt::renderer

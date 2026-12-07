@@ -78,6 +78,7 @@ enum class LogSubsystem : std::uint8_t {
     Graph,
     Material,
     Mesh,
+    Texture,
     Passes,
     World,
     // assets
