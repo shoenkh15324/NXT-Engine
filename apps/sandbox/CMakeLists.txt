@@ -57,4 +57,8 @@ target_compile_definitions(sandbox PRIVATE
 
     # 셰이더 로딩 경로. 실행 파일 위치 기준 절대 경로이다.
     NXT_SHADER_DIR="$<TARGET_FILE_DIR:sandbox>/shaders"
+
+    # 기본 데모 씬이 쓰는 glTF·이미지 fixture의 저장소 기준 절대 경로이다.
+    # 작업 디렉터리와 무관하게 인자 없이 실행해도 Phase 2 자산을 찾게 한다.
+    NXT_FIXTURES_DIR="${PROJECT_SOURCE_DIR}/tests/fixtures"
 )

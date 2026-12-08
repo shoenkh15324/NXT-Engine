@@ -14,7 +14,7 @@ namespace nxt::renderer {
  */
 namespace rhi = ::nxt::graphics::rhi;
 
-struct WorldObject;
+struct SceneProxy;
 
 /**
  * @brief 한 프레임 동안만 사는 렌더러 쪽 임시 상태이다.
@@ -59,7 +59,7 @@ struct FrameContext {
      * @note World의 오브젝트를 가리킨다. World를 수정하지 않는 동안, 이번
      *       프레임 동안만 유효하다.
      */
-    std::span<const WorldObject* const> drawList{};
+    std::span<const SceneProxy* const> drawList{};
 };
 
 /**

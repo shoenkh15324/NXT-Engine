@@ -8,6 +8,8 @@ add_library(nxt_engine STATIC
     engine.cpp
     frame_loop.cpp
     frame_stats.cpp
+    scene/scene.cpp
+    scene/scene_proxy_bridge.cpp
 )
 
 target_sources(nxt_engine
@@ -18,6 +20,8 @@ target_sources(nxt_engine
             engine.hpp
             frame_loop.hpp
             frame_stats.hpp
+            scene/scene.hpp
+            scene/scene_proxy_bridge.hpp
 )
 
 target_include_directories(nxt_engine PUBLIC "${PROJECT_SOURCE_DIR}/src")

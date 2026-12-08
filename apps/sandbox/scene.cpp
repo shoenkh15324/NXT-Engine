@@ -2,12 +2,13 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 #include <nxt/assets/types/asset_type.hpp>
 #include <nxt/core/diagnostics/log.hpp>
 #include <nxt/engine/engine.hpp>
+#include <nxt/engine/scene/scene.hpp>
 #include <nxt/math/aabb.hpp>
 #include <nxt/math/mat4.hpp>
-#include <nxt/renderer/world/world.hpp>
 
 namespace nxt::sandbox {
 
@@ -15,12 +16,35 @@ namespace {
 
 namespace assets = ::nxt::assets;
 namespace math = ::nxt::math;
-namespace renderer = ::nxt::renderer;
 
 /// @brief 단위 삼각형의 clip 공간 경계이다.
 constexpr math::Aabb kUnitTriangleBounds{
     .min = {-0.5f, -0.5f, 0.0f},
     .max = {0.5f, 0.5f, 0.0f},
+};
+
+/**
+ * @brief 기본 데모에서 보여 줄 쿼드 배치 하나이다.
+ *
+ * meshPath는 content 기준 경로이고, texturePath가 nullptr이면 baseColorFactor
+ * 단색으로 그린다.
+ */
+struct DemoPlacement {
+    const char* meshPath;
+    const char* texturePath;
+    math::Vec3 position;
+    float scale;
+    math::Vec3 color;
+};
+
+/// @brief 기본 실행에서 쓰는 Phase 2 데모 씬이다.
+///
+/// 경로는 NXT_FIXTURES_DIR 기준이다. PNG·JPEG 디코더와 비동기 업로드가 같은
+/// 자산을 쓰므로 테스트 fixture를 그대로 데모 콘텐츠로 쓴다.
+constexpr DemoPlacement kDemoPlacements[] = {
+    {"texture/uv_quad.gltf", "texture/uv_quad.gltf", {-1.7f, 0.0f, -2.5f}, 0.60f, {1.0f, 1.0f, 1.0f}},
+    {"texture/uv_quad_jpeg.gltf", "texture/uv_quad_jpeg.gltf", {0.0f, 0.0f, -3.8f}, 0.75f, {1.0f, 1.0f, 1.0f}},
+    {"texture/uv_quad.gltf", nullptr, {1.7f, 0.0f, -5.1f}, 0.90f, {0.35f, 0.85f, 1.0f}},
 };
 
 /**
@@ -51,9 +75,50 @@ math::Vec3 meshColor(std::size_t index) noexcept {
     return kColors[index % 3u];
 }
 
+[[nodiscard]]
+assets::TextureHandle requestTexture(engine::Engine& engine, const char* path) {
+    if (path == nullptr) {
+        return {};
+    }
+
+    const assets::TextureHandle texture = engine.requestTexture(path);
+    if (!texture.valid()) {
+        // 요청 거부는 즉시 알 수 있지만, 실제 디코딩·업로드 실패는 엔진이
+        // 비동기 완료 시점에 로그를 남기고 예약 핸들을 파괴한다.
+        NXT_LOG_WARN(Assets, Loaders, "texture request rejected, using base color factor: path={}", path);
+    }
+    return texture;
+}
+
 } // namespace
 
-void buildBenchmarkWorld(renderer::World& world, std::uint32_t objectCount) {
+bool buildDemoWorld(engine::Engine& engine) {
+    std::size_t textured = 0;
+    for (const DemoPlacement& placement : kDemoPlacements) {
+        const assets::TextureHandle texture = requestTexture(engine, placement.texturePath);
+        if (texture.valid()) {
+            ++textured;
+        }
+
+        const math::Mat4 transform = math::translation(placement.position) * math::scale(placement.scale);
+        const assets::MeshHandle handle = engine.requestMesh(placement.meshPath, engine::SceneObject{
+                                                                                 .transform = transform,
+                                                                                 .color = placement.color,
+                                                                                 .texture = texture,
+                                                                                 .space = engine::SceneSpace::World,
+                                                                             });
+        if (!handle.valid()) {
+            NXT_LOG_ERROR(Assets, Loaders, "demo mesh request rejected: path={}", placement.meshPath);
+            return false;
+        }
+    }
+
+    NXT_LOG_INFO(Assets, Loaders, "demo scene requested: meshes={} textures={}", std::size(kDemoPlacements),
+                 textured);
+    return true;
+}
+
+void buildBenchmarkWorld(engine::Engine& engine, std::uint32_t objectCount) {
     const auto columns = static_cast<std::uint32_t>(std::ceil(std::sqrt(static_cast<float>(objectCount))));
     const float spacing = 2.5f / static_cast<float>(columns);
     const float triangleScale = spacing * 0.9f;
@@ -68,12 +133,12 @@ void buildBenchmarkWorld(renderer::World& world, std::uint32_t objectCount) {
 
         const math::Mat4 transform = math::translation(math::Vec3{x, y, 0.5}) * math::scale(triangleScale);
 
-        world.add(renderer::WorldObject{
+        engine.addObject(engine::SceneObject{
             .transform = transform,
-            .bounds = math::transformed(kUnitTriangleBounds, transform),
+            .localBounds = kUnitTriangleBounds,
             .color = {0.25f + (0.75f * static_cast<float>(column) / colorDivisor),
                       0.25f + (0.75f * static_cast<float>(row) / colorDivisor), 0.55f},
-            .space = renderer::ObjectSpace::Clip,
+            .space = engine::SceneSpace::Clip,
         });
     }
 }
@@ -84,25 +149,19 @@ bool buildMeshWorld(engine::Engine& engine, const std::filesystem::path& content
 
     std::size_t textured = 0;
     for (std::size_t meshIndex = 0; meshIndex < meshPaths.size(); ++meshIndex) {
-        renderer::TextureHandle texture{};
-        if (meshIndex < texturePaths.size()) {
-            texture = engine.requestTexture(texturePaths[meshIndex]);
-            if (texture.valid()) {
-                ++textured;
-            } else {
-                // 요청 거부는 즉시 알 수 있지만, 실제 디코딩·업로드 실패는 엔진이
-                // 비동기 완료 시점에 로그를 남기고 예약 핸들을 파괴한다.
-                NXT_LOG_WARN(Assets, Loaders, "texture request rejected, using base color factor: path={}",
-                             texturePaths[meshIndex]);
-            }
+        const char* texturePath =
+            (meshIndex < texturePaths.size()) ? texturePaths[meshIndex].c_str() : nullptr;
+        const assets::TextureHandle texture = requestTexture(engine, texturePath);
+        if (texture.valid()) {
+            ++textured;
         }
 
         const assets::MeshHandle handle =
-            engine.requestMesh(meshPaths[meshIndex], renderer::WorldObject{
+            engine.requestMesh(meshPaths[meshIndex], engine::SceneObject{
                                                          .transform = math::translation(meshPosition(meshIndex)),
                                                          .color = meshColor(meshIndex),
                                                          .texture = texture,
-                                                         .space = renderer::ObjectSpace::World,
+                                                         .space = engine::SceneSpace::World,
                                                      });
         if (!handle.valid()) {
             NXT_LOG_ERROR(Assets, Loaders, "mesh request rejected: path={}", meshPaths[meshIndex]);

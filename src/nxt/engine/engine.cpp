@@ -10,6 +10,7 @@
 #include <nxt/core/diagnostics/profiler.hpp>
 #include <nxt/core/time/timer.hpp>
 #include <nxt/engine/engine.hpp>
+#include <nxt/engine/scene/scene_proxy_bridge.hpp>
 #include <nxt/math/aabb.hpp>
 #include <nxt/math/frustum.hpp>
 #include <nxt/renderer/mesh/mesh_upload.hpp>
@@ -381,6 +382,23 @@ renderer::World& Engine::world() noexcept {
     return world_;
 }
 
+const Scene& Engine::scene() const noexcept {
+    return scene_;
+}
+
+void Engine::addObject(SceneObject object) {
+    if (object.mesh.valid()) {
+        NXT_LOG_ERROR(Engine, Scene, "scene object rejected: use requestMesh() when a CPU mesh handle is set");
+        return;
+    }
+
+    const renderer::TextureHandle gpuTexture = findGpuTexture(object.texture);
+    const math::Aabb worldBounds = math::transformed(object.localBounds, object.transform);
+
+    world_.add(makeSceneProxy(object, object.transform, worldBounds, renderer::MeshHandle{}, gpuTexture));
+    scene_.add(std::move(object));
+}
+
 void Engine::setProfilerEnabled(bool enabled) noexcept {
     frameLoop_->setProfilerEnabled(enabled);
 }
@@ -401,14 +419,15 @@ bool Engine::publishEvent(const event::Event& event) noexcept {
     return eventQueue_.publish(event);
 }
 
-assets::MeshHandle Engine::requestMesh(std::string path, renderer::WorldObject placement) {
+assets::MeshHandle Engine::requestMesh(std::string path, SceneObject placement) {
     placement.mesh = {};
-    placement.bounds = {};
 
     if (pendingMeshes_.size() >= kMaxPendingMeshes) {
         NXT_LOG_ERROR(Assets, Loaders, "mesh request rejected: pending={} path={}", pendingMeshes_.size(), path);
         return {};
     }
+
+    const renderer::TextureHandle gpuTexture = findGpuTexture(placement.texture);
 
     core::time::Timer requestTimer;
     const assets::MeshHandle handle = assetLoader_->requestMesh(std::move(path));
@@ -417,11 +436,18 @@ assets::MeshHandle Engine::requestMesh(std::string path, renderer::WorldObject p
         return handle;
     }
 
-    pendingMeshes_.push_back(PendingMesh{.handle = handle, .placement = placement, .requestTimer = requestTimer});
+    placement.mesh = handle;
+    pendingMeshes_.push_back(PendingMesh{
+        .handle = handle,
+        .placement = placement,
+        .gpuTexture = gpuTexture,
+        .requestTimer = requestTimer,
+    });
+    scene_.add(std::move(placement));
     return handle;
 }
 
-renderer::TextureHandle Engine::requestTexture(std::string path) {
+assets::TextureHandle Engine::requestTexture(std::string path) {
     if (pendingTextures_.size() >= kMaxPendingTextures) {
         NXT_LOG_ERROR(Assets, Loaders, "texture request rejected: pending={} path={}", pendingTextures_.size(), path);
         return {};
@@ -442,7 +468,27 @@ renderer::TextureHandle Engine::requestTexture(std::string path) {
     }
 
     pendingTextures_.push_back(PendingTexture{.handle = handle, .gpu = gpu, .requestTimer = requestTimer});
-    return gpu;
+    return handle;
+}
+
+renderer::TextureHandle Engine::findGpuTexture(assets::TextureHandle handle) const noexcept {
+    if (!handle.valid()) {
+        return {};
+    }
+
+    for (const PendingTexture& pending : pendingTextures_) {
+        if (pending.handle == handle) {
+            return pending.gpu;
+        }
+    }
+
+    for (const TextureBinding& binding : textureBindings_) {
+        if (binding.cpu == handle) {
+            return binding.gpu;
+        }
+    }
+
+    return {};
 }
 
 void Engine::pumpAssets() {
@@ -552,6 +598,8 @@ void Engine::pumpAssets() {
             continue;
         }
 
+        textureBindings_.push_back(TextureBinding{.cpu = pending.handle, .gpu = pending.gpu});
+
         NXT_LOG_INFO(Assets, Loaders,
                      "texture upload timing: handle={} path={} staging={}B mips={} upload={:.3f}ms "
                      "requestToGpuReady={:.3f}ms",
@@ -644,10 +692,8 @@ void Engine::pumpAssets() {
         }
 
         const math::Mat4 worldTransform = pending.placement.transform * columnMajorMat4(mesh->transform);
-        pending.placement.mesh = gpuMesh;
-        pending.placement.transform = worldTransform;
-        pending.placement.bounds = math::transformed(cpuBoundsToAabb(mesh->bounds), worldTransform);
-        world_.add(pending.placement);
+        const math::Aabb worldBounds = math::transformed(cpuBoundsToAabb(mesh->bounds), worldTransform);
+        world_.add(makeSceneProxy(pending.placement, worldTransform, worldBounds, gpuMesh, pending.gpuTexture));
 
         NXT_LOG_INFO(Assets, Loaders,
                      "mesh upload timing: handle={} path={} staging={}B vertex={}B index={}B upload={:.3f}ms "

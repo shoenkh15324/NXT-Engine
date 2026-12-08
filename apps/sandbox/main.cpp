@@ -55,6 +55,15 @@ int main(int argc, char* argv[]) {
         return 1;
     }
 
+    // 인자 없이 실행하면 Phase 2 데모(텍스처 쿼드)를 보여 준다. --mesh가 있으면
+    // 그 목록을, --objects가 있으면 Phase 1의 clip 공간 10만 삼각형 회귀 월드를
+    // 만든다. 데모는 저장소의 테스트 fixture를 그대로 쓰므로 --content를 주지
+    // 않았을 때만 fixture 디렉터리를 기준으로 삼는다.
+    const bool demoMode = options.meshPaths.empty() && !options.objectsSpecified;
+    if (demoMode && !options.contentSpecified) {
+        options.contentRoot = NXT_FIXTURES_DIR;
+    }
+
     // 창 · instance · device · swapchain · 렌더러 · 프레임 루프를 엔진이 조립하고
     // 소유한다. 앱은 셰이더와 창 설정만 넘긴다. 셰이더 배열은 create()가 끝나면
     // 버려도 된다 — 파이프라인을 만드는 동안만 읽는다.
@@ -73,9 +82,11 @@ int main(int argc, char* argv[]) {
         return 1;
     }
 
-    // --mesh가 있으면 파일별 GPU Mesh를 World 공간에 배치하고, 없으면 Phase 1의
-    // clip 공간 10만 삼각형 회귀 월드를 만든다.
-    if (!options.meshPaths.empty()) {
+    if (demoMode) {
+        if (!nxt::sandbox::buildDemoWorld(*engineInstance)) {
+            return 1;
+        }
+    } else if (!options.meshPaths.empty()) {
         if (!nxt::sandbox::buildMeshWorld(*engineInstance, options.contentRoot, options.meshPaths,
                                           options.texturePaths)) {
             return 1;
@@ -86,17 +97,19 @@ int main(int argc, char* argv[]) {
     // 있으면 나중에 같은 조건을 재현할 수 있다. workers는 자동(0)이 아니라 실제
     // 만들어진 수를 찍는다.
     if (options.benchmark) {
+        const std::uint32_t objectCount = options.objectsSpecified ? options.objectCount : 0;
+        const std::size_t meshCount = demoMode ? nxt::sandbox::kDemoMeshCount : options.meshPaths.size();
         NXT_LOG_INFO(Engine, None,
                      "benchmark: settings objects={} meshes={} content={} frames={} warmup={} workers={} "
                      "culling={} profiler={} present={} build={}",
-                     options.meshPaths.empty() ? options.objectCount : 0, options.meshPaths.size(),
-                     options.contentRoot.string(), options.benchmarkFrames, options.benchmarkWarmup,
-                     engineInstance->workerCount(), options.culling ? "on" : "off", options.profiler ? "on" : "off",
-                     nxt::sandbox::presentModeName(options.presentMode), NXT_BUILD_TYPE);
+                     objectCount, meshCount, options.contentRoot.string(), options.benchmarkFrames,
+                     options.benchmarkWarmup, engineInstance->workerCount(), options.culling ? "on" : "off",
+                     options.profiler ? "on" : "off", nxt::sandbox::presentModeName(options.presentMode),
+                     NXT_BUILD_TYPE);
     }
 
-    if (options.meshPaths.empty()) {
-        nxt::sandbox::buildBenchmarkWorld(engineInstance->world(), options.objectCount);
+    if (options.objectsSpecified) {
+        nxt::sandbox::buildBenchmarkWorld(*engineInstance, options.objectCount);
         NXT_LOG_INFO(Renderer, World, "world built: objects={} culling={} present={} profiler={}",
                      engineInstance->world().objectCount(), options.culling ? "on" : "off",
                      nxt::sandbox::presentModeName(options.presentMode), options.profiler ? "on" : "off");
