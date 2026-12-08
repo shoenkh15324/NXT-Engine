@@ -139,6 +139,31 @@ public:
     TextureHandle createTexture(const TextureUploadData& data);
 
     /**
+     * @brief GPU 텍스처를 채우지 않고 핸들 슬롯만 예약한다.
+     *
+     * 비동기 텍스처 로딩에서 요청 즉시 WorldObject에 넣을 핸들이 필요하다.
+     * 예약된 핸들은 find()에서 nullptr이므로, 채워지기 전까지 TrianglePass가
+     * 1x1 흰색 fallback으로 그린다.
+     *
+     * @return 예약된 핸들. 슬롯이 고갈되면 무효 핸들.
+     */
+    [[nodiscard]]
+    TextureHandle reserveTexture();
+
+    /**
+     * @brief 예약된 핸들에 업로드된 GPU 텍스처를 채운다.
+     *
+     * 업로드가 실패하거나 예약이 stale이면 예약 슬롯을 정리하고 false를
+     * 반환한다. 이 경우 호출자는 destroyTexture()를 다시 부르지 않는다.
+     *
+     * @param[in] handle reserveTexture()가 돌려준 핸들.
+     * @param[in] data   올릴 밉 0 픽셀과 크기·형식.
+     * @return 채웠으면 true, 실패하면 false.
+     */
+    [[nodiscard]]
+    bool fillTexture(TextureHandle handle, const TextureUploadData& data);
+
+    /**
      * @brief GPU Texture를 해제한다.
      *
      * 이 텍스처를 참조하는 제출이 모두 끝난 뒤에 부른다.

@@ -7,7 +7,7 @@
 #include <doctest/doctest.h>
 #include <filesystem>
 #include <nxt/assets/asset_manager.hpp>
-#include <nxt/assets/async_mesh_loader.hpp>
+#include <nxt/assets/async_asset_loader.hpp>
 #include <nxt/assets/types/cpu_mesh.hpp>
 #include <string>
 #include <string_view>
@@ -19,7 +19,7 @@ using nxt::assets::AssetManager;
 using nxt::assets::AssetState;
 using nxt::assets::AsyncLoadConfig;
 using nxt::assets::AsyncLoadFrameStats;
-using nxt::assets::AsyncMeshLoader;
+using nxt::assets::AsyncAssetLoader;
 using nxt::assets::CpuMesh;
 using nxt::assets::MeshHandle;
 
@@ -40,7 +40,7 @@ std::filesystem::path fixturesRoot() {
 }
 
 /// @brief inFlight가 0이 될 때까지 pump한다. 테스트가 hang하지 않도록 상한을 둔다.
-AsyncLoadFrameStats pumpUntilIdle(AsyncMeshLoader& loader) {
+AsyncLoadFrameStats pumpUntilIdle(AsyncAssetLoader& loader) {
     AsyncLoadFrameStats total;
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
     while ((loader.inFlight() != 0) && (std::chrono::steady_clock::now() < deadline)) {
@@ -56,14 +56,14 @@ AsyncLoadFrameStats pumpUntilIdle(AsyncMeshLoader& loader) {
 
 } // namespace
 
-TEST_CASE("AsyncMeshLoader는 파싱을 기다리지 않고 pump에서 완료를 반영한다.") {
+TEST_CASE("AsyncAssetLoader는 파싱을 기다리지 않고 pump에서 완료를 반영한다.") {
     AssetManager manager;
     std::atomic<bool> release{false};
 
     AsyncLoadConfig config;
     config.workerCount = 1;
 
-    AsyncMeshLoader loader(manager, config, [&release](std::string_view) {
+    AsyncAssetLoader loader(manager, config, [&release](std::string_view) {
         while (!release.load(std::memory_order_acquire)) {
             std::this_thread::yield();
         }
@@ -71,7 +71,7 @@ TEST_CASE("AsyncMeshLoader는 파싱을 기다리지 않고 pump에서 완료를
     });
     loader.start();
 
-    const MeshHandle handle = loader.request("triangle.gltf");
+    const MeshHandle handle = loader.requestMesh("triangle.gltf");
     REQUIRE(handle.valid());
     CHECK(loader.inFlight() == 1);
     CHECK(manager.state<CpuMesh>(handle) == AssetState::Loading);
@@ -98,7 +98,7 @@ TEST_CASE("AsyncMeshLoader는 파싱을 기다리지 않고 pump에서 완료를
     loader.join();
 }
 
-TEST_CASE("AsyncMeshLoader는 in-flight 한도를 지키고 언로드된 완료를 폐기한다.") {
+TEST_CASE("AsyncAssetLoader는 in-flight 한도를 지키고 언로드된 완료를 폐기한다.") {
     AssetManager manager;
     std::atomic<bool> release{false};
 
@@ -106,7 +106,7 @@ TEST_CASE("AsyncMeshLoader는 in-flight 한도를 지키고 언로드된 완료�
     config.workerCount = 1;
     config.inFlightLimit = 1;
 
-    AsyncMeshLoader loader(manager, config, [&release](std::string_view) {
+    AsyncAssetLoader loader(manager, config, [&release](std::string_view) {
         while (!release.load(std::memory_order_acquire)) {
             std::this_thread::yield();
         }
@@ -114,9 +114,9 @@ TEST_CASE("AsyncMeshLoader는 in-flight 한도를 지키고 언로드된 완료�
     });
     loader.start();
 
-    const MeshHandle first = loader.request("first.gltf");
+    const MeshHandle first = loader.requestMesh("first.gltf");
     REQUIRE(first.valid());
-    CHECK_FALSE(loader.request("second.gltf").valid());
+    CHECK_FALSE(loader.requestMesh("second.gltf").valid());
 
     // 완료 전에 해제해도 worker는 안전하게 끝나고 결과는 폐기된다.
     REQUIRE(manager.unload<CpuMesh>(first));
@@ -132,7 +132,7 @@ TEST_CASE("AsyncMeshLoader는 in-flight 한도를 지키고 언로드된 완료�
     CHECK(loader.inFlight() == 0);
     CHECK_FALSE(manager.state<CpuMesh>(first).has_value());
 
-    const MeshHandle second = loader.request("second.gltf");
+    const MeshHandle second = loader.requestMesh("second.gltf");
     REQUIRE(second.valid());
 
     AsyncLoadFrameStats completedStats;
@@ -157,7 +157,7 @@ TEST_CASE("실제 fixture의 오류가 비동기 완료 경로에서도 같은 �
     config.contentRoot = fixturesRoot();
     config.workerCount = 1;
 
-    AsyncMeshLoader loader(manager, config);
+    AsyncAssetLoader loader(manager, config);
     loader.start();
 
     for (const auto& fixture : kFixtures) {
@@ -167,7 +167,7 @@ TEST_CASE("실제 fixture의 오류가 비동기 완료 경로에서도 같은 �
 
         INFO("fixture: " << fixture.name << " (" << fixture.path << ")");
 
-        const MeshHandle handle = loader.request(std::string{fixture.path});
+        const MeshHandle handle = loader.requestMesh(std::string{fixture.path});
         REQUIRE(handle.valid());
 
         const AsyncLoadFrameStats stats = pumpUntilIdle(loader);
@@ -199,7 +199,7 @@ TEST_CASE("실제 fixture의 오류가 비동기 완료 경로에서도 같은 �
 TEST_CASE("한 요청의 실패는 이미 준비된 다른 요청을 건드리지 않는다") {
     AssetManager manager;
 
-    AsyncMeshLoader loader(manager, AsyncLoadConfig{.workerCount = 1}, [](std::string_view path) {
+    AsyncAssetLoader loader(manager, AsyncLoadConfig{.workerCount = 1}, [](std::string_view path) {
         if (path == "bad.gltf") {
             nxt::assets::gltf::GltfLoadResult result;
             result.error = nxt::assets::gltf::GltfError::MalformedJson;
@@ -210,8 +210,8 @@ TEST_CASE("한 요청의 실패는 이미 준비된 다른 요청을 건드리�
     });
     loader.start();
 
-    const MeshHandle good = loader.request("good.gltf");
-    const MeshHandle bad = loader.request("bad.gltf");
+    const MeshHandle good = loader.requestMesh("good.gltf");
+    const MeshHandle bad = loader.requestMesh("bad.gltf");
     REQUIRE(good.valid());
     REQUIRE(bad.valid());
 
@@ -231,7 +231,7 @@ TEST_CASE("종료 중 미완료 로딩은 결과를 반영하지 않고 소유�
     AssetManager manager;
     std::atomic<bool> release{false};
 
-    AsyncMeshLoader loader(manager, AsyncLoadConfig{.workerCount = 1}, [&release](std::string_view) {
+    AsyncAssetLoader loader(manager, AsyncLoadConfig{.workerCount = 1}, [&release](std::string_view) {
         while (!release.load(std::memory_order_acquire)) {
             std::this_thread::yield();
         }
@@ -239,13 +239,13 @@ TEST_CASE("종료 중 미완료 로딩은 결과를 반영하지 않고 소유�
     });
     loader.start();
 
-    const MeshHandle handle = loader.request("slow.gltf");
+    const MeshHandle handle = loader.requestMesh("slow.gltf");
     REQUIRE(handle.valid());
     CHECK(loader.inFlight() == 1);
 
     loader.stop();
     CHECK_FALSE(loader.accepting());
-    CHECK_FALSE(loader.request("late.gltf").valid());
+    CHECK_FALSE(loader.requestMesh("late.gltf").valid());
 
     release.store(true, std::memory_order_release);
     loader.join();
@@ -266,12 +266,12 @@ TEST_CASE("로딩 중 소멸자로 끝나도 hang 없이 worker와 결과를 정
     MeshHandle handle;
 
     {
-        AsyncMeshLoader loader(manager, AsyncLoadConfig{.workerCount = 1}, [](std::string_view) {
+        AsyncAssetLoader loader(manager, AsyncLoadConfig{.workerCount = 1}, [](std::string_view) {
             std::this_thread::sleep_for(std::chrono::milliseconds(20));
             return makeTriangleResult();
         });
         loader.start();
-        handle = loader.request("slow.gltf");
+        handle = loader.requestMesh("slow.gltf");
         REQUIRE(handle.valid());
     }
 

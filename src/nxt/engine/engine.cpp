@@ -3,7 +3,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <format>
-#include <nxt/assets/gltf/gltf_texture.hpp>
 #include <nxt/assets/texture/texture_contract.hpp>
 #include <nxt/assets/types/cpu_mesh.hpp>
 #include <nxt/core/diagnostics/assert.hpp>
@@ -45,6 +44,9 @@ constexpr std::size_t kJobQueueCapacity = 64;
 
 /// @brief GPU 업로드를 기다리는 메시 요청의 상한이다.
 constexpr std::size_t kMaxPendingMeshes = 16;
+
+/// @brief GPU 업로드를 기다리는 텍스처 요청의 상한이다.
+constexpr std::size_t kMaxPendingTextures = 16;
 
 /// @brief 나노초를 밀리초 실수로 바꾼다. 지연 로그에 쓴다.
 constexpr double nsToMs(std::uint64_t ns) noexcept {
@@ -114,8 +116,7 @@ std::unique_ptr<Engine> Engine::create(const EngineDesc& desc) {
 Engine::Engine(const EngineDesc& desc, std::unique_ptr<platform::window::Window> window)
     : window_(std::move(window)),
       scheduler_(resolveWorkerCount(desc.workerCount), kJobQueueCapacity),
-      eventQueue_(kEventQueueCapacity),
-      contentRoot_(desc.contentRoot) {
+      eventQueue_(kEventQueueCapacity) {
     // surface는 창의 핸들을 참조하므로 창을 만든 뒤에 만든다. device와 swapchain은
     // surface를 거쳐 창에 묶인다.
     instance_ = rhi::Instance::create(rhi::InstanceDesc{.appName = desc.appName});
@@ -133,7 +134,7 @@ Engine::Engine(const EngineDesc& desc, std::unique_ptr<platform::window::Window>
 
     // 로딩은 프레임 Scheduler와 분리한다. 긴 파싱이 cull()의 waitIdle()을
     // 막지 않게 하기 위해서다(phase2.md §2).
-    assetLoader_ = std::make_unique<assets::AsyncMeshLoader>(assetManager_, makeLoadConfig(desc));
+    assetLoader_ = std::make_unique<assets::AsyncAssetLoader>(assetManager_, makeLoadConfig(desc));
     assetLoader_->start();
     NXT_LOG_INFO(Assets, Loaders, "load worker pool ready: workers={}", assetLoader_->workerCount());
 
@@ -190,8 +191,17 @@ Engine::~Engine() {
         assetLoader_->join();
     }
 
-    // 아직 GPU 게시 전인 요청을 해제한다. 여기서 놓치면 Failed 경로와
-    // CpuReady 상태의 CPU 메시가 프로세스 종료까지 남는다.
+    // GPU 예약만 잡힌 텍스처를 먼저 정리한다. renderer_가 살아 있을 때 파괴해야 한다.
+    if (!pendingTextures_.empty()) {
+        NXT_LOG_INFO(Assets, Loaders, "shutdown: unloading pending textures={}", pendingTextures_.size());
+        for (const PendingTexture& pending : pendingTextures_) {
+            renderer_->destroyTexture(pending.gpu);
+            (void)assetManager_.unload<assets::CpuImage>(pending.handle);
+        }
+        pendingTextures_.clear();
+    }
+
+    // 아직 GPU 게시 전인 메시 요청을 해제한다.
     if (!pendingMeshes_.empty()) {
         NXT_LOG_INFO(Assets, Loaders, "shutdown: unloading pending meshes={}", pendingMeshes_.size());
         for (const PendingMesh& pending : pendingMeshes_) {
@@ -205,8 +215,14 @@ Engine::~Engine() {
     NXT_ASSERT(assetStats.liveRequests == 0);
     NXT_ASSERT(assetStats.cpuReady == 0);
     NXT_ASSERT(assetStats.cpuBytes == 0);
-    NXT_LOG_INFO(Assets, Loaders, "assets shutdown: live={} cpuReady={} cpuBytes={}", assetStats.liveRequests,
-                 assetStats.cpuReady, assetStats.cpuBytes);
+    NXT_ASSERT(assetStats.liveTextureRequests == 0);
+    NXT_ASSERT(assetStats.cpuImages == 0);
+    NXT_ASSERT(assetStats.cpuImageBytes == 0);
+    NXT_LOG_INFO(Assets, Loaders,
+                 "assets shutdown: meshLive={} meshCpuReady={} meshBytes={} textureLive={} textureCpuReady={} "
+                 "textureBytes={}",
+                 assetStats.liveRequests, assetStats.cpuReady, assetStats.cpuBytes, assetStats.liveTextureRequests,
+                 assetStats.cpuImages, assetStats.cpuImageBytes);
 
     frameLoop_.reset();
     scheduler_.stop();
@@ -313,13 +329,17 @@ void Engine::logFrameSummary() {
                      eventTotals_.invalid, eventTotals_.dropped);
     }
 
-    if ((assetTotals_.loadEvents != 0) || (assetTotals_.uploads != 0) || (assetTotals_.uploadDropped != 0)) {
+    if ((assetTotals_.loadEvents != 0) || (assetTotals_.uploads != 0) || (assetTotals_.uploadDropped != 0) ||
+        (assetTotals_.uploadDeferred != 0)) {
         NXT_LOG_INFO(Assets, Loaders,
-                     "assets: loadEvents={} completed={} failed={} stale={} uploads={} bytes={} "
-                     "deferred={} dropped={}",
-                     assetTotals_.loadEvents, assetTotals_.loadCompleted, assetTotals_.loadFailed,
-                     assetTotals_.loadStale, assetTotals_.uploads, assetTotals_.uploadBytes,
-                     assetTotals_.uploadDeferred, assetTotals_.uploadDropped);
+                     "assets: loadEvents={} completed={} meshCompleted={} textureCompleted={} failed={} "
+                     "meshFailed={} textureFailed={} unreferenced={} stale={} uploads={} meshUploads={} "
+                     "textureUploads={} bytes={} deferred={} dropped={}",
+                     assetTotals_.loadEvents, assetTotals_.loadCompleted, assetTotals_.meshCompleted,
+                     assetTotals_.textureCompleted, assetTotals_.loadFailed, assetTotals_.meshFailed,
+                     assetTotals_.textureFailed, assetTotals_.textureUnreferenced, assetTotals_.loadStale,
+                     assetTotals_.uploads, assetTotals_.meshUploads, assetTotals_.textureUploads,
+                     assetTotals_.uploadBytes, assetTotals_.uploadDeferred, assetTotals_.uploadDropped);
     }
     assetTotals_ = {};
     eventTotals_ = {};
@@ -377,42 +397,6 @@ renderer::MeshHandle Engine::createMesh(const renderer::MeshUploadData& data) {
     return renderer_->createMesh(data);
 }
 
-renderer::TextureHandle Engine::createTextureFromGltf(std::string_view relativePath) {
-    assets::gltf::TextureLoadResult loaded = assets::gltf::loadGltfTexture(contentRoot_, relativePath);
-    if (!loaded.ok()) {
-        // no_texture_reference는 실패가 아니라 baseColorFactor 단색 경로이다
-        // (texture-contract.md §6). 실패로 로그를 남기면 정상 씬이 오류처럼 보인다.
-        if (loaded.error == assets::texture::TextureError::NoTextureReference) {
-            NXT_LOG_INFO(Assets, Loaders, "texture not referenced: path={} detail={}", relativePath, loaded.detail);
-        } else {
-            NXT_LOG_ERROR(Assets, Loaders, "texture load failed: path={} error={} detail={}", relativePath,
-                          assets::texture::toString(loaded.error), loaded.detail);
-        }
-        return {};
-    }
-
-    // 계약의 색 공간 매핑이다: sRGB는 sRGB image, 선형 수치는 UNORM image.
-    const rhi::Format format = (loaded.image.format == assets::texture::TexturePixelFormat::Rgba8Linear)
-                                   ? rhi::Format::R8G8B8A8Unorm
-                                   : rhi::Format::R8G8B8A8Srgb;
-
-    const renderer::TextureHandle handle = renderer_->createTexture(renderer::TextureUploadData{
-        .pixels = std::as_bytes(std::span{loaded.image.pixels}),
-        .width = loaded.image.width,
-        .height = loaded.image.height,
-        .format = format,
-    });
-    if (!handle.valid()) {
-        NXT_LOG_ERROR(Renderer, Texture, "texture upload failed: path={} size={}x{}", relativePath, loaded.image.width,
-                      loaded.image.height);
-        return {};
-    }
-
-    NXT_LOG_INFO(Assets, Loaders, "texture ready: path={} size={}x{} samplerIndex={}", relativePath, loaded.image.width,
-                 loaded.image.height, loaded.samplerIndex);
-    return handle;
-}
-
 bool Engine::publishEvent(const event::Event& event) noexcept {
     return eventQueue_.publish(event);
 }
@@ -427,7 +411,7 @@ assets::MeshHandle Engine::requestMesh(std::string path, renderer::WorldObject p
     }
 
     core::time::Timer requestTimer;
-    const assets::MeshHandle handle = assetLoader_->request(std::move(path));
+    const assets::MeshHandle handle = assetLoader_->requestMesh(std::move(path));
     if (!handle.valid()) {
         NXT_LOG_ERROR(Assets, Loaders, "mesh request rejected: loader busy");
         return handle;
@@ -435,6 +419,30 @@ assets::MeshHandle Engine::requestMesh(std::string path, renderer::WorldObject p
 
     pendingMeshes_.push_back(PendingMesh{.handle = handle, .placement = placement, .requestTimer = requestTimer});
     return handle;
+}
+
+renderer::TextureHandle Engine::requestTexture(std::string path) {
+    if (pendingTextures_.size() >= kMaxPendingTextures) {
+        NXT_LOG_ERROR(Assets, Loaders, "texture request rejected: pending={} path={}", pendingTextures_.size(), path);
+        return {};
+    }
+
+    const renderer::TextureHandle gpu = renderer_->reserveTexture();
+    if (!gpu.valid()) {
+        NXT_LOG_ERROR(Assets, Loaders, "texture request rejected: registry full path={}", path);
+        return {};
+    }
+
+    core::time::Timer requestTimer;
+    const assets::TextureHandle handle = assetLoader_->requestTexture(std::move(path));
+    if (!handle.valid()) {
+        renderer_->destroyTexture(gpu);
+        NXT_LOG_ERROR(Assets, Loaders, "texture request rejected: loader busy");
+        return {};
+    }
+
+    pendingTextures_.push_back(PendingTexture{.handle = handle, .gpu = gpu, .requestTimer = requestTimer});
+    return gpu;
 }
 
 void Engine::pumpAssets() {
@@ -447,24 +455,133 @@ void Engine::pumpAssets() {
     assetTotals_.loadCompleted += loaded.completed;
     assetTotals_.loadFailed += loaded.failed;
     assetTotals_.loadStale += loaded.stale;
+    assetTotals_.meshCompleted += loaded.meshCompleted;
+    assetTotals_.textureCompleted += loaded.textureCompleted;
+    assetTotals_.meshFailed += loaded.meshFailed;
+    assetTotals_.textureFailed += loaded.textureFailed;
+    assetTotals_.textureUnreferenced += loaded.textureUnreferenced;
 
     std::uint64_t byteBudget = assets::gltf::kGltfBudgets.uploadBytesPerFrame;
     std::uint32_t uploads = 0;
 
+    // 텍스처를 먼저 올린다. 씬에 색이 먼저 나타나고, 큰 메시 업로드는 다음
+    // 프레임으로 밀린다.
+    for (std::size_t index = 0; index < pendingTextures_.size();) {
+        PendingTexture& pending = pendingTextures_[index];
+        const std::optional<assets::AssetState> state = assetManager_.state<assets::CpuImage>(pending.handle);
+
+        if (!state) {
+            // 요청이 unload됐다. 예약 GPU 슬롯도 정리한다.
+            ++assetTotals_.uploadDropped;
+            renderer_->destroyTexture(pending.gpu);
+            pendingTextures_.erase(pendingTextures_.begin() + static_cast<std::ptrdiff_t>(index));
+            continue;
+        }
+
+        if (*state == assets::AssetState::Failed) {
+            // no_texture_reference는 정상적인 단색 대체이므로 dropped로 세지 않는다.
+            const std::optional<assets::texture::TextureError> error =
+                assetManager_.error<assets::CpuImage>(pending.handle);
+            if (!error || (*error != assets::texture::TextureError::NoTextureReference)) {
+                ++assetTotals_.uploadDropped;
+            }
+            renderer_->destroyTexture(pending.gpu);
+            (void)assetManager_.unload<assets::CpuImage>(pending.handle);
+            pendingTextures_.erase(pendingTextures_.begin() + static_cast<std::ptrdiff_t>(index));
+            continue;
+        }
+
+        if (*state != assets::AssetState::CpuReady) {
+            ++index;
+            continue;
+        }
+
+        if (uploads >= assets::gltf::kGltfBudgets.uploadsPerFrame) {
+            ++assetTotals_.uploadDeferred;
+            ++index;
+            continue;
+        }
+
+        const assets::CpuImage* image = assetManager_.resolve<assets::CpuImage>(pending.handle);
+        if (image == nullptr) {
+            ++index;
+            continue;
+        }
+
+        const rhi::Format format = (image->format == assets::texture::TexturePixelFormat::Rgba8Linear)
+                                       ? rhi::Format::R8G8B8A8Unorm
+                                       : rhi::Format::R8G8B8A8Srgb;
+
+        const renderer::TextureUploadData uploadData{
+            .pixels = std::as_bytes(std::span{image->pixels}),
+            .width = image->width,
+            .height = image->height,
+            .format = format,
+        };
+
+        // 단일 자원의 절대 상한이다. 넘으면 분할하지 않고 명시적으로 실패시킨다.
+        const renderer::TextureUploadPlan hardLimit =
+            renderer::planTextureUpload(uploadData, assets::gltf::kGltfBudgets.uploadBytesPerFrame);
+        if (!hardLimit.ok()) {
+            NXT_LOG_ERROR(Renderer, Texture, "texture upload limit exceeded: error={} path={}",
+                          static_cast<int>(hardLimit.error), assetManager_.path<assets::CpuImage>(pending.handle));
+            ++assetTotals_.uploadDropped;
+            renderer_->destroyTexture(pending.gpu);
+            (void)assetManager_.unload<assets::CpuImage>(pending.handle);
+            pendingTextures_.erase(pendingTextures_.begin() + static_cast<std::ptrdiff_t>(index));
+            continue;
+        }
+
+        // 이번 프레임 예산이 모자라면 다음 프레임으로 미룬다.
+        if (hardLimit.stagingBytes > byteBudget) {
+            ++assetTotals_.uploadDeferred;
+            ++index;
+            continue;
+        }
+
+        const core::time::Timestamp uploadStart = core::time::now();
+        const bool uploaded = renderer_->fillTexture(pending.gpu, uploadData);
+        const std::uint64_t uploadNs = (core::time::now() - uploadStart).ns();
+        if (!uploaded) {
+            // fillTexture()가 예약 슬롯을 이미 정리했다. CPU 요청만 해제한다.
+            NXT_LOG_ERROR(Renderer, Texture, "texture upload failed: path={}",
+                          assetManager_.path<assets::CpuImage>(pending.handle));
+            ++assetTotals_.uploadDropped;
+            (void)assetManager_.unload<assets::CpuImage>(pending.handle);
+            pendingTextures_.erase(pendingTextures_.begin() + static_cast<std::ptrdiff_t>(index));
+            continue;
+        }
+
+        NXT_LOG_INFO(Assets, Loaders,
+                     "texture upload timing: handle={} path={} staging={}B mips={} upload={:.3f}ms "
+                     "requestToGpuReady={:.3f}ms",
+                     pending.handle.index(), assetManager_.path<assets::CpuImage>(pending.handle),
+                     hardLimit.stagingBytes, hardLimit.mipLevels, nsToMs(uploadNs),
+                     nsToMs(pending.requestTimer.elapsedNs()));
+
+        byteBudget -= hardLimit.stagingBytes;
+        ++uploads;
+        ++assetTotals_.uploads;
+        ++assetTotals_.textureUploads;
+        assetTotals_.uploadBytes += hardLimit.stagingBytes;
+
+        // GPU 게시가 끝났으므로 CPU 사본과 요청 소유권을 즉시 정리한다.
+        (void)assetManager_.unload<assets::CpuImage>(pending.handle);
+        pendingTextures_.erase(pendingTextures_.begin() + static_cast<std::ptrdiff_t>(index));
+    }
+
+    // 메시 업로드는 기존 경로를 유지한다.
     for (std::size_t index = 0; index < pendingMeshes_.size();) {
         PendingMesh& pending = pendingMeshes_[index];
         const std::optional<assets::AssetState> state = assetManager_.state<assets::CpuMesh>(pending.handle);
 
         if (!state) {
-            // 요청이 unload됐다. 이미 완료된 결과도 여기서 버린다.
             ++assetTotals_.uploadDropped;
             pendingMeshes_.erase(pendingMeshes_.begin() + static_cast<std::ptrdiff_t>(index));
             continue;
         }
 
         if (*state == assets::AssetState::Failed) {
-            // 실패 원인은 AsyncMeshLoader가 handle/path/error/category/detail로 이미 남겼다.
-            // 여기서는 요청 소유권만 정리한다.
             ++assetTotals_.uploadDropped;
             (void)assetManager_.unload<assets::CpuMesh>(pending.handle);
             pendingMeshes_.erase(pendingMeshes_.begin() + static_cast<std::ptrdiff_t>(index));
@@ -542,10 +659,10 @@ void Engine::pumpAssets() {
         byteBudget -= hardLimit.layout.stagingBytes;
         ++uploads;
         ++assetTotals_.uploads;
+        ++assetTotals_.meshUploads;
         assetTotals_.uploadBytes += hardLimit.layout.stagingBytes;
 
         // GPU 게시가 끝났으므로 CPU 사본과 요청 소유권을 즉시 정리한다.
-        // 이 시점부터 requestMesh()가 돌려준 핸들은 stale이다.
         (void)assetManager_.unload<assets::CpuMesh>(pending.handle);
         pendingMeshes_.erase(pendingMeshes_.begin() + static_cast<std::ptrdiff_t>(index));
     }

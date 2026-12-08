@@ -5,7 +5,7 @@
 #include <filesystem>
 #include <memory>
 #include <nxt/assets/asset_manager.hpp>
-#include <nxt/assets/async_mesh_loader.hpp>
+#include <nxt/assets/async_asset_loader.hpp>
 #include <nxt/assets/types/asset_type.hpp>
 #include <nxt/core/event/dispatcher.hpp>
 #include <nxt/core/event/event.hpp>
@@ -224,21 +224,21 @@ public:
     renderer::MeshHandle createMesh(const renderer::MeshUploadData& data);
 
     /**
-     * @brief glTF의 base color 이미지를 디코딩해 GPU 텍스처로 올린다. 첫 프레임 전에 부른다.
+     * @brief glTF의 base color 이미지를 비동기로 요청하고 예약 GPU 핸들을 반환한다.
      *
-     * 2-B3은 이 경로를 동기로 둔다. 디코딩과 업로드가 한 호출 안에서 끝나며,
-     * 반환된 핸들은 바로 WorldObject::texture에 넣을 수 있다. 프레임 예산 안의
-     * 비동기 텍스처 로딩은 2-B4의 측정 결과를 본 뒤 확장한다.
+     * 파일 읽기·디코딩은 로딩 전용 worker가 한다. 반환된 핸들은 아직 GPU
+     * 텍스처가 채워지지 않은 예약 슬롯이다. WorldObject::texture에 바로 넣으면
+     * 업로드 완료 전까지 TrianglePass가 1x1 흰색 fallback으로 그리고, 업로드가
+     * 끝난 다음 프레임부터 실제 텍스처를 샘플링한다.
      *
-     * 메시가 baseColorTexture를 참조하지 않으면(no_texture_reference) 이 함수는
-     * 무효 핸들을 돌려주고, 호출자는 baseColorFactor 단색 경로를 쓴다
-     * (texture-contract.md §6).
+     * 디코딩·업로드가 실패하면 예약 슬롯은 파괴되고, WorldObject는 stale 핸들을
+     * 들고 있어 단색 fallback을 유지한다.
      *
-     * @param[in] relativePath contentRoot 기준 glTF 경로.
-     * @return 등록된 GPU Texture 핸들. 디코딩·업로드에 실패하면 무효 핸들.
+     * @param[in] path contentRoot 기준 glTF 경로.
+     * @return 예약된 GPU Texture 핸들. 요청이 거부되면 무효 핸들.
      */
     [[nodiscard]]
-    renderer::TextureHandle createTextureFromGltf(std::string_view relativePath);
+    renderer::TextureHandle requestTexture(std::string path);
 
     /**
      * @brief glTF 메시를 비동기로 요청한다. 첫 프레임 전에 부른다.
@@ -300,13 +300,31 @@ private:
         core::time::Timer requestTimer;
     };
 
+    /// @brief GPU 업로드와 예약 핸들 채우기를 기다리는 텍스처 요청이다.
+    struct PendingTexture {
+        assets::TextureHandle handle{};
+        renderer::TextureHandle gpu{};
+
+        /// @brief requestTexture() 시점으로 GPU 게시까지의 지연을 잰다.
+        core::time::Timer requestTimer;
+    };
+
     /// @brief 로딩·업로드 누적 통계이다. logFrameSummary()가 비운다.
     struct AssetTotals {
         std::uint64_t loadEvents{0};
         std::uint64_t loadCompleted{0};
         std::uint64_t loadFailed{0};
         std::uint64_t loadStale{0};
+
+        std::uint64_t meshCompleted{0};
+        std::uint64_t textureCompleted{0};
+        std::uint64_t meshFailed{0};
+        std::uint64_t textureFailed{0};
+        std::uint64_t textureUnreferenced{0};
+
         std::uint64_t uploads{0};
+        std::uint64_t meshUploads{0};
+        std::uint64_t textureUploads{0};
         std::uint64_t uploadBytes{0};
         std::uint64_t uploadDeferred{0};
         std::uint64_t uploadDropped{0};
@@ -366,10 +384,13 @@ private:
     assets::AssetManager assetManager_;
 
     /// @brief 로딩 전용 Scheduler를 소유하는 비동기 로더이다.
-    std::unique_ptr<assets::AsyncMeshLoader> assetLoader_;
+    std::unique_ptr<assets::AsyncAssetLoader> assetLoader_;
 
     /// @brief CPU 준비 후 업로드 예산을 기다리는 요청들이다.
     std::vector<PendingMesh> pendingMeshes_;
+
+    /// @brief CPU 준비 후 업로드 예산을 기다리는 텍스처 요청들이다.
+    std::vector<PendingTexture> pendingTextures_;
 
     /// @brief 로딩·업로드 누적 통계이다.
     AssetTotals assetTotals_{};
@@ -389,9 +410,6 @@ private:
     /// @brief 프레임 루프를 소유한다. 렌더러 · 월드 · 카메라를 참조로 잡으므로
     ///        그보다 먼저 파괴한다 (멤버 선언 순서).
     std::unique_ptr<FrameLoop> frameLoop_;
-
-    /// @brief contentRoot 기준 경로를 푸는 데 쓴다. EngineDesc에서 복사한다.
-    std::filesystem::path contentRoot_;
 };
 
 } // namespace nxt::engine

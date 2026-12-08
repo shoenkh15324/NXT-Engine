@@ -14,10 +14,16 @@ namespace nxt::renderer {
 /**
  * @brief 레지스트리가 소유한 GPU 텍스처 수와 논리 바이트 수이다.
  *
- * clear() 뒤 두 값이 모두 0이면 GPU image 소유자가 남지 않았다는 뜻이다.
+ * clear() 뒤 count·reserved·gpuBytes가 모두 0이면 GPU image 소유자가 남지 않았다는 뜻이다.
  */
 struct TextureRegistryStats {
+    /// @brief 실제 GPU 텍스처 수이다.
     std::size_t count{0};
+
+    /// @brief 아직 채워지지 않은 예약 슬롯 수이다.
+    std::size_t reserved{0};
+
+    /// @brief 실제 GPU 텍스처의 논리 바이트 수이다.
     std::uint64_t gpuBytes{0};
 };
 
@@ -26,6 +32,10 @@ struct TextureRegistryStats {
  *
  * World·Material은 핸들만 들고, 실제 image와 view는 이 레지스트리가 소유한다.
  * 핸들은 세대를 가지므로 해제 후 이전 핸들은 find()에서 null이 된다.
+ *
+ * 비동기 텍스처 로딩을 위해 reserve()로 핸들만 먼저 발급하고, worker 디코딩이
+ * 끝난 뒤 fill()로 실제 GpuTexture를 채운다. 예약 상태에서는 find()가 nullptr을
+ * 돌려주므로 TrianglePass가 1x1 흰색 fallback으로 그린다.
  *
  * @note Thread safety: thread-safe하지 않다. 렌더 스레드 하나에서만 쓴다.
  * @note 파괴는 GPU 사용이 끝난 뒤 device.waitIdle() 다음에 한다.
@@ -52,13 +62,44 @@ public:
     [[nodiscard]]
     TextureHandle add(const rhi::Device& device, const rhi::DescriptorPool& pool, GpuTexture texture);
 
-    /// @brief 핸들이 가리키는 텍스처를 반환한다. 없으면 nullptr.
+    /// @brief 핸들이 가리키는 텍스처를 반환한다. 없거나 예약 상태면 nullptr.
     [[nodiscard]]
     const GpuTexture* find(TextureHandle handle) const noexcept;
 
     /**
+     * @brief GPU 텍스처를 채우지 않고 핸들 슬롯만 예약한다.
+     *
+     * 반환된 핸들은 즉시 WorldObject::texture에 넣을 수 있다. fill() 전에는
+     * find()가 nullptr이므로 단색 fallback으로 그려진다.
+     *
+     * @return 예약된 핸들. 슬롯이 고갈되면 무효 핸들.
+     */
+    [[nodiscard]]
+    TextureHandle reserve();
+
+    /**
+     * @brief 예약된 슬롯에 GPU 텍스처를 채운다.
+     *
+     * 핸들이 stale이거나 이미 채워져 있으면 넘겨받은 텍스처를 즉시 파괴하고
+     * false를 반환한다.
+     *
+     * @param[in] device  텍스처를 만든 디바이스.
+     * @param[in] pool    descriptor set을 발급한 pool.
+     * @param[in] handle  reserve()가 돌려준 핸들.
+     * @param[in] texture 채울 GPU 텍스처. 소유권을 넘긴다.
+     * @return 채웠으면 true, 실패하면 false.
+     */
+    [[nodiscard]]
+    bool fill(const rhi::Device& device, const rhi::DescriptorPool& pool, TextureHandle handle, GpuTexture texture);
+
+    /// @brief 핸들이 살아 있는 슬롯을 가리키는지 반환한다. 예약 상태도 true이다.
+    [[nodiscard]]
+    bool contains(TextureHandle handle) const noexcept;
+
+    /**
      * @brief 핸들이 가리키는 GPU 텍스처를 해제하고 슬롯을 반납한다.
      *
+     * 예약 상태의 핸들이면 예약만 취소한다. 실제 텍스처라면 GPU 자원을 파괴한다.
      * 이 텍스처를 참조하는 제출이 모두 끝난 뒤에 부른다.
      */
     bool remove(const rhi::Device& device, const rhi::DescriptorPool& pool, TextureHandle handle) noexcept;
@@ -71,10 +112,10 @@ public:
      */
     void clear(const rhi::Device& device, const rhi::DescriptorPool& pool) noexcept;
 
-    /// @brief 현재 소유한 GPU 텍스처 수와 논리 바이트 수를 반환한다.
+    /// @brief 현재 소유한 GPU 텍스처 수, 예약 수, 논리 바이트 수를 반환한다.
     [[nodiscard]]
     TextureRegistryStats stats() const noexcept {
-        return TextureRegistryStats{count_, gpuBytes_};
+        return TextureRegistryStats{count_, reserved_, gpuBytes_};
     }
 
 private:
@@ -84,8 +125,13 @@ private:
     /// @brief handle.index()와 같은 인덱스에 놓이는 텍스처이다.
     std::vector<std::optional<GpuTexture>> entries_;
 
-    /// @brief stats()가 돌려주는 보유량이다. add/remove/clear에서만 바뀐다.
+    /// @brief 실제 GPU 텍스처 수이다.
     std::size_t count_{0};
+
+    /// @brief 아직 채워지지 않은 예약 슬롯 수이다.
+    std::size_t reserved_{0};
+
+    /// @brief 실제 GPU 텍스처의 논리 바이트 수이다.
     std::uint64_t gpuBytes_{0};
 };
 
