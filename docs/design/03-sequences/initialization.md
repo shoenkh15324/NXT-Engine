@@ -17,6 +17,7 @@ flowchart TD
     B2 --> B2c["Instance → Surface → Device → Swapchain 생성"]
     B2 --> B2d["Renderer(device, scheduler, ...) 생성 → sampler·descriptor layout/pool → TrianglePass → 1x1 흰색 텍스처"]
     B2 --> B2e["Scheduler::start(threadSource) - worker 스레드 시작"]
+    B2 --> B2e1["AsyncAssetLoader 생성·start() - 로딩 전용 worker 시작"]
     B2 --> B2f["FrameLoop 생성 및 record 람다 등록"]
     A --> C["buildWorld() → WorldObject들의 변환·경계·색상 저장"]
     A --> D["Engine::run()"]
@@ -26,7 +27,7 @@ flowchart TD
     classDef root fill:#e1f5fe,stroke:#01579b
     classDef node fill:#e8f5e9,stroke:#1b5e20
     class A root
-    class A1,B,B1,B2,B2a,B2b,B2c,B2d,B2e,B2f,C,D,D1,E node
+    class A1,B,B1,B2,B2a,B2b,B2c,B2d,B2e,B2e1,B2f,C,D,D1,E node
 ```
 
 핵심 코드: [`apps/sandbox/main.cpp`](../../../apps/sandbox/main.cpp), [`src/nxt/engine/engine.cpp`](../../../src/nxt/engine/engine.cpp).

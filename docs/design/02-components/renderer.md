@@ -51,8 +51,11 @@ Renderer는 다음과 같은 일을 합니다.
 ### TextureRegistry (텍스처 레지스트리)
 - `src/nxt/renderer/texture/texture_registry.hpp`, `texture_registry.cpp`
 - GPU 텍스처(image, view, descriptor set)를 핸들과 함께 보관합니다.
+- 비동기 로딩을 위해 `reserve()`로 핸들만 먼저 발급하고, 업로드가 끝나면 `fill()`로 채웁니다.
+  예약 상태에서는 `find()`가 `nullptr`이므로 `TrianglePass`가 1x1 흰색 fallback으로 그립니다.
 - `WorldObject`는 실제 image를 직접 가지지 않고 이 레지스트리의 `TextureHandle`만 들고 있습니다.
-- 해제 시 descriptor set을 pool로 돌려준 뒤 view와 image를 파괴합니다.
+- 해제 시 descriptor set을 pool로 돌려준 뒤 view와 image를 파괴합니다. 아직 채워지지 않은
+  예약 슬롯은 예약만 취소합니다.
 
 ### TextureUploader (텍스처 업로더)
 - `src/nxt/renderer/texture/texture_upload.hpp`, `texture_upload.cpp`
@@ -88,33 +91,38 @@ flowchart TD
 
 ---
 
-## 3.1 텍스처가 GPU에 올라가는 과정 (2-B3)
+## 3.1 텍스처가 GPU에 올라가는 과정 (2-B)
 
 ```mermaid
 flowchart TD
-    A["1. Engine::createTextureFromGltf()가 glTF base color 이미지 요청"] --> B["2. assets가 PNG/JPEG를 RGBA8 CpuImage로 디코딩"]
-    B --> C["3. Engine이 TexturePixelFormat을 RHI format으로 매핑"]
-    C --> D["4. TextureUploader::upload()"]
+    A["1. Engine::requestTexture()가 예약 GPU 핸들 즉시 반환"] --> A1["2. worker가 glTF base color 이미지를 RGBA8 CpuImage로 디코딩"]
+    A1 --> A2["3. pumpAssets()가 TextureLoadCompleted를 소비"]
+    A2 --> B["4. Engine이 TexturePixelFormat을 RHI format으로 매핑"]
+    B --> C["5. Renderer::fillTexture()"]
+    C --> D["6. TextureUploader::upload()"]
     D --> D1["staging에 밉 0 기록"]
     D --> D2["buffer-to-image copy"]
     D --> D3["blit으로 나머지 밉 생성"]
     D --> D4["모든 밉을 ShaderReadOnlyOptimal로 전이"]
-    D --> D5["image view 생성"]
+    D --> D5["fence 대기 후 image view 생성"]
     D --> D6["descriptor set 발급 + image view/sampler 기록"]
-    D --> E["5. TextureRegistry::add()로 등록, TextureHandle 반환"]
-    E --> F["6. WorldObject.texture에 핸들 할당"]
-    F --> G["7. TrianglePass가 오브젝트마다 set 0을 bind"]
-    G --> H["8. triangle.frag가 UV로 sampler2D sampling"]
+    D --> E["7. TextureRegistry::fill() - 예약 슬롯 채움"]
+    E --> F["8. WorldObject.texture는 이미 예약 핸들을 들고 있음"]
+    F --> G["9. TrianglePass가 오브젝트마다 set 0을 bind"]
+    G --> H["10. triangle.frag가 UV로 sampler2D sampling"]
 
     classDef step fill:#e1f5fe,stroke:#01579b
     classDef upload fill:#fff3e0,stroke:#e65100
-    class A,B,C,E,F,G,H step
+    class A,A1,A2,F,G,H step
+    class B,C,E step
     class D,D1,D2,D3,D4,D5,D6 upload
 ```
 
-- descriptor set은 텍스처가 registry에 등록되기 전에 만들어지므로 어떤 프레임도 아직 이 set을 쓰지 않습니다. 등록 후에는 다시 기록하지 않습니다.
-- 텍스처가 없는 오브젝트는 Renderer가 만든 1x1 흰색 텍스처의 set을 묶고 `useTexture = 0`으로 sampling을 생략합니다. 이 흰색 텍스처는 실패 대체가 아니라 binding filler입니다.
-- 텍스처 로드 실패는 해당 오브젝트만 `baseColorFactor` 단색으로 남깁니다.
+- descriptor set은 업로드 중에 만들어지지만, 예약 슬롯이 채워지기 전에는 어떤 프레임도
+  이 set을 쓰지 않습니다. `fill()` 뒤에도 다시 기록하지 않습니다.
+- 예약 핸들은 `find()`가 `nullptr`이므로 업로드 완료 전까지 `TrianglePass`가 1x1 흰색
+  fallback을 묶고 `useTexture = 0`으로 sampling을 생략합니다.
+- 텍스처 로드 실패는 예약 슬롯을 파괴하고, 해당 오브젝트만 `baseColorFactor` 단색으로 남깁니다.
 
 ---
 

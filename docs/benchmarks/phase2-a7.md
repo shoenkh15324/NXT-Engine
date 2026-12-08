@@ -139,7 +139,7 @@
 |---|---|
 | **실패 시 기존 씬 유지** | 11종의 실제 fixture(정상 4종 + 오류 7종)를 비동기로 로드할 때, 실패 메시가 정상 메시의 렌더링을 깨뜨리지 않는지 확인한다. 실패한 요청만 `Failed` 상태가 되고, 정상 메시의 `CpuReady`/`GpuReady`는 유지된다. |
 | **원인 보고** | 실패 로그에 `handle`/`path`/`error`/`category`/`detail`을 모두 출력한다. 사용자는 어떤 파일이, 어떤 이유로, 어떤 범주의 오류가 났는지 한 줄로 알 수 있다. |
-| **종료 시 소유자 0** | 엔진 종료 시 `AssetManager`(liveRequests/cpuReady/cpuBytes)와 `MeshRegistry`(count/gpuBytes)가 모두 0이 됨을 assert와 로그로 확인한다. `AsyncMeshLoader::join()`은 미완료 결과와 이벤트 큐를 비우고, `Renderer::~Renderer()`는 GPU 버퍼를 모두 파괴한다. |
+| **종료 시 소유자 0** | 엔진 종료 시 `AssetManager`(liveRequests/cpuReady/cpuBytes)와 `MeshRegistry`(count/gpuBytes)가 모두 0이 됨을 assert와 로그로 확인한다. `AsyncAssetLoader::join()`은 미완료 결과와 이벤트 큐를 비우고, `Renderer::~Renderer()`는 GPU 버퍼를 모두 파괴한다. |
 | **지연 계측** | 요청별로 read/parse/publish/upload/request→CpuReady/requestToGpuReady 시간을 로그로 남겨, 병목이 어디인지 추적할 수 있다. |
 | **프레임 영향** | 로딩 중(warmup=0)과 정적(warmup=60) 두 창의 프레임 p50/p95/max를 비교해, 비동기 로딩이 프레임에 실질적인 영향을 미치지 않음을 확인한다. |
 

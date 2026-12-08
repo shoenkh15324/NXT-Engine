@@ -210,6 +210,8 @@ descriptor가 폭발하지 않게 한다.
 - 정점 노멀을 입력으로 요구한다. 없는 메시는 flat normal로 대체하고 그 사실을 로그로 남긴다.
 - base color texture는 sRGB로 읽어 linear로 변환한다. 조명 계산은 linear에서 하고,
   출력 형식의 색 공간을 확인해 한 번만 변환한다.
+- 재질 base color 텍스처는 2-B의 비동기 요청 경로를 그대로 쓴다. 메인 스레드에서 파일을
+  읽거나 디코딩하지 않고, GPU 준비 전에는 예약 핸들의 fallback으로 그린다.
 - 재질 descriptor는 재질 단위로 둔다. bindless·descriptor indexing은 쓰지 않는다.
 - 파이프라인 키에 재질 스칼라 값을 넣지 않는다. 키는 정점 layout · 셰이더 ·
   부착물 형식 · depth/blend 상태다.

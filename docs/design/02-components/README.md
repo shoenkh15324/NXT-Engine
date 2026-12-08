@@ -11,5 +11,5 @@
 | [engine.md](engine.md) | Engine, FrameLoop, World — 엔진 조립과 프레임 루프 |
 | [renderer.md](renderer.md) | Renderer, MeshRegistry, MeshUploader, TextureRegistry, TextureUploader, TrianglePass — 렌더링 파이프라인 |
 | [jobs.md](jobs.md) | Scheduler, WorkerPool, Worker, JobCounter — 병렬 잡 시스템 |
-| [assets.md](assets.md) | AssetManager, AsyncMeshLoader, glTF 로더, 이미지 디코더 — 메시·텍스처 로딩 |
+| [assets.md](assets.md) | AssetManager, AsyncAssetLoader, glTF 로더, 이미지 디코더 — 메시·텍스처 비동기 로딩 |
 | [rhi.md](rhi.md) | RHI, Vulkan 백엔드 — 그래픽스 하드웨어 인터페이스 |

@@ -69,14 +69,16 @@ flowchart LR
 - 정점(POSITION), UV0(TEXCOORD_0) 속성을 추출합니다.
 - 외부 버퍼(.bin 참조)가 있으면 추가로 읽습니다.
 - 지원하지 않는 기능(TRIANGLE_STRIP, JOINTS_0, base color 외 재질 텍스처 등)은 `Unsupported*` 오류로 반환.
-- `baseColorTexture` 참조는 메시 로딩을 실패시키지 않고, 별도 텍스처 요청이 이미지를 디코딩한다([texture-loading.md](texture-loading.md)).
+- `baseColorTexture` 참조는 메시 로딩을 실패시키지 않고, 같은 `AsyncAssetLoader`의
+  `requestTexture()`가 비동기로 이미지를 디코딩한다([texture-loading.md](texture-loading.md)).
 
-### 단계 3: 비동기 로딩 (assets/AsyncMeshLoader)
+### 단계 3: 비동기 로딩 (assets/AsyncAssetLoader)
 
 - 파일 읽기와 파싱을 **별도 worker 스레드**에서 수행합니다.
-- 메인 스레드는 `request()`를 호출하고 즉시 핸들을 받아 프레임을 계속 그립니다.
+- 메인 스레드는 `requestMesh()`를 호출하고 즉시 핸들을 받아 프레임을 계속 그립니다.
 - 파싱이 끝나면 `MeshLoadCompleted` 이벤트를 이벤트 큐에 게시합니다.
 - 메인 스레드의 `pump()`가 이벤트를 소비하고 `AssetManager`에 반영합니다.
+- 텍스처는 같은 로더의 `requestTexture()`가 `TextureLoadCompleted`로 완료를 알립니다.
 
 ### 단계 4: 애셋 관리 (assets/AssetManager)
 
@@ -147,7 +149,7 @@ flowchart LR
 
 ```mermaid
 flowchart TD
-    A["1. AsyncMeshLoader::stop() → join()"] --> B["2. Engine: pendingMeshes_ unload()"]
+    A["1. AsyncAssetLoader::stop() → join()"] --> B["2. Engine: pendingMeshes_ unload()"]
     B --> C["3. AssetManager.stats() 0 assert·로그"]
     C --> D["4. Renderer::~Renderer(): MeshRegistry::clear()"]
     D --> E["count=0, gpuBytes=0 assert·로그"]
@@ -186,7 +188,7 @@ flowchart TD
 | 파일 | 역할 |
 |---|---|
 | `src/nxt/assets/asset_manager.hpp/.cpp` | 요청 소유권, 보유량 카운터 |
-| `src/nxt/assets/async_mesh_loader.hpp/.cpp` | 비동기 로딩, join() 정리 |
+| `src/nxt/assets/async_asset_loader.hpp/.cpp` | 비동기 메시·텍스처 로딩, join() 정리 |
 | `src/nxt/assets/gltf/gltf_loader.hpp/.cpp` | glTF 파싱, readNs/parseNs |
 | `src/nxt/assets/gltf/gltf_contract.hpp` | GltfError, 예산 상수 |
 | `src/nxt/assets/types/cpu_mesh.hpp` | CpuMesh, byteSize() |

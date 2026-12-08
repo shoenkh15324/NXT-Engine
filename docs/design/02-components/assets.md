@@ -1,8 +1,9 @@
 # 애셋 로딩 (Assets) 설계
 
-애셋 로딩은 glTF 파일을 읽어 CPU 메시로 파싱하고, GPU에 올릴 준비를 하는 모듈입니다.
+애셋 로딩은 glTF 파일을 읽어 CPU 메시·이미지로 파싱하고, GPU에 올릴 준비를 하는 모듈입니다.
 
-이 문서는 AssetManager, AsyncMeshLoader, glTF 로더의 책임을 설명합니다. 2-A(메시 로딩)와 2-A7(오류·종료 검증)의 핵심 영역입니다.
+이 문서는 AssetManager, AsyncAssetLoader, glTF 로더의 책임을 설명합니다. 2-A(메시 로딩),
+2-A7(오류·종료 검증), 2-B(비동기 텍스처 디코딩)의 핵심 영역입니다.
 
 ---
 
@@ -29,17 +30,19 @@ flowchart LR
 
 | 클래스 | 역할 | 파일 |
 |---|---|---|
-| **AssetManager** | CPU 메시 요청·완료·실패 상태 관리 | `src/nxt/assets/asset_manager.hpp/.cpp` |
-| **AsyncMeshLoader** | 비동기 파일 읽기·파싱, 완료 이벤트 전달 | `src/nxt/assets/async_mesh_loader.hpp/.cpp` |
+| **AssetManager** | CPU 메시·이미지 요청·완료·실패 상태 관리 | `src/nxt/assets/asset_manager.hpp/.cpp` |
+| **AsyncAssetLoader** | 메시 파싱·텍스처 디코딩을 비동기로 수행하고 완료 이벤트 전달 | `src/nxt/assets/async_asset_loader.hpp/.cpp` |
 | **gltf_loader** | glTF 파일 파싱, CpuMesh 생성 | `src/nxt/assets/gltf/gltf_loader.hpp/.cpp` |
 | **CpuMesh** | 파싱된 CPU 메시 데이터 (정점, 인덱스, 경계) | `src/nxt/assets/types/cpu_mesh.hpp` |
 | **GltfError** | 오류 분류 (파일 없음, 손상 JSON, 미지원 등) | `src/nxt/assets/gltf/gltf_contract.hpp` |
+| **CpuImage** | 디코딩된 CPU 이미지 데이터 (RGBA8 픽셀) | `src/nxt/assets/types/cpu_image.hpp` |
+| **TextureError** | 텍스처 디코딩·참조 오류 분류 | `src/nxt/assets/texture/texture_contract.hpp` |
 
 ---
 
 ## 3. AssetManager — 요청 소유권 관리
 
-AssetManager는 각 메시 요청을 **핸들(Handle)**로 식별하고, 상태를 관리합니다.
+AssetManager는 각 메시·텍스처 요청을 **핸들(Handle)**로 식별하고, 상태를 관리합니다.
 
 ```mermaid
 stateDiagram-v2
@@ -63,31 +66,35 @@ stateDiagram-v2
 | `resolve(handle)` | CpuReady인 경우 CPU 메시 포인터 반환 |
 | `state(handle)` | 현재 상태 반환 |
 | `error(handle)` | Failed인 경우 오류 코드 반환 |
-| `stats()` | liveRequests, cpuReady, cpuBytes 보유량 반환 (2-A7 추가) |
+| `stats()` | liveRequests, cpuReady, cpuBytes와 텍스처 보유량 반환 (2-A7·2-B 추가) |
 
 ### 2-A7 추가: 보유량 카운터
 
 종료 시 모든 자원이 정리되었는지 검증하기 위해 다음 카운터를 추가했습니다.
 
-- `liveRequests`: 살아 있는 요청 수
+- `liveRequests`: 살아 있는 메시 요청 수
 - `cpuReady`: CpuReady 상태인 메시 수
 - `cpuBytes`: CpuReady 메시가 차지하는 CPU 바이트 수
+- `liveTextureRequests`: 살아 있는 텍스처 요청 수
+- `cpuImages`: CpuReady 상태인 이미지 수
+- `cpuImageBytes`: CpuReady 이미지가 차지하는 픽셀 바이트 수
 
-종료 시 이 세 값이 모두 0이어야 합니다.
+종료 시 메시·텍스처 관련 값이 모두 0이어야 합니다.
 
 ---
 
-## 4. AsyncMeshLoader — 비동기 로딩
+## 4. AsyncAssetLoader — 메시·텍스처 비동기 로딩
 
-AsyncMeshLoader는 파일 읽기와 파싱을 **별도 worker 스레드**에서 수행합니다.
+AsyncAssetLoader는 메시 파일 읽기·파싱과 텍스처 파일 읽기·디코딩을 **별도 worker 스레드**에서
+수행합니다. 메시와 텍스처는 각각 독립된 in-flight 카운터를 써서 한쪽이 다른 쪽을 굶기지 않습니다.
 
 ```mermaid
 sequenceDiagram
     participant Main as 메인 스레드
     participant Worker as 워커 스레드
-    Main->>Worker: request() - 핸들 즉시 반환, 대기 안 함
-    Worker->>Worker: 파일 읽기 + glTF 파싱
-    Worker-->>Main: 완료 이벤트 (pump()에서 소비)
+    Main->>Worker: requestMesh()/requestTexture() - 핸들 즉시 반환, 대기 안 함
+    Worker->>Worker: 메시 파일 읽기 + glTF 파싱 / 텍스처 파일 읽기 + 이미지 디코딩
+    Worker-->>Main: MeshLoadCompleted / TextureLoadCompleted (pump()에서 소비)
     Main->>Worker: stop() - 새 요청 거부
     Main->>Worker: join() - worker 종료 대기, 미완료 결과 폐기
 ```
@@ -96,11 +103,18 @@ sequenceDiagram
 
 `join()`은 worker가 끝난 뒤 다음을 수행합니다.
 
-- `pending_`(미완료 요청 목록) 비우기
-- `inFlight_`를 0으로 리셋
+- `pendingMeshes_`/`pendingTextures_`(미완료 요청 목록) 비우기
+- `meshInFlight_`/`textureInFlight_`를 0으로 리셋
 - 완료 이벤트 큐 drain
 - discarded(폐기된 요청 수), drained(소비된 이벤트 수), wait 시간 로그
 - 종료 중 실패한 로드는 `discarding failed load`로 원인 로그
+
+### 텍스처 요청과 예약 핸들
+
+`Engine::requestTexture()`는 `Renderer::reserveTexture()`로 GPU 핸들 슬롯을 먼저 예약하고
+`AsyncAssetLoader::requestTexture()`에 디코딩을 맡깁니다. 디코딩이 끝나면
+`Engine::pumpAssets()`가 `Renderer::fillTexture()`로 같은 슬롯을 채웁니다. 실패하면
+예약 슬롯을 파괴하고 `WorldObject`의 핸들은 stale이 되어 1x1 흰색 fallback을 유지합니다.
 
 ---
 
@@ -118,7 +132,7 @@ glTF 파일을 읽고 CpuMesh로 변환합니다.
 - 외부 버퍼(.bin 파일 참조)
 
 `baseColorTexture` 참조는 메시 파싱을 실패시키지 않습니다. 메시에는 이미지 참조만
-남기고, 별도 텍스처 요청이 `gltf_texture`와 `image_decoder`를 통해 PNG/JPEG를
+남기고, 별도 비동기 텍스처 요청이 `gltf_texture`와 `image_decoder`를 통해 PNG/JPEG를
 RGBA8로 디코딩합니다. 상세 계약은 [texture-contract.md](../../assets/texture-contract.md)에 있습니다.
 
 ### 오류 분류 (GltfError)
@@ -156,8 +170,8 @@ RGBA8로 디코딩합니다. 상세 계약은 [texture-contract.md](../../assets
 |---|---|
 | `src/nxt/assets/asset_manager.hpp` | AssetManager 선언 |
 | `src/nxt/assets/asset_manager.cpp` | AssetManager 구현 |
-| `src/nxt/assets/async_mesh_loader.hpp` | AsyncMeshLoader 선언 |
-| `src/nxt/assets/async_mesh_loader.cpp` | AsyncMeshLoader 구현 |
+| `src/nxt/assets/async_asset_loader.hpp` | AsyncAssetLoader 선언 |
+| `src/nxt/assets/async_asset_loader.cpp` | AsyncAssetLoader 구현 (메시·텍스처) |
 | `src/nxt/assets/gltf/gltf_loader.hpp` | glTF 로더 선언 |
 | `src/nxt/assets/gltf/gltf_loader.cpp` | glTF 로더 구현 |
 | `src/nxt/assets/gltf/gltf_contract.hpp` | GltfError, 예산 상수 등 계약 |
