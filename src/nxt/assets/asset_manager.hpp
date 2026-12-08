@@ -163,6 +163,46 @@ public:
     }
 
     /**
+     * @brief 요청의 소유권을 설정한다.
+     *
+     * stale 핸들이면 무시하고 false를 반환한다.
+     *
+     * @param[in] handle   대상 요청 핸들.
+     * @param[in] ownership 설정할 소유권.
+     * @return 설정했으면 true, 핸들이 stale이면 false.
+     */
+    template <typename Asset>
+    [[nodiscard]]
+    bool setOwnership(typename AssetTraits<Asset>::Handle handle, AssetOwnership ownership) noexcept {
+        return table<Asset>().setOwnership(handle, ownership);
+    }
+
+    /**
+     * @brief 요청의 소유권을 반환한다.
+     *
+     * stale 핸들이면 App을 반환한다.
+     */
+    template <typename Asset>
+    [[nodiscard]]
+    AssetOwnership ownershipOf(typename AssetTraits<Asset>::Handle handle) const noexcept {
+        return table<Asset>().ownershipOf(handle);
+    }
+
+    /**
+     * @brief 지정한 소유권을 가진 모든 요청을 해제한다.
+     *
+     * 해제된 요청 수를 반환한다. 이 메서드를 호출한 뒤에는 해당 핸들의
+     * resolve/state/unload는 모두 거부된다.
+     *
+     * @param[in] ownership 해제할 소유권 종류.
+     * @return 해제된 요청 수.
+     */
+    [[nodiscard]]
+    std::size_t unloadByOwnership(AssetOwnership ownership) noexcept {
+        return meshes_.unloadByOwnership(ownership) + textures_.unloadByOwnership(ownership);
+    }
+
+    /**
      * @brief 살아 있는 요청·CPU 데이터 보유량을 반환한다.
      *
      * unload() 뒤에는 해당 요청의 몫이 즉시 빠진다. 종료 검증은 이 값이
@@ -328,6 +368,62 @@ private:
         }
 
         [[nodiscard]]
+        bool setOwnership(Handle handle, AssetOwnership ownership) noexcept {
+            Slot* slot = find(handle);
+            if (slot == nullptr) {
+                return false;
+            }
+
+            slot->ownership = ownership;
+            return true;
+        }
+
+        [[nodiscard]]
+        AssetOwnership ownershipOf(Handle handle) const noexcept {
+            const Slot* slot = find(handle);
+            if (slot == nullptr) {
+                return AssetOwnership::App;
+            }
+
+            return slot->ownership;
+        }
+
+        /// @brief 지정한 소유권을 가진 모든 슬롯을 해제한다.
+        [[nodiscard]]
+        std::size_t unloadByOwnership(AssetOwnership ownership) noexcept {
+            std::size_t count = 0;
+
+            // 인덱스 역순으로 순회한다. 해제 후 슬롯 인덱스가 재사용될 수
+            // 있으므로, 역순으로 처리하면 이미 처리한 인덱스에 영향을 주지 않는다.
+            for (std::size_t index = slots_.size(); index > 0; --index) {
+                Slot& slot = slots_[index - 1];
+
+                // 소유권이 일치하지 않으면 건너뛴다.
+                if (slot.ownership != ownership) {
+                    continue;
+                }
+
+                // 해당 인덱스의 핸들이 살아 있는지 확인한다.
+                const std::uint32_t slotIndex = static_cast<std::uint32_t>(index - 1);
+                const std::uint32_t generation = handles_.generationOf(slotIndex);
+                if (generation == nxt::core::handle::kInvalidIndex) {
+                    continue;
+                }
+
+                const Handle handle = Handle::make(slotIndex, generation);
+                if (!handles_.contains(handle)) {
+                    continue;
+                }
+
+                if (unload(handle)) {
+                    ++count;
+                }
+            }
+
+            return count;
+        }
+
+        [[nodiscard]]
         std::size_t liveCount() const noexcept {
             return liveCount_;
         }
@@ -347,6 +443,7 @@ private:
             std::string path;
             AssetState state{AssetState::Queued};
             Error error{kNone};
+            AssetOwnership ownership{AssetOwnership::App};
             Payload payload;
         };
 

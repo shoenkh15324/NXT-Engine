@@ -127,3 +127,42 @@ TEST_CASE("renderer 월드 헤더와 구현은 engine 헤더를 포함하지 않
         CHECK_FALSE(includesEngineHeader(readSource(path)));
     }
 }
+
+TEST_CASE("Scene은 소유 메시·텍스처 핸들을 등록하고 추적한다.") {
+    engine::Scene scene;
+
+    const assets::MeshHandle mesh1 = assets::MeshHandle::make(1, 1);
+    const assets::MeshHandle mesh2 = assets::MeshHandle::make(2, 1);
+    const assets::TextureHandle texture1 = assets::TextureHandle::make(3, 1);
+
+    scene.registerOwnedMesh(mesh1);
+    scene.registerOwnedMesh(mesh2);
+    scene.registerOwnedTexture(texture1);
+
+    const std::span<const assets::MeshHandle> ownedMeshes = scene.ownedMeshes();
+    REQUIRE(ownedMeshes.size() == 2);
+    CHECK(ownedMeshes[0] == mesh1);
+    CHECK(ownedMeshes[1] == mesh2);
+
+    const std::span<const assets::TextureHandle> ownedTextures = scene.ownedTextures();
+    REQUIRE(ownedTextures.size() == 1);
+    CHECK(ownedTextures[0] == texture1);
+}
+
+TEST_CASE("clear()는 모든 물체와 소유 핸들을 비운다.") {
+    engine::Scene scene;
+
+    scene.add(engine::SceneObject{.color = {1.0f, 0.0f, 0.0f}});
+    scene.registerOwnedMesh(assets::MeshHandle::make(1, 1));
+    scene.registerOwnedTexture(assets::TextureHandle::make(2, 1));
+
+    REQUIRE(scene.objectCount() == 1);
+    REQUIRE(scene.ownedMeshes().size() == 1);
+    REQUIRE(scene.ownedTextures().size() == 1);
+
+    scene.clear();
+
+    CHECK(scene.objectCount() == 0);
+    CHECK(scene.ownedMeshes().empty());
+    CHECK(scene.ownedTextures().empty());
+}

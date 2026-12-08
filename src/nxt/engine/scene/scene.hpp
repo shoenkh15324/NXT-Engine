@@ -73,9 +73,50 @@ public:
     [[nodiscard]]
     std::span<const SceneObject> objects() const noexcept;
 
+    /**
+     * @brief 씬 소유 메시 핸들을 등록한다.
+     *
+     * 씬 언로드 시 이 핸들의 CPU 자산을 해제 대상으로 삼는다.
+     *
+     * @param[in] handle 등록할 메시 핸들.
+     */
+    void registerOwnedMesh(assets::MeshHandle handle);
+
+    /**
+     * @brief 씬 소유 텍스처 핸들을 등록한다.
+     *
+     * @param[in] handle 등록할 텍스처 핸들.
+     */
+    void registerOwnedTexture(assets::TextureHandle handle);
+
+    /**
+     * @brief 씬 소유 메시 핸들 목록을 반환한다.
+     */
+    [[nodiscard]]
+    std::span<const assets::MeshHandle> ownedMeshes() const noexcept;
+
+    /**
+     * @brief 씬 소유 텍스처 핸들 목록을 반환한다.
+     */
+    [[nodiscard]]
+    std::span<const assets::TextureHandle> ownedTextures() const noexcept;
+
+    /**
+     * @brief 모든 물체와 소유 핸들 등록을 비운다.
+     *
+     * 호출 후 ownedMeshes()/ownedTextures()는 비어 있다.
+     */
+    void clear();
+
 private:
     /// @brief 추가 순서를 유지하는 논리 물체 목록이다.
     std::vector<SceneObject> objects_;
+
+    /// @brief 씬이 소유한 메시 요청 핸들 목록이다.
+    std::vector<assets::MeshHandle> ownedMeshes_;
+
+    /// @brief 씬이 소유한 텍스처 요청 핸들 목록이다.
+    std::vector<assets::TextureHandle> ownedTextures_;
 };
 
 } // namespace nxt::engine

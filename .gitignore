@@ -11,3 +11,4 @@ external/
 logs/
 .cache/
 AGENTS.md
+.opencode/

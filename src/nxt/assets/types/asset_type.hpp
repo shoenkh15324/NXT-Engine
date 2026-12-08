@@ -28,4 +28,18 @@ enum class AssetState : std::uint8_t {
     Count
 };
 
+/**
+ * @brief 애셋의 소유 수명이다.
+ *
+ * App은 공유 자원(앱 수명), Scene은 씬 전용 자원(씬 언로드 시 해제)이다.
+ * 처음부터 범용 참조 카운팅은 두지 않고 명시적 소유만 둔다 (phase2.md 2-C2).
+ */
+enum class AssetOwnership : std::uint8_t {
+    /// @brief 앱(엔진) 수명을 가진 공유 자원이다.
+    App = 0,
+
+    /// @brief 씬 수명을 가진 전용 자원이다. 씬 언로드시 해제 대상이다.
+    Scene,
+};
+
 } // namespace nxt::assets
