@@ -280,3 +280,15 @@ Debug 빌드는 검증 레이어를 자동으로 켠다. 저장소 fixture로 �
 - `draws=2`, `textures=2`이며 `Validation Error`는 0건이다.
 - `untextured_quad.gltf`와 `missing_image.gltf`는 각각 INFO/WARN, ERROR/WARN으로
   구분되고 화면은 `baseColorFactor` 단색이 된다.
+
+## 11. 2-B4 측정 결과
+
+비용 측정은 [phase2-b4.md](../benchmarks/phase2-b4.md)에 정리했다. 4x2와 1024x1024의
+밉 체인 메모리, worker decode·업로드 지연, 로딩/정적 프레임 p95를 비교한다.
+
+- `kTextureLimits`와 `kGltfBudgets`는 바꾸지 않았다. 2048x2048은 staging 16 MiB로
+  `uploadBytesPerFrame` 4 MiB를 넘어 현재 정책에서 거부된다.
+- 요청 반환은 디코딩 크기를 기다리지 않고, CPU 이미지 메모리는 in-flight 한도로 제한된다.
+  두 계약은 `tests/nxt/assets/async_texture_loader_test.cpp`와
+  `tests/nxt/renderer/texture_budget_test.cpp`로 고정했다.
+- 작은/큰 텍스처와 로딩/정적 창의 프레임 p95 차이는 예산 안에서 유의미하지 않았다.
