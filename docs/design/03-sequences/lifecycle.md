@@ -44,8 +44,9 @@ Framebuffer가 ImageView를 참조하므로 프레임 자원을 먼저 없애고
 
 ```mermaid
 flowchart TD
-    A["1. 로딩 worker 중지 (AsyncMeshLoader stop/join)"] --> B["2. 실행 중인 pending 메시 요청 정리 (unload)"]
-    B --> C["3. FrameLoop 해제"]
+    A["1. 로딩 worker 중지 (AsyncAssetLoader stop/join)"] --> B["2. pending 메시·텍스처 요청 정리 (unload)"]
+    B --> B1["텍스처 예약 핸들은 destroyTexture()로 파괴"]
+    B1 --> C["3. FrameLoop 해제"]
     C --> C1["모든 submit fence 대기 + Device waitIdle"]
     C --> C2["지연 삭제 목록 처리"]
     C --> C3["프레임 자원 해제"]
@@ -55,7 +56,7 @@ flowchart TD
     E --> F["6. Renderer 해제"]
     F --> F1["TrianglePass::destroy() - 파이프라인·정점 버퍼 해제"]
     F --> F2["2-A7: MeshRegistry clear 후 count=0, gpuBytes=0 assert·로그"]
-    F --> F3["TextureRegistry clear - descriptor set 반환 후 image view·image 해제"]
+    F --> F3["TextureRegistry clear - descriptor set 반환 후 image view·image 해제, reserved=0 assert"]
     F --> F4["descriptor pool → set layout → sampler 순서로 해제"]
     F --> G["7. Swapchain 해제"]
     G --> H["8. Device 해제"]
@@ -64,7 +65,7 @@ flowchart TD
     J --> K["11. Window 해제"]
 
     classDef step fill:#e1f5fe,stroke:#01579b
-    class A,B,C,C1,C2,C3,C4,D,E,F,F1,F2,G,H,I,J,K step
+    class A,B,B1,C,C1,C2,C3,C4,D,E,F,F1,F2,G,H,I,J,K step
 ```
 
 **중요**: FrameLoop가 먼저 해제되어야 합니다.
@@ -76,7 +77,7 @@ Scheduler는 Renderer보다 오래 살아야 합니다.
 
 GPU 사용 종료를 확인한 뒤 각 자원을 해제하는 것이 공통 원칙입니다.
 
-2-B3의 descriptor는 다음 순서를 지켜야 합니다.
+2-B의 descriptor는 다음 순서를 지켜야 합니다.
 
 - pipeline layout이 descriptor set layout을 참조하므로 pipeline을 set layout보다 먼저 해제합니다.
 - descriptor set은 텍스처보다 오래 살 수 없으므로 `TextureRegistry::clear()`에서 set을 먼저 pool로 돌려줍니다.

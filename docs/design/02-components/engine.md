@@ -15,8 +15,8 @@ Engine은 다음과 같은 일을 합니다.
 | **서브시스템 조립** | 창, 디바이스, 스와프체인, 렌더러, 프레임 루프, 잡 스케줄러 등을 생성 |
 | **프레임 루프 실행** | `run()`으로 창이 닫힐 때까지 `pumpFrame()`을 반복 |
 | **메시 요청** | `requestMesh()`로 비동기 메시 로딩을 요청 |
-| **텍스처 요청** | `createTextureFromGltf()`로 base color 텍스처를 동기 디코딩·업로드 |
-| **애셋 처리** | `pumpAssets()`로 완료된 메시 결과를 CPU·GPU에 반영 |
+| **텍스처 요청** | `requestTexture()`로 base color 텍스처를 비동기 요청하고 예약 GPU 핸들 반환 |
+| **애셋 처리** | `pumpAssets()`로 완료된 메시·텍스처 결과를 CPU·GPU에 반영 |
 | **자원 해제** | 소멸자에서 모든 서브시스템을 역순으로 해제 |
 
 ---
@@ -80,10 +80,10 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    A["1. 로딩 worker 중지 (AsyncMeshLoader stop/join)"] --> B["2. pending 메시 요청 정리 (unload)"]
+    A["1. 로딩 worker 중지 (AsyncAssetLoader stop/join)"] --> B["2. pending 메시·텍스처 요청 정리 (unload)"]
     B --> C["3. FrameLoop 해제 (fence 대기, waitIdle)"]
     C --> D["4. Scheduler 중지 및 종료 대기 (stop/join)"]
-    D --> E["5. Renderer 해제 (GPU 메시, 파이프라인, 버퍼 해제)"]
+    D --> E["5. Renderer 해제 (GPU 메시·텍스처, 파이프라인, 버퍼 해제)"]
     E --> F["6. Swapchain 해제"]
     F --> G["7. Device 해제"]
     G --> H["8. Surface 해제"]
@@ -104,7 +104,7 @@ Engine은 비동기 메시 로딩을 지원합니다.
 
 ```mermaid
 flowchart TD
-    A["1. 사용자가 --mesh 경로로 메시 요청"] --> B["2. Engine::requestMesh() → AsyncMeshLoader::request()"]
+    A["1. 사용자가 --mesh 경로로 메시 요청"] --> B["2. Engine::requestMesh() → AsyncAssetLoader::requestMesh()"]
     B --> B1["핸들 반환 - 즉시, 파싱 대기 안 함"]
     B --> B2["PendingMesh에 요청 시각 타이머 등록"]
     B1 --> C["3. worker 스레드가 파일 읽기 + glTF 파싱"]
@@ -124,33 +124,42 @@ flowchart TD
 
 ---
 
-## 4.1 텍스처 요청과 처리 (2-B3)
+## 4.1 텍스처 요청과 처리 (2-B)
 
-2-B3의 base color 텍스처는 메시와 달리 **동기** 경로입니다. 첫 프레임 전에
-`createTextureFromGltf()`를 호출하면 디코딩과 GPU 업로드가 그 호출 안에서 끝납니다.
+2-B의 base color 텍스처는 메시와 같은 비동기 경로입니다. 앱이 첫 프레임 전에
+`requestTexture()`를 호출하면 GPU 핸들 슬롯을 먼저 예약해 즉시 반환하고, 파일 읽기·디코딩은
+로딩 전용 worker가 수행합니다. GPU 업로드는 프레임 경계의 `pumpAssets()`에서
+`uploadBytesPerFrame`·`uploadsPerFrame` 예산 안에서 끝납니다.
 
 ```mermaid
 flowchart TD
-    A["1. 앱이 --texture 경로로 요청"] --> B["2. Engine::createTextureFromGltf()"]
-    B --> C["3. assets::gltf::loadGltfTexture() - 디코딩"]
-    C --> D{"성공?"}
-    D -->|"예"| E["4. TexturePixelFormat → RHI format"]
-    E --> F["5. Renderer::createTexture() - 업로드 + descriptor set"]
-    F --> G["6. TextureHandle 반환 → WorldObject.texture"]
-    D -->|"no_texture_reference"| H["INFO 로그 + 무효 핸들"]
-    D -->|"실패"| I["ERROR 로그 + 무효 핸들"]
-    H --> J["7. baseColorFactor 단색 경로"]
-    I --> J
+    A["1. 앱이 --texture 경로로 요청"] --> B["2. Engine::requestTexture()"]
+    B --> B1["3. Renderer::reserveTexture() - 예약 핸들 즉시 반환"]
+    B1 --> B2["4. AsyncAssetLoader::requestTexture() - 핸들 즉시 반환"]
+    B2 --> C["5. worker: 파일 읽기 + loadGltfTexture() 디코딩"]
+    C --> D["6. TextureLoadCompleted 이벤트 게시"]
+    D --> E["7. pumpAssets()에서 이벤트 소비"]
+    E -->|"성공(CpuReady)"| F["8. 예산 안에서 Renderer::fillTexture()"]
+    F --> G["9. TextureRegistry::fill() - 예약 슬롯 채움"]
+    G --> H["10. 다음 프레임부터 UV sampling"]
+    E -->|"no_texture_reference"| I["INFO 로그 + 예약 슬롯 파괴"]
+    E -->|"실패"| J["ERROR 로그 + 예약 슬롯 파괴"]
+    B1 --> K["WorldObject.texture는 요청 즉시 예약 핸들을 들고 있음"]
+    I --> L["TrianglePass: 1x1 흰색 fallback + baseColorFactor"]
+    J --> L
 
     classDef step fill:#e1f5fe,stroke:#01579b
     classDef fail fill:#ffebee,stroke:#b71c1c
-    class A,B,C,D,E,F,G step
-    class H,I,J fail
+    class A,B,B1,B2,C,D,E,F,G,H,K step
+    class I,J,L fail
 ```
 
-- `no_texture_reference`는 실패가 아니므로 INFO/WARN만 남기고 단색으로 그립니다.
+- `requestTexture()`는 디코딩을 기다리지 않습니다. 반환된 예약 핸들은 `find()`가
+  `nullptr`이므로, 업로드 완료 전까지 `TrianglePass`가 1x1 흰색 fallback으로 그립니다.
+- `no_texture_reference`는 실패가 아니므로 INFO 로그만 남기고 예약 슬롯을 파괴합니다.
+  이후 WorldObject의 핸들은 stale이 되어 단색 경로를 유지합니다.
 - 실제 디코딩·업로드 실패만 ERROR로 남기며, 메시와 기존 씬은 바뀌지 않습니다.
-- 비동기 텍스처 로딩은 2-B4에서 측정한 뒤 확장할 범위입니다.
+- 메시와 텍스처는 서로 다른 in-flight 카운터를 써서 한쪽이 다른 쪽을 굶기지 않습니다.
 
 ---
 

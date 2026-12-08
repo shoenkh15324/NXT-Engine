@@ -28,7 +28,7 @@ NXT Engine의 중심 클래스입니다. 창(window), 디바이스, 렌더러, �
 현재 엔진이 지원하는 유일한 렌더 패스입니다. 단위 삼각형과 업로드 메시를 그리고, 2-B3부터 base color 텍스처를 UV로 샘플링합니다.
 
 ### TextureRegistry (텍스처 레지스트리)
-GPU에 올라간 텍스처(image, view, descriptor set)를 핸들과 함께 보관합니다. WorldObject는 실제 image를 직접 가지지 않고 이 레지스트리의 `TextureHandle`만 들고 있습니다.
+GPU에 올라간 텍스처(image, view, descriptor set)를 핸들과 함께 보관합니다. 비동기 로딩을 위해 `reserve()`로 핸들만 먼저 발급하고, 업로드가 끝나면 `fill()`로 채웁니다. WorldObject는 실제 image를 직접 가지지 않고 이 레지스트리의 `TextureHandle`만 들고 있습니다.
 
 ### TextureUploader (텍스처 업로더)
 CPU 이미지를 staging을 거쳐 device-local image로 복사하고 mipmap을 생성합니다. 업로드가 끝나면 image view와 descriptor set을 만들어 텍스처를 샘플링 가능한 상태로 넘깁니다.
@@ -78,10 +78,10 @@ CPU에 있는 메시 데이터를 GPU로 복사하는 역할을 합니다. stagi
 ## 메시 로딩 (2-A ~)
 
 ### AssetManager (애셋 매니저)
-CPU 메시 데이터를 요청·완료·실패 상태로 관리합니다. 각 요청은 핸들(handle)로 식별되며, 상태는 Queued → Loading → CpuReady 또는 Failed로 진행됩니다.
+CPU 메시·이미지 데이터를 요청·완료·실패 상태로 관리합니다. 각 요청은 핸들(handle)로 식별되며, 상태는 Queued → Loading → CpuReady 또는 Failed로 진행됩니다.
 
-### AsyncMeshLoader (비동기 메시 로더)
-파일 읽기와 glTF 파싱을 메인 스레드가 아닌 별도 worker 스레드에서 수행합니다. 메인 스레드는 프레임을 계속 그릴 수 있고, 파싱이 끝나면 이벤트로 완료를 알립니다.
+### AsyncAssetLoader (비동기 애셋 로더)
+메시 파일 읽기·glTF 파싱과 텍스처 이미지 디코딩을 메인 스레드가 아닌 별도 worker 스레드에서 수행합니다. 메인 스레드는 프레임을 계속 그릴 수 있고, 작업이 끝나면 이벤트로 완료를 알립니다.
 
 ### MeshHandle (메시 핸들)
 메시를 식별하는 번호입니다. 세대(generation) 정보를 포함해서, 이미 해제된 메시의 핸들을 실수로 사용해도 안전하게 거부할 수 있습니다.

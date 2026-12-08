@@ -79,10 +79,11 @@ triangle.frag
 색상 이미지에 결과 기록
 ```
 
-descriptor set은 텍스처 업로드가 끝난 직후 한 번만 기록합니다. 프레임 중에는
-`bindDescriptorSet()`으로 이미 기록된 set만 묶으므로, in-flight 제출과 갱신이
-경쟁하지 않습니다. 텍스처가 없는 오브젝트는 1x1 흰색 binding filler를 묶고
-`useTexture = 0`으로 sampling을 생략합니다.
+descriptor set은 텍스처 업로드가 끝난 직후 한 번만 기록합니다. 비동기 로딩 중에는
+`WorldObject.texture`가 예약 핸들이라 `TextureRegistry::find()`가 `nullptr`이므로
+1x1 흰색 fallback을 묶고 `useTexture = 0`으로 sampling을 생략합니다. 업로드가 끝나면
+다음 프레임부터 실제 set을 묶습니다. 프레임 중에는 `bindDescriptorSet()`으로 이미
+기록된 set만 묶으므로, in-flight 제출과 갱신이 경쟁하지 않습니다.
 
 `buildWorld()`는 `translation({x, y, 0.5}) * scale(s)`를 만듭니다.
 이는 원본 정점 배열을 행렬로 바꾸는 과정이 아닙니다. 좌표 `(vx, vy, vz)`에 적용하면

@@ -122,6 +122,8 @@ graphics/backends/vulkan        bindless descriptor · indirect · transfer/comp
 **제약**
 
 - 첫 구현은 **텍스처 배열 + 재질 배열을 bindless 힙에 올리는 수준**이다. 전체 자원을 bindless로 옮기는 것은 측정 후 결정한다.
+- 배열 packing은 업로드가 끝난 `TextureHandle`을 대상으로 한다. 파일 읽기·디코딩을
+  메인 스레드로 되돌리지 않고, 2-B의 비동기 완료 경로를 유지한다.
 - bindless 힙은 프레임 간 재사용하고, in-flight 프레임에서 쓰는 힙 영역을 덮어쓰지 않는다.
 - descriptor 인덱스는 재질·텍스처 핸들과 1:1로 매핑한다. 핸들 해제 시 인덱스를 재사용할지 영구히 비울지 정책을 정한다.
 - 다중 드로우는 `drawMulti` 또는 개별 draw를 묶는 경로다. 간접 버퍼는 4-B에서 별도로 다룬다.
