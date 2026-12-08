@@ -4,8 +4,6 @@
 #include <cstdint>
 #include <filesystem>
 #include <memory>
-#include <nxt/assets/asset_manager.hpp>
-#include <nxt/assets/async_asset_loader.hpp>
 #include <nxt/assets/types/asset_type.hpp>
 #include <nxt/core/event/dispatcher.hpp>
 #include <nxt/core/event/event.hpp>
@@ -13,6 +11,7 @@
 #include <nxt/core/jobs/scheduler.hpp>
 #include <nxt/core/jobs/std_thread_source.hpp>
 #include <nxt/core/time/timer.hpp>
+#include <nxt/engine/asset_loader.hpp>
 #include <nxt/engine/frame_loop.hpp>
 #include <nxt/engine/scene/scene.hpp>
 #include <nxt/graphics/rhi/rhi.hpp>
@@ -294,15 +293,6 @@ private:
     Engine(const EngineDesc& desc, std::unique_ptr<platform::window::Window> window);
 
     /**
-     * @brief SceneObject의 CPU 텍스처 핸들을 현재 GPU 핸들로 바꾼다.
-     *
-     * 아직 업로드 전이면 pendingTextures_를, 업로드가 끝났으면
-     * textureBindings_를 본다. 없으면 무효 핸들(단색 fallback)이다.
-     */
-    [[nodiscard]]
-    renderer::TextureHandle findGpuTexture(assets::TextureHandle handle) const noexcept;
-
-    /**
      * @brief pumpFrame()의 결과이다.
      *
      * run()은 WindowClosed만 보면 되지만, 벤치마크는 "제시된 프레임"만 세야 한다.
@@ -319,54 +309,6 @@ private:
         WindowClosed,
     };
 
-    /// @brief 아직 GPU 업로드를 기다리는 메시 요청이다.
-    struct PendingMesh {
-        assets::MeshHandle handle{};
-        SceneObject placement{};
-
-        /// @brief requestMesh() 시점에 확정한 예약 GPU 텍스처 핸들이다.
-        renderer::TextureHandle gpuTexture{};
-
-        /// @brief requestMesh() 시점부터 GPU 게시까지의 지연을 잰다.
-        core::time::Timer requestTimer;
-    };
-
-    /// @brief GPU 업로드와 예약 핸들 채우기를 기다리는 텍스처 요청이다.
-    struct PendingTexture {
-        assets::TextureHandle handle{};
-        renderer::TextureHandle gpu{};
-
-        /// @brief requestTexture() 시점으로 GPU 게시까지의 지연을 잰다.
-        core::time::Timer requestTimer;
-    };
-
-    /// @brief 업로드가 끝난 CPU 텍스처 핸들과 GPU 핸들의 대응이다.
-    struct TextureBinding {
-        assets::TextureHandle cpu{};
-        renderer::TextureHandle gpu{};
-    };
-
-    /// @brief 로딩·업로드 누적 통계이다. logFrameSummary()가 비운다.
-    struct AssetTotals {
-        std::uint64_t loadEvents{0};
-        std::uint64_t loadCompleted{0};
-        std::uint64_t loadFailed{0};
-        std::uint64_t loadStale{0};
-
-        std::uint64_t meshCompleted{0};
-        std::uint64_t textureCompleted{0};
-        std::uint64_t meshFailed{0};
-        std::uint64_t textureFailed{0};
-        std::uint64_t textureUnreferenced{0};
-
-        std::uint64_t uploads{0};
-        std::uint64_t meshUploads{0};
-        std::uint64_t textureUploads{0};
-        std::uint64_t uploadBytes{0};
-        std::uint64_t uploadDeferred{0};
-        std::uint64_t uploadDropped{0};
-    };
-
     /**
      * @brief 프레임 하나를 실행한다.
      *
@@ -375,9 +317,6 @@ private:
      */
     [[nodiscard]]
     PumpResult pumpFrame();
-
-    /// @brief 완료 이벤트를 소비하고 예산 안에서 GPU 업로드·World 게시를 한다.
-    void pumpAssets();
 
     /**
      * @brief 지금까지 모인 프레임 지표를 한 줄로 남기고 비운다.
@@ -417,24 +356,10 @@ private:
     /// @brief 보고 구간에 처리한 이벤트 누적이다. logFrameSummary()가 비운다.
     event::EventFrameStats eventTotals_{};
 
-    /// @brief CPU 메시 요청과 CpuReady 결과를 소유한다.
-    assets::AssetManager assetManager_;
-
-    /// @brief 로딩 전용 Scheduler를 소유하는 비동기 로더이다.
-    std::unique_ptr<assets::AsyncAssetLoader> assetLoader_;
-
-    /// @brief CPU 준비 후 업로드 예산을 기다리는 요청들이다.
-    std::vector<PendingMesh> pendingMeshes_;
-
-    /// @brief CPU 준비 후 업로드 예산을 기다리는 텍스처 요청들이다.
-    std::vector<PendingTexture> pendingTextures_;
-
-    /// @brief 업로드가 끝난 CPU→GPU 텍스처 대응이다.
-    /// @note 2-C2의 씬별 소유권이 들어오면 수명 정책을 함께 정리한다.
-    std::vector<TextureBinding> textureBindings_;
-
-    /// @brief 로딩·업로드 누적 통계이다.
-    AssetTotals assetTotals_{};
+    /// @brief 로딩·업로드 책임을 위임받은 애셋 로더이다.
+    /// scene_ · renderer_ · world_ 참조를 생성자 본문에서 바인드하므로
+    /// 멤버 선언 순서는 중요하지 않다 (unique_ptr는 null로 시작).
+    std::unique_ptr<AssetLoader> assetLoader_;
 
     /// @brief renderer와 무관한 논리 씬이다. GPU 핸들을 보관하지 않는다.
     Scene scene_;
