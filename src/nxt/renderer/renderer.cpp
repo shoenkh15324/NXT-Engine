@@ -63,10 +63,11 @@ Renderer::~Renderer() {
     NXT_ASSERT(meshes_.stats().count == 0);
     NXT_ASSERT(meshes_.stats().gpuBytes == 0);
     NXT_ASSERT(textures_.stats().count == 0);
+    NXT_ASSERT(textures_.stats().reserved == 0);
     NXT_ASSERT(textures_.stats().gpuBytes == 0);
     NXT_LOG_INFO(Renderer, Mesh, "gpu meshes cleared: count={} bytes={}", meshStats.count, meshStats.gpuBytes);
-    NXT_LOG_INFO(Renderer, Texture, "gpu textures cleared: count={} bytes={}", textureStats.count,
-                 textureStats.gpuBytes);
+    NXT_LOG_INFO(Renderer, Texture, "gpu textures cleared: count={} reserved={} bytes={}", textureStats.count,
+                 textureStats.reserved, textureStats.gpuBytes);
 
     // 파이프라인의 pipeline layout이 textureSetLayout_을 참조한다. layout을 버리기
     // 전에 파이프라인을 먼저 해제한다. 소멸자에서 한 번 더 불러도 안전하다.
@@ -159,6 +160,32 @@ TextureHandle Renderer::createTexture(const TextureUploadData& data) {
                  handle.index(), texture->width, texture->height, texture->mipLevels, texture->gpuBytes,
                  texture->descriptorSet.value());
     return handle;
+}
+
+TextureHandle Renderer::reserveTexture() {
+    return textures_.reserve();
+}
+
+bool Renderer::fillTexture(TextureHandle handle, const TextureUploadData& data) {
+    std::optional<GpuTexture> uploaded = textureUploader_.upload(data);
+    if (!uploaded) {
+        NXT_LOG_ERROR(Renderer, Texture, "texture upload failed: handle={} size={}x{} format={}", handle.index(),
+                      data.width, data.height, static_cast<int>(data.format));
+        (void)textures_.remove(device_, texturePool_, handle);
+        return false;
+    }
+
+    if (!textures_.fill(device_, texturePool_, handle, std::move(*uploaded))) {
+        NXT_LOG_ERROR(Renderer, Texture, "texture fill failed: handle={}", handle.index());
+        (void)textures_.remove(device_, texturePool_, handle);
+        return false;
+    }
+
+    const GpuTexture* texture = textures_.find(handle);
+    NXT_LOG_INFO(Renderer, Texture, "gpu texture ready: handle={} size={}x{} mips={} bytes={} set={:#x}",
+                 handle.index(), texture->width, texture->height, texture->mipLevels, texture->gpuBytes,
+                 texture->descriptorSet.value());
+    return true;
 }
 
 void Renderer::destroyTexture(TextureHandle handle) noexcept {

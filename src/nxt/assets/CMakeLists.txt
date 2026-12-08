@@ -34,7 +34,7 @@ else()
 endif()
 
 add_library(nxt_assets STATIC
-    async_mesh_loader.cpp
+    async_asset_loader.cpp
     gltf/gltf_loader.cpp
     gltf/cgltf_impl.c
     gltf/gltf_texture.cpp
@@ -48,7 +48,7 @@ target_sources(nxt_assets
         FILES
             events.hpp
             asset_manager.hpp
-            async_mesh_loader.hpp
+            async_asset_loader.hpp
             gltf/gltf_contract.hpp
             gltf/gltf_loader.hpp
             gltf/gltf_texture.hpp

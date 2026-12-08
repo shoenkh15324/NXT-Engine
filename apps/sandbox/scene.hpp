@@ -30,7 +30,8 @@ void buildBenchmarkWorld(renderer::World& world, std::uint32_t objectCount);
  * @brief glTF 메시들을 비동기로 요청하고 World 공간 오브젝트로 배치한다.
  *
  * 각 메시는 고정 카메라 앞의 서로 다른 위치·깊이에 놓인다. texturePaths가 있으면
- * 같은 인덱스의 glTF base color 이미지를 동기로 업로드해 그 메시에 붙인다.
+ * 같은 인덱스의 glTF base color 이미지를 비동기로 요청해 그 메시에 붙인다.
+ * 반환된 예약 핸들은 업로드 완료 전까지 1x1 흰색 fallback으로 그려지고,
  * 텍스처가 없거나 실패한 메시는 baseColorFactor 단색으로 그린다.
  *
  * @param[in,out] engine       비동기 요청을 받고 World를 채울 엔진.

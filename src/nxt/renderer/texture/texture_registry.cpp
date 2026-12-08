@@ -31,6 +31,46 @@ const GpuTexture* TextureRegistry::find(TextureHandle handle) const noexcept {
     return entry ? &*entry : nullptr;
 }
 
+TextureHandle TextureRegistry::reserve() {
+    const TextureHandle handle = handles_.create();
+    if (!handle.valid()) {
+        return {};
+    }
+
+    if (entries_.size() <= handle.index()) {
+        entries_.resize(static_cast<std::size_t>(handle.index()) + 1u);
+    }
+
+    ++reserved_;
+    return handle;
+}
+
+bool TextureRegistry::fill(const rhi::Device& device, const rhi::DescriptorPool& pool, TextureHandle handle,
+                           GpuTexture texture) {
+    if (!handles_.contains(handle) || (handle.index() >= entries_.size())) {
+        texture.destroy(device, pool);
+        return false;
+    }
+
+    std::optional<GpuTexture>& entry = entries_[handle.index()];
+    if (entry) {
+        // 이미 채워진 슬롯이다. 새 텍스처는 소유자가 없으므로 즉시 파괴한다.
+        texture.destroy(device, pool);
+        return false;
+    }
+
+    NXT_ASSERT(reserved_ > 0);
+    --reserved_;
+    gpuBytes_ += texture.gpuBytes;
+    ++count_;
+    entry.emplace(std::move(texture));
+    return true;
+}
+
+bool TextureRegistry::contains(TextureHandle handle) const noexcept {
+    return handles_.contains(handle);
+}
+
 bool TextureRegistry::remove(const rhi::Device& device, const rhi::DescriptorPool& pool,
                              TextureHandle handle) noexcept {
     if (!handles_.contains(handle) || (handle.index() >= entries_.size())) {
@@ -38,18 +78,21 @@ bool TextureRegistry::remove(const rhi::Device& device, const rhi::DescriptorPoo
     }
 
     std::optional<GpuTexture>& entry = entries_[handle.index()];
-    if (!entry) {
-        return false;
+    if (entry) {
+        const std::uint64_t bytes = entry->gpuBytes;
+        NXT_ASSERT(count_ > 0);
+        NXT_ASSERT(gpuBytes_ >= bytes);
+        --count_;
+        gpuBytes_ -= bytes;
+
+        entry->destroy(device, pool);
+        entry.reset();
+    } else {
+        // 아직 채워지지 않은 예약 슬롯이다.
+        NXT_ASSERT(reserved_ > 0);
+        --reserved_;
     }
 
-    const std::uint64_t bytes = entry->gpuBytes;
-    NXT_ASSERT(count_ > 0);
-    NXT_ASSERT(gpuBytes_ >= bytes);
-    --count_;
-    gpuBytes_ -= bytes;
-
-    entry->destroy(device, pool);
-    entry.reset();
     handles_.destroy(handle);
     return true;
 }
@@ -63,6 +106,7 @@ void TextureRegistry::clear(const rhi::Device& device, const rhi::DescriptorPool
     }
 
     count_ = 0;
+    reserved_ = 0;
     gpuBytes_ = 0;
 }
 

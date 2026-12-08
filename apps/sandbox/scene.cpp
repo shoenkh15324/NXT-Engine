@@ -86,13 +86,13 @@ bool buildMeshWorld(engine::Engine& engine, const std::filesystem::path& content
     for (std::size_t meshIndex = 0; meshIndex < meshPaths.size(); ++meshIndex) {
         renderer::TextureHandle texture{};
         if (meshIndex < texturePaths.size()) {
-            texture = engine.createTextureFromGltf(texturePaths[meshIndex]);
+            texture = engine.requestTexture(texturePaths[meshIndex]);
             if (texture.valid()) {
                 ++textured;
             } else {
-                // 텍스처 실패는 그 메시만 단색으로 남긴다. 메시·기존 씬은 바꾸지 않는다
-                // (texture-contract.md §6).
-                NXT_LOG_WARN(Assets, Loaders, "texture unavailable, using base color factor: path={}",
+                // 요청 거부는 즉시 알 수 있지만, 실제 디코딩·업로드 실패는 엔진이
+                // 비동기 완료 시점에 로그를 남기고 예약 핸들을 파괴한다.
+                NXT_LOG_WARN(Assets, Loaders, "texture request rejected, using base color factor: path={}",
                              texturePaths[meshIndex]);
             }
         }
