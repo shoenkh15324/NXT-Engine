@@ -3,7 +3,7 @@
 
 namespace nxt::renderer {
 
-void World::add(WorldObject object) {
+void World::add(SceneProxy object) {
     objects_.push_back(std::move(object));
 }
 
@@ -11,7 +11,7 @@ std::size_t World::objectCount() const noexcept {
     return objects_.size();
 }
 
-std::span<const WorldObject> World::objects() const noexcept {
+std::span<const SceneProxy> World::objects() const noexcept {
     return objects_;
 }
 

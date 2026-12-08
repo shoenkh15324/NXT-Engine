@@ -1,0 +1,129 @@
+#include <cstddef>
+#include <doctest/doctest.h>
+#include <fstream>
+#include <iterator>
+#include <nxt/assets/types/asset_type.hpp>
+#include <nxt/engine/scene/scene.hpp>
+#include <nxt/engine/scene/scene_proxy_bridge.hpp>
+#include <nxt/math/aabb.hpp>
+#include <nxt/math/mat4.hpp>
+#include <nxt/renderer/world/scene_proxy.hpp>
+#include <span>
+#include <string>
+#include <type_traits>
+#include <utility>
+
+namespace {
+
+namespace assets = nxt::assets;
+namespace engine = nxt::engine;
+namespace math = nxt::math;
+namespace renderer = nxt::renderer;
+
+/**
+ * @brief 저장소 기준 상대 경로의 소스를 읽는다.
+ *
+ * @param[in] relativePath 프로젝트 루트 기준 경로.
+ * @return 파일 전체 내용.
+ */
+[[nodiscard]]
+std::string readSource(const char* relativePath) {
+    const std::string path = std::string{NXT_SOURCE_DIR} + "/" + relativePath;
+    std::ifstream file{path};
+    REQUIRE_MESSAGE(file.is_open(), "source not found: ", path);
+    return std::string{std::istreambuf_iterator<char>{file}, std::istreambuf_iterator<char>{}};
+}
+
+/// @brief 소스에 engine 헤더 include가 있는지 찾는다.
+[[nodiscard]]
+bool includesEngineHeader(const std::string& source) {
+    return source.find("#include <nxt/engine") != std::string::npos;
+}
+
+} // namespace
+
+TEST_CASE("Scene은 추가 순서를 유지하고 개수를 센다.") {
+    engine::Scene scene;
+
+    scene.add(engine::SceneObject{.color = {1.0f, 0.0f, 0.0f}});
+    scene.add(engine::SceneObject{.color = {0.0f, 1.0f, 0.0f}});
+    scene.add(engine::SceneObject{.color = {0.0f, 0.0f, 1.0f}});
+
+    REQUIRE(scene.objectCount() == 3);
+    const std::span<const engine::SceneObject> objects = scene.objects();
+    REQUIRE(objects.size() == 3);
+
+    CHECK(objects[0].color.x == doctest::Approx(1.0f));
+    CHECK(objects[1].color.y == doctest::Approx(1.0f));
+    CHECK(objects[2].color.z == doctest::Approx(1.0f));
+}
+
+TEST_CASE("논리 씬 물체는 assets CPU 핸들만 보관한다.") {
+    static_assert(std::is_same_v<decltype(std::declval<engine::SceneObject>().mesh), assets::MeshHandle>);
+    static_assert(std::is_same_v<decltype(std::declval<engine::SceneObject>().texture), assets::TextureHandle>);
+
+    static_assert(!std::is_same_v<decltype(std::declval<engine::SceneObject>().mesh), renderer::MeshHandle>);
+    static_assert(!std::is_same_v<decltype(std::declval<engine::SceneObject>().texture), renderer::TextureHandle>);
+
+    engine::SceneObject object{
+        .mesh = assets::MeshHandle::make(3, 1),
+        .texture = assets::TextureHandle::make(4, 2),
+    };
+    CHECK(object.mesh.valid());
+    CHECK(object.texture.valid());
+}
+
+TEST_CASE("makeSceneProxy는 변환·경계·색·핸들을 그대로 복사한다.") {
+    const engine::SceneObject object{
+        .color = {0.10f, 0.20f, 0.30f},
+        .space = engine::SceneSpace::World,
+    };
+    const math::Mat4 transform = math::translation(math::Vec3{1.0f, 2.0f, 3.0f}) * math::scale(2.0f);
+    const math::Aabb bounds{.min = {-1.0f, -2.0f, -3.0f}, .max = {4.0f, 5.0f, 6.0f}};
+    const renderer::MeshHandle mesh = renderer::MeshHandle::make(7, 1);
+    const renderer::TextureHandle texture = renderer::TextureHandle::make(8, 2);
+
+    const renderer::SceneProxy proxy = engine::makeSceneProxy(object, transform, bounds, mesh, texture);
+
+    for (std::size_t index = 0; index < 16; ++index) {
+        CHECK(proxy.transform.data()[index] == doctest::Approx(transform.data()[index]));
+    }
+
+    CHECK(proxy.bounds.min.x == doctest::Approx(-1.0f));
+    CHECK(proxy.bounds.min.y == doctest::Approx(-2.0f));
+    CHECK(proxy.bounds.min.z == doctest::Approx(-3.0f));
+    CHECK(proxy.bounds.max.x == doctest::Approx(4.0f));
+    CHECK(proxy.bounds.max.y == doctest::Approx(5.0f));
+    CHECK(proxy.bounds.max.z == doctest::Approx(6.0f));
+
+    CHECK(proxy.color.x == doctest::Approx(0.10f));
+    CHECK(proxy.color.y == doctest::Approx(0.20f));
+    CHECK(proxy.color.z == doctest::Approx(0.30f));
+    CHECK(proxy.mesh == mesh);
+    CHECK(proxy.texture == texture);
+    CHECK(proxy.space == renderer::ObjectSpace::World);
+}
+
+TEST_CASE("makeSceneProxy는 clip 공간을 renderer 좌표 공간으로 옮긴다.") {
+    const engine::SceneObject object{.space = engine::SceneSpace::Clip};
+    const math::Mat4 transform = math::Mat4::identity();
+    const math::Aabb bounds{};
+
+    const renderer::SceneProxy proxy =
+        engine::makeSceneProxy(object, transform, bounds, renderer::MeshHandle{}, renderer::TextureHandle{});
+
+    CHECK(proxy.space == renderer::ObjectSpace::Clip);
+    CHECK_FALSE(proxy.mesh.valid());
+    CHECK_FALSE(proxy.texture.valid());
+}
+
+TEST_CASE("renderer 월드 헤더와 구현은 engine 헤더를 포함하지 않는다.") {
+    for (const char* path : {
+             "src/nxt/renderer/world/scene_proxy.hpp",
+             "src/nxt/renderer/world/world.hpp",
+             "src/nxt/renderer/world/world.cpp",
+         }) {
+        CAPTURE(path);
+        CHECK_FALSE(includesEngineHeader(readSource(path)));
+    }
+}

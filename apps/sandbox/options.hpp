@@ -15,8 +15,11 @@ inline constexpr std::uint32_t kDefaultObjectCount = 100'000;
 
 /// @brief 샌드박스 명령행 옵션이다.
 struct Options {
-    /// @brief 만들 오브젝트 수이다.
+    /// @brief 만들 오브젝트 수이다. --objects를 줬을 때만 Phase 1 모드로 쓴다.
     std::uint32_t objectCount = kDefaultObjectCount;
+
+    /// @brief --objects를 명시했는지 여부이다. false면 Phase 2 데모 씬을 만든다.
+    bool objectsSpecified = false;
 
     /// @brief 프러스텀 컬링을 켤지 여부이다.
     bool culling = true;
@@ -56,7 +59,10 @@ struct Options {
     /// @brief glTF 경로의 기준 디렉터리이다.
     std::filesystem::path contentRoot{"content"};
 
-    /// @brief 업로드해 그릴 glTF 경로들이다. 비어 있으면 단위 삼각형 월드를 그린다.
+    /// @brief --content를 명시했는지 여부이다. 기본 데모는 fixture 디렉터리를 쓴다.
+    bool contentSpecified = false;
+
+    /// @brief 업로드해 그릴 glTF 경로들이다. 비어 있으면 기본 데모 씬을 그린다.
     std::vector<std::string> meshPaths;
 
     /**

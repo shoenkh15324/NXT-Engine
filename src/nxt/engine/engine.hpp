@@ -14,6 +14,7 @@
 #include <nxt/core/jobs/std_thread_source.hpp>
 #include <nxt/core/time/timer.hpp>
 #include <nxt/engine/frame_loop.hpp>
+#include <nxt/engine/scene/scene.hpp>
 #include <nxt/graphics/rhi/rhi.hpp>
 #include <nxt/platform/window/window.hpp>
 #include <nxt/renderer/camera.hpp>
@@ -161,6 +162,25 @@ public:
     renderer::World& world() noexcept;
 
     /**
+     * @brief 논리 씬을 반환한다. 읽기 전용이다.
+     * 물체 추가는 addObject()나 requestMesh()로 한다. Scene은 GPU 핸들을
+     * 보관하지 않는다.
+     */
+    [[nodiscard]]
+    const Scene& scene() const noexcept;
+
+    /**
+     * @brief GPU 업로드가 필요 없는 논리 물체를 즉시 씬과 World에 추가한다.
+     *
+     * Phase 1의 클립 공간 단위 삼각형처럼 CPU 자산 요청이 없는 물체에 쓴다.
+     * SceneObject::mesh가 유효하면 거부한다. 메시가 있는 물체는 requestMesh()를
+     * 써야 한다.
+     *
+     * @param[in] object 추가할 논리 물체. localBounds는 메시가 없을 때만 쓰인다.
+     */
+    void addObject(SceneObject object);
+
+    /**
      * @brief 이벤트를 큐에 넣는다. worker 스레드에서도 부를 수 있다.
      *
      * 큐가 가득 차면 false를 돌려주고 이벤트를 버린다. 버린 수는 프레임 요약의
@@ -224,43 +244,42 @@ public:
     renderer::MeshHandle createMesh(const renderer::MeshUploadData& data);
 
     /**
-     * @brief glTF의 base color 이미지를 비동기로 요청하고 예약 GPU 핸들을 반환한다.
+     * @brief glTF의 base color 이미지를 비동기로 요청하고 CPU 핸들을 반환한다.
      *
-     * 파일 읽기·디코딩은 로딩 전용 worker가 한다. 반환된 핸들은 아직 GPU
-     * 텍스처가 채워지지 않은 예약 슬롯이다. WorldObject::texture에 바로 넣으면
-     * 업로드 완료 전까지 TrianglePass가 1x1 흰색 fallback으로 그리고, 업로드가
-     * 끝난 다음 프레임부터 실제 텍스처를 샘플링한다.
+     * 반환값은 assets CPU 핸들이다. GPU 핸들은 Engine이 내부에서 예약하고,
+     * SceneObject::texture로 넘긴 뒤 requestMesh()/addObject()가 SceneProxy를
+     * 만들 때 한 번 변환한다. 앱은 GPU 핸들을 직접 보관하지 않는다.
      *
-     * 디코딩·업로드가 실패하면 예약 슬롯은 파괴되고, WorldObject는 stale 핸들을
-     * 들고 있어 단색 fallback을 유지한다.
+     * 업로드가 끝나기 전에는 SceneProxy가 1x1 흰색 fallback을 쓰고, 완료된 다음
+     * 프레임부터 실제 텍스처를 샘플링한다. 디코딩·업로드가 실패하면 예약 슬롯이
+     * 파괴되어 단색 fallback을 유지한다.
      *
      * @param[in] path contentRoot 기준 glTF 경로.
-     * @return 예약된 GPU Texture 핸들. 요청이 거부되면 무효 핸들.
+     * @return CPU 이미지 요청 핸들. 요청이 거부되면 무효 핸들.
      */
     [[nodiscard]]
-    renderer::TextureHandle requestTexture(std::string path);
+    assets::TextureHandle requestTexture(std::string path);
 
     /**
      * @brief glTF 메시를 비동기로 요청한다. 첫 프레임 전에 부른다.
      *
      * 파싱은 로딩 전용 worker가 한다. 완료 이벤트는 프레임 경계에서 소비되고,
      * CPU 준비 후 uploadBytesPerFrame·uploadsPerFrame 예산 안에서 GPU로 올린다.
-     * Renderer::createMesh()가 fence를 기다린 뒤에만 World에 추가하므로,
-     * draw 가능 상태는 GPU 완료 후에만 게시된다.
+     * GPU 게시가 끝난 SceneProxy만 World에 추가한다.
      *
      * @param[in] path      contentRoot 기준 상대 경로.
-     * @param[in] placement WorldObject의 transform·color·space이다. mesh·bounds는
-     *                      무시하고 로딩 결과로 채운다. transform에는 로딩된
-     *                      노드 변환이 앞에 곱해진다.
-     * @return 요청 핸들. 거부되면 무효 핸들.
+     * @param[in] placement 논리 물체의 transform·color·texture·space이다.
+     *                      mesh·localBounds는 무시하고 로딩 결과로 채운다.
+     *                      transform에는 로딩된 노드 변환이 앞에 곱해진다.
+     * @return CPU 메시 요청 핸들. 거부되면 무효 핸들.
      *
-     * @note 반환된 핸들은 GPU 게시(World 추가) 직후 무효가 된다. CPU 사본은
-     *       게시 후 해제되고 GPU 자원은 Renderer가 소유한다. 이후 상태 조회나
-     *       unload에 이 핸들을 쓰면 stale로 처리된다.
-     * @note 메인 스레드에서만 부른다. 로딩 결과는 run() 중에 반영된다.
+     * @note 반환된 핸들은 GPU 게시 직후 stale이 된다. CPU 사본은 게시 후
+     *       해제되고 GPU 자원은 Renderer가 소유한다.
+     * @note 같은 텍스처를 붙이려면 requestTexture()를 먼저 호출해야 한다.
+     * @note 메인 스레드에서만 부른다.
      */
     [[nodiscard]]
-    assets::MeshHandle requestMesh(std::string path, renderer::WorldObject placement);
+    assets::MeshHandle requestMesh(std::string path, SceneObject placement);
 
 private:
     /**
@@ -273,6 +292,15 @@ private:
      * @param[in] window create()가 만든 창. 이 객체가 소유한다.
      */
     Engine(const EngineDesc& desc, std::unique_ptr<platform::window::Window> window);
+
+    /**
+     * @brief SceneObject의 CPU 텍스처 핸들을 현재 GPU 핸들로 바꾼다.
+     *
+     * 아직 업로드 전이면 pendingTextures_를, 업로드가 끝났으면
+     * textureBindings_를 본다. 없으면 무효 핸들(단색 fallback)이다.
+     */
+    [[nodiscard]]
+    renderer::TextureHandle findGpuTexture(assets::TextureHandle handle) const noexcept;
 
     /**
      * @brief pumpFrame()의 결과이다.
@@ -294,7 +322,10 @@ private:
     /// @brief 아직 GPU 업로드를 기다리는 메시 요청이다.
     struct PendingMesh {
         assets::MeshHandle handle{};
-        renderer::WorldObject placement{};
+        SceneObject placement{};
+
+        /// @brief requestMesh() 시점에 확정한 예약 GPU 텍스처 핸들이다.
+        renderer::TextureHandle gpuTexture{};
 
         /// @brief requestMesh() 시점부터 GPU 게시까지의 지연을 잰다.
         core::time::Timer requestTimer;
@@ -307,6 +338,12 @@ private:
 
         /// @brief requestTexture() 시점으로 GPU 게시까지의 지연을 잰다.
         core::time::Timer requestTimer;
+    };
+
+    /// @brief 업로드가 끝난 CPU 텍스처 핸들과 GPU 핸들의 대응이다.
+    struct TextureBinding {
+        assets::TextureHandle cpu{};
+        renderer::TextureHandle gpu{};
     };
 
     /// @brief 로딩·업로드 누적 통계이다. logFrameSummary()가 비운다.
@@ -392,8 +429,15 @@ private:
     /// @brief CPU 준비 후 업로드 예산을 기다리는 텍스처 요청들이다.
     std::vector<PendingTexture> pendingTextures_;
 
+    /// @brief 업로드가 끝난 CPU→GPU 텍스처 대응이다.
+    /// @note 2-C2의 씬별 소유권이 들어오면 수명 정책을 함께 정리한다.
+    std::vector<TextureBinding> textureBindings_;
+
     /// @brief 로딩·업로드 누적 통계이다.
     AssetTotals assetTotals_{};
+
+    /// @brief renderer와 무관한 논리 씬이다. GPU 핸들을 보관하지 않는다.
+    Scene scene_;
 
     /// @brief 씬을 기록하는 렌더러를 소유한다.
     std::unique_ptr<renderer::Renderer> renderer_;

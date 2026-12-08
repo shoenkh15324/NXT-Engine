@@ -97,6 +97,7 @@ bool parseArguments(int argc, char* argv[], Options& options) {
             if (!parsePositiveCount(argv[++index], "--objects", options.objectCount)) {
                 return false;
             }
+            options.objectsSpecified = true;
             continue;
         }
 
@@ -215,6 +216,7 @@ bool parseArguments(int argc, char* argv[], Options& options) {
                 return false;
             }
             options.contentRoot = argv[++index];
+            options.contentSpecified = true;
             continue;
         }
 
