@@ -2,6 +2,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstddef>
+#include <cstdint>
 #include <doctest/doctest.h>
 #include <filesystem>
 #include <nxt/assets/async_asset_loader.hpp>
@@ -9,6 +10,7 @@
 #include <string>
 #include <string_view>
 #include <thread>
+#include <utility>
 
 namespace {
 
@@ -35,15 +37,19 @@ nxt::assets::gltf::GltfLoadResult makeMeshResult() {
     return result;
 }
 
-nxt::assets::gltf::TextureLoadResult makeImageResult() {
+nxt::assets::gltf::TextureLoadResult makeImageResult(std::uint32_t width, std::uint32_t height) {
     nxt::assets::gltf::TextureLoadResult result;
-    result.image.width = 2;
-    result.image.height = 2;
+    result.image.width = width;
+    result.image.height = height;
     result.image.format = nxt::assets::texture::TexturePixelFormat::Rgba8Srgb;
-    result.image.pixels.assign(static_cast<std::size_t>(result.image.width) * result.image.height * 4u,
+    result.image.pixels.assign(static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4u,
                                std::byte{0x80});
     result.samplerIndex = 0;
     return result;
+}
+
+nxt::assets::gltf::TextureLoadResult makeImageResult() {
+    return makeImageResult(2, 2);
 }
 
 std::filesystem::path fixturesRoot() {
@@ -247,4 +253,98 @@ TEST_CASE("baseColorTexture가 없는 텍스처는 failed가 아니라 unreferen
     REQUIRE(manager.unload<CpuImage>(handle));
     loader.stop();
     loader.join();
+}
+
+TEST_CASE("2-B4 텍스처 요청 반환 지연은 디코딩 크기와 무관하다") {
+    AssetManager manager;
+    std::atomic<bool> release{false};
+
+    AsyncAssetLoader loader(manager, AsyncLoadConfig{.workerCount = 1}, {}, [&release](std::string_view path) {
+        while (!release.load(std::memory_order_acquire)) {
+            std::this_thread::yield();
+        }
+        if (path == "large.gltf") {
+            return makeImageResult(1024, 1024);
+        }
+        return makeImageResult(4, 2);
+    });
+    loader.start();
+
+    const auto measure = [&loader](std::string path) {
+        const auto start = std::chrono::steady_clock::now();
+        const TextureHandle handle = loader.requestTexture(std::move(path));
+        const auto elapsed = std::chrono::steady_clock::now() - start;
+        return std::pair{handle, elapsed};
+    };
+
+    const auto [small, smallElapsed] = measure("small.gltf");
+    const auto [large, largeElapsed] = measure("large.gltf");
+
+    REQUIRE(small.valid());
+    REQUIRE(large.valid());
+    CHECK(loader.textureInFlight() == 2);
+    CHECK(manager.state<CpuImage>(small) == AssetState::Loading);
+    CHECK(manager.state<CpuImage>(large) == AssetState::Loading);
+
+    const auto smallMs = std::chrono::duration<double, std::milli>(smallElapsed).count();
+    const auto largeMs = std::chrono::duration<double, std::milli>(largeElapsed).count();
+    INFO("request latency: small=" << smallMs << "ms large=" << largeMs << "ms (decode blocked)");
+
+    // 디코딩이 막혀 있어도 요청 반환은 이미지 크기에 비례해 늘어나지 않는다.
+    CHECK(smallElapsed < std::chrono::milliseconds(100));
+    CHECK(largeElapsed < std::chrono::milliseconds(100));
+
+    release.store(true, std::memory_order_release);
+    const AsyncLoadFrameStats stats = pumpUntilIdle(loader);
+    CHECK(stats.textureCompleted == 2);
+
+    // CPU 이미지 메모리는 실제 디코딩된 크기만큼만 잡는다.
+    constexpr std::uint64_t kExpectedBytes = (4ull * 2ull + 1024ull * 1024ull) * 4ull;
+    CHECK(manager.stats().cpuImageBytes == kExpectedBytes);
+
+    REQUIRE(manager.unload<CpuImage>(small));
+    REQUIRE(manager.unload<CpuImage>(large));
+    loader.stop();
+    loader.join();
+    CHECK(manager.stats().cpuImageBytes == 0);
+}
+
+TEST_CASE("2-B4 텍스처 in-flight 한도가 동시에 보관하는 CPU 이미지 메모리를 제한한다") {
+    AssetManager manager;
+    std::atomic<bool> release{false};
+
+    AsyncLoadConfig config;
+    config.workerCount = 2;
+    config.inFlightLimit = 2;
+
+    AsyncAssetLoader loader(manager, config, {}, [&release](std::string_view) {
+        while (!release.load(std::memory_order_acquire)) {
+            std::this_thread::yield();
+        }
+        return makeImageResult(512, 512);
+    });
+    loader.start();
+
+    const TextureHandle first = loader.requestTexture("a.gltf");
+    const TextureHandle second = loader.requestTexture("b.gltf");
+    REQUIRE(first.valid());
+    REQUIRE(second.valid());
+
+    // 한도를 넘는 요청은 큐에 쌓지 않고 거부하므로 대기 메모리가 늘지 않는다.
+    CHECK_FALSE(loader.requestTexture("c.gltf").valid());
+    CHECK(loader.textureInFlight() == 2);
+
+    release.store(true, std::memory_order_release);
+    const AsyncLoadFrameStats stats = pumpUntilIdle(loader);
+    CHECK(stats.textureCompleted == 2);
+
+    constexpr std::uint64_t kImageBytes = 512ull * 512ull * 4ull;
+    CHECK(manager.stats().cpuImages == 2);
+    CHECK(manager.stats().cpuImageBytes == 2 * kImageBytes);
+
+    REQUIRE(manager.unload<CpuImage>(first));
+    REQUIRE(manager.unload<CpuImage>(second));
+    loader.stop();
+    loader.join();
+    CHECK(manager.stats().cpuImageBytes == 0);
 }

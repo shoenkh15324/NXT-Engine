@@ -8,6 +8,7 @@ add_executable(nxt_renderer_tests
     texture_upload_test.cpp
     texture_sampler_test.cpp
     texture_registry_test.cpp
+    texture_budget_test.cpp
 )
 
 target_link_libraries(nxt_renderer_tests PRIVATE
@@ -23,6 +24,7 @@ nxt_discover_tests_by_source(nxt_renderer_tests
         draw_list_test.cpp
         mesh_upload_test.cpp
         texture_registry_test.cpp
+        texture_budget_test.cpp
 )
 
 # 스트레스/TSan 테스트 (WSL2에서는 setarch -R 필요)
