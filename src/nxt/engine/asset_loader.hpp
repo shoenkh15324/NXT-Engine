@@ -1,0 +1,181 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
+#include <memory>
+#include <nxt/assets/async_asset_loader.hpp>
+#include <nxt/assets/asset_manager.hpp>
+#include <nxt/assets/types/asset_type.hpp>
+#include <nxt/core/time/timer.hpp>
+#include <nxt/engine/scene/scene.hpp>
+#include <nxt/renderer/mesh/mesh_handle.hpp>
+#include <nxt/renderer/texture/texture_handle.hpp>
+#include <span>
+#include <string>
+#include <vector>
+
+namespace nxt::renderer {
+class Renderer;
+class World;
+} // namespace nxt::renderer
+
+namespace nxt::engine {
+
+/**
+ * @brief 비동기 애셋 로딩과 예산 기반 GPU 업로드를 조율한다.
+ *
+ * Engine의 god class 방지를 위해 애셋 관련 책임을 이곳으로 옮긴다.
+ * AssetManager(CPU 요청·결과)와 AsyncAssetLoader(비동기 파싱)를 소유하고,
+ * 완료된 CPU 데이터를 renderer의 예산 안에서 GPU로 올리고 World에 SceneProxy를
+ * 게시한다.
+ *
+ * @note renderer·world·scene 참조는 Engine이 소유하므로 이 객체보다 오래 살아야 한다.
+ * @note Thread safety: thread-safe하지 않다. 메인 스레드 전용이다.
+ */
+class AssetLoader final {
+public:
+    /**
+     * @brief 애셋 로더를 만든다.
+     *
+     * @param[in] renderer  GPU 업로드(mesh/texture)를 수행할 렌더러.
+     * @param[in] world     업로드 완료 후 SceneProxy를 게시할 렌더 월드.
+     * @param[in] scene     논리 씬. requestMesh로 추가된 물체를 기록한다.
+     * @param[in] contentRoot glTF 경로의 기준 디렉터리.
+     * @param[in] loadWorkerCount 로딩 전용 worker 수. 0이면 1로 본다.
+     */
+    AssetLoader(renderer::Renderer& renderer, renderer::World& world, Scene& scene,
+                const std::filesystem::path& contentRoot, std::size_t loadWorkerCount);
+
+    ~AssetLoader();
+
+    AssetLoader(const AssetLoader&) = delete;
+    AssetLoader& operator=(const AssetLoader&) = delete;
+    AssetLoader(AssetLoader&&) = delete;
+    AssetLoader& operator=(AssetLoader&&) = delete;
+
+    /// @brief 로딩 worker를 만든다.
+    void start();
+
+    /// @brief 새 요청을 막고 worker에 종료를 요청한다.
+    void stop() noexcept;
+
+    /// @brief 로딩 worker가 끝날 때까지 기다린다. stop() 뒤에 부른다.
+    void join();
+
+    /**
+     * @brief glTF 메시를 비동기로 요청한다.
+     *
+     * @param[in] path      contentRoot 기준 상대 경로.
+     * @param[in] placement 논리 물체의 transform·color·texture·space이다.
+     * @return CPU 메시 요청 핸들. 거부되면 무효 핸들.
+     */
+    [[nodiscard]]
+    assets::MeshHandle requestMesh(std::string path, SceneObject placement);
+
+    /**
+     * @brief glTF의 base color 이미지를 비동기로 요청하고 CPU 핸들을 반환한다.
+     *
+     * @param[in] path contentRoot 기준 glTF 경로.
+     * @return CPU 이미지 요청 핸들. 요청이 거부되면 무효 핸들.
+     */
+    [[nodiscard]]
+    assets::TextureHandle requestTexture(std::string path);
+
+    /**
+     * @brief 프레임 경계에서 완료 이벤트를 소비하고 예산 안에서 GPU 업로드·World 게시를 한다.
+     */
+    void pump();
+
+    /**
+     * @brief SceneObject의 CPU 텍스처 핸들을 현재 GPU 핸들로 바꾼다.
+     *
+     * 아직 업로드 전이면 pendingTextures_를, 업로드가 끝났으면 textureBindings_를 본다.
+     */
+    [[nodiscard]]
+    renderer::TextureHandle findGpuTexture(assets::TextureHandle handle) const noexcept;
+
+    /**
+     * @brief 종료 시 예약된 GPU 슬롯과 CPU 요청을 정리한다.
+     *
+     * renderer_가 살아 있을 때 호출해야 한다. Engine 소멸자에서 renderer_ 파괴 전에 부른다.
+     */
+    void shutdown();
+
+    /**
+     * @brief 로딩·업로드 누적 통계이다.
+     */
+    struct AssetTotals {
+        std::uint64_t loadEvents{0};
+        std::uint64_t loadCompleted{0};
+        std::uint64_t loadFailed{0};
+        std::uint64_t loadStale{0};
+
+        std::uint64_t meshCompleted{0};
+        std::uint64_t textureCompleted{0};
+        std::uint64_t meshFailed{0};
+        std::uint64_t textureFailed{0};
+        std::uint64_t textureUnreferenced{0};
+
+        std::uint64_t uploads{0};
+        std::uint64_t meshUploads{0};
+        std::uint64_t textureUploads{0};
+        std::uint64_t uploadBytes{0};
+        std::uint64_t uploadDeferred{0};
+        std::uint64_t uploadDropped{0};
+    };
+
+    /**
+     * @brief 로딩·업로드 누적 통계를 반환한다. Engine::logFrameSummary가 소비한다.
+     */
+    [[nodiscard]]
+    const AssetTotals& totals() const noexcept;
+
+    /// @brief 누적 통계를 0으로 리셋한다. logFrameSummary 호출 후 부른다.
+    void clearTotals() noexcept;
+
+    /// @brief 실제로 만든 로딩 worker 수를 반환한다.
+    [[nodiscard]]
+    std::size_t workerCount() const noexcept;
+
+private:
+    /// @brief 아직 GPU 업로드를 기다리는 메시 요청이다.
+    struct PendingMesh {
+        assets::MeshHandle handle{};
+        SceneObject placement{};
+
+        /// @brief requestMesh() 시점에 확정한 예약 GPU 텍스처 핸들이다.
+        renderer::TextureHandle gpuTexture{};
+
+        /// @brief requestMesh() 시점부터 GPU 게시까지의 지연을 잰다.
+        core::time::Timer requestTimer;
+    };
+
+    /// @brief GPU 업로드와 예약 핸들 채우기를 기다리는 텍스처 요청이다.
+    struct PendingTexture {
+        assets::TextureHandle handle{};
+        renderer::TextureHandle gpu{};
+
+        /// @brief requestTexture() 시점으로 GPU 게시까지의 지연을 잰다.
+        core::time::Timer requestTimer;
+    };
+
+    /// @brief 업로드가 끝난 CPU 텍스처 핸들과 GPU 핸들의 대응이다.
+    struct TextureBinding {
+        assets::TextureHandle cpu{};
+        renderer::TextureHandle gpu{};
+    };
+
+    renderer::Renderer& renderer_;
+    renderer::World& world_;
+    Scene& scene_;
+    assets::AssetManager assetManager_;
+    std::unique_ptr<assets::AsyncAssetLoader> assetLoader_;
+
+    std::vector<PendingMesh> pendingMeshes_;
+    std::vector<PendingTexture> pendingTextures_;
+    std::vector<TextureBinding> textureBindings_;
+    AssetTotals assetTotals_{};
+};
+
+} // namespace nxt::engine
