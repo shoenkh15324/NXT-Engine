@@ -42,6 +42,9 @@ public:
     [[nodiscard]]
     std::span<const SceneProxy> objects() const noexcept;
 
+    /// @brief 모든 오브젝트를 제거한다.
+    void clear() noexcept;
+
 private:
     /// @brief 추가된 순서를 그대로 유지하는 오브젝트 목록이다.
     std::vector<SceneProxy> objects_;

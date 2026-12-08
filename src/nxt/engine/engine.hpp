@@ -169,6 +169,24 @@ public:
     const Scene& scene() const noexcept;
 
     /**
+     * @brief 현재 논리 씬을 언로드하고 씬 전용 CPU 자산을 해제한다.
+     *
+     * unload 순서는 다음과 같다:
+     *  1. World에서 모든 SceneProxy를 제거한다 (draw 대상에서 제외).
+     *  2. Scene에서 모든 SceneObject를 제거한다.
+     *  3. Scene이 소유한 CPU 자산(mesh·texture)을 AssetManager에서 해제한다.
+     *     공유 자원(App 소유)은 건드리지 않는다.
+     *
+     * GPU 텍스처·메시 핸들의 실제 GPU 메모리 회수는 2-C4(지연 파괴)에서
+     * 다룬다. 이 메서드 호출 후에는 해당 씬의 SceneObject·SceneProxy를
+     * 참조해서는 안 된다.
+     *
+     * @return 해제된 CPU 자산 수.
+     */
+    [[nodiscard]]
+    std::size_t unloadScene() noexcept;
+
+    /**
      * @brief GPU 업로드가 필요 없는 논리 물체를 즉시 씬과 World에 추가한다.
      *
      * Phase 1의 클립 공간 단위 삼각형처럼 CPU 자산 요청이 없는 물체에 쓴다.
@@ -257,7 +275,8 @@ public:
      * @return CPU 이미지 요청 핸들. 요청이 거부되면 무효 핸들.
      */
     [[nodiscard]]
-    assets::TextureHandle requestTexture(std::string path);
+    assets::TextureHandle requestTexture(std::string path,
+                                         assets::AssetOwnership ownership = assets::AssetOwnership::App);
 
     /**
      * @brief glTF 메시를 비동기로 요청한다. 첫 프레임 전에 부른다.
@@ -278,7 +297,8 @@ public:
      * @note 메인 스레드에서만 부른다.
      */
     [[nodiscard]]
-    assets::MeshHandle requestMesh(std::string path, SceneObject placement);
+    assets::MeshHandle requestMesh(std::string path, SceneObject placement,
+                                   assets::AssetOwnership ownership = assets::AssetOwnership::App);
 
 private:
     /**

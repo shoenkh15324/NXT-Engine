@@ -347,12 +347,39 @@ bool Engine::publishEvent(const event::Event& event) noexcept {
     return eventQueue_.publish(event);
 }
 
-assets::MeshHandle Engine::requestMesh(std::string path, SceneObject placement) {
-    return assetLoader_->requestMesh(std::move(path), placement);
+assets::MeshHandle Engine::requestMesh(std::string path, SceneObject placement,
+                                       assets::AssetOwnership ownership) {
+    return assetLoader_->requestMesh(std::move(path), placement, ownership);
 }
 
-assets::TextureHandle Engine::requestTexture(std::string path) {
-    return assetLoader_->requestTexture(std::move(path));
+assets::TextureHandle Engine::requestTexture(std::string path,
+                                             assets::AssetOwnership ownership) {
+    return assetLoader_->requestTexture(std::move(path), ownership);
+}
+
+std::size_t Engine::unloadScene() noexcept {
+    // 1. World에서 모든 SceneProxy 제거 (draw 대상에서 제외).
+    //    GPU 핸들의 실제 파괴는 2-C4(지연 파괴)에서 다룬다.
+    world_.clear();
+
+    // 2. Scene이 소유한 CPU 자산 핸들을 캡처한 뒤 Scene을 비운다.
+    auto ownedMeshes = scene_.ownedMeshes();
+    auto ownedTextures = scene_.ownedTextures();
+    scene_.clear();
+
+    // 3. Scene 소유 CPU 자산을 AssetManager에서 해제한다.
+    //    공유 자원(App 소유)은 건드리지 않는다.
+    std::size_t unloaded = 0;
+    for (const assets::MeshHandle& handle : ownedMeshes) {
+        assetLoader_->unloadMesh(handle);
+        ++unloaded;
+    }
+    for (const assets::TextureHandle& handle : ownedTextures) {
+        assetLoader_->unloadTexture(handle);
+        ++unloaded;
+    }
+
+    return unloaded;
 }
 
 Engine::PumpResult Engine::pumpFrame() {

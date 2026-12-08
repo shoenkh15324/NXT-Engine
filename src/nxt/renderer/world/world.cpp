@@ -15,4 +15,8 @@ std::span<const SceneProxy> World::objects() const noexcept {
     return objects_;
 }
 
+void World::clear() noexcept {
+    objects_.clear();
+}
+
 } // namespace nxt::renderer

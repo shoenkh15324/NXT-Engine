@@ -106,6 +106,19 @@ public:
         return slot.alive && (slot.generation == handle.generation());
     }
 
+    /// @brief 지정한 인덱스 슬롯의 현재 세대를 반환한다.
+    ///
+    /// @param[in] index 슬롯 인덱스.
+    /// @return 현재 세대. 범위를 벗어나면 kInvalidIndex.
+    ///
+    [[nodiscard]]
+    std::uint32_t generationOf(std::uint32_t index) const noexcept {
+        if (index >= slots_.size()) {
+            return kInvalidIndex;
+        }
+        return slots_[index].generation;
+    }
+
 private:
     /// free list에 연결되는 슬롯 정보다.
     struct Slot {

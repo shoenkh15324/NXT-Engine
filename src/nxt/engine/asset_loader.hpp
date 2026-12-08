@@ -4,8 +4,8 @@
 #include <cstdint>
 #include <filesystem>
 #include <memory>
-#include <nxt/assets/async_asset_loader.hpp>
 #include <nxt/assets/asset_manager.hpp>
+#include <nxt/assets/async_asset_loader.hpp>
 #include <nxt/assets/types/asset_type.hpp>
 #include <nxt/core/time/timer.hpp>
 #include <nxt/engine/scene/scene.hpp>
@@ -68,19 +68,23 @@ public:
      *
      * @param[in] path      contentRoot 기준 상대 경로.
      * @param[in] placement 논리 물체의 transform·color·texture·space이다.
+     * @param[in] ownership 자산 소유권. 기본값은 App(공유 자원)이다.
      * @return CPU 메시 요청 핸들. 거부되면 무효 핸들.
      */
     [[nodiscard]]
-    assets::MeshHandle requestMesh(std::string path, SceneObject placement);
+    assets::MeshHandle requestMesh(std::string path, SceneObject placement,
+                                   assets::AssetOwnership ownership = assets::AssetOwnership::App);
 
     /**
      * @brief glTF의 base color 이미지를 비동기로 요청하고 CPU 핸들을 반환한다.
      *
-     * @param[in] path contentRoot 기준 glTF 경로.
+     * @param[in] path      contentRoot 기준 glTF 경로.
+     * @param[in] ownership 자산 소유권. 기본값은 App(공유 자원)이다.
      * @return CPU 이미지 요청 핸들. 요청이 거부되면 무효 핸들.
      */
     [[nodiscard]]
-    assets::TextureHandle requestTexture(std::string path);
+    assets::TextureHandle requestTexture(std::string path,
+                                         assets::AssetOwnership ownership = assets::AssetOwnership::App);
 
     /**
      * @brief 프레임 경계에서 완료 이벤트를 소비하고 예산 안에서 GPU 업로드·World 게시를 한다.
@@ -101,6 +105,12 @@ public:
      * renderer_가 살아 있을 때 호출해야 한다. Engine 소멸자에서 renderer_ 파괴 전에 부른다.
      */
     void shutdown();
+
+    /// @brief 지정한 메시 핸들의 CPU 자산을 해제한다.
+    void unloadMesh(assets::MeshHandle handle) noexcept;
+
+    /// @brief 지정한 텍스처 핸들의 CPU 자산을 해제한다.
+    void unloadTexture(assets::TextureHandle handle) noexcept;
 
     /**
      * @brief 로딩·업로드 누적 통계이다.

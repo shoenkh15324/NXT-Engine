@@ -101,12 +101,11 @@ void AssetLoader::join() {
     }
 }
 
-assets::MeshHandle AssetLoader::requestMesh(std::string path, SceneObject placement) {
+assets::MeshHandle AssetLoader::requestMesh(std::string path, SceneObject placement, assets::AssetOwnership ownership) {
     placement.mesh = {};
 
     if (pendingMeshes_.size() >= kMaxPendingMeshes) {
-        NXT_LOG_ERROR(Assets, Loaders, "mesh request rejected: pending={} path={}",
-                      pendingMeshes_.size(), path);
+        NXT_LOG_ERROR(Assets, Loaders, "mesh request rejected: pending={} path={}", pendingMeshes_.size(), path);
         return {};
     }
 
@@ -117,6 +116,14 @@ assets::MeshHandle AssetLoader::requestMesh(std::string path, SceneObject placem
     if (!handle.valid()) {
         NXT_LOG_ERROR(Assets, Loaders, "mesh request rejected: loader busy");
         return handle;
+    }
+
+    // AssetManager에 소유권을 기록한다.
+    (void)assetManager_.setOwnership<assets::CpuMesh>(handle, ownership);
+
+    // 씬 전용 자원이면 Scene이 소유 핸들을 추적하게 한다.
+    if (ownership == assets::AssetOwnership::Scene) {
+        scene_.registerOwnedMesh(handle);
     }
 
     placement.mesh = handle;
@@ -130,10 +137,9 @@ assets::MeshHandle AssetLoader::requestMesh(std::string path, SceneObject placem
     return handle;
 }
 
-assets::TextureHandle AssetLoader::requestTexture(std::string path) {
+assets::TextureHandle AssetLoader::requestTexture(std::string path, assets::AssetOwnership ownership) {
     if (pendingTextures_.size() >= kMaxPendingTextures) {
-        NXT_LOG_ERROR(Assets, Loaders, "texture request rejected: pending={} path={}",
-                      pendingTextures_.size(), path);
+        NXT_LOG_ERROR(Assets, Loaders, "texture request rejected: pending={} path={}", pendingTextures_.size(), path);
         return {};
     }
 
@@ -149,6 +155,14 @@ assets::TextureHandle AssetLoader::requestTexture(std::string path) {
         renderer_.destroyTexture(gpu);
         NXT_LOG_ERROR(Assets, Loaders, "texture request rejected: loader busy");
         return {};
+    }
+
+    // AssetManager에 소유권을 기록한다.
+    (void)assetManager_.setOwnership<assets::CpuImage>(handle, ownership);
+
+    // 씬 전용 자원이면 Scene이 소유 핸들을 추적하게 한다.
+    if (ownership == assets::AssetOwnership::Scene) {
+        scene_.registerOwnedTexture(handle);
     }
 
     pendingTextures_.push_back(PendingTexture{.handle = handle, .gpu = gpu, .requestTimer = requestTimer});
@@ -436,6 +450,14 @@ void AssetLoader::pump() {
         (void)assetManager_.unload<assets::CpuMesh>(pending.handle);
         pendingMeshes_.erase(pendingMeshes_.begin() + static_cast<std::ptrdiff_t>(index));
     }
+}
+
+void AssetLoader::unloadMesh(assets::MeshHandle handle) noexcept {
+    (void)assetManager_.unload<assets::CpuMesh>(handle);
+}
+
+void AssetLoader::unloadTexture(assets::TextureHandle handle) noexcept {
+    (void)assetManager_.unload<assets::CpuImage>(handle);
 }
 
 const AssetLoader::AssetTotals& AssetLoader::totals() const noexcept {
