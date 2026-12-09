@@ -112,6 +112,17 @@ bool parseArguments(int argc, char* argv[], Options& options) {
             continue;
         }
 
+        if (argument == "--load-workers") {
+            if ((index + 1) >= argc) {
+                std::fprintf(stderr, "--load-workers requires a value\n");
+                return false;
+            }
+            if (!parsePositiveCount(argv[++index], "--load-workers", options.loadWorkerCount)) {
+                return false;
+            }
+            continue;
+        }
+
         if (argument == "--culling") {
             if ((index + 1) >= argc) {
                 std::fprintf(stderr, "--culling requires on|off\n");
@@ -141,6 +152,18 @@ bool parseArguments(int argc, char* argv[], Options& options) {
 
         if (argument == "--stress") {
             options.stress = true;
+            continue;
+        }
+
+        if (argument == "--transition-at") {
+            if ((index + 1) >= argc) {
+                std::fprintf(stderr, "--transition-at requires a value\n");
+                return false;
+            }
+            if (!parseNonNegativeCount(argv[++index], "--transition-at", options.transitionAt)) {
+                return false;
+            }
+            options.transitionSpecified = true;
             continue;
         }
 
@@ -279,10 +302,25 @@ bool parseArguments(int argc, char* argv[], Options& options) {
         return false;
     }
 
+    // 전환 주입은 측정 프레임 번호를 쓰므로 벤치마크 모드에서만 의미가 있다.
+    if (!options.benchmark && options.transitionSpecified) {
+        std::fprintf(stderr, "--transition-at requires --benchmark\n");
+        return false;
+    }
+
+    if (options.transitionSpecified && (options.transitionAt >= options.benchmarkFrames)) {
+        std::fprintf(stderr, "--transition-at must be less than --frames (%u >= %u)\n", options.transitionAt,
+                     options.benchmarkFrames);
+        return false;
+    }
+
     // 모드를 섞으면 어떤 월드를 먼저 만들지 모호해진다. 스트레스는 자기가 씬을
     // 만들고 전환하므로 다른 월드 옵션과 함께 쓸 수 없다.
-    if (options.stress && (!options.meshPaths.empty() || options.objectsSpecified || options.benchmark)) {
-        std::fprintf(stderr, "--stress cannot be combined with --mesh, --texture, --objects, or --benchmark\n");
+    if (options.stress && (!options.meshPaths.empty() || options.objectsSpecified || options.benchmark ||
+                           options.transitionSpecified)) {
+        std::fprintf(stderr,
+                     "--stress cannot be combined with --mesh, --texture, --objects, --benchmark, or "
+                     "--transition-at\n");
         return false;
     }
 

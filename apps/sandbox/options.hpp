@@ -30,6 +30,9 @@ struct Options {
     /// @brief 컬링 잡을 실행할 worker 수이다. 0이면 하드웨어 코어 수를 쓴다.
     std::uint32_t workerCount = 0;
 
+    /// @brief 로딩 전용 worker 수이다. --load-workers로 1/N 비교를 한다 (2-D).
+    std::uint32_t loadWorkerCount = 1;
+
     /**
      * @brief 로그 최소 레벨이다.
      *
@@ -55,6 +58,12 @@ struct Options {
 
     /// @brief --warmup을 명시했는지 여부이다. --benchmark 없이 오면 오류로 처리한다.
     bool warmupSpecified = false;
+
+    /// @brief 벤치마크 측정 구간에서 씬 전환을 주입할 0부터 세는 프레임 번호이다 (2-D).
+    std::uint32_t transitionAt = 0;
+
+    /// @brief --transition-at을 명시했는지 여부이다. --benchmark 없이 오면 오류로 처리한다.
+    bool transitionSpecified = false;
 
     /// @brief glTF 경로의 기준 디렉터리이다.
     std::filesystem::path contentRoot{"content"};

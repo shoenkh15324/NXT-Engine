@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <nxt/assets/types/asset_type.hpp>
 #include <nxt/core/event/dispatcher.hpp>
@@ -189,14 +190,20 @@ public:
      *
      * 리포트는 `benchmark:` 접두사를 단 여러 줄로 나간다. 첫 줄은 n · fps ·
      * throughput이고, 둘째 줄은 cpu · gpu · fence의 p50 · p95, 셋째 줄은 구간별
-     * p50 · p95이다. 설정 헤더는 앱이 실행 전에 남긴다.
+     * p50 · p95이다. 여기에 실행 중 최대 CPU/GPU 바이트와 요청·업로드 총계를
+     * 덧붙인다 (2-D2). 설정 헤더는 앱이 실행 전에 남긴다.
      *
-     * @param[in] warmupFrames 측정에서 제외할 앞 프레임 수.
-     * @param[in] frames       측정할 프레임 수.
+     * @param[in] warmupFrames   측정에서 제외할 앞 프레임 수.
+     * @param[in] frames         측정할 프레임 수.
+     * @param[in] onMeasuredFrame 측정 프레임을 하나 제시한 뒤 부를 콜백. 인자는
+     *                           0부터 세는 측정 프레임 번호다. 비어 있으면 부르지
+     *                           않는다. 콜백은 다음 프레임 전에 메인 스레드에서
+     *                           실행되며, 그 시간은 프레임 CPU 표본에 섞이지 않는다.
      *
      * @note 메인 스레드에서만 부른다. run()과 함께 부르지 않는다.
      */
-    void runBenchmark(std::size_t warmupFrames, std::size_t frames);
+    void runBenchmark(std::size_t warmupFrames, std::size_t frames,
+                      const std::function<void(std::size_t)>& onMeasuredFrame = {});
 
     /**
      * @brief 제시된 프레임을 정해진 수만큼 진행한다 (2-C5).

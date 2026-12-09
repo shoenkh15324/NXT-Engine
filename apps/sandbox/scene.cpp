@@ -76,12 +76,12 @@ math::Vec3 meshColor(std::size_t index) noexcept {
 }
 
 [[nodiscard]]
-assets::TextureHandle requestTexture(engine::Engine& engine, const char* path) {
+assets::TextureHandle requestTexture(engine::Engine& engine, const char* path, assets::AssetOwnership ownership) {
     if (path == nullptr) {
         return {};
     }
 
-    const assets::TextureHandle texture = engine.requestTexture(path);
+    const assets::TextureHandle texture = engine.requestTexture(path, ownership);
     if (!texture.valid()) {
         // 요청 거부는 즉시 알 수 있지만, 실제 디코딩·업로드 실패는 엔진이
         // 비동기 완료 시점에 로그를 남기고 예약 핸들을 파괴한다.
@@ -92,10 +92,10 @@ assets::TextureHandle requestTexture(engine::Engine& engine, const char* path) {
 
 } // namespace
 
-bool buildDemoWorld(engine::Engine& engine) {
+bool buildDemoWorld(engine::Engine& engine, assets::AssetOwnership ownership) {
     std::size_t textured = 0;
     for (const DemoPlacement& placement : kDemoPlacements) {
-        const assets::TextureHandle texture = requestTexture(engine, placement.texturePath);
+        const assets::TextureHandle texture = requestTexture(engine, placement.texturePath, ownership);
         if (texture.valid()) {
             ++textured;
         }
@@ -106,7 +106,8 @@ bool buildDemoWorld(engine::Engine& engine) {
                                                                                  .color = placement.color,
                                                                                  .texture = texture,
                                                                                  .space = engine::SceneSpace::World,
-                                                                             });
+                                                                             },
+                                                             ownership);
         if (!handle.valid()) {
             NXT_LOG_ERROR(Assets, Loaders, "demo mesh request rejected: path={}", placement.meshPath);
             return false;
@@ -144,14 +145,14 @@ void buildBenchmarkWorld(engine::Engine& engine, std::uint32_t objectCount) {
 }
 
 bool buildMeshWorld(engine::Engine& engine, const std::filesystem::path& contentRoot,
-                    const std::vector<std::string>& meshPaths, const std::vector<std::string>& texturePaths) {
+                    const std::vector<std::string>& meshPaths, const std::vector<std::string>& texturePaths,
+                    assets::AssetOwnership ownership) {
     (void)contentRoot; // EngineDesc::contentRoot가 경로 기준을 소유한다.
 
     std::size_t textured = 0;
     for (std::size_t meshIndex = 0; meshIndex < meshPaths.size(); ++meshIndex) {
-        const char* texturePath =
-            (meshIndex < texturePaths.size()) ? texturePaths[meshIndex].c_str() : nullptr;
-        const assets::TextureHandle texture = requestTexture(engine, texturePath);
+        const char* texturePath = (meshIndex < texturePaths.size()) ? texturePaths[meshIndex].c_str() : nullptr;
+        const assets::TextureHandle texture = requestTexture(engine, texturePath, ownership);
         if (texture.valid()) {
             ++textured;
         }
@@ -162,7 +163,8 @@ bool buildMeshWorld(engine::Engine& engine, const std::filesystem::path& content
                                                          .color = meshColor(meshIndex),
                                                          .texture = texture,
                                                          .space = engine::SceneSpace::World,
-                                                     });
+                                                     },
+                               ownership);
         if (!handle.valid()) {
             NXT_LOG_ERROR(Assets, Loaders, "mesh request rejected: path={}", meshPaths[meshIndex]);
             return false;
