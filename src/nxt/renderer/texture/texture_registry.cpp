@@ -97,6 +97,32 @@ bool TextureRegistry::remove(const rhi::Device& device, const rhi::DescriptorPoo
     return true;
 }
 
+std::optional<GpuTexture> TextureRegistry::detach(TextureHandle handle) noexcept {
+    if (!handles_.contains(handle) || (handle.index() >= entries_.size())) {
+        return std::nullopt;
+    }
+
+    std::optional<GpuTexture>& entry = entries_[handle.index()];
+    if (!entry) {
+        // 아직 채워지지 않은 예약 슬롯이다.
+        NXT_ASSERT(reserved_ > 0);
+        --reserved_;
+        handles_.destroy(handle);
+        return std::nullopt;
+    }
+
+    const std::uint64_t bytes = entry->gpuBytes;
+    NXT_ASSERT(count_ > 0);
+    NXT_ASSERT(gpuBytes_ >= bytes);
+    --count_;
+    gpuBytes_ -= bytes;
+
+    GpuTexture texture = std::move(*entry);
+    entry.reset();
+    handles_.destroy(handle);
+    return texture;
+}
+
 void TextureRegistry::clear(const rhi::Device& device, const rhi::DescriptorPool& pool) noexcept {
     for (std::optional<GpuTexture>& entry : entries_) {
         if (entry) {

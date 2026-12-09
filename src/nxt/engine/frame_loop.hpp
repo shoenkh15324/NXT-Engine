@@ -7,7 +7,7 @@
 #include <nxt/core/time/time.hpp>
 #include <nxt/engine/frame_stats.hpp>
 #include <nxt/graphics/rhi/rhi.hpp>
-#include <span>
+#include <optional>
 #include <vector>
 
 namespace nxt::engine {
@@ -160,6 +160,15 @@ public:
     rhi::ResourceDeletion& deletion() noexcept;
 
     /**
+     * @brief 가장 최근에 제출한 프레임의 레인 인덱스를 반환한다.
+     *
+     * 아직 제출한 프레임이 없으면 nullopt이다. 2-C4 지연 파괴에서
+     * "마지막으로 그 자원을 쓴 프레임"을 대표하는 인덱스로 쓴다.
+     */
+    [[nodiscard]]
+    std::optional<std::uint32_t> lastSubmittedFrameIndex() const noexcept;
+
+    /**
      * @brief 프레임 지표를 반환한다.
      *
      * 엔진이 1초마다 summary()를 읽고 clear()한다. FrameLoop는 로그를 찍지 않는다 —
@@ -308,6 +317,9 @@ private:
 
     /// @brief timestamp query 지원 여부이다. 미지원이면 fence wait로 근사한다.
     bool timestampsSupported_{false};
+
+    /// @brief frame()에서 한 번이라도 제출했는지 여부이다.
+    bool hasSubmitted_{false};
 };
 
 } // namespace nxt::engine

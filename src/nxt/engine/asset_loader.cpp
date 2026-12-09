@@ -333,6 +333,10 @@ void AssetLoader::pump() {
 
         textureBindings_.push_back(TextureBinding{.cpu = pending.handle, .gpu = pending.gpu});
 
+        if (assetManager_.ownershipOf<assets::CpuImage>(pending.handle) == assets::AssetOwnership::Scene) {
+            sceneOwnedGpuTextures_.push_back(pending.gpu);
+        }
+
         NXT_LOG_INFO(Assets, Loaders,
                      "texture upload timing: handle={} path={} staging={}B mips={} upload={:.3f}ms "
                      "requestToGpuReady={:.3f}ms",
@@ -428,6 +432,10 @@ void AssetLoader::pump() {
         const math::Aabb worldBounds = math::transformed(cpuBoundsToAabb(mesh->bounds), worldTransform);
         world_.add(makeSceneProxy(pending.placement, worldTransform, worldBounds, gpuMesh, pending.gpuTexture));
 
+        if (assetManager_.ownershipOf<assets::CpuMesh>(pending.handle) == assets::AssetOwnership::Scene) {
+            sceneOwnedGpuMeshes_.push_back(gpuMesh);
+        }
+
         NXT_LOG_INFO(Assets, Loaders,
                      "mesh upload timing: handle={} path={} staging={}B vertex={}B index={}B upload={:.3f}ms "
                      "requestToGpuReady={:.3f}ms",
@@ -453,6 +461,18 @@ void AssetLoader::unloadMesh(assets::MeshHandle handle) noexcept {
 
 void AssetLoader::unloadTexture(assets::TextureHandle handle) noexcept {
     (void)assetManager_.unload<assets::CpuImage>(handle);
+}
+
+void AssetLoader::unloadSceneGpu(std::optional<std::uint32_t> frameIndex) noexcept {
+    for (const renderer::MeshHandle& handle : sceneOwnedGpuMeshes_) {
+        renderer_.destroyMeshDeferred(handle, frameIndex);
+    }
+    sceneOwnedGpuMeshes_.clear();
+
+    for (const renderer::TextureHandle& handle : sceneOwnedGpuTextures_) {
+        renderer_.destroyTextureDeferred(handle, frameIndex);
+    }
+    sceneOwnedGpuTextures_.clear();
 }
 
 void AssetLoader::setSceneGeneration(uint32_t gen) noexcept {

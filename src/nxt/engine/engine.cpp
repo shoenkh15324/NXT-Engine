@@ -143,6 +143,7 @@ Engine::Engine(const EngineDesc& desc, std::unique_ptr<platform::window::Window>
                                    });
 
     frameLoop_->setProfilerEnabled(desc.profiler);
+    renderer_->setResourceDeletion(&frameLoop_->deletion());
     NXT_LOG_INFO(Engine, None, "profiler: enabled={}", desc.profiler ? "on" : "off");
 }
 
@@ -377,6 +378,9 @@ std::size_t Engine::unloadScene() noexcept {
         ++unloaded;
     }
 
+    // 4. 씬 소유 GPU 자원을 마지막 사용 프레임 뒤로 미뤄 파괴한다 (2-C4).
+    //    World draw 참조를 제거한 뒤이므로 신규 프레임은 이 자원을 쓰지 않는다.
+    assetLoader_->unloadSceneGpu(frameLoop_->lastSubmittedFrameIndex());
     return unloaded;
 }
 
