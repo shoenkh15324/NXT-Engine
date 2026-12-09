@@ -11,6 +11,7 @@
 #include <nxt/engine/scene/scene.hpp>
 #include <nxt/renderer/mesh/mesh_handle.hpp>
 #include <nxt/renderer/texture/texture_handle.hpp>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -111,6 +112,27 @@ public:
     void unloadTexture(assets::TextureHandle handle) noexcept;
 
     /**
+     * @brief 이전 씬이 남긴 미완료 로딩·업로드를 취소한다 (2-C5).
+     *
+     * 씬이 사라졌으므로 그 씬에 게시할 메시 요청은 모두 버린다. 텍스처는
+     * Scene 소유만 버리고 App 소유는 공유 자산이므로 계속 로딩한다.
+     * 예약한 GPU 슬롯과 CPU 요청도 함께 정리해 슬롯·바이트가 누적되지 않게 한다.
+     *
+     * @note 소유권을 읽으므로 씬 소유 핸들을 unload하기 전에 부른다.
+     */
+    void cancelPendingSceneWork() noexcept;
+
+    /**
+     * @brief 언로드한 씬이 쓰던 CPU→GPU 텍스처 바인딩을 제거한다 (2-C5).
+     *
+     * 바인딩은 CPU 핸들로 GPU 핸들을 찾는 표이다. 씬이 사라진 뒤에도 남기면
+     * 전환마다 누적되므로, 그 씬이 소유했던 텍스처만 지운다.
+     *
+     * @param[in] sceneTextures 언로드한 씬의 소유 텍스처 핸들 목록.
+     */
+    void releaseSceneTextureBindings(std::span<const assets::TextureHandle> sceneTextures) noexcept;
+
+    /**
      * @brief 씬 소유 GPU 자원을 마지막 사용 프레임 뒤로 미뤄 파괴한다.
      *
      * @param[in] frameIndex 마지막으로 이 자원들을 쓴 프레임 레인 인덱스.
@@ -149,6 +171,16 @@ public:
      */
     [[nodiscard]]
     const AssetTotals& totals() const noexcept;
+
+    /**
+     * @brief CPU 요청·데이터의 생존 수와 바이트를 반환한다.
+     *
+     * 씬 전환·종료 뒤 기준선(0)으로 돌아왔는지 검증하는 데 쓴다 (2-C5).
+     */
+    [[nodiscard]]
+    assets::AssetManagerStats assetStats() const noexcept {
+        return assetManager_.stats();
+    }
 
     /// @brief 누적 통계를 0으로 리셋한다. logFrameSummary 호출 후 부른다.
     void clearTotals() noexcept;
@@ -195,7 +227,6 @@ private:
     std::vector<PendingTexture> pendingTextures_;
     std::vector<TextureBinding> textureBindings_;
     AssetTotals assetTotals_{};
-    uint32_t currentSceneGeneration_{0};
 
     /// @brief 씬이 소유한 GPU Mesh 핸들 목록이다. 씬 언로드 시 지연 파괴한다.
     std::vector<renderer::MeshHandle> sceneOwnedGpuMeshes_;

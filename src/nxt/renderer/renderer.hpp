@@ -125,6 +125,16 @@ public:
     void destroyMesh(MeshHandle handle) noexcept;
 
     /**
+     * @brief 레지스트리가 소유한 GPU Mesh 수와 바이트이다.
+     *
+     * 씬 전환·종료 뒤 값이 기준선으로 돌아왔는지 검증하는 데 쓴다 (2-C5).
+     */
+    [[nodiscard]]
+    MeshRegistryStats meshStats() const noexcept {
+        return meshes_.stats();
+    }
+
+    /**
      * @brief CPU 이미지를 업로드하고 이 렌더러의 레지스트리에 등록한다.
      *
      * 밉 0을 staging에 올리고 GPU blit으로 나머지 밉을 만든 뒤 fence를 기다린다.
@@ -170,6 +180,16 @@ public:
      * 이 텍스처를 참조하는 제출이 모두 끝난 뒤에 부른다.
      */
     void destroyTexture(TextureHandle handle) noexcept;
+
+    /**
+     * @brief 레지스트리가 소유·예약한 GPU Texture 수와 바이트이다.
+     *
+     * 씬 전환·종료 뒤 예약 슬롯까지 기준선으로 돌아왔는지 검증하는 데 쓴다 (2-C5).
+     */
+    [[nodiscard]]
+    TextureRegistryStats textureStats() const noexcept {
+        return textures_.stats();
+    }
 
     /**
      * @brief 지연 파괴 목록을 주입한다. 프레임 루프 생성 뒤에 부른다.
