@@ -17,7 +17,6 @@
 #include <optional>
 #include <string>
 #include <string_view>
-#include <utility>
 #include <vector>
 
 namespace nxt::assets {
@@ -141,7 +140,7 @@ public:
      *         무효 핸들.
      */
     [[nodiscard]]
-    MeshHandle requestMesh(std::string path);
+    MeshHandle requestMesh(std::string path, uint32_t sceneGeneration = 0);
 
     /**
      * @brief 텍스처 요청을 등록하고 디코딩 잡을 제출한다.
@@ -150,7 +149,7 @@ public:
      *         무효 핸들.
      */
     [[nodiscard]]
-    TextureHandle requestTexture(std::string path);
+    TextureHandle requestTexture(std::string path, uint32_t sceneGeneration = 0);
 
     /**
      * @brief 프레임 경계에서 완료 이벤트를 소비해 AssetManager에 반영한다.
@@ -196,6 +195,11 @@ public:
         return textureInFlight_;
     }
 
+    /// @brief 현재 씬 세대를 설정한다. pump()에서 늦은 완료 필터링에 쓰인다.
+    void setCurrentSceneGeneration(uint32_t gen) noexcept {
+        currentSceneGeneration_ = gen;
+    }
+
 private:
     /// @brief 메시 요청 전용 결과 저장소이다,
     struct PendingMeshLoad {
@@ -208,6 +212,7 @@ private:
         std::optional<core::time::Timestamp> requestedAt;
         std::optional<core::time::Timestamp> parseStartedAt;
         std::optional<core::time::Timestamp> parseFinishedAt;
+        uint32_t sceneGeneration{0};
     };
 
     /// @brief 텍스처 요청 전용 결과 저장소이다.
@@ -222,10 +227,11 @@ private:
         std::optional<core::time::Timestamp> requestedAt;
         std::optional<core::time::Timestamp> parseStartedAt;
         std::optional<core::time::Timestamp> parseFinishedAt;
+        uint32_t sceneGeneration{0};
     };
 
-    void submitMesh(MeshHandle handle, std::string path);
-    void submitTexture(TextureHandle handle, std::string path);
+    void submitMesh(MeshHandle handle, std::string path, uint32_t sceneGeneration);
+    void submitTexture(TextureHandle handle, std::string path, uint32_t sceneGeneration);
     void onMeshCompleted(const MeshLoadCompleted& completed) noexcept;
     void onTextureCompleted(const TextureLoadCompleted& completed) noexcept;
 
@@ -244,6 +250,7 @@ private:
     std::size_t textureInFlight_{0};
     bool started_{false};
     bool accepting_{false};
+    uint32_t currentSceneGeneration_{0};
 };
 
 } // namespace nxt::assets

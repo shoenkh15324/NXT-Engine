@@ -17,12 +17,6 @@
 #include <span>
 #include <string>
 #include <utility>
-#include <format>
-#include <optional>
-#include <span>
-#include <string>
-#include <thread>
-#include <utility>
 
 namespace nxt::engine {
 
@@ -70,11 +64,10 @@ AssetLoader::AssetLoader(renderer::Renderer& renderer, renderer::World& world, S
       world_(world),
       scene_(scene),
       assetLoader_(std::make_unique<assets::AsyncAssetLoader>(
-          assetManager_,
-          assets::AsyncLoadConfig{
-              .contentRoot = contentRoot,
-              .workerCount = (loadWorkerCount == 0) ? 1 : loadWorkerCount,
-          })) {}
+          assetManager_, assets::AsyncLoadConfig{
+                             .contentRoot = contentRoot,
+                             .workerCount = (loadWorkerCount == 0) ? 1 : loadWorkerCount,
+                         })) {}
 
 AssetLoader::~AssetLoader() {
     // AssetManager보다 먼저 파괴되지 않아야 한다. 생성 순서는 멤버 선언 순서를 따른다.
@@ -101,7 +94,8 @@ void AssetLoader::join() {
     }
 }
 
-assets::MeshHandle AssetLoader::requestMesh(std::string path, SceneObject placement, assets::AssetOwnership ownership) {
+assets::MeshHandle AssetLoader::requestMesh(std::string path, SceneObject placement, assets::AssetOwnership ownership,
+                                            uint32_t sceneGeneration) {
     placement.mesh = {};
 
     if (pendingMeshes_.size() >= kMaxPendingMeshes) {
@@ -112,7 +106,7 @@ assets::MeshHandle AssetLoader::requestMesh(std::string path, SceneObject placem
     const renderer::TextureHandle gpuTexture = findGpuTexture(placement.texture);
 
     core::time::Timer requestTimer;
-    const assets::MeshHandle handle = assetLoader_->requestMesh(std::move(path));
+    const assets::MeshHandle handle = assetLoader_->requestMesh(std::move(path), sceneGeneration);
     if (!handle.valid()) {
         NXT_LOG_ERROR(Assets, Loaders, "mesh request rejected: loader busy");
         return handle;
@@ -137,7 +131,8 @@ assets::MeshHandle AssetLoader::requestMesh(std::string path, SceneObject placem
     return handle;
 }
 
-assets::TextureHandle AssetLoader::requestTexture(std::string path, assets::AssetOwnership ownership) {
+assets::TextureHandle AssetLoader::requestTexture(std::string path, assets::AssetOwnership ownership,
+                                                  uint32_t sceneGeneration) {
     if (pendingTextures_.size() >= kMaxPendingTextures) {
         NXT_LOG_ERROR(Assets, Loaders, "texture request rejected: pending={} path={}", pendingTextures_.size(), path);
         return {};
@@ -150,7 +145,7 @@ assets::TextureHandle AssetLoader::requestTexture(std::string path, assets::Asse
     }
 
     core::time::Timer requestTimer;
-    const assets::TextureHandle handle = assetLoader_->requestTexture(std::move(path));
+    const assets::TextureHandle handle = assetLoader_->requestTexture(std::move(path), sceneGeneration);
     if (!handle.valid()) {
         renderer_.destroyTexture(gpu);
         NXT_LOG_ERROR(Assets, Loaders, "texture request rejected: loader busy");
@@ -293,8 +288,8 @@ void AssetLoader::pump() {
         }
 
         const nxt::graphics::rhi::Format format = (image->format == assets::texture::TexturePixelFormat::Rgba8Linear)
-                                       ? nxt::graphics::rhi::Format::R8G8B8A8Unorm
-                                       : nxt::graphics::rhi::Format::R8G8B8A8Srgb;
+                                                      ? nxt::graphics::rhi::Format::R8G8B8A8Unorm
+                                                      : nxt::graphics::rhi::Format::R8G8B8A8Srgb;
 
         const renderer::TextureUploadData uploadData{
             .pixels = std::as_bytes(std::span{image->pixels}),
@@ -458,6 +453,10 @@ void AssetLoader::unloadMesh(assets::MeshHandle handle) noexcept {
 
 void AssetLoader::unloadTexture(assets::TextureHandle handle) noexcept {
     (void)assetManager_.unload<assets::CpuImage>(handle);
+}
+
+void AssetLoader::setSceneGeneration(uint32_t gen) noexcept {
+    currentSceneGeneration_ = gen;
 }
 
 const AssetLoader::AssetTotals& AssetLoader::totals() const noexcept {

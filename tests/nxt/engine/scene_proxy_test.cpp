@@ -2,6 +2,8 @@
 #include <doctest/doctest.h>
 #include <fstream>
 #include <iterator>
+#include <nxt/assets/asset_manager.hpp>
+#include <nxt/assets/async_asset_loader.hpp>
 #include <nxt/assets/types/asset_type.hpp>
 #include <nxt/engine/scene/scene.hpp>
 #include <nxt/engine/scene/scene_proxy_bridge.hpp>
@@ -10,6 +12,7 @@
 #include <nxt/renderer/world/scene_proxy.hpp>
 #include <span>
 #include <string>
+#include <thread>
 #include <type_traits>
 #include <utility>
 
@@ -165,4 +168,119 @@ TEST_CASE("clear()는 모든 물체와 소유 핸들을 비운다.") {
     CHECK(scene.objectCount() == 0);
     CHECK(scene.ownedMeshes().empty());
     CHECK(scene.ownedTextures().empty());
+}
+
+TEST_CASE("씬 전환 후 이전 세대의 완료는 stale로 폐기된다.") {
+    using namespace nxt::assets;
+
+    AssetManager manager;
+    AsyncAssetLoader loader(manager, AsyncLoadConfig{
+                                          .contentRoot = std::filesystem::path{NXT_SOURCE_DIR} / "tests/fixtures",
+                                          .workerCount = 1,
+                                          .jobQueueCapacity = 16,
+                                          .inFlightLimit = 4,
+                                          .eventCapacity = 16,
+                                      });
+    loader.start();
+
+    // 세대 1로 요청
+    loader.setCurrentSceneGeneration(1);
+    const auto handle1 = loader.requestMesh("gltf/triangle_indexed.gltf", 1);
+    REQUIRE(handle1.valid());
+
+    // pump 전에 세대를 2로 전환 → 세대 1 완료는 stale로 폐기되어야 한다.
+    // 완료 이벤트는 pump에서만 소비되므로 currentSceneGeneration_이 2로 고정된 상태로 처리된다.
+    loader.setCurrentSceneGeneration(2);
+
+    bool sawStale = false;
+    for (int i = 0; i < 500 && !sawStale; ++i) {
+        const auto stats = loader.pump();
+        if (stats.stale > 0) {
+            sawStale = true;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+
+    // 세대 1 완료는 stale, meshCompleted는 0이어야 한다.
+    CHECK(sawStale);
+    CHECK(loader.pump().meshCompleted == 0);
+
+    loader.stop();
+    loader.join();
+}
+
+TEST_CASE("A→B→C 연속 전환 시 최신 세대 C만 완료된다.") {
+    using namespace nxt::assets;
+
+    AssetManager manager;
+    AsyncAssetLoader loader(manager, AsyncLoadConfig{
+                                          .contentRoot = std::filesystem::path{NXT_SOURCE_DIR} / "tests/fixtures",
+                                          .workerCount = 1,
+                                          .jobQueueCapacity = 16,
+                                          .inFlightLimit = 4,
+                                          .eventCapacity = 16,
+                                      });
+    loader.start();
+
+    // 세대를 올리며 A, B, C 요청. 마지막 currentSceneGeneration_은 3.
+    loader.setCurrentSceneGeneration(1);
+    const auto handleA = loader.requestMesh("gltf/triangle_indexed.gltf", 1);
+    REQUIRE(handleA.valid());
+
+    loader.setCurrentSceneGeneration(2);
+    const auto handleB = loader.requestMesh("gltf/triangle_indexed.gltf", 2);
+    REQUIRE(handleB.valid());
+
+    loader.setCurrentSceneGeneration(3);
+    const auto handleC = loader.requestMesh("gltf/triangle_indexed.gltf", 3);
+    REQUIRE(handleC.valid());
+
+    // pump: A(gen1), B(gen2)는 stale, C(gen3)만 완료.
+    int completed = 0;
+    int stale = 0;
+    for (int i = 0; i < 1000 && completed < 1; ++i) {
+        const auto stats = loader.pump();
+        completed += static_cast<int>(stats.meshCompleted);
+        stale += static_cast<int>(stats.stale);
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+
+    // 최신 세대 C만 완료되고, A·B는 stale로 폐기된다.
+    CHECK(completed == 1);
+    CHECK(stale == 2);
+
+    loader.stop();
+    loader.join();
+}
+
+TEST_CASE("실패 완료는 stale이 아니라 failed로 집계된다.") {
+    using namespace nxt::assets;
+
+    AssetManager manager;
+    AsyncAssetLoader loader(manager, AsyncLoadConfig{
+                                          .contentRoot = std::filesystem::path{NXT_SOURCE_DIR} / "tests/fixtures",
+                                          .workerCount = 1,
+                                          .jobQueueCapacity = 16,
+                                          .inFlightLimit = 4,
+                                          .eventCapacity = 16,
+                                      });
+    loader.start();
+
+    // 현재 세대와 요청 세대를 일치시켜 stale이 아닌 failed로 처리되게 한다.
+    loader.setCurrentSceneGeneration(1);
+    const auto handle = loader.requestMesh("gltf/nonexistent.gltf", 1);
+    REQUIRE(handle.valid());
+
+    bool failed = false;
+    for (int i = 0; i < 500 && !failed; ++i) {
+        const auto stats = loader.pump();
+        if (stats.meshFailed > 0) {
+            failed = true;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    REQUIRE(failed);
+
+    loader.stop();
+    loader.join();
 }

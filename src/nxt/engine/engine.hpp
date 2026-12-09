@@ -300,6 +300,18 @@ public:
     assets::MeshHandle requestMesh(std::string path, SceneObject placement,
                                    assets::AssetOwnership ownership = assets::AssetOwnership::App);
 
+    [[nodiscard]]
+    uint32_t sceneGeneration() const noexcept {
+        return sceneGeneration_;
+    }
+
+    /**
+     * @brief 현재 씬을 업로드하고 새 씬을 준비한다.
+     *
+     * @return 증가된 씬 세대 값.
+     */
+    uint32_t switchScene() noexcept;
+
 private:
     /**
      * @brief 이미 만든 창을 넘겨받아 나머지 서브시스템을 조립한다.
@@ -399,6 +411,9 @@ private:
     /// @brief 프레임 루프를 소유한다. 렌더러 · 월드 · 카메라를 참조로 잡으므로
     ///        그보다 먼저 파괴한다 (멤버 선언 순서).
     std::unique_ptr<FrameLoop> frameLoop_;
+
+    /// @brief 현재 씬 세대. 씬 전환 시 증가한다.
+    uint32_t sceneGeneration_{0};
 };
 
 } // namespace nxt::engine
