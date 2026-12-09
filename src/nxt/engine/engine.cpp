@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <cstddef>
@@ -184,7 +185,8 @@ void Engine::run() {
     NXT_LOG_INFO(Platform, Window, "window closed");
 }
 
-void Engine::runBenchmark(std::size_t warmupFrames, std::size_t frames) {
+void Engine::runBenchmark(std::size_t warmupFrames, std::size_t frames,
+                          const std::function<void(std::size_t)>& onMeasuredFrame) {
     // warmup 값을 적용하고 이전 표본을 버린다. run()과 달리 중간 요약을 찍지 않아
     // 로그 I/O가 측정 구간에 섞이지 않는다.
     frameLoop_->resetStats(warmupFrames);
@@ -193,6 +195,16 @@ void Engine::runBenchmark(std::size_t warmupFrames, std::size_t frames) {
     core::time::Timestamp measureStart = core::time::now();
     std::size_t presented = 0;
     bool windowClosed = false;
+
+    // 실행 중 최대 생존 자원이다. 워밍업까지 포함해 로딩 피크를 잡는다. 표본은
+    // frame()이 끝난 뒤에 읽으므로 프레임 CPU 시간에 섞이지 않는다.
+    std::uint64_t peakCpuBytes = 0;
+    std::uint64_t peakGpuBytes = 0;
+    std::size_t peakMeshes = 0;
+    std::size_t peakTextures = 0;
+    std::size_t peakReservedTextures = 0;
+    std::size_t peakSceneObjects = 0;
+    std::size_t peakWorldObjects = 0;
 
     while (presented < totalFrames) {
         const PumpResult result = pumpFrame();
@@ -206,10 +218,26 @@ void Engine::runBenchmark(std::size_t warmupFrames, std::size_t frames) {
         }
 
         ++presented;
+
+        const ResourceSnapshot sample = resourceSnapshot();
+        peakCpuBytes = std::max(peakCpuBytes, sample.meshCpuBytes + sample.textureCpuBytes);
+        peakGpuBytes = std::max(peakGpuBytes, sample.gpuMeshBytes + sample.gpuTextureBytes);
+        peakMeshes = std::max(peakMeshes, sample.gpuMeshes);
+        peakTextures = std::max(peakTextures, sample.gpuTextures);
+        peakReservedTextures = std::max(peakReservedTextures, sample.reservedGpuTextures);
+        peakSceneObjects = std::max(peakSceneObjects, sample.sceneObjects);
+        peakWorldObjects = std::max(peakWorldObjects, sample.worldObjects);
+
         if (presented == warmupFrames) {
             // 워밍업이 끝난 시점부터 벽시계 시간을 잰다. fps는 이 구간의 실제
             // 프레임률이므로 FIFO에서는 주사율 상한이 그대로 드러난다.
             measureStart = core::time::now();
+        }
+
+        if ((presented > warmupFrames) && onMeasuredFrame) {
+            // 전환 주입 같은 앱 작업은 다음 프레임 전에 실행된다. 이 시간은
+            // 방금 제시한 프레임의 표본에 들어가지 않는다.
+            onMeasuredFrame(presented - warmupFrames - 1);
         }
     }
     const core::time::Timestamp measureEnd = core::time::now();
@@ -236,6 +264,22 @@ void Engine::runBenchmark(std::size_t warmupFrames, std::size_t frames) {
                  "p95={:.3f}ms",
                  summary.cpuFrameMs, summary.cpuFrameP95Ms, summary.gpuApproximate ? "~" : "", summary.gpuFrameMs,
                  summary.gpuFrameP95Ms, summary.fenceWaitMs, summary.fenceWaitP95Ms);
+
+    // 2-D2: 요청·업로드 총계와 실행 중 최대 생존 자원을 같은 리포트에 남긴다.
+    const AssetLoader::AssetTotals& totals = assetLoader_->totals();
+    NXT_LOG_INFO(Engine, FrameLoop,
+                 "benchmark: assets loadEvents={} completed={} failed={} stale={} meshCompleted={} "
+                 "textureCompleted={} meshFailed={} textureFailed={} uploads={} meshUploads={} "
+                 "textureUploads={} bytes={} deferred={} dropped={}",
+                 totals.loadEvents, totals.loadCompleted, totals.loadFailed, totals.loadStale, totals.meshCompleted,
+                 totals.textureCompleted, totals.meshFailed, totals.textureFailed, totals.uploads, totals.meshUploads,
+                 totals.textureUploads, totals.uploadBytes, totals.uploadDeferred, totals.uploadDropped);
+    assetLoader_->clearTotals();
+    NXT_LOG_INFO(Engine, FrameLoop,
+                 "benchmark: memory peak cpu={}B gpu={}B meshes={} textures={} reservedTextures={} "
+                 "sceneObjects={} worldObjects={}",
+                 peakCpuBytes, peakGpuBytes, peakMeshes, peakTextures, peakReservedTextures, peakSceneObjects,
+                 peakWorldObjects);
 
     if (summary.segmentCount == 0) {
         return;

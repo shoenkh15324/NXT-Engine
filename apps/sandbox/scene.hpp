@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <cstddef>
 #include <filesystem>
+#include <nxt/assets/types/asset_type.hpp>
 #include <string>
 #include <vector>
 
@@ -23,11 +24,14 @@ inline constexpr std::size_t kDemoMeshCount = 3;
  * 쓴다. 메시와 텍스처는 모두 비동기로 요청되므로, 프레임이 시작되면 업로드
  * 예산 안에서 차례로 나타난다.
  *
- * @param[in,out] engine 비동기 요청을 받고 논리 씬을 채울 엔진.
+ * @param[in,out] engine    비동기 요청을 받고 논리 씬을 채울 엔진.
+ * @param[in]     ownership 요청 소유권이다. 전환 벤치마크는 Scene을 넘겨
+ *                          switchScene()이 실제로 해제하게 한다.
  * @return 모든 요청이 수락되면 true.
  */
 [[nodiscard]]
-bool buildDemoWorld(engine::Engine& engine);
+bool buildDemoWorld(engine::Engine& engine,
+                    assets::AssetOwnership ownership = assets::AssetOwnership::App);
 
 /**
  * @brief 고정된 그리드에 단위 삼각형 오브젝트 N개를 만든다.
@@ -52,10 +56,13 @@ void buildBenchmarkWorld(engine::Engine& engine, std::uint32_t objectCount);
  * @param[in]     contentRoot  glTF 경로의 기준 디렉터리.
  * @param[in]     meshPaths    요청할 glTF 경로들. 비어 있지 않아야 한다.
  * @param[in]     texturePaths 같은 인덱스에 붙일 텍스처 glTF 경로들. 더 짧아도 된다.
+ * @param[in]     ownership    요청 소유권이다. 전환 벤치마크는 Scene을 넘겨
+ *                             switchScene()이 실제로 해제하게 한다.
  * @return 모든 메시 요청이 수락되면 true.
  */
 [[nodiscard]]
 bool buildMeshWorld(engine::Engine& engine, const std::filesystem::path& contentRoot,
-                    const std::vector<std::string>& meshPaths, const std::vector<std::string>& texturePaths);
+                    const std::vector<std::string>& meshPaths, const std::vector<std::string>& texturePaths,
+                    assets::AssetOwnership ownership = assets::AssetOwnership::App);
 
 } // namespace nxt::sandbox

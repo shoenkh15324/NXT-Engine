@@ -5,8 +5,10 @@
 #include "stress.hpp"
 
 #include <filesystem>
+#include <functional>
 #include <nxt/core/diagnostics/log.hpp>
 #include <nxt/engine/engine.hpp>
+#include <string>
 #include <vector>
 
 int main(int argc, char* argv[]) {
@@ -76,6 +78,7 @@ int main(int argc, char* argv[]) {
         .culling = options.culling,
         .workerCount = options.workerCount,
         .contentRoot = options.contentRoot,
+        .loadWorkerCount = options.loadWorkerCount,
         .presentMode = options.presentMode,
         .profiler = options.profiler,
     };
@@ -104,13 +107,19 @@ int main(int argc, char* argv[]) {
         return 1;
     }
 
+    // --transition-at은 switchScene()이 실제로 자원을 해제해야 비용을 잴 수 있다.
+    // 전환 벤치마크에서만 씬 소유로 요청하고, 그 외 실행은 기존 App 소유를 유지한다.
+    const nxt::assets::AssetOwnership sceneOwnership = options.transitionSpecified
+                                                           ? nxt::assets::AssetOwnership::Scene
+                                                           : nxt::assets::AssetOwnership::App;
+
     if (demoMode) {
-        if (!nxt::sandbox::buildDemoWorld(*engineInstance)) {
+        if (!nxt::sandbox::buildDemoWorld(*engineInstance, sceneOwnership)) {
             return 1;
         }
     } else if (!options.meshPaths.empty()) {
         if (!nxt::sandbox::buildMeshWorld(*engineInstance, options.contentRoot, options.meshPaths,
-                                          options.texturePaths)) {
+                                          options.texturePaths, sceneOwnership)) {
             return 1;
         }
     }
@@ -121,13 +130,15 @@ int main(int argc, char* argv[]) {
     if (options.benchmark) {
         const std::uint32_t objectCount = options.objectsSpecified ? options.objectCount : 0;
         const std::size_t meshCount = demoMode ? nxt::sandbox::kDemoMeshCount : options.meshPaths.size();
+        const std::string transitionAt =
+            options.transitionSpecified ? std::to_string(options.transitionAt) : std::string{"none"};
         NXT_LOG_INFO(Engine, None,
                      "benchmark: settings objects={} meshes={} content={} frames={} warmup={} workers={} "
-                     "culling={} profiler={} present={} build={}",
+                     "loadWorkers={} transitionAt={} culling={} profiler={} present={} build={}",
                      objectCount, meshCount, options.contentRoot.string(), options.benchmarkFrames,
-                     options.benchmarkWarmup, engineInstance->workerCount(), options.culling ? "on" : "off",
-                     options.profiler ? "on" : "off", nxt::sandbox::presentModeName(options.presentMode),
-                     NXT_BUILD_TYPE);
+                     options.benchmarkWarmup, engineInstance->workerCount(), options.loadWorkerCount, transitionAt,
+                     options.culling ? "on" : "off", options.profiler ? "on" : "off",
+                     nxt::sandbox::presentModeName(options.presentMode), NXT_BUILD_TYPE);
     }
 
     if (options.objectsSpecified) {
@@ -140,7 +151,34 @@ int main(int argc, char* argv[]) {
     // 창이 닫힐 때까지 이벤트 · 프레임 · 리사이즈 · fps 로그를 엔진이 처리한다.
     // 벤치마크 모드는 정해진 프레임만 돌고 스스로 종료한다.
     if (options.benchmark) {
-        engineInstance->runBenchmark(options.benchmarkWarmup, options.benchmarkFrames);
+        // 2-D: 측정 K번째 프레임 뒤에 현재 씬을 내리고 같은 콘텐츠를 다시 요청한다.
+        // 전환 자체와 이후 로딩·업로드가 측정 표본에 들어간다.
+        std::function<void(std::size_t)> injectTransition;
+        if (options.transitionSpecified) {
+            injectTransition = [&](std::size_t measuredFrame) {
+                if (measuredFrame != options.transitionAt) {
+                    return;
+                }
+
+                const std::uint32_t generation = engineInstance->switchScene();
+                bool rebuilt = false;
+                if (demoMode) {
+                    rebuilt = nxt::sandbox::buildDemoWorld(*engineInstance, nxt::assets::AssetOwnership::Scene);
+                } else if (!options.meshPaths.empty()) {
+                    rebuilt = nxt::sandbox::buildMeshWorld(*engineInstance, options.contentRoot, options.meshPaths,
+                                                           options.texturePaths, nxt::assets::AssetOwnership::Scene);
+                } else if (options.objectsSpecified) {
+                    nxt::sandbox::buildBenchmarkWorld(*engineInstance, options.objectCount);
+                    rebuilt = true;
+                }
+
+                NXT_LOG_INFO(Engine, None,
+                             "benchmark: transition injected measuredFrame={} generation={} rebuilt={}",
+                             measuredFrame, generation, rebuilt ? "yes" : "no");
+            };
+        }
+
+        engineInstance->runBenchmark(options.benchmarkWarmup, options.benchmarkFrames, injectTransition);
     } else {
         engineInstance->run();
     }
