@@ -53,6 +53,28 @@ bool MeshRegistry::remove(const rhi::Device& device, MeshHandle handle) noexcept
     return true;
 }
 
+std::optional<GpuMesh> MeshRegistry::detach(MeshHandle handle) noexcept {
+    if(!handles_.contains(handle) || (handle.index() >= entries_.size())){
+        return std::nullopt;
+    }
+
+    std::optional<GpuMeshEntry>& entry = entries_[handle.index()];
+    if(!entry){
+        return std::nullopt;
+    }
+
+    const std::uint64_t bytes = entry->mesh.vertexBytes + entry->mesh.indexBytes;
+    NXT_ASSERT(count_ > 0);
+    NXT_ASSERT(gpuBytes_ >= bytes);
+    --count_;
+    gpuBytes_ -= bytes;
+
+    GpuMesh mesh = std::move(entry->mesh);
+    entry.reset();
+    handles_.destroy(handle);
+    return mesh;
+}
+
 void MeshRegistry::clear(const rhi::Device& device) noexcept {
     for (std::optional<GpuMeshEntry>& entry : entries_) {
         if (entry) {

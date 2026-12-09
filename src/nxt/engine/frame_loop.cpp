@@ -117,6 +117,7 @@ FrameLoop::Status FrameLoop::frame() {
     const bool presented = swapchain_.present(imageIndex, presentSemaphores_[imageIndex]);
 
     storePendingSample(frameIndex, frameStart, submitted, fenceWaitNs, drawCalls);
+    hasSubmitted_ = true;
     frameIndex_ = (frameIndex_ + 1) % imageCount_;
 
     if (!presented) {
@@ -156,6 +157,14 @@ void FrameLoop::recreate(const rhi::Extent2D extent) {
 
 rhi::ResourceDeletion& FrameLoop::deletion() noexcept {
     return *deletion_;
+}
+
+std::optional<std::uint32_t> FrameLoop::lastSubmittedFrameIndex() const noexcept {
+    if (!hasSubmitted_ || imageCount_ == 0) {
+        return std::nullopt;
+    }
+    // frameIndex_는 다음에 쓸 레인이므로, 마지막으로 제출한 레인은 그 이전이다.
+    return (frameIndex_ + imageCount_ - 1u) % imageCount_;
 }
 
 void FrameLoop::createDepthTarget() {

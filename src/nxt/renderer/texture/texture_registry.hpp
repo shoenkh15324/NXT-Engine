@@ -105,6 +105,17 @@ public:
     bool remove(const rhi::Device& device, const rhi::DescriptorPool& pool, TextureHandle handle) noexcept;
 
     /**
+     * @brief 핸들을 무효화하고 GPU Texture를 파괴하지 않고 꺼내 반환한다.
+     *
+     * 예약 슬롯이면 예약만 취소하고 nullopt을 반환한다. 실제 image/view/descriptor
+     * 파괴는 호출자가 ResourceDeletion으로 마지막 GPU 사용 뒤로 미룬다 (2-C4).
+     *
+     * @return 꺼낸 GPU Texture. 예약 슬롯이거나 핸들이 없으면 nullopt.
+     */
+    [[nodiscard]]
+    std::optional<GpuTexture> detach(TextureHandle handle) noexcept;
+
+    /**
      * @brief 모든 GPU 텍스처를 해제한다.
      *
      * GPU가 더 이상 이 image를 읽지 않는 시점에 부른다. pool은 이 호출 뒤에도

@@ -1,5 +1,6 @@
 #include <array>
 #include <cstddef>
+#include <memory>
 #include <nxt/core/diagnostics/assert.hpp>
 #include <nxt/core/diagnostics/log.hpp>
 #include <nxt/renderer/draw_list.hpp>
@@ -190,6 +191,38 @@ bool Renderer::fillTexture(TextureHandle handle, const TextureUploadData& data) 
 
 void Renderer::destroyTexture(TextureHandle handle) noexcept {
     textures_.remove(device_, texturePool_, handle);
+}
+
+void Renderer::destroyMeshDeferred(MeshHandle handle, std::optional<std::uint32_t> frameIndex) noexcept {
+    if (!deletion_ || !frameIndex) {
+        meshes_.remove(device_, handle);
+        return;
+    }
+
+    std::optional<GpuMesh> detached = meshes_.detach(handle);
+    if (!detached) {
+        return;
+    }
+
+    auto mesh = std::make_shared<GpuMesh>(std::move(*detached));
+    deletion_->deferDestroy(*frameIndex, [mesh](const rhi::Device& device) { mesh->destroy(device); });
+}
+
+void Renderer::destroyTextureDeferred(TextureHandle handle, std::optional<std::uint32_t> frameIndex) noexcept {
+    if (!deletion_ || !frameIndex) {
+        textures_.remove(device_, texturePool_, handle);
+        return;
+    }
+
+    std::optional<GpuTexture> detached = textures_.detach(handle);
+    if (!detached) {
+        return;
+    }
+
+    auto texture = std::make_shared<GpuTexture>(std::move(*detached));
+    const rhi::DescriptorPool pool = texturePool_;
+    deletion_->deferDestroy(*frameIndex,
+                            [texture, pool](const rhi::Device& device) { texture->destroy(device, pool); });
 }
 
 void Renderer::createWhiteTexture() {

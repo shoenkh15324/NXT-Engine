@@ -65,6 +65,17 @@ public:
     bool remove(const rhi::Device& device, MeshHandle handle) noexcept;
 
     /**
+     * @brief 핸들을 무효화하고 GPU Mesh를 파괴하지 않고 꺼내 반환한다.
+     *
+     * 신규 draw 참조를 즉시 차단한다. 실제 버퍼 파괴는 호출자가
+     * ResourceDeletion으로 마지막 GPU 사용 뒤로 미룬다 (2-C4).
+     *
+     * @return 꺼낸 GPU Mesh. 핸들이 없거나 이미 detach됐으면 nullopt.
+     */
+    [[nodiscard]]
+    std::optional<GpuMesh> detach(MeshHandle handle) noexcept;
+
+    /**
      * @brief 모든 GPU Mesh를 해제한다.
      *
      * GPU가 더 이상 이 버퍼를 읽지 않는 시점에 부른다.

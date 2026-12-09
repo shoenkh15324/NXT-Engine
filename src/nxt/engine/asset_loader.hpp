@@ -11,7 +11,6 @@
 #include <nxt/engine/scene/scene.hpp>
 #include <nxt/renderer/mesh/mesh_handle.hpp>
 #include <nxt/renderer/texture/texture_handle.hpp>
-#include <span>
 #include <string>
 #include <vector>
 
@@ -111,6 +110,14 @@ public:
     /// @brief 지정한 텍스처 핸들의 CPU 자산을 해제한다.
     void unloadTexture(assets::TextureHandle handle) noexcept;
 
+    /**
+     * @brief 씬 소유 GPU 자원을 마지막 사용 프레임 뒤로 미뤄 파괴한다.
+     *
+     * @param[in] frameIndex 마지막으로 이 자원들을 쓴 프레임 레인 인덱스.
+     *                       nullopt이면 즉시 파괴한다.
+     */
+    void unloadSceneGpu(std::optional<std::uint32_t> frameIndex) noexcept;
+
     /// @brief 현재 씬 세대를 설정한다. pump()에서 늦은 완료 필터링에 쓰인다.
     void setSceneGeneration(uint32_t gen) noexcept;
 
@@ -189,6 +196,12 @@ private:
     std::vector<TextureBinding> textureBindings_;
     AssetTotals assetTotals_{};
     uint32_t currentSceneGeneration_{0};
+
+    /// @brief 씬이 소유한 GPU Mesh 핸들 목록이다. 씬 언로드 시 지연 파괴한다.
+    std::vector<renderer::MeshHandle> sceneOwnedGpuMeshes_;
+
+    /// @brief 씬이 소유한 GPU Texture 핸들 목록이다. 씬 언로드 시 지연 파괴한다.
+    std::vector<renderer::TextureHandle> sceneOwnedGpuTextures_;
 };
 
 } // namespace nxt::engine

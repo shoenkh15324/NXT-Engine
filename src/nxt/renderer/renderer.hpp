@@ -14,6 +14,7 @@
 #include <nxt/renderer/texture/texture_sampler.hpp>
 #include <nxt/renderer/texture/texture_upload.hpp>
 #include <nxt/renderer/world/world.hpp>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -170,6 +171,32 @@ public:
      */
     void destroyTexture(TextureHandle handle) noexcept;
 
+    /**
+     * @brief 지연 파괴 목록을 주입한다. 프레임 루프 생성 뒤에 부른다.
+     *
+     * null이면 destroy*Deferred()는 즉시 파괴로 폴백한다.
+     */
+    void setResourceDeletion(rhi::ResourceDeletion* deletion) noexcept {
+        deletion_ = deletion;
+    }
+
+    /**
+     * @brief GPU Mesh를 마지막 사용 프레임 뒤로 미뤄 파괴한다.
+     *
+     * @param[in] handle     Renderer가 발급한 GPU Mesh 핸들.
+     * @param[in] frameIndex 마지막으로 이 자원을 쓴 프레임 레인 인덱스.
+     *                       nullopt이거나 deletion_가 없으면 즉시 파괴한다.
+     */
+    void destroyMeshDeferred(MeshHandle handle, std::optional<std::uint32_t> frameIndex) noexcept;
+
+    /**
+     * @brief GPU Texture를 마지막 사용 프레임 뒤로 미뤄 파괴한다.
+     *
+     * @param[in] handle     Renderer가 발급한 GPU Texture 핸들.
+     * @param[in] frameIndex 마지막으로 이 자원을 쓴 프레임 레인 인덱스.
+     */
+    void destroyTextureDeferred(TextureHandle handle, std::optional<std::uint32_t> frameIndex) noexcept;
+
 private:
     /// @brief 텍스처 없는 오브젝트의 바인딩을 채울 1x1 흰색 텍스처를 만든다.
     void createWhiteTexture();
@@ -220,6 +247,9 @@ private:
 
     /// @brief 텍스처 없는 오브젝트의 descriptor set을 채우는 1x1 흰색 텍스처이다.
     TextureHandle whiteTexture_{};
+
+    /// @brief 지연 파괴 목록이다. 소유하지 않으며 FrameLoop보다 오래 살지 않는다.
+    rhi::ResourceDeletion* deletion_{nullptr};
 };
 
 } // namespace nxt::renderer
