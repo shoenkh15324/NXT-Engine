@@ -115,7 +115,7 @@ void AsyncAssetLoader::join() {
                  discardedMeshes, discardedTextures, drained.processed, nsToMs(timer.elapsedNs()));
 }
 
-MeshHandle AsyncAssetLoader::requestMesh(std::string path) {
+MeshHandle AsyncAssetLoader::requestMesh(std::string path, uint32_t sceneGeneration) {
     NXT_ASSERT(started_);
     if (!accepting_ || (meshInFlight_ >= config_.inFlightLimit)) {
         return MeshHandle::invalid();
@@ -134,11 +134,11 @@ MeshHandle AsyncAssetLoader::requestMesh(std::string path) {
     }
 
     ++meshInFlight_;
-    submitMesh(handle, std::string{manager_.path<CpuMesh>(handle)});
+    submitMesh(handle, std::string{manager_.path<CpuMesh>(handle)}, sceneGeneration);
     return handle;
 }
 
-TextureHandle AsyncAssetLoader::requestTexture(std::string path) {
+TextureHandle AsyncAssetLoader::requestTexture(std::string path, uint32_t sceneGeneration) {
     NXT_ASSERT(started_);
     if (!accepting_ || (textureInFlight_ >= config_.inFlightLimit)) {
         return TextureHandle::invalid();
@@ -157,14 +157,15 @@ TextureHandle AsyncAssetLoader::requestTexture(std::string path) {
     }
 
     ++textureInFlight_;
-    submitTexture(handle, std::string{manager_.path<CpuImage>(handle)});
+    submitTexture(handle, std::string{manager_.path<CpuImage>(handle)}, sceneGeneration);
     return handle;
 }
 
-void AsyncAssetLoader::submitMesh(MeshHandle handle, std::string path) {
+void AsyncAssetLoader::submitMesh(MeshHandle handle, std::string path, uint32_t sceneGeneration) {
     auto pending = std::make_shared<PendingMeshLoad>();
     pending->handle = handle;
     pending->requestedAt = core::time::now();
+    pending->sceneGeneration = sceneGeneration;
     pendingMeshes_.push_back(pending);
 
     scheduler_.submit([this, pending, path = std::move(path)] {
@@ -181,8 +182,8 @@ void AsyncAssetLoader::submitMesh(MeshHandle handle, std::string path) {
             pending->detail = std::move(loaded.detail);
         }
 
-        const event::Event completed =
-            event::makeEvent(MeshLoadCompleted{.handle = pending->handle, .error = pending->error});
+        const event::Event completed = event::makeEvent(MeshLoadCompleted{
+            .handle = pending->handle, .error = pending->error, .sceneGeneration = pending->sceneGeneration});
 
         while (!events_.publish(completed)) {
             std::this_thread::yield();
@@ -190,10 +191,11 @@ void AsyncAssetLoader::submitMesh(MeshHandle handle, std::string path) {
     });
 }
 
-void AsyncAssetLoader::submitTexture(TextureHandle handle, std::string path) {
+void AsyncAssetLoader::submitTexture(TextureHandle handle, std::string path, uint32_t sceneGeneration) {
     auto pending = std::make_shared<PendingTextureLoad>();
     pending->handle = handle;
     pending->requestedAt = core::time::now();
+    pending->sceneGeneration = sceneGeneration;
     pendingTextures_.push_back(pending);
 
     scheduler_.submit([this, pending, path = std::move(path)] {
@@ -212,8 +214,8 @@ void AsyncAssetLoader::submitTexture(TextureHandle handle, std::string path) {
             pending->detail = std::move(loaded.detail);
         }
 
-        const event::Event completed =
-            event::makeEvent(TextureLoadCompleted{.handle = pending->handle, .error = pending->error});
+        const event::Event completed = event::makeEvent(TextureLoadCompleted{
+            .handle = pending->handle, .error = pending->error, .sceneGeneration = pending->sceneGeneration});
 
         while (!events_.publish(completed)) {
             std::this_thread::yield();
@@ -234,6 +236,11 @@ void AsyncAssetLoader::onMeshCompleted(const MeshLoadCompleted& completed) noexc
     pendingMeshes_.erase(found);
     NXT_ASSERT(meshInFlight_ > 0);
     --meshInFlight_;
+
+    if (completed.sceneGeneration != currentSceneGeneration_) {
+        ++frameStats_.stale;
+        return;
+    }
 
     const core::time::Timestamp now = core::time::now();
     const std::uint64_t requestToCpuReadyNs = load->requestedAt ? (now - *load->requestedAt).ns() : 0;
@@ -281,6 +288,11 @@ void AsyncAssetLoader::onTextureCompleted(const TextureLoadCompleted& completed)
     pendingTextures_.erase(found);
     NXT_ASSERT(textureInFlight_ > 0);
     --textureInFlight_;
+
+    if (completed.sceneGeneration != currentSceneGeneration_) {
+        ++frameStats_.stale;
+        return;
+    }
 
     const core::time::Timestamp now = core::time::now();
     const std::uint64_t requestToCpuReadyNs = load->requestedAt ? (now - *load->requestedAt).ns() : 0;

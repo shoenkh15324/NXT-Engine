@@ -19,6 +19,9 @@ struct MeshLoadCompleted {
 
     /// @brief 성공이면 None, 실패면 로더가 분류한 오류이다.
     gltf::GltfError error{gltf::GltfError::None};
+
+    /// @brief 요청 시점의 씬 세대이다. 씬 전환 시 늦은 완료를 식별한다.
+    uint32_t sceneGeneration{0};
 };
 
 /**
@@ -32,6 +35,9 @@ struct TextureLoadCompleted {
 
     /// @brief 성공이면 None, 실패면 로더가 분류한 오류이다.
     texture::TextureError error{texture::TextureError::None};
+
+    /// @brief 요청 시점의 씬 세대이다. 씬 전환 시 늦은 완료를 식별한다.
+    uint32_t sceneGeneration{0};
 };
 
 static_assert(nxt::core::event::EventPayloadType<MeshLoadCompleted>,

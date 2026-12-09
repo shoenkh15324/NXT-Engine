@@ -266,9 +266,9 @@ void Engine::logFrameSummary() {
                      "textureUploads={} bytes={} deferred={} dropped={}",
                      assetStats.loadEvents, assetStats.loadCompleted, assetStats.meshCompleted,
                      assetStats.textureCompleted, assetStats.loadFailed, assetStats.meshFailed,
-                     assetStats.textureFailed, assetStats.textureUnreferenced, assetStats.loadStale,
-                     assetStats.uploads, assetStats.meshUploads, assetStats.textureUploads,
-                     assetStats.uploadBytes, assetStats.uploadDeferred, assetStats.uploadDropped);
+                     assetStats.textureFailed, assetStats.textureUnreferenced, assetStats.loadStale, assetStats.uploads,
+                     assetStats.meshUploads, assetStats.textureUploads, assetStats.uploadBytes,
+                     assetStats.uploadDeferred, assetStats.uploadDropped);
     }
     assetLoader_->clearTotals();
     eventTotals_ = {};
@@ -347,14 +347,12 @@ bool Engine::publishEvent(const event::Event& event) noexcept {
     return eventQueue_.publish(event);
 }
 
-assets::MeshHandle Engine::requestMesh(std::string path, SceneObject placement,
-                                       assets::AssetOwnership ownership) {
-    return assetLoader_->requestMesh(std::move(path), placement, ownership);
+assets::MeshHandle Engine::requestMesh(std::string path, SceneObject placement, assets::AssetOwnership ownership) {
+    return assetLoader_->requestMesh(std::move(path), placement, ownership, sceneGeneration_);
 }
 
-assets::TextureHandle Engine::requestTexture(std::string path,
-                                             assets::AssetOwnership ownership) {
-    return assetLoader_->requestTexture(std::move(path), ownership);
+assets::TextureHandle Engine::requestTexture(std::string path, assets::AssetOwnership ownership) {
+    return assetLoader_->requestTexture(std::move(path), ownership, sceneGeneration_);
 }
 
 std::size_t Engine::unloadScene() noexcept {
@@ -380,6 +378,19 @@ std::size_t Engine::unloadScene() noexcept {
     }
 
     return unloaded;
+}
+
+uint32_t Engine::switchScene() noexcept {
+    // 1. 현재 씬 unload
+    (void)unloadScene();
+
+    // 2. 씬 세대 증가
+    ++sceneGeneration_;
+
+    // 3. AssetLoader에 새 씬 세대 알림
+    assetLoader_->setSceneGeneration(sceneGeneration_);
+
+    return sceneGeneration_;
 }
 
 Engine::PumpResult Engine::pumpFrame() {

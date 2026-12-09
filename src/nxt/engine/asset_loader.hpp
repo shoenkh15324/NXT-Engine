@@ -72,8 +72,8 @@ public:
      * @return CPU 메시 요청 핸들. 거부되면 무효 핸들.
      */
     [[nodiscard]]
-    assets::MeshHandle requestMesh(std::string path, SceneObject placement,
-                                   assets::AssetOwnership ownership = assets::AssetOwnership::App);
+    assets::MeshHandle requestMesh(std::string path, SceneObject placement, assets::AssetOwnership ownership,
+                                   uint32_t sceneGeneration);
 
     /**
      * @brief glTF의 base color 이미지를 비동기로 요청하고 CPU 핸들을 반환한다.
@@ -83,8 +83,7 @@ public:
      * @return CPU 이미지 요청 핸들. 요청이 거부되면 무효 핸들.
      */
     [[nodiscard]]
-    assets::TextureHandle requestTexture(std::string path,
-                                         assets::AssetOwnership ownership = assets::AssetOwnership::App);
+    assets::TextureHandle requestTexture(std::string path, assets::AssetOwnership ownership = assets::AssetOwnership::App, uint32_t sceneGeneration = 0);
 
     /**
      * @brief 프레임 경계에서 완료 이벤트를 소비하고 예산 안에서 GPU 업로드·World 게시를 한다.
@@ -111,6 +110,9 @@ public:
 
     /// @brief 지정한 텍스처 핸들의 CPU 자산을 해제한다.
     void unloadTexture(assets::TextureHandle handle) noexcept;
+
+    /// @brief 현재 씬 세대를 설정한다. pump()에서 늦은 완료 필터링에 쓰인다.
+    void setSceneGeneration(uint32_t gen) noexcept;
 
     /**
      * @brief 로딩·업로드 누적 통계이다.
@@ -186,6 +188,7 @@ private:
     std::vector<PendingTexture> pendingTextures_;
     std::vector<TextureBinding> textureBindings_;
     AssetTotals assetTotals_{};
+    uint32_t currentSceneGeneration_{0};
 };
 
 } // namespace nxt::engine
