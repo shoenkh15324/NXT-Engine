@@ -237,7 +237,8 @@ void AsyncAssetLoader::onMeshCompleted(const MeshLoadCompleted& completed) noexc
     NXT_ASSERT(meshInFlight_ > 0);
     --meshInFlight_;
 
-    if (completed.sceneGeneration != currentSceneGeneration_) {
+    // 세대 0은 "씬에 묶이지 않은 공유 자산"이다. 씬 전환과 무관하게 완료를 반영한다.
+    if ((completed.sceneGeneration != 0) && (completed.sceneGeneration != currentSceneGeneration_)) {
         ++frameStats_.stale;
         return;
     }
@@ -289,7 +290,8 @@ void AsyncAssetLoader::onTextureCompleted(const TextureLoadCompleted& completed)
     NXT_ASSERT(textureInFlight_ > 0);
     --textureInFlight_;
 
-    if (completed.sceneGeneration != currentSceneGeneration_) {
+    // 세대 0은 "씬에 묶이지 않은 공유 자산"이다. 씬 전환과 무관하게 완료를 반영한다.
+    if ((completed.sceneGeneration != 0) && (completed.sceneGeneration != currentSceneGeneration_)) {
         ++frameStats_.stale;
         return;
     }

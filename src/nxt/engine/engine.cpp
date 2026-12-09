@@ -16,6 +16,7 @@
 #include <string>
 #include <thread>
 #include <utility>
+#include <vector>
 
 namespace nxt::engine {
 
@@ -105,6 +106,10 @@ Engine::Engine(const EngineDesc& desc, std::unique_ptr<platform::window::Window>
     // 애셋 로더는 renderer_·world_·scene_ 참조가 필요하다.
     assetLoader_ = std::make_unique<AssetLoader>(*renderer_, world_, scene_, desc.contentRoot, desc.loadWorkerCount);
     assetLoader_->start();
+
+    // 첫 씬도 세대 1에 묶는다. 전달하지 않으면 로더의 현재 세대(0)와 달라
+    // 첫 씬의 완료가 모두 stale로 폐기된다 (2-C5).
+    assetLoader_->setSceneGeneration(sceneGeneration_);
     NXT_LOG_INFO(Assets, Loaders, "load worker pool ready: workers={}", assetLoader_->workerCount());
 
     // 프레임 루프는 렌더러와 월드를 참조로 잡는다. 둘 다 프레임 루프보다 오래
@@ -247,6 +252,42 @@ void Engine::runBenchmark(std::size_t warmupFrames, std::size_t frames) {
     NXT_LOG_INFO(Engine, FrameLoop, "benchmark: segments {}", segments);
 }
 
+std::size_t Engine::runFrames(std::size_t frames) {
+    std::size_t presented = 0;
+    while (presented < frames) {
+        const PumpResult result = pumpFrame();
+        if (result == PumpResult::WindowClosed) {
+            break;
+        }
+        if (result == PumpResult::Presented) {
+            ++presented;
+        }
+    }
+    return presented;
+}
+
+ResourceSnapshot Engine::resourceSnapshot() const noexcept {
+    const assets::AssetManagerStats cpu = assetLoader_->assetStats();
+    const renderer::MeshRegistryStats meshes = renderer_->meshStats();
+    const renderer::TextureRegistryStats textures = renderer_->textureStats();
+
+    return ResourceSnapshot{
+        .liveMeshRequests = cpu.liveRequests,
+        .cpuReadyMeshes = cpu.cpuReady,
+        .meshCpuBytes = cpu.cpuBytes,
+        .liveTextureRequests = cpu.liveTextureRequests,
+        .cpuReadyTextures = cpu.cpuImages,
+        .textureCpuBytes = cpu.cpuImageBytes,
+        .gpuMeshes = meshes.count,
+        .gpuMeshBytes = meshes.gpuBytes,
+        .gpuTextures = textures.count,
+        .reservedGpuTextures = textures.reserved,
+        .gpuTextureBytes = textures.gpuBytes,
+        .sceneObjects = scene_.objectCount(),
+        .worldObjects = world_.objectCount(),
+    };
+}
+
 void Engine::logFrameSummary() {
     const FrameSummary summary = frameLoop_->stats().summary();
     frameLoop_->stats().clear();
@@ -358,15 +399,21 @@ assets::TextureHandle Engine::requestTexture(std::string path, assets::AssetOwne
 
 std::size_t Engine::unloadScene() noexcept {
     // 1. World에서 모든 SceneProxy 제거 (draw 대상에서 제외).
-    //    GPU 핸들의 실제 파괴는 2-C4(지연 파괴)에서 다룬다.
     world_.clear();
 
-    // 2. Scene이 소유한 CPU 자산 핸들을 캡처한 뒤 Scene을 비운다.
-    auto ownedMeshes = scene_.ownedMeshes();
-    auto ownedTextures = scene_.ownedTextures();
+    // 2. Scene이 소유한 CPU 자산 핸들을 복사한 뒤 Scene을 비운다.
+    //    span을 그대로 두고 clear()하면 Scene의 vector 저장소를 가리키는
+    //    view가 무효가 되므로 값으로 복사한다.
+    const std::vector<assets::MeshHandle> ownedMeshes(scene_.ownedMeshes().begin(), scene_.ownedMeshes().end());
+    const std::vector<assets::TextureHandle> ownedTextures(scene_.ownedTextures().begin(),
+                                                           scene_.ownedTextures().end());
     scene_.clear();
 
-    // 3. Scene 소유 CPU 자산을 AssetManager에서 해제한다.
+    // 3. 사라진 씬에 게시할 예정이던 로딩을 취소한다. 씬 소유 핸들을 unload하기
+    //    전에 불러야 ownershipOf()가 Scene을 돌려준다 (2-C5).
+    assetLoader_->cancelPendingSceneWork();
+
+    // 4. Scene 소유 CPU 자산을 AssetManager에서 해제한다.
     //    공유 자원(App 소유)은 건드리지 않는다.
     std::size_t unloaded = 0;
     for (const assets::MeshHandle& handle : ownedMeshes) {
@@ -378,7 +425,10 @@ std::size_t Engine::unloadScene() noexcept {
         ++unloaded;
     }
 
-    // 4. 씬 소유 GPU 자원을 마지막 사용 프레임 뒤로 미뤄 파괴한다 (2-C4).
+    // 5. 사라진 씬의 CPU→GPU 바인딩을 제거해 전환마다 누적되지 않게 한다.
+    assetLoader_->releaseSceneTextureBindings(ownedTextures);
+
+    // 6. 씬 소유 GPU 자원을 마지막 사용 프레임 뒤로 미뤄 파괴한다 (2-C4).
     //    World draw 참조를 제거한 뒤이므로 신규 프레임은 이 자원을 쓰지 않는다.
     assetLoader_->unloadSceneGpu(frameLoop_->lastSubmittedFrameIndex());
     return unloaded;

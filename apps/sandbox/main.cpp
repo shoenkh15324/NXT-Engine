@@ -2,6 +2,7 @@
 #include "options.hpp"
 #include "scene.hpp"
 #include "shader_loader.hpp"
+#include "stress.hpp"
 
 #include <filesystem>
 #include <nxt/core/diagnostics/log.hpp>
@@ -57,17 +58,17 @@ int main(int argc, char* argv[]) {
 
     // 인자 없이 실행하면 Phase 2 데모(텍스처 쿼드)를 보여 준다. --mesh가 있으면
     // 그 목록을, --objects가 있으면 Phase 1의 clip 공간 10만 삼각형 회귀 월드를
-    // 만든다. 데모는 저장소의 테스트 fixture를 그대로 쓰므로 --content를 주지
-    // 않았을 때만 fixture 디렉터리를 기준으로 삼는다.
+    // 만든다. 데모·스트레스는 저장소의 테스트 fixture를 그대로 쓰므로 --content를
+    // 주지 않았을 때만 fixture 디렉터리를 기준으로 삼는다.
     const bool demoMode = options.meshPaths.empty() && !options.objectsSpecified;
-    if (demoMode && !options.contentSpecified) {
+    if ((demoMode || options.stress) && !options.contentSpecified) {
         options.contentRoot = NXT_FIXTURES_DIR;
     }
 
     // 창 · instance · device · swapchain · 렌더러 · 프레임 루프를 엔진이 조립하고
     // 소유한다. 앱은 셰이더와 창 설정만 넘긴다. 셰이더 배열은 create()가 끝나면
     // 버려도 된다 — 파이프라인을 만드는 동안만 읽는다.
-    auto engineInstance = nxt::engine::Engine::create(nxt::engine::EngineDesc{
+    const nxt::engine::EngineDesc desc{
         .appName = "NXT Sandbox",
         .window = {.title = "NXT Sandbox"},
         .vertexShader = vertexShader,
@@ -77,7 +78,28 @@ int main(int argc, char* argv[]) {
         .contentRoot = options.contentRoot,
         .presentMode = options.presentMode,
         .profiler = options.profiler,
-    });
+    };
+
+    // 2-C5: 정상·손상 씬 100회 전환과 로딩·업로드·전환 시점 종료 주입.
+    if (options.stress) {
+        bool ok = true;
+        {
+            auto engineInstance = nxt::engine::Engine::create(desc);
+            if (!engineInstance) {
+                return 1;
+            }
+            ok = nxt::sandbox::runTransitionStress(*engineInstance, options);
+        }
+
+        if (ok) {
+            ok = nxt::sandbox::runShutdownStress(desc);
+        }
+
+        NXT_LOG_INFO(Engine, None, "stress: result status={}", ok ? "pass" : "fail");
+        return ok ? 0 : 1;
+    }
+
+    auto engineInstance = nxt::engine::Engine::create(desc);
     if (!engineInstance) {
         return 1;
     }

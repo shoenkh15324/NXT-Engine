@@ -1,0 +1,228 @@
+#include "stress.hpp"
+
+#include <cstdint>
+#include <nxt/assets/types/asset_type.hpp>
+#include <nxt/core/diagnostics/log.hpp>
+#include <nxt/engine/engine.hpp>
+#include <nxt/engine/scene/scene.hpp>
+#include <nxt/math/mat4.hpp>
+
+namespace nxt::sandbox {
+
+namespace {
+
+namespace assets = ::nxt::assets;
+namespace eng = ::nxt::engine;
+namespace math = ::nxt::math;
+
+/**
+ * @brief 전환 뒤 지연 파괴가 끝날 때까지 진행하는 프레임 수이다.
+ *
+ * swapchain 레인 수(2~4)보다 넉넉해야 마지막 사용 레인의 fence가 신호되고
+ * ResourceDeletion::collect()가 자원을 실제로 파괴한다.
+ */
+constexpr std::uint32_t kDrainFrames = 5;
+
+/// @brief App 소유 공유 텍스처가 GPU에 게시되기를 기다리는 최대 프레임 수이다.
+constexpr std::uint32_t kSharedWarmupFrames = 120;
+
+/// @brief 종료 주입을 시점별로 반복하는 횟수이다.
+constexpr std::uint32_t kShutdownRepeats = 2;
+
+[[nodiscard]]
+math::Mat4 placementTransform(std::uint32_t index) noexcept {
+    const float x = -1.8f + (0.6f * static_cast<float>(index % 6u));
+    return math::translation(math::Vec3{x, 0.0f, -3.0f}) * math::scale(0.5f);
+}
+
+/**
+ * @brief 정상 씬이다. 텍스처 하나와 메시 둘을 Scene 소유로 요청한다.
+ */
+void requestNormalScene(eng::Engine& engine, std::uint32_t index) {
+    const assets::TextureHandle texture =
+        engine.requestTexture("texture/uv_quad.gltf", assets::AssetOwnership::Scene);
+
+    (void)engine.requestMesh("texture/uv_quad.gltf",
+                             eng::SceneObject{
+                                 .transform = placementTransform(index),
+                                 .color = {1.0f, 1.0f, 1.0f},
+                                 .texture = texture,
+                                 .space = eng::SceneSpace::World,
+                             },
+                             assets::AssetOwnership::Scene);
+
+    (void)engine.requestMesh("gltf/triangle_indexed.gltf",
+                             eng::SceneObject{
+                                 .transform = placementTransform(index + 3u),
+                                 .color = {0.35f, 0.85f, 1.0f},
+                                 .space = eng::SceneSpace::World,
+                             },
+                             assets::AssetOwnership::Scene);
+}
+
+/**
+ * @brief 손상 씬이다. 모든 요청이 비동기 실패로 끝나고 기존 씬은 유지된다.
+ */
+void requestCorruptScene(eng::Engine& engine, std::uint32_t index) {
+    (void)engine.requestTexture("texture/corrupt_png.gltf", assets::AssetOwnership::Scene);
+    (void)engine.requestMesh("gltf/corrupt_json.gltf",
+                             eng::SceneObject{
+                                 .transform = placementTransform(index),
+                                 .space = eng::SceneSpace::World,
+                             },
+                             assets::AssetOwnership::Scene);
+    (void)engine.requestMesh("gltf/corrupt_container.glb",
+                             eng::SceneObject{
+                                 .transform = placementTransform(index + 3u),
+                                 .space = eng::SceneSpace::World,
+                             },
+                             assets::AssetOwnership::Scene);
+}
+
+[[nodiscard]]
+bool sameResources(const eng::ResourceSnapshot& lhs, const eng::ResourceSnapshot& rhs) noexcept {
+    return (lhs.liveMeshRequests == rhs.liveMeshRequests) && (lhs.cpuReadyMeshes == rhs.cpuReadyMeshes) &&
+           (lhs.meshCpuBytes == rhs.meshCpuBytes) && (lhs.liveTextureRequests == rhs.liveTextureRequests) &&
+           (lhs.cpuReadyTextures == rhs.cpuReadyTextures) && (lhs.textureCpuBytes == rhs.textureCpuBytes) &&
+           (lhs.gpuMeshes == rhs.gpuMeshes) && (lhs.gpuMeshBytes == rhs.gpuMeshBytes) &&
+           (lhs.gpuTextures == rhs.gpuTextures) && (lhs.reservedGpuTextures == rhs.reservedGpuTextures) &&
+           (lhs.gpuTextureBytes == rhs.gpuTextureBytes) && (lhs.sceneObjects == rhs.sceneObjects) &&
+           (lhs.worldObjects == rhs.worldObjects);
+}
+
+void logSnapshot(const char* label, const eng::ResourceSnapshot& snapshot) {
+    NXT_LOG_INFO(Engine, None,
+                 "stress: {} cpu(mesh={}/{}/{}B texture={}/{}/{}B) gpu(mesh={}/{}B texture={}/{}res/{}B) "
+                 "objects(scene={} world={})",
+                 label, snapshot.liveMeshRequests, snapshot.cpuReadyMeshes, snapshot.meshCpuBytes,
+                 snapshot.liveTextureRequests, snapshot.cpuReadyTextures, snapshot.textureCpuBytes,
+                 snapshot.gpuMeshes, snapshot.gpuMeshBytes, snapshot.gpuTextures, snapshot.reservedGpuTextures,
+                 snapshot.gpuTextureBytes, snapshot.sceneObjects, snapshot.worldObjects);
+}
+
+const char* phaseName(int phase) noexcept {
+    switch (phase) {
+        case 0:
+            return "loading";
+        case 1:
+            return "upload";
+        default:
+            return "transition";
+    }
+}
+
+} // namespace
+
+bool runTransitionStress(eng::Engine& engine, const Options& options) {
+    TransitionStressSummary summary;
+
+    // App 소유 공유 텍스처를 요청하고 곧바로 전환한다. 완료가 늦게 도착해도
+    // 공유 자산은 stale로 폐기되지 않고 새 씬에서도 쓸 수 있어야 한다 (2-C5).
+    const assets::TextureHandle shared = engine.requestTexture("texture/uv_quad.gltf", assets::AssetOwnership::App);
+    if (!shared.valid()) {
+        NXT_LOG_ERROR(Engine, None, "stress: shared app texture request rejected");
+        return false;
+    }
+
+    (void)engine.switchScene();
+
+    bool sharedReady = false;
+    for (std::uint32_t frame = 0; frame < kSharedWarmupFrames; ++frame) {
+        engine.runFrames(1);
+        if (engine.resourceSnapshot().gpuTextures >= 2) {
+            sharedReady = true;
+            break;
+        }
+    }
+
+    if (!sharedReady) {
+        NXT_LOG_ERROR(Engine, None, "stress: shared app texture was lost across scene switch");
+        return false;
+    }
+
+    const eng::ResourceSnapshot baseline = engine.resourceSnapshot();
+    logSnapshot("baseline", baseline);
+
+    for (std::uint32_t index = 0; index < options.stressTransitions; ++index) {
+        // 이전 씬을 내리고 지연 파괴가 끝날 때까지 프레임을 진행한다.
+        (void)engine.switchScene();
+        engine.runFrames(kDrainFrames);
+
+        const eng::ResourceSnapshot idle = engine.resourceSnapshot();
+        if (!sameResources(idle, baseline)) {
+            logSnapshot("idle", idle);
+            logSnapshot("expected", baseline);
+            NXT_LOG_ERROR(Engine, None, "stress: resources did not return to baseline after transition {}", index);
+            return false;
+        }
+
+        const bool corrupt = (index % 4u) == 3u;
+        const bool interrupted = (index % 7u) == 5u;
+
+        if (corrupt) {
+            requestCorruptScene(engine, index);
+            ++summary.corruptScenes;
+        } else {
+            requestNormalScene(engine, index);
+        }
+
+        ++summary.transitions;
+        if (interrupted) {
+            // 로딩·업로드가 끝나기 전에 다음 루프의 switchScene()을 주입한다.
+            ++summary.interruptedTransitions;
+        } else {
+            engine.runFrames(kDrainFrames);
+        }
+    }
+
+    // 마지막 씬을 내리고 남은 지연 파괴를 수거한 뒤 기준선과 비교한다.
+    (void)engine.switchScene();
+    engine.runFrames(kDrainFrames);
+
+    const eng::ResourceSnapshot finalSnapshot = engine.resourceSnapshot();
+    if (!sameResources(finalSnapshot, baseline)) {
+        logSnapshot("final", finalSnapshot);
+        logSnapshot("expected", baseline);
+        NXT_LOG_ERROR(Engine, None, "stress: resources did not return to baseline after final unload");
+        return false;
+    }
+
+    NXT_LOG_INFO(Engine, None,
+                 "stress: transitions={} corrupt={} interrupted={} baselineRestored=true",
+                 summary.transitions, summary.corruptScenes, summary.interruptedTransitions);
+    return true;
+}
+
+bool runShutdownStress(const eng::EngineDesc& desc) {
+    for (std::uint32_t repeat = 0; repeat < kShutdownRepeats; ++repeat) {
+        for (int phase = 0; phase < 3; ++phase) {
+            auto engine = eng::Engine::create(desc);
+            if (!engine) {
+                NXT_LOG_ERROR(Engine, None, "stress: engine creation failed for shutdown phase={}", phaseName(phase));
+                return false;
+            }
+
+            requestNormalScene(*engine, repeat);
+
+            // 단계별로 정리가 시작되는 지점을 옮긴다. 소멸자가 shutdown()을 불러
+            // 로딩 worker 정지·예약 GPU 슬롯 해제·CPU 요청 해제를 수행한다.
+            if (phase == 1) {
+                engine->runFrames(1);
+            } else if (phase == 2) {
+                engine->runFrames(3);
+                (void)engine->switchScene();
+            }
+
+            const eng::ResourceSnapshot snapshot = engine->resourceSnapshot();
+            NXT_LOG_INFO(Engine, None,
+                         "stress: shutdown injected phase={} repeat={} liveCpu(mesh={} texture={}) liveGpu(mesh={} "
+                         "texture={})",
+                         phaseName(phase), repeat, snapshot.liveMeshRequests, snapshot.liveTextureRequests,
+                         snapshot.gpuMeshes, snapshot.gpuTextures);
+        }
+    }
+
+    return true;
+}
+
+} // namespace nxt::sandbox

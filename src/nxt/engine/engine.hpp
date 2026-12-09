@@ -34,6 +34,53 @@ namespace event = ::nxt::core::event;
 namespace assets = ::nxt::assets;
 
 /**
+ * @brief CPU·GPU 생존 자원과 씬 물체 수의 한 시점 스냅숏이다 (2-C5).
+ *
+ * 씬 전환·종료 스트레스가 "정리 완료 후 기준 상태로 돌아왔는가"를 확인하는
+ * 데 쓴다. 값은 모두 읽기 전용 관측치이며 자원을 소유하지 않는다.
+ */
+struct ResourceSnapshot {
+    /// @brief 살아 있는 CPU 메시 요청 수이다.
+    std::size_t liveMeshRequests{0};
+
+    /// @brief CPU 데이터가 준비된 메시 수이다.
+    std::size_t cpuReadyMeshes{0};
+
+    /// @brief CPU 메시 데이터 바이트 수이다.
+    std::uint64_t meshCpuBytes{0};
+
+    /// @brief 살아 있는 CPU 텍스처 요청 수이다.
+    std::size_t liveTextureRequests{0};
+
+    /// @brief CPU 데이터가 준비된 이미지 수이다.
+    std::size_t cpuReadyTextures{0};
+
+    /// @brief CPU 이미지 데이터 바이트 수이다.
+    std::uint64_t textureCpuBytes{0};
+
+    /// @brief GPU 레지스트리가 소유한 메시 수이다.
+    std::size_t gpuMeshes{0};
+
+    /// @brief GPU 메시 버퍼 바이트 수이다.
+    std::uint64_t gpuMeshBytes{0};
+
+    /// @brief GPU 레지스트리가 소유한 텍스처 수이다.
+    std::size_t gpuTextures{0};
+
+    /// @brief 아직 채워지지 않은 GPU 텍스처 예약 슬롯 수이다.
+    std::size_t reservedGpuTextures{0};
+
+    /// @brief GPU 텍스처 바이트 수이다.
+    std::uint64_t gpuTextureBytes{0};
+
+    /// @brief 논리 씬 물체 수이다.
+    std::size_t sceneObjects{0};
+
+    /// @brief 렌더 월드 물체 수이다.
+    std::size_t worldObjects{0};
+};
+
+/**
  * @brief Engine을 만들 때 필요한 설정이다.
  *
  * 모든 필드에 기본값이 있으므로 앱은 자기가 바꾸는 값만 지정한다. 셰이더 배열은
@@ -152,6 +199,27 @@ public:
     void runBenchmark(std::size_t warmupFrames, std::size_t frames);
 
     /**
+     * @brief 제시된 프레임을 정해진 수만큼 진행한다 (2-C5).
+     *
+     * 벤치마크 리포트 없이 로딩·업로드·지연 파괴를 진행시키는 스트레스 경로가
+     * 쓴다. 창이 닫히면 남은 프레임을 건너뛴다.
+     *
+     * @param[in] frames 진행할 제시 프레임 수.
+     * @return 실제로 제시한 프레임 수. 창이 닫혔으면 그보다 작다.
+     *
+     * @note 메인 스레드에서만 부른다. run()/runBenchmark()와 섞어 쓰지 않는다.
+     */
+    std::size_t runFrames(std::size_t frames);
+
+    /**
+     * @brief CPU·GPU 생존 자원과 씬 물체 수를 한 번에 읽는다.
+     *
+     * 씬 전환·종료 뒤 기준선 복귀를 확인하는 진단용이다 (2-C5).
+     */
+    [[nodiscard]]
+    ResourceSnapshot resourceSnapshot() const noexcept;
+
+    /**
      * @brief 씬을 채울 때 쓰는 렌더 월드를 반환한다.
      *
      * 앱은 run() 전에 이 객체에 오브젝트를 더한다. World는 프레임을 넘어 사는
@@ -174,12 +242,12 @@ public:
      * unload 순서는 다음과 같다:
      *  1. World에서 모든 SceneProxy를 제거한다 (draw 대상에서 제외).
      *  2. Scene에서 모든 SceneObject를 제거한다.
-     *  3. Scene이 소유한 CPU 자산(mesh·texture)을 AssetManager에서 해제한다.
+     *  3. 씬이 사라졌으므로 미완료 메시·씬 소유 텍스처 로딩을 취소한다.
+     *  4. Scene이 소유한 CPU 자산(mesh·texture)을 AssetManager에서 해제한다.
      *     공유 자원(App 소유)은 건드리지 않는다.
-     *
-     * GPU 텍스처·메시 핸들의 실제 GPU 메모리 회수는 2-C4(지연 파괴)에서
-     * 다룬다. 이 메서드 호출 후에는 해당 씬의 SceneObject·SceneProxy를
-     * 참조해서는 안 된다.
+     *  5. 씬 소유 GPU 자원을 마지막 사용 프레임 뒤로 미뤄 파괴한다 (2-C4).
+     *     이 메서드 호출 후에는 해당 씬의 SceneObject·SceneProxy를 참조해서는
+     *     안 된다.
      *
      * @return 해제된 CPU 자산 수.
      */
@@ -413,7 +481,10 @@ private:
     std::unique_ptr<FrameLoop> frameLoop_;
 
     /// @brief 현재 씬 세대. 씬 전환 시 증가한다.
-    uint32_t sceneGeneration_{0};
+    ///
+    /// 0은 AsyncAssetLoader에서 "씬에 묶이지 않은 공유 자산"을 뜻하므로 실제
+    /// 씬 세대는 1부터 센다 (2-C5).
+    uint32_t sceneGeneration_{1};
 };
 
 } // namespace nxt::engine

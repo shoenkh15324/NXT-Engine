@@ -4,6 +4,7 @@ add_executable(sandbox
     logging.cpp
     shader_loader.cpp
     scene.cpp
+    stress.cpp
 )
 
 # nxt_core를 직접 링크한다. main.cpp가 nxt/core를 include하므로

@@ -139,6 +139,23 @@ bool parseArguments(int argc, char* argv[], Options& options) {
             continue;
         }
 
+        if (argument == "--stress") {
+            options.stress = true;
+            continue;
+        }
+
+        if (argument == "--transitions") {
+            if ((index + 1) >= argc) {
+                std::fprintf(stderr, "--transitions requires a value\n");
+                return false;
+            }
+            if (!parsePositiveCount(argv[++index], "--transitions", options.stressTransitions)) {
+                return false;
+            }
+            options.transitionsSpecified = true;
+            continue;
+        }
+
         if (argument == "--frames") {
             if ((index + 1) >= argc) {
                 std::fprintf(stderr, "--frames requires a value\n");
@@ -254,6 +271,18 @@ bool parseArguments(int argc, char* argv[], Options& options) {
     // 무시하면 "설정을 줬는데 적용되지 않았다"는 재현성 문제가 생긴다.
     if (!options.benchmark && (options.framesSpecified || options.warmupSpecified)) {
         std::fprintf(stderr, "--frames and --warmup require --benchmark\n");
+        return false;
+    }
+
+    if (!options.stress && options.transitionsSpecified) {
+        std::fprintf(stderr, "--transitions requires --stress\n");
+        return false;
+    }
+
+    // 모드를 섞으면 어떤 월드를 먼저 만들지 모호해진다. 스트레스는 자기가 씬을
+    // 만들고 전환하므로 다른 월드 옵션과 함께 쓸 수 없다.
+    if (options.stress && (!options.meshPaths.empty() || options.objectsSpecified || options.benchmark)) {
+        std::fprintf(stderr, "--stress cannot be combined with --mesh, --texture, --objects, or --benchmark\n");
         return false;
     }
 

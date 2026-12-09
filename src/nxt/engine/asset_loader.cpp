@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <array>
 #include <format>
 #include <nxt/assets/async_asset_loader.hpp>
@@ -144,8 +145,12 @@ assets::TextureHandle AssetLoader::requestTexture(std::string path, assets::Asse
         return {};
     }
 
+    // App 소유 텍스처는 씬 세대에 묶지 않는다 (0). 씬이 바뀌어도 공유 자산으로
+    // 계속 로딩돼야 하므로 완료가 stale로 폐기되면 안 된다 (2-C5).
+    const uint32_t loadGeneration = (ownership == assets::AssetOwnership::Scene) ? sceneGeneration : 0;
+
     core::time::Timer requestTimer;
-    const assets::TextureHandle handle = assetLoader_->requestTexture(std::move(path), sceneGeneration);
+    const assets::TextureHandle handle = assetLoader_->requestTexture(std::move(path), loadGeneration);
     if (!handle.valid()) {
         renderer_.destroyTexture(gpu);
         NXT_LOG_ERROR(Assets, Loaders, "texture request rejected: loader busy");
@@ -463,6 +468,38 @@ void AssetLoader::unloadTexture(assets::TextureHandle handle) noexcept {
     (void)assetManager_.unload<assets::CpuImage>(handle);
 }
 
+void AssetLoader::cancelPendingSceneWork() noexcept {
+    // 텍스처: Scene 소유만 취소한다. App 소유는 씬 수명과 무관한 공유 자산이므로
+    // 계속 로딩해 새 씬에서 다시 쓸 수 있게 둔다.
+    for (std::size_t index = 0; index < pendingTextures_.size();) {
+        PendingTexture& pending = pendingTextures_[index];
+        if (assetManager_.ownershipOf<assets::CpuImage>(pending.handle) == assets::AssetOwnership::Scene) {
+            renderer_.destroyTexture(pending.gpu);
+            (void)assetManager_.unload<assets::CpuImage>(pending.handle);
+            pendingTextures_.erase(pendingTextures_.begin() + static_cast<std::ptrdiff_t>(index));
+            continue;
+        }
+        ++index;
+    }
+
+    // 메시: SceneProxy에 놓일 위치(placement)가 이미 사라진 씬의 것이므로 소유권과
+    // 무관하게 모두 취소한다. 남겨 두면 다음 pump()가 새 World에 유령 물체를 더한다.
+    for (const PendingMesh& pending : pendingMeshes_) {
+        (void)assetManager_.unload<assets::CpuMesh>(pending.handle);
+    }
+    pendingMeshes_.clear();
+}
+
+void AssetLoader::releaseSceneTextureBindings(std::span<const assets::TextureHandle> sceneTextures) noexcept {
+    if (sceneTextures.empty() || textureBindings_.empty()) {
+        return;
+    }
+
+    std::erase_if(textureBindings_, [sceneTextures](const TextureBinding& binding) {
+        return std::find(sceneTextures.begin(), sceneTextures.end(), binding.cpu) != sceneTextures.end();
+    });
+}
+
 void AssetLoader::unloadSceneGpu(std::optional<std::uint32_t> frameIndex) noexcept {
     for (const renderer::MeshHandle& handle : sceneOwnedGpuMeshes_) {
         renderer_.destroyMeshDeferred(handle, frameIndex);
@@ -476,7 +513,11 @@ void AssetLoader::unloadSceneGpu(std::optional<std::uint32_t> frameIndex) noexce
 }
 
 void AssetLoader::setSceneGeneration(uint32_t gen) noexcept {
-    currentSceneGeneration_ = gen;
+    // 실제 stale 판정은 AsyncAssetLoader의 pump()가 한다. 여기서 전달하지 않으면
+    // 새 세대로 요청한 완료까지 모두 stale로 폐기된다 (2-C3/2-C5).
+    if (assetLoader_) {
+        assetLoader_->setCurrentSceneGeneration(gen);
+    }
 }
 
 const AssetLoader::AssetTotals& AssetLoader::totals() const noexcept {
