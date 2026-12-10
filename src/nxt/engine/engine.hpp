@@ -126,6 +126,14 @@ struct EngineDesc {
     /// 끄면 cull · record · submit 구간을 재지 않는다. 1-C5는 이 값만 바꾼 두 실행의
     /// cpu frame p50을 비교해 계측 오버헤드를 잰다. 기본값은 게이트 C에서 정한다.
     bool profiler = true;
+
+    /// @brief 프레임마다 카메라 행렬을 다시 계산할지 여부이다 (3-A4).
+    ///
+    /// false면 Engine이 생성 시점의 view · projection · frustum을 한 번만 계산해
+    /// 재사용한다. 렌더 결과는 같고 프레임 경로에서 카메라 연산만 빠지므로, 같은
+    /// 콘텐츠에서 카메라 비용을 비교할 때 쓴다. 생성 시점 aspect를 고정하므로
+    /// 창 크기가 바뀌어도 aspect를 다시 계산하지 않는다. 측정 전용이다.
+    bool cameraEnabled = true;
 };
 
 /**

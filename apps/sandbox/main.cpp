@@ -4,6 +4,8 @@
 #include "shader_loader.hpp"
 #include "stress.hpp"
 
+#include <chrono>
+#include <cstdint>
 #include <filesystem>
 #include <functional>
 #include <nxt/core/diagnostics/log.hpp>
@@ -11,6 +13,46 @@
 #include <nxt/renderer/camera.hpp>
 #include <string>
 #include <vector>
+
+namespace {
+
+/// @brief 3-A4 카메라 측정에서 한 프레임에 적용하는 이동량이다. 월드 단위.
+constexpr float kCameraMotionStep = 0.1f;
+
+/// @brief 3-A4 카메라 측정에서 한 프레임에 적용하는 회전·FOV 변화량이다. 라디안.
+constexpr float kCameraMotionDelta = 0.01f;
+
+/**
+ * @brief 측정 프레임마다 카메라를 조금 움직여 행렬이 매 프레임 바뀌게 한다.
+ *
+ * 부호를 매 프레임 뒤집어 두 상태를 오가게 한다. 한 방향으로 누적하면 씬이
+ * 프러스텀 밖으로 나가 draw call 수가 달라져 프레임 비용 비교가 흐려진다.
+ * 값은 3-A2 계약을 항상 통과하는 크기라 반환 오류는 무시한다.
+ *
+ * @param[in,out] camera        움직일 카메라.
+ * @param[in]     motion        적용할 동작. None이면 아무것도 하지 않는다.
+ * @param[in]     measuredFrame 0부터 세는 측정 프레임 번호. 부호를 정한다.
+ */
+void applyCameraMotion(nxt::renderer::Camera& camera, nxt::sandbox::CameraMotion motion,
+                       std::size_t measuredFrame) {
+    const float sign = ((measuredFrame % 2) == 0) ? 1.0f : -1.0f;
+
+    switch (motion) {
+        case nxt::sandbox::CameraMotion::Move:
+            (void)camera.move(nxt::math::Vec3{kCameraMotionStep * sign, 0.0f, 0.0f});
+            break;
+        case nxt::sandbox::CameraMotion::Rotate:
+            (void)camera.rotate(kCameraMotionDelta * sign, 0.0f);
+            break;
+        case nxt::sandbox::CameraMotion::Zoom:
+            (void)camera.zoom(kCameraMotionDelta * sign);
+            break;
+        case nxt::sandbox::CameraMotion::None:
+            break;
+    }
+}
+
+} // namespace
 
 int main(int argc, char* argv[]) {
     nxt::sandbox::Options options;
@@ -82,6 +124,7 @@ int main(int argc, char* argv[]) {
         .loadWorkerCount = options.loadWorkerCount,
         .presentMode = options.presentMode,
         .profiler = options.profiler,
+        .cameraEnabled = options.cameraEnabled,
     };
 
     // 2-C5: 정상·손상 씬 100회 전환과 로딩·업로드·전환 시점 종료 주입.
@@ -129,6 +172,10 @@ int main(int argc, char* argv[]) {
                      options.cameraMove.x, options.cameraMove.y, options.cameraMove.z);
     }
 
+    // 3-A4: 측정 결과 옆에 어떤 카메라 정책으로 돌았는지 남긴다.
+    NXT_LOG_INFO(Renderer, None, "camera: enabled={} motion={}", options.cameraEnabled ? "on" : "off",
+                 nxt::sandbox::cameraMotionName(options.cameraMotion));
+
     if (demoMode) {
         if (!nxt::sandbox::buildDemoWorld(*engineInstance, sceneOwnership)) {
             return 1;
@@ -150,9 +197,10 @@ int main(int argc, char* argv[]) {
             options.transitionSpecified ? std::to_string(options.transitionAt) : std::string{"none"};
         NXT_LOG_INFO(Engine, None,
                      "benchmark: settings objects={} meshes={} content={} frames={} warmup={} workers={} "
-                     "loadWorkers={} transitionAt={} culling={} profiler={} present={} build={}",
+                     "loadWorkers={} transitionAt={} camera={} motion={} culling={} profiler={} present={} build={}",
                      objectCount, meshCount, options.contentRoot.string(), options.benchmarkFrames,
                      options.benchmarkWarmup, engineInstance->workerCount(), options.loadWorkerCount, transitionAt,
+                     options.cameraEnabled ? "on" : "off", nxt::sandbox::cameraMotionName(options.cameraMotion),
                      options.culling ? "on" : "off", options.profiler ? "on" : "off",
                      nxt::sandbox::presentModeName(options.presentMode), NXT_BUILD_TYPE);
     }
@@ -167,11 +215,17 @@ int main(int argc, char* argv[]) {
     // 창이 닫힐 때까지 이벤트 · 프레임 · 리사이즈 · fps 로그를 엔진이 처리한다.
     // 벤치마크 모드는 정해진 프레임만 돌고 스스로 종료한다.
     if (options.benchmark) {
-        // 2-D: 측정 K번째 프레임 뒤에 현재 씬을 내리고 같은 콘텐츠를 다시 요청한다.
-        // 전환 자체와 이후 로딩·업로드가 측정 표본에 들어간다.
-        std::function<void(std::size_t)> injectTransition;
+        // 3-A4: 측정 프레임마다 카메라 동작을 주입한다. 이동·회전·줌을 매 프레임
+        // 적용해야 행렬 갱신 비용이 표본에 들어간다. 전환 주입과는 겹치지 않는다.
+        // 주입 자체(카메라 변경 함수 호출)는 프레임 표본 밖에서 일어나므로 여기서
+        // 따로 합산해 평균 비용을 남긴다.
+        std::uint64_t cameraMotionNs = 0;
+        std::uint64_t cameraMotionCalls = 0;
+        std::function<void(std::size_t)> onMeasuredFrame;
         if (options.transitionSpecified) {
-            injectTransition = [&](std::size_t measuredFrame) {
+            // 2-D: 측정 K번째 프레임 뒤에 현재 씬을 내리고 같은 콘텐츠를 다시 요청한다.
+            // 전환 자체와 이후 로딩·업로드가 측정 표본에 들어간다.
+            onMeasuredFrame = [&](std::size_t measuredFrame) {
                 if (measuredFrame != options.transitionAt) {
                     return;
                 }
@@ -191,9 +245,24 @@ int main(int argc, char* argv[]) {
                 NXT_LOG_INFO(Engine, None, "benchmark: transition injected measuredFrame={} generation={} rebuilt={}",
                              measuredFrame, generation, rebuilt ? "yes" : "no");
             };
+        } else if (options.cameraMotion != nxt::sandbox::CameraMotion::None) {
+            onMeasuredFrame = [&](std::size_t measuredFrame) {
+                const auto start = std::chrono::steady_clock::now();
+                applyCameraMotion(engineInstance->camera(), options.cameraMotion, measuredFrame);
+                const auto elapsed = std::chrono::steady_clock::now() - start;
+                cameraMotionNs += static_cast<std::uint64_t>(
+                    std::chrono::duration_cast<std::chrono::nanoseconds>(elapsed).count());
+                ++cameraMotionCalls;
+            };
         }
 
-        engineInstance->runBenchmark(options.benchmarkWarmup, options.benchmarkFrames, injectTransition);
+        engineInstance->runBenchmark(options.benchmarkWarmup, options.benchmarkFrames, onMeasuredFrame);
+
+        if (cameraMotionCalls > 0) {
+            const double averageUs =
+                static_cast<double>(cameraMotionNs) / static_cast<double>(cameraMotionCalls) / 1000.0;
+            NXT_LOG_INFO(Renderer, None, "camera motion cost: calls={} avg={:.3f}us", cameraMotionCalls, averageUs);
+        }
     } else {
         engineInstance->run();
     }
