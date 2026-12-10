@@ -170,6 +170,8 @@ Options:
   --content DIR         glTF·이미지 경로 기준 디렉터리 (기본: content)
   --mesh PATH           그릴 glTF 경로 (반복 가능, content 기준)
   --texture PATH        --mesh와 같은 인덱스에 붙일 base color glTF 경로 (반복 가능)
+  --camera-speed X      WASD 이동 속도, 월드 단위/초 (기본: 3, 3-A5)
+  --camera-sensitivity X 마우스 회전 감도, 라디안/논리 픽셀 (기본: 0.003, 3-A5)
 ```
 
 `--frames`와 `--warmup`은 `--benchmark`와 함께 쓸 때만 유효합니다.
@@ -216,6 +218,21 @@ Debug 빌드는 검증 레이어를 자동으로 켭니다. `gpu texture ready .
 텍스처마다 서로 다른 값으로 나오고 `Validation Error`가 없으면 정상입니다.
 `--texture`는 `--mesh`와 같은 인덱스로 짝지어지며, `--mesh`보다 개수가 적으면
 남는 메시는 `baseColorFactor` 단색으로 그립니다.
+
+### 카메라 입력 예시 (3-A5)
+
+```bash
+# 기본 데모에서 C로 커서 캡처, WASD 이동, 마우스 회전, 휠 줌
+./build/gcc/apps/sandbox/sandbox --camera-speed 3 --camera-sensitivity 0.003
+
+# 이동 속도와 마우스 감도 조절
+./build/gcc/apps/sandbox/sandbox --camera-speed 5 --camera-sensitivity 0.005
+```
+
+> `--objects` 월드는 Phase 1 clip 공간 회귀 월드라 카메라 이동이 화면에 반영되지
+> 않습니다. 카메라 입력 확인은 인자 없는 기본 데모나 `--mesh`를 쓰세요.
+> `C`로 커서를 캡처/해제하고, `Esc`로 즉시 해제합니다. 캡처 중이 아닐 때는 마우스
+> 회전이 적용되지 않습니다.
 
 ### 출력 이해하기
 

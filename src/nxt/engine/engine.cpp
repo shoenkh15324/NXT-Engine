@@ -41,6 +41,9 @@ constexpr std::size_t kEventQueueCapacity = 1024;
  */
 constexpr std::size_t kJobQueueCapacity = 64;
 
+/// @brief 입력 dt 상한이다. 최소화·일시 정지 뒤 복귀할 때 카메라가 튀지 않게 한다.
+constexpr float kMaxInputDeltaSeconds = 0.1f;
+
 /**
  * @brief EngineDesc의 worker 수를 실제 worker 수로 바꾼다.
  *
@@ -53,6 +56,20 @@ constexpr std::size_t kJobQueueCapacity = 64;
 [[nodiscard]]
 std::size_t resolveWorkerCount(std::size_t requested) noexcept {
     return (requested == 0) ? jobs::defaultWorkerCount() : requested;
+}
+
+/// @brief Window의 입력 상태를 renderer 입력으로 번역한다.
+[[nodiscard]]
+renderer::CameraInput makeCameraInput(const platform::input::InputState& state) noexcept {
+    return renderer::CameraInput{
+        .forward = state.down(platform::input::Key::W),
+        .backward = state.down(platform::input::Key::S),
+        .left = state.down(platform::input::Key::A),
+        .right = state.down(platform::input::Key::D),
+        .lookDeltaX = state.mouseDeltaX,
+        .lookDeltaY = state.mouseDeltaY,
+        .zoomDelta = state.wheelDelta,
+    };
 }
 
 } // namespace
@@ -120,56 +137,68 @@ Engine::Engine(const EngineDesc& desc, std::unique_ptr<platform::window::Window>
     // 그대로 쓴다. 렌더 결과와 draw call 수는 켠 실행과 같다.
     const bool cameraEnabled = desc.cameraEnabled;
     const rhi::Extent2D initialExtent = swapchain_->extent();
-    const float initialAspect =
-        (initialExtent.height > 0) ? static_cast<float>(initialExtent.width) / static_cast<float>(initialExtent.height)
-                                   : 1.0f;
+    const float initialAspect = (initialExtent.height > 0)
+                                    ? static_cast<float>(initialExtent.width) / static_cast<float>(initialExtent.height)
+                                    : 1.0f;
     (void)camera_.setAspect(initialAspect);
     const math::Mat4 cachedView = camera_.view();
     const math::Mat4 cachedProjection = camera_.projection();
     const math::Frustum cachedFrustum = camera_.frustum();
 
-    frameLoop_ = FrameLoop::create(*device_, *swapchain_,
-                                   [sceneRenderer, sceneWorld, sceneDrawList, sceneCamera, culling, cameraEnabled,
-                                    cachedView, cachedProjection, cachedFrustum](
-                                       rhi::CommandEncoder& encoder, const FrameTarget& target) {
-                                       const float width = static_cast<float>(target.extent.width);
-                                       const float height = static_cast<float>(target.extent.height);
-                                       const float aspect = (height > 0.0f) ? (width / height) : 1.0f;
+    // 3-A5: 입력 컨트롤러는 카메라를 참조한다. 카메라는 frameLoop_보다 먼저
+    // 선언되어 있으므로 수명이 안전하다. cameraEnabled=false면 프레임 경로가
+    // 캐시된 행렬을 쓰므로 입력을 받아도 화면에 반영되지 않는다.
+    if (desc.cameraControl && desc.cameraEnabled) {
+        cameraController_.emplace(camera_, desc.cameraMoveSpeed, desc.cameraLookSensitivity,
+                                  renderer::CameraController::kDefaultZoomSensitivity);
+        NXT_LOG_INFO(Engine, None, "camera input: enabled (speed={} units/s, sensitivity={} rad/px)",
+                     desc.cameraMoveSpeed, desc.cameraLookSensitivity);
+    } else if (desc.cameraControl) {
+        NXT_LOG_WARN(Engine, None, "camera input ignored: cameraEnabled is false");
+    }
 
-                                       math::Mat4 view = cachedView;
-                                       math::Mat4 projection = cachedProjection;
-                                       math::Frustum cameraFrustum = cachedFrustum;
+    frameLoop_ =
+        FrameLoop::create(*device_, *swapchain_,
+                          [sceneRenderer, sceneWorld, sceneDrawList, sceneCamera, culling, cameraEnabled, cachedView,
+                           cachedProjection, cachedFrustum](rhi::CommandEncoder& encoder, const FrameTarget& target) {
+                              const float width = static_cast<float>(target.extent.width);
+                              const float height = static_cast<float>(target.extent.height);
+                              const float aspect = (height > 0.0f) ? (width / height) : 1.0f;
 
-                                       if (cameraEnabled) {
-                                           NXT_PROFILE_SCOPE("camera");
+                              math::Mat4 view = cachedView;
+                              math::Mat4 projection = cachedProjection;
+                              math::Frustum cameraFrustum = cachedFrustum;
 
-                                           // extent가 0이면 setAspect()가 값을 거부하고 이전 aspect를
-                                           // 유지한다. 창이 정상이면 항상 유한한 양수다 (3-A1).
-                                           (void)sceneCamera->setAspect(aspect);
+                              if (cameraEnabled) {
+                                  NXT_PROFILE_SCOPE("camera");
 
-                                           view = sceneCamera->view();
-                                           projection = sceneCamera->projection();
-                                           cameraFrustum = sceneCamera->frustum();
-                                       }
+                                  // extent가 0이면 setAspect()가 값을 거부하고 이전 aspect를
+                                  // 유지한다. 창이 정상이면 항상 유한한 양수다 (3-A1).
+                                  (void)sceneCamera->setAspect(aspect);
 
-                                       {
-                                           NXT_PROFILE_SCOPE("cull");
-                                           sceneRenderer->cull(*sceneWorld, cameraFrustum, culling, *sceneDrawList);
-                                       }
-                                       return sceneRenderer->record(encoder,
-                                                                    renderer::FrameContext{
-                                                                        .color = target.color,
-                                                                        .colorFormat = target.colorFormat,
-                                                                        .depth = target.depth,
-                                                                        .depthFormat = target.depthFormat,
-                                                                        .extent = target.extent,
-                                                                        .frameIndex = target.frameIndex,
-                                                                        .view = view,
-                                                                        .projection = projection,
-                                                                        .drawList = sceneDrawList->objects(),
-                                                                    },
-                                                                    *sceneWorld);
-                                   });
+                                  view = sceneCamera->view();
+                                  projection = sceneCamera->projection();
+                                  cameraFrustum = sceneCamera->frustum();
+                              }
+
+                              {
+                                  NXT_PROFILE_SCOPE("cull");
+                                  sceneRenderer->cull(*sceneWorld, cameraFrustum, culling, *sceneDrawList);
+                              }
+                              return sceneRenderer->record(encoder,
+                                                           renderer::FrameContext{
+                                                               .color = target.color,
+                                                               .colorFormat = target.colorFormat,
+                                                               .depth = target.depth,
+                                                               .depthFormat = target.depthFormat,
+                                                               .extent = target.extent,
+                                                               .frameIndex = target.frameIndex,
+                                                               .view = view,
+                                                               .projection = projection,
+                                                               .drawList = sceneDrawList->objects(),
+                                                           },
+                                                           *sceneWorld);
+                          });
 
     frameLoop_->setProfilerEnabled(desc.profiler);
     renderer_->setResourceDeletion(&frameLoop_->deletion());
@@ -550,6 +579,36 @@ Engine::PumpResult Engine::pumpFrame() {
     const rhi::Extent2D extent = swapchain_->extent();
     if ((windowExtent.width != extent.width) || (windowExtent.height != extent.height)) {
         frameLoop_->recreate(windowExtent);
+    }
+
+    // 3-A5: 렌더 직전에 입력을 반영한다. FrameLoop 람다가 이 카메라로 view와
+    // projection을 계산하므로 같은 프레임에 반영된다.
+    if (cameraController_) {
+        const float deltaSeconds =
+            std::min(static_cast<float>(inputTimer_.elapsedMs()) / 1000.0f, kMaxInputDeltaSeconds);
+        inputTimer_.reset();
+
+        const platform::input::InputState state = window_->inputState();
+
+        // C는 캡처 토글, Esc는 해제다.
+        if (state.pressed(platform::input::Key::C)) {
+            window_->setCursorCaptured(!window_->isCursorCaptured());
+            NXT_LOG_INFO(Engine, None, "camera capture toggled: {}", window_->isCursorCaptured());
+        }
+        if (state.pressed(platform::input::Key::Escape)) {
+            window_->setCursorCaptured(false);
+            NXT_LOG_INFO(Engine, None, "camera capture released via Escape");
+        }
+
+        renderer::CameraInput cameraInput = makeCameraInput(state);
+
+        // 마우스 회전은 플랫폼이 이미 게이트한다(포인터가 창 위에 있거나 캡처 중일 때만
+        // 델타를 채운다). 여기서 캡처 여부로 다시 0으로 만들지 않는다.
+
+        const renderer::CameraError error = cameraController_->update(cameraInput, deltaSeconds);
+        if (error != renderer::CameraError::None) {
+            NXT_LOG_DEBUG(Engine, None, "camera input rejected: error={}", static_cast<int>(error));
+        }
     }
 
     // acquire/present가 out-of-date를 돌려주는 경우. 루프는 스스로 고치지 않고

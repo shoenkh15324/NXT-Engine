@@ -109,6 +109,26 @@ bool parseFloat(std::string_view text, const char* option, float& value) {
     return true;
 }
 
+/**
+ * @brief 0보다 큰 유한 실수 인자를 읽는다.
+ *
+ * 속도·감도처럼 0이나 음수가 의미 없는 옵션에 쓴다.
+ */
+bool parsePositiveFloat(std::string_view text, const char* option, float& value) {
+    float parsed = 0.0f;
+    const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), parsed);
+
+    const bool invalid =
+        (error != std::errc{}) || (end != text.data() + text.size()) || !std::isfinite(parsed) || !(parsed > 0.0f);
+    if (invalid) {
+        std::fprintf(stderr, "invalid %s: %.*s\n", option, static_cast<int>(text.size()), text.data());
+        return false;
+    }
+
+    value = parsed;
+    return true;
+}
+
 } // namespace
 
 bool parseArguments(int argc, char* argv[], Options& options) {
@@ -219,6 +239,30 @@ bool parseArguments(int argc, char* argv[], Options& options) {
                 return false;
             }
             options.cameraMotionSpecified = true;
+            continue;
+        }
+
+        if (argument == "--camera-speed") {
+            if ((index + 1) >= argc) {
+                std::fprintf(stderr, "--camera-speed requires a value\n");
+                return false;
+            }
+            if (!parsePositiveFloat(argv[++index], "--camera-speed", options.cameraSpeed)) {
+                return false;
+            }
+            options.cameraSpeedSpecified = true;
+            continue;
+        }
+
+        if (argument == "--camera-sensitivity") {
+            if ((index + 1) >= argc) {
+                std::fprintf(stderr, "--camera-sensitivity requires a value\n");
+                return false;
+            }
+            if (!parsePositiveFloat(argv[++index], "--camera-sensitivity", options.cameraSensitivity)) {
+                return false;
+            }
+            options.cameraSensitivitySpecified = true;
             continue;
         }
 
@@ -393,6 +437,19 @@ bool parseArguments(int argc, char* argv[], Options& options) {
         return false;
     }
 
+    // 3-A5: 입력 컨트롤러는 카메라 행렬을 매 프레임 다시 계산하는 실행에서만 돈다.
+    if (!options.cameraEnabled && (options.cameraSpeedSpecified || options.cameraSensitivitySpecified)) {
+        std::fprintf(stderr, "--camera-speed and --camera-sensitivity require --camera on\n");
+        return false;
+    }
+
+    // 벤치마크·스트레스는 키보드·마우스를 주입하지 않는다. 받은 값을 쓰지 않으면
+    // 재현성 문제가 생기므로 조용히 무시하지 않고 거부한다.
+    if ((options.benchmark || options.stress) && (options.cameraSpeedSpecified || options.cameraSensitivitySpecified)) {
+        std::fprintf(stderr, "--camera-speed and --camera-sensitivity require an interactive run\n");
+        return false;
+    }
+
     // 전환과 카메라 동작을 같은 프레임에 겹치면 어느 쪽 비용인지 나눌 수 없다.
     if (options.transitionSpecified && (options.cameraMotion != CameraMotion::None)) {
         std::fprintf(stderr, "--transition-at cannot be combined with --camera-motion\n");
@@ -418,9 +475,9 @@ bool parseArguments(int argc, char* argv[], Options& options) {
 
     // 모드를 섞으면 어떤 월드를 먼저 만들지 모호해진다. 스트레스는 자기가 씬을
     // 만들고 전환하므로 다른 월드 옵션과 함께 쓸 수 없다.
-    if (options.stress && (!options.meshPaths.empty() || options.objectsSpecified || options.benchmark ||
-                           options.transitionSpecified || options.cameraMoveSpecified || !options.cameraEnabled ||
-                           options.cameraMotionSpecified)) {
+    if (options.stress &&
+        (!options.meshPaths.empty() || options.objectsSpecified || options.benchmark || options.transitionSpecified ||
+         options.cameraMoveSpecified || !options.cameraEnabled || options.cameraMotionSpecified)) {
         std::fprintf(stderr, "--stress cannot be combined with --mesh, --texture, --objects, --benchmark, "
                              "--transition-at, --camera-move, --camera, or --camera-motion\n");
         return false;

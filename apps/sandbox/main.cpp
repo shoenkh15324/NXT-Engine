@@ -33,8 +33,7 @@ constexpr float kCameraMotionDelta = 0.01f;
  * @param[in]     motion        적용할 동작. None이면 아무것도 하지 않는다.
  * @param[in]     measuredFrame 0부터 세는 측정 프레임 번호. 부호를 정한다.
  */
-void applyCameraMotion(nxt::renderer::Camera& camera, nxt::sandbox::CameraMotion motion,
-                       std::size_t measuredFrame) {
+void applyCameraMotion(nxt::renderer::Camera& camera, nxt::sandbox::CameraMotion motion, std::size_t measuredFrame) {
     const float sign = ((measuredFrame % 2) == 0) ? 1.0f : -1.0f;
 
     switch (motion) {
@@ -125,6 +124,9 @@ int main(int argc, char* argv[]) {
         .presentMode = options.presentMode,
         .profiler = options.profiler,
         .cameraEnabled = options.cameraEnabled,
+        .cameraControl = !options.benchmark && !options.stress && options.cameraEnabled,
+        .cameraMoveSpeed = options.cameraSpeed,
+        .cameraLookSensitivity = options.cameraSensitivity,
     };
 
     // 2-C5: 정상·손상 씬 100회 전환과 로딩·업로드·전환 시점 종료 주입.
@@ -175,6 +177,13 @@ int main(int argc, char* argv[]) {
     // 3-A4: 측정 결과 옆에 어떤 카메라 정책으로 돌았는지 남긴다.
     NXT_LOG_INFO(Renderer, None, "camera: enabled={} motion={}", options.cameraEnabled ? "on" : "off",
                  nxt::sandbox::cameraMotionName(options.cameraMotion));
+
+    if (desc.cameraControl) {
+        NXT_LOG_INFO(Renderer, None,
+                     "camera input: WASD move, mouse look, wheel zoom, C capture, Esc release "
+                     "(speed={} units/s, sensitivity={} rad/px)",
+                     options.cameraSpeed, options.cameraSensitivity);
+    }
 
     if (demoMode) {
         if (!nxt::sandbox::buildDemoWorld(*engineInstance, sceneOwnership)) {
@@ -250,8 +259,8 @@ int main(int argc, char* argv[]) {
                 const auto start = std::chrono::steady_clock::now();
                 applyCameraMotion(engineInstance->camera(), options.cameraMotion, measuredFrame);
                 const auto elapsed = std::chrono::steady_clock::now() - start;
-                cameraMotionNs += static_cast<std::uint64_t>(
-                    std::chrono::duration_cast<std::chrono::nanoseconds>(elapsed).count());
+                cameraMotionNs +=
+                    static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(elapsed).count());
                 ++cameraMotionCalls;
             };
         }
