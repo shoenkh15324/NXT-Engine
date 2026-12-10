@@ -4,6 +4,7 @@
 #include <filesystem>
 #include <nxt/core/diagnostics/log.hpp>
 #include <nxt/graphics/rhi/rhi.hpp>
+#include <nxt/math/vec3.hpp>
 #include <optional>
 #include <string>
 #include <vector>
@@ -23,6 +24,12 @@ struct Options {
 
     /// @brief 프러스텀 컬링을 켤지 여부이다.
     bool culling = true;
+
+    /// @brief --camera-move로 준 월드 축 이동량이다.
+    math::Vec3 cameraMove{};
+
+    /// @brief --camera-move를 명시했는지 여부이다.
+    bool cameraMoveSpecified = false;
 
     /// @brief CPU 구간 계측(Profiler)을 켤지 여부이다.
     bool profiler = true;

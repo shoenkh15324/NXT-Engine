@@ -394,6 +394,10 @@ renderer::World& Engine::world() noexcept {
     return world_;
 }
 
+renderer::Camera& Engine::camera() noexcept {
+    return camera_;
+}
+
 const Scene& Engine::scene() const noexcept {
     return scene_;
 }

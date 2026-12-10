@@ -235,6 +235,18 @@ public:
     renderer::World& world() noexcept;
 
     /**
+     * @brief 카메라를 반환한다. 앱이 run() 전에 이동·회전·줌을 적용한다 (3-A2).
+     *
+     * 프레임 루프가 매 프레임 aspect를 갱신하고 뷰·투영 행렬과 프러스텀을
+     * 계산하므로, 여기서 바꾼 값은 다음 프레임에 그대로 반영된다. view 행렬을
+     * 캐시하지 않으므로 별도의 갱신 호출이 필요 없다.
+     *
+     * @note run() 도중에 바꾸려면 메인 스레드에서 프레임 사이에 호출한다.
+     */
+    [[nodiscard]]
+    renderer::Camera& camera() noexcept;
+
+    /**
      * @brief 논리 씬을 반환한다. 읽기 전용이다.
      * 물체 추가는 addObject()나 requestMesh()로 한다. Scene은 GPU 핸들을
      * 보관하지 않는다.

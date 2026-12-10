@@ -204,3 +204,117 @@ TEST_CASE("Camera::validate는 현재 필드를 검사한다") {
     camera.up = math::Vec3{0.0f, 0.0f, -1.0f};
     CHECK(camera.validate().error == renderer::CameraError::DegenerateUpVector);
 }
+
+TEST_CASE("move는 eye와 target을 함께 옮기고 뷰 행렬이 즉시 바뀐다") {
+    renderer::CameraCreateResult created = renderer::createCamera(renderer::kDefaultCameraParameters);
+    REQUIRE(created.ok());
+
+    renderer::Camera& camera = created.camera;
+    const math::Mat4 before = camera.view();
+
+    CHECK(camera.move(math::Vec3{1.0f, 2.0f, -3.0f}) == renderer::CameraError::None);
+    CHECK(camera.eye.x == 1.0f);
+    CHECK(camera.eye.y == 2.0f);
+    CHECK(camera.eye.z == 1.0f);
+    CHECK(camera.target.x == 1.0f);
+    CHECK(camera.target.y == 2.0f);
+    CHECK(camera.target.z == -3.0f);
+
+    // 이동은 시선 거리와 up을 바꾸지 않는다.
+    CHECK(math::length(camera.target - camera.eye) == doctest::Approx(4.0f).epsilon(kEpsilon));
+    CHECK(camera.up.y == doctest::Approx(1.0f).epsilon(kEpsilon));
+
+    // 캐시된 행렬이 없으므로 새 위치가 다음 view()에 바로 반영된다.
+    const math::Mat4 after = camera.view();
+    CHECK(after(0, 3) != before(0, 3));
+    checkVec3(math::transformPoint(after, camera.target), math::Vec3{0.0f, 0.0f, -4.0f});
+    CHECK(camera.validate().ok());
+}
+
+TEST_CASE("move는 비유한 이동량을 거부하고 카메라를 바꾸지 않는다") {
+    renderer::Camera camera;
+    const math::Vec3 originalEye = camera.eye;
+    const math::Vec3 originalTarget = camera.target;
+
+    const math::Vec3 nonFiniteOffset{std::numeric_limits<float>::quiet_NaN(), 0.0f, 0.0f};
+    CHECK(camera.move(nonFiniteOffset) == renderer::CameraError::NonFiniteParameter);
+    CHECK(camera.eye.x == originalEye.x);
+    CHECK(camera.eye.y == originalEye.y);
+    CHECK(camera.eye.z == originalEye.z);
+    CHECK(camera.target.x == originalTarget.x);
+    CHECK(camera.target.y == originalTarget.y);
+    CHECK(camera.target.z == originalTarget.z);
+}
+
+TEST_CASE("rotate는 시선을 돌리고 거리를 유지한다") {
+    // 오른손 Y축 기준 +90도 yaw: -Z를 보던 시선이 -X로 간다.
+    const renderer::CameraCreateResult yawed = renderer::createCamera(renderer::kDefaultCameraParameters);
+    REQUIRE(yawed.ok());
+    renderer::Camera camera = yawed.camera;
+
+    CHECK(camera.rotate(renderer::kPiRadians * 0.5f, 0.0f) == renderer::CameraError::None);
+    checkVec3(camera.target, math::Vec3{-4.0f, 0.0f, 4.0f});
+    CHECK(math::length(camera.target - camera.eye) == doctest::Approx(4.0f).epsilon(kEpsilon));
+    checkVec3(math::transformPoint(camera.view(), camera.target), math::Vec3{0.0f, 0.0f, -4.0f});
+
+    // +30도 pitch: 같은 거리에서 위를 본다.
+    const renderer::CameraCreateResult pitched = renderer::createCamera(renderer::kDefaultCameraParameters);
+    REQUIRE(pitched.ok());
+    renderer::Camera pitchedCamera = pitched.camera;
+
+    CHECK(pitchedCamera.rotate(0.0f, renderer::kPiRadians / 6.0f) == renderer::CameraError::None);
+    CHECK(pitchedCamera.target.x == doctest::Approx(0.0f).epsilon(kEpsilon));
+    CHECK(pitchedCamera.target.y == doctest::Approx(2.0f).epsilon(kEpsilon));
+    CHECK(pitchedCamera.target.z == doctest::Approx(4.0f - (4.0f * 0.8660254f)).epsilon(kEpsilon));
+    CHECK(math::length(pitchedCamera.target - pitchedCamera.eye) == doctest::Approx(4.0f).epsilon(kEpsilon));
+    CHECK(pitchedCamera.validate().ok());
+}
+
+TEST_CASE("rotate는 pitch를 up 평행 근처로 제한한다") {
+    const renderer::CameraCreateResult created = renderer::createCamera(renderer::kDefaultCameraParameters);
+    REQUIRE(created.ok());
+    renderer::Camera camera = created.camera;
+
+    // 180도 pitch를 줘도 89도에서 멈춰 lookAt이 퇴화하지 않는다.
+    CHECK(camera.rotate(0.0f, renderer::kPiRadians) == renderer::CameraError::None);
+    CHECK(camera.validate().ok());
+    CHECK(camera.target.y == doctest::Approx(4.0f * std::sin(renderer::kMaxPitchRadians)).epsilon(kEpsilon));
+    CHECK(camera.target.z == doctest::Approx(4.0f - (4.0f * std::cos(renderer::kMaxPitchRadians))).epsilon(kEpsilon));
+}
+
+TEST_CASE("zoom은 FOV를 delta만큼 바꾸고 범위로 제한한다") {
+    renderer::Camera camera;
+    const float originalFocal = camera.projection()(0, 0);
+
+    CHECK(camera.zoom(-0.2f) == renderer::CameraError::None);
+    CHECK(camera.fovYRadians ==
+          doctest::Approx(renderer::kDefaultCameraParameters.fovYRadians - 0.2f).epsilon(kEpsilon));
+    // FOV가 줄면 확대된다. perspective(0, 0) = focal / aspect이므로 값이 커진다.
+    CHECK(camera.projection()(0, 0) > originalFocal);
+
+    CHECK(camera.zoom(-100.0f) == renderer::CameraError::None);
+    CHECK(camera.fovYRadians == renderer::kMinZoomFieldOfViewRadians);
+
+    CHECK(camera.zoom(100.0f) == renderer::CameraError::None);
+    CHECK(camera.fovYRadians == renderer::kMaxZoomFieldOfViewRadians);
+
+    CHECK(camera.validate().ok());
+}
+
+TEST_CASE("rotate와 zoom은 비유한 입력과 계약 위반을 거부하고 값을 유지한다") {
+    renderer::Camera camera;
+    const math::Vec3 originalTarget = camera.target;
+    const float originalFieldOfView = camera.fovYRadians;
+
+    CHECK(camera.rotate(std::numeric_limits<float>::quiet_NaN(), 0.0f) == renderer::CameraError::NonFiniteParameter);
+    checkVec3(camera.target, originalTarget);
+
+    CHECK(camera.zoom(std::numeric_limits<float>::infinity()) == renderer::CameraError::NonFiniteParameter);
+    CHECK(camera.fovYRadians == originalFieldOfView);
+
+    // 계약을 어긴 카메라는 회전을 거부하고 target을 바꾸지 않는다.
+    camera.target = camera.eye;
+    const math::Vec3 brokenTarget = camera.target;
+    CHECK(camera.rotate(0.1f, 0.1f) == renderer::CameraError::DegenerateViewDirection);
+    checkVec3(camera.target, brokenTarget);
+}

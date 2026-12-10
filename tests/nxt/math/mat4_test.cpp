@@ -4,8 +4,10 @@
 #include <doctest/doctest.h>
 #include <nxt/math/mat4.hpp>
 
+using nxt::math::cross;
 using nxt::math::dot;
 using nxt::math::length;
+using nxt::math::normalized;
 using nxt::math::lookAt;
 using nxt::math::Mat4;
 using nxt::math::perspective;
@@ -349,5 +351,25 @@ TEST_SUITE("math::Mat4") {
         const Vec3 result = transformPoint(matrix, Vec3{3.0f, 2.0f, 0.0f});
 
         checkVec3(result, Vec3{0.0f, 0.0f, -5.0f});
+    }
+
+    // 축 정렬 카메라는 회전 부분이 대칭이라 전치 오류를 드러내지 않는다.
+    // 기울어진 시선에서도 각 축이 뷰 공간 축으로 그대로 옮겨지는지 고정한다.
+    TEST_CASE("축 정렬되지 않은 카메라도 뷰 공간 축을 올바르게 만든다") {
+        const Vec3 eye{1.0f, 2.0f, 3.0f};
+        const Vec3 target{0.0f, 0.0f, 0.0f};
+        const Vec3 up{0.0f, 1.0f, 0.0f};
+        const Mat4 matrix = lookAt(eye, target, up);
+
+        const Vec3 forward = normalized(target - eye);
+        const Vec3 right = normalized(cross(forward, up));
+        const Vec3 trueUp = cross(right, forward);
+        const float distance = length(target - eye);
+
+        checkVec3(transformPoint(matrix, eye), Vec3{});
+        checkVec3(transformPoint(matrix, target), Vec3{0.0f, 0.0f, -distance});
+        checkVec3(transformPoint(matrix, eye + right), Vec3{1.0f, 0.0f, 0.0f});
+        checkVec3(transformPoint(matrix, eye + trueUp), Vec3{0.0f, 1.0f, 0.0f});
+        checkVec3(transformPoint(matrix, eye - forward), Vec3{0.0f, 0.0f, 1.0f});
     }
 }
