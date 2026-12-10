@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <nxt/math/frustum.hpp>
@@ -35,6 +36,15 @@ inline constexpr float kMinViewDistanceSquared = 1e-12f;
 
 /// @brief 단위 시선과 up의 외적 길이 제곱이 이 값 이하면 평행으로 본다.
 inline constexpr float kMinUpOrthogonalitySquared = 1e-12f;
+
+/// @brief rotate()가 시선을 up 축에서 벗어날 수 있는 최대 각도이다. 89도.
+inline constexpr float kMaxPitchRadians = 1.55334303f;
+
+/// @brief zoom()이 FOV를 줄일 수 있는 하한이다. 10도.
+inline constexpr float kMinZoomFieldOfViewRadians = 0.17453293f;
+
+/// @brief zoom()이 FOV를 늘릴 수 있는 상한이다. 120도.
+inline constexpr float kMaxZoomFieldOfViewRadians = 2.09439510f;
 
 /**
  * @brief 카메라 계약을 이루는 값 전체이다.
@@ -73,6 +83,25 @@ namespace detail {
 [[nodiscard]]
 inline bool isFinite(const math::Vec3& value) noexcept {
     return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
+}
+
+/**
+ * @brief 단위 축 주위로 벡터를 회전한다 (로드리게스 공식).
+ *
+ * math::rotationX/Y/Z는 월드 축 전용이라 임의 축이 필요한 카메라 회전에는 쓸 수
+ * 없다. 축이 정규화되어 있다고 가정하며 검사하지 않는다. view 행렬과 같은
+ * 오른손 규약을 따른다.
+ *
+ * @param[in] value   회전할 벡터.
+ * @param[in] axis    정규화된 회전축.
+ * @param[in] radians 회전 각도. 라디안.
+ * @return 회전된 벡터.
+ */
+[[nodiscard]]
+inline math::Vec3 rotateAroundAxis(const math::Vec3& value, const math::Vec3& axis, float radians) noexcept {
+    const float cosine = std::cos(radians);
+    const float sine = std::sin(radians);
+    return (value * cosine) + (math::cross(axis, value) * sine) + (axis * (math::dot(axis, value) * (1.0f - cosine)));
 }
 
 } // namespace detail
@@ -146,10 +175,12 @@ inline CameraValidation validateCameraParameters(const CameraParameters& paramet
  * 만든다. view·projection 계산은 순수 함수이고 난수나 스레드를 쓰지 않으므로
  * 같은 값에서 항상 같은 행렬이 나온다.
  *
- * @note 값 타입이다. Engine이 하나를 소유하고 매 프레임 aspect만 바꿔 쓴다.
+ * @note 값 타입이다. Engine이 하나를 소유하고, 앱이 이동·회전·줌을 적용하며,
+ *       프레임 루프가 매 프레임 aspect를 갱신한다.
+ * @note view·projection 행렬을 캐시하지 않는다. move()·rotate()·zoom() 뒤 첫
+ *       view() 호출이 바뀐 값으로 계산되므로 별도의 갱신 호출이 필요 없다.
  * @note view()·projection()은 파라미터가 유효하다고 가정한다. 생성은
  *       createCamera()로 하고, 필드를 직접 바꾼 뒤에는 validate()로 확인한다.
- * @note Thread safety: thread-safe하지 않다. 소유한 스레드에서만 바꾼다.
  */
 struct Camera {
     /// @brief 카메라 위치이다.
@@ -202,6 +233,119 @@ struct Camera {
             return CameraError::InvalidAspect;
         }
         aspect = value;
+        return CameraError::None;
+    }
+
+    /**
+     * @brief 카메라를 월드 축 방향으로 이동한다.
+     *
+     * eye와 target을 같은 양만큼 옮기므로 시선 방향·거리·up은 그대로다.
+     * view()는 캐시 없이 현재 값에서 계산하므로 다음 호출에 곧바로 반영된다.
+     *
+     * @param[in] offset 월드 축 기준 이동량.
+     * @return 성공하면 None. 비유한 값이거나 옮긴 결과가 계약을 어기면 실패하며
+     *         카메라는 바뀌지 않는다.
+     */
+    [[nodiscard]]
+    CameraError move(const math::Vec3& offset) noexcept {
+        if (!detail::isFinite(offset)) {
+            return CameraError::NonFiniteParameter;
+        }
+
+        CameraParameters next = parameters();
+        next.eye = eye + offset;
+        next.target = target + offset;
+
+        const CameraValidation validation = validateCameraParameters(next);
+        if (!validation.ok()) {
+            return validation.error;
+        }
+
+        eye = next.eye;
+        target = next.target;
+        return CameraError::None;
+    }
+
+    /**
+     * @brief 카메라 위치를 고정하고 시선 방향을 회전한다.
+     *
+     * yaw는 up 축 둘레로 적용하고, 이어서 pitch를 회전한 시선의 오른쪽 축 둘레로
+     * 적용한다 (yaw → pitch). eye와 target 사이 거리는 유지한다. pitch는 시선이
+     * up과 평행해져 lookAt이 퇴화하지 않도록 ±kMaxPitchRadians로 제한한다.
+     *
+     * @param[in] yawRadians   좌우 회전 각도. 라디안. 양수면 오른쪽에서 왼쪽으로 돈다.
+     * @param[in] pitchRadians 위아래 회전 각도. 라디안. 양수면 위를 본다.
+     * @return 성공하면 None. 비유한 입력, 현재 계약 위반, 회전 결과 위반이면
+     *         실패하며 카메라는 바뀌지 않는다.
+     */
+    [[nodiscard]]
+    CameraError rotate(float yawRadians, float pitchRadians) noexcept {
+        if (!std::isfinite(yawRadians) || !std::isfinite(pitchRadians)) {
+            return CameraError::NonFiniteParameter;
+        }
+
+        const CameraValidation current = validate();
+        if (!current.ok()) {
+            return current.error;
+        }
+
+        const math::Vec3 offset = target - eye;
+        const float distance = math::length(offset);
+        const math::Vec3 upAxis = up / math::length(up);
+
+        math::Vec3 forward = detail::rotateAroundAxis(offset / distance, upAxis, yawRadians);
+
+        math::Vec3 right = math::cross(forward, upAxis);
+        const float rightLengthSquared = math::lengthSquared(right);
+        if (!(rightLengthSquared > kMinUpOrthogonalitySquared)) {
+            return CameraError::DegenerateUpVector;
+        }
+        right = right / std::sqrt(rightLengthSquared);
+
+        // 현재 고도에 요청한 pitch를 더한 뒤 한계로 자른다. 큰 pitch 한 번으로도
+        // 시선이 up과 평행해지지 않게 하는 것이 목적이다.
+        const float elevation = std::asin(std::clamp(math::dot(forward, upAxis), -1.0f, 1.0f));
+        const float limitedElevation = std::clamp(elevation + pitchRadians, -kMaxPitchRadians, kMaxPitchRadians);
+        forward = detail::rotateAroundAxis(forward, right, limitedElevation - elevation);
+
+        CameraParameters next = parameters();
+        next.target = eye + (forward * distance);
+
+        const CameraValidation validation = validateCameraParameters(next);
+        if (!validation.ok()) {
+            return validation.error;
+        }
+
+        target = next.target;
+        return CameraError::None;
+    }
+
+    /**
+     * @brief FOV를 delta만큼 바꿔 확대·축소한다.
+     *
+     * FOV가 작아지면 확대, 커지면 축소다. 결과는
+     * [kMinZoomFieldOfViewRadians, kMaxZoomFieldOfViewRadians]로 제한하므로
+     * 유효 범위 밖으로 나가지 않는다.
+     *
+     * @param[in] deltaRadians FOV 변화량. 라디안. 양수면 축소다.
+     * @return 성공하면 None. 비유한 입력이면 실패하며 FOV는 바뀌지 않는다.
+     */
+    [[nodiscard]]
+    CameraError zoom(float deltaRadians) noexcept {
+        if (!std::isfinite(deltaRadians)) {
+            return CameraError::NonFiniteParameter;
+        }
+
+        CameraParameters next = parameters();
+        next.fovYRadians =
+            std::clamp(fovYRadians + deltaRadians, kMinZoomFieldOfViewRadians, kMaxZoomFieldOfViewRadians);
+
+        const CameraValidation validation = validateCameraParameters(next);
+        if (!validation.ok()) {
+            return validation.error;
+        }
+
+        fovYRadians = next.fovYRadians;
         return CameraError::None;
     }
 

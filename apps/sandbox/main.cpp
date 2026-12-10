@@ -8,6 +8,7 @@
 #include <functional>
 #include <nxt/core/diagnostics/log.hpp>
 #include <nxt/engine/engine.hpp>
+#include <nxt/renderer/camera.hpp>
 #include <string>
 #include <vector>
 
@@ -109,17 +110,32 @@ int main(int argc, char* argv[]) {
 
     // --transition-at은 switchScene()이 실제로 자원을 해제해야 비용을 잴 수 있다.
     // 전환 벤치마크에서만 씬 소유로 요청하고, 그 외 실행은 기존 App 소유를 유지한다.
-    const nxt::assets::AssetOwnership sceneOwnership = options.transitionSpecified
-                                                           ? nxt::assets::AssetOwnership::Scene
-                                                           : nxt::assets::AssetOwnership::App;
+    const nxt::assets::AssetOwnership sceneOwnership =
+        options.transitionSpecified ? nxt::assets::AssetOwnership::Scene : nxt::assets::AssetOwnership::App;
+
+    // 3-A2: --camera-move는 run() 전에 카메라를 월드 축으로 이동시킨다. eye와
+    // target을 함께 옮기므로 씬과의 상대 배치는 유지되고, 다음 프레임의 뷰·투영
+    // 행렬과 컬링 프러스텀이 새 위치로 계산된다.
+    if (options.cameraMoveSpecified) {
+        const nxt::renderer::CameraError moveError = engineInstance->camera().move(options.cameraMove);
+        if (moveError != nxt::renderer::CameraError::None) {
+            NXT_LOG_ERROR(Renderer, None, "camera move rejected: error={}", static_cast<int>(moveError));
+            return 1;
+        }
+
+        const nxt::renderer::Camera& camera = engineInstance->camera();
+        NXT_LOG_INFO(Renderer, None, "camera moved: eye=({}, {}, {}) target=({}, {}, {}) offset=({}, {}, {})",
+                     camera.eye.x, camera.eye.y, camera.eye.z, camera.target.x, camera.target.y, camera.target.z,
+                     options.cameraMove.x, options.cameraMove.y, options.cameraMove.z);
+    }
 
     if (demoMode) {
         if (!nxt::sandbox::buildDemoWorld(*engineInstance, sceneOwnership)) {
             return 1;
         }
     } else if (!options.meshPaths.empty()) {
-        if (!nxt::sandbox::buildMeshWorld(*engineInstance, options.contentRoot, options.meshPaths,
-                                          options.texturePaths, sceneOwnership)) {
+        if (!nxt::sandbox::buildMeshWorld(*engineInstance, options.contentRoot, options.meshPaths, options.texturePaths,
+                                          sceneOwnership)) {
             return 1;
         }
     }
@@ -172,8 +188,7 @@ int main(int argc, char* argv[]) {
                     rebuilt = true;
                 }
 
-                NXT_LOG_INFO(Engine, None,
-                             "benchmark: transition injected measuredFrame={} generation={} rebuilt={}",
+                NXT_LOG_INFO(Engine, None, "benchmark: transition injected measuredFrame={} generation={} rebuilt={}",
                              measuredFrame, generation, rebuilt ? "yes" : "no");
             };
         }

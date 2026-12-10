@@ -1,6 +1,7 @@
 #include "options.hpp"
 
 #include <charconv>
+#include <cmath>
 #include <cstdio>
 #include <string_view>
 #include <system_error>
@@ -83,6 +84,31 @@ bool parseOnOff(std::string_view text, const char* option, bool& value) {
     return false;
 }
 
+/**
+ * @brief 부호 있는 실수 인자를 읽는다.
+ *
+ * 카메라 이동처럼 음수·소수 성분이 필요한 옵션에 쓴다. 빈 문자열, 남는 문자,
+ * nan·inf는 거부한다.
+ *
+ * @param[in]  text   읽을 문자열.
+ * @param[in]  option 옵션 이름. 오류 메시지에 쓴다.
+ * @param[out] value  읽은 값.
+ * @return 유효하면 true.
+ */
+bool parseFloat(std::string_view text, const char* option, float& value) {
+    float parsed = 0.0f;
+    const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), parsed);
+
+    const bool invalid = (error != std::errc{}) || (end != text.data() + text.size()) || !std::isfinite(parsed);
+    if (invalid) {
+        std::fprintf(stderr, "invalid %s: %.*s\n", option, static_cast<int>(text.size()), text.data());
+        return false;
+    }
+
+    value = parsed;
+    return true;
+}
+
 } // namespace
 
 bool parseArguments(int argc, char* argv[], Options& options) {
@@ -142,6 +168,23 @@ bool parseArguments(int argc, char* argv[], Options& options) {
             if (!parseOnOff(argv[++index], "--profiler", options.profiler)) {
                 return false;
             }
+            continue;
+        }
+
+        if (argument == "--camera-move") {
+            if ((index + 3) >= argc) {
+                std::fprintf(stderr, "--camera-move requires DX DY DZ\n");
+                return false;
+            }
+
+            math::Vec3 offset;
+            if (!parseFloat(argv[++index], "--camera-move", offset.x) ||
+                !parseFloat(argv[++index], "--camera-move", offset.y) ||
+                !parseFloat(argv[++index], "--camera-move", offset.z)) {
+                return false;
+            }
+            options.cameraMove = offset;
+            options.cameraMoveSpecified = true;
             continue;
         }
 
@@ -317,10 +360,16 @@ bool parseArguments(int argc, char* argv[], Options& options) {
     // 모드를 섞으면 어떤 월드를 먼저 만들지 모호해진다. 스트레스는 자기가 씬을
     // 만들고 전환하므로 다른 월드 옵션과 함께 쓸 수 없다.
     if (options.stress && (!options.meshPaths.empty() || options.objectsSpecified || options.benchmark ||
-                           options.transitionSpecified)) {
-        std::fprintf(stderr,
-                     "--stress cannot be combined with --mesh, --texture, --objects, --benchmark, or "
-                     "--transition-at\n");
+                           options.transitionSpecified || options.cameraMoveSpecified)) {
+        std::fprintf(stderr, "--stress cannot be combined with --mesh, --texture, --objects, --benchmark, "
+                             "--transition-at, or --camera-move\n");
+        return false;
+    }
+
+    // 카메라 이동은 World 공간 오브젝트에만 적용된다. Phase 1 clip 공간 회귀
+    // 월드에서는 화면 결과가 바뀌지 않으므로 조용히 무시하지 않고 거부한다.
+    if (options.objectsSpecified && options.cameraMoveSpecified) {
+        std::fprintf(stderr, "--camera-move requires --mesh or the default demo scene\n");
         return false;
     }
 

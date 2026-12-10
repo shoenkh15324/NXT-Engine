@@ -242,17 +242,20 @@ inline Mat4 lookAt(const Vec3& eye, const Vec3& target, const Vec3& up) noexcept
     const Vec3 right = normalized(cross(forward, up));
     const Vec3 trueUp = cross(right, forward);
 
+    // 뷰 행렬은 월드 축을 카메라 축으로 옮기는 회전이므로, 3x3 부분의 행이
+    // (right, trueUp, -forward)이다. 열에 넣으면 축이 뒤집혀 축 정렬되지 않은
+    // 카메라에서 시선이 엉뚱한 방향으로 간다.
     Mat4 result;
     result(0, 0) = right.x;
-    result(0, 1) = trueUp.x;
-    result(0, 2) = -forward.x;
+    result(0, 1) = right.y;
+    result(0, 2) = right.z;
 
-    result(1, 0) = right.y;
+    result(1, 0) = trueUp.x;
     result(1, 1) = trueUp.y;
-    result(1, 2) = -forward.y;
+    result(1, 2) = trueUp.z;
 
-    result(2, 0) = right.z;
-    result(2, 1) = trueUp.z;
+    result(2, 0) = -forward.x;
+    result(2, 1) = -forward.y;
     result(2, 2) = -forward.z;
 
     result(0, 3) = -dot(right, eye);
