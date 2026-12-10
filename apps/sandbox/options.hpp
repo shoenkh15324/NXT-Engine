@@ -14,6 +14,14 @@ namespace nxt::sandbox {
 /// @brief --objects를 주지 않았을 때의 기본 오브젝트 수이다.
 inline constexpr std::uint32_t kDefaultObjectCount = 100'000;
 
+/// @brief 벤치마크 측정 프레임마다 적용할 카메라 동작이다 (3-A4).
+enum class CameraMotion : std::uint8_t {
+    None,   ///< 카메라를 그대로 둔다.
+    Move,   ///< Camera::move()를 매 프레임 적용한다.
+    Rotate, ///< Camera::rotate()를 매 프레임 적용한다.
+    Zoom,   ///< Camera::zoom()을 매 프레임 적용한다.
+};
+
 /// @brief 샌드박스 명령행 옵션이다.
 struct Options {
     /// @brief 만들 오브젝트 수이다. --objects를 줬을 때만 Phase 1 모드로 쓴다.
@@ -30,6 +38,15 @@ struct Options {
 
     /// @brief --camera-move를 명시했는지 여부이다.
     bool cameraMoveSpecified = false;
+
+    /// @brief --camera로 준 프레임별 카메라 행렬 갱신 여부이다 (3-A4).
+    bool cameraEnabled = true;
+
+    /// @brief --camera-motion으로 준 측정 프레임별 카메라 동작이다 (3-A4).
+    CameraMotion cameraMotion = CameraMotion::None;
+
+    /// @brief --camera-motion을 명시했는지 여부이다.
+    bool cameraMotionSpecified = false;
 
     /// @brief CPU 구간 계측(Profiler)을 켤지 여부이다.
     bool profiler = true;
@@ -121,5 +138,14 @@ bool parseArguments(int argc, char* argv[], Options& options);
  */
 [[nodiscard]]
 const char* presentModeName(graphics::rhi::PresentMode mode) noexcept;
+
+/**
+ * @brief 카메라 동작을 로그에 쓸 이름으로 바꾼다.
+ *
+ * @param[in] motion 카메라 동작.
+ * @return 짧은 이름. 로그에서 설정을 구분하는 데만 쓴다.
+ */
+[[nodiscard]]
+const char* cameraMotionName(CameraMotion motion) noexcept;
 
 } // namespace nxt::sandbox

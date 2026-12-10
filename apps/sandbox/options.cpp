@@ -188,6 +188,40 @@ bool parseArguments(int argc, char* argv[], Options& options) {
             continue;
         }
 
+        if (argument == "--camera") {
+            if ((index + 1) >= argc) {
+                std::fprintf(stderr, "--camera requires on|off\n");
+                return false;
+            }
+            if (!parseOnOff(argv[++index], "--camera", options.cameraEnabled)) {
+                return false;
+            }
+            continue;
+        }
+
+        if (argument == "--camera-motion") {
+            if ((index + 1) >= argc) {
+                std::fprintf(stderr, "--camera-motion requires none|move|rotate|zoom\n");
+                return false;
+            }
+
+            const std::string_view motion{argv[++index]};
+            if (motion == "none") {
+                options.cameraMotion = CameraMotion::None;
+            } else if (motion == "move") {
+                options.cameraMotion = CameraMotion::Move;
+            } else if (motion == "rotate") {
+                options.cameraMotion = CameraMotion::Rotate;
+            } else if (motion == "zoom") {
+                options.cameraMotion = CameraMotion::Zoom;
+            } else {
+                std::fprintf(stderr, "invalid --camera-motion: %.*s\n", static_cast<int>(motion.size()), motion.data());
+                return false;
+            }
+            options.cameraMotionSpecified = true;
+            continue;
+        }
+
         if (argument == "--benchmark") {
             options.benchmark = true;
             continue;
@@ -340,6 +374,31 @@ bool parseArguments(int argc, char* argv[], Options& options) {
         return false;
     }
 
+    // 카메라 동작은 측정 프레임에서만 주입된다. 일반 실행에서 조용히 무시하면
+    // "설정을 줬는데 적용되지 않았다"는 재현성 문제가 생긴다.
+    if (!options.benchmark && options.cameraMotionSpecified) {
+        std::fprintf(stderr, "--camera-motion requires --benchmark\n");
+        return false;
+    }
+
+    // 행렬을 다시 계산하지 않는 실행에서는 움직일 카메라가 프레임 경로에 없다.
+    if (!options.cameraEnabled && (options.cameraMotion != CameraMotion::None)) {
+        std::fprintf(stderr, "--camera-motion requires --camera on\n");
+        return false;
+    }
+
+    // 생성 시점 행렬을 재사용하므로 run() 전 이동도 반영되지 않는다.
+    if (!options.cameraEnabled && options.cameraMoveSpecified) {
+        std::fprintf(stderr, "--camera-move requires --camera on\n");
+        return false;
+    }
+
+    // 전환과 카메라 동작을 같은 프레임에 겹치면 어느 쪽 비용인지 나눌 수 없다.
+    if (options.transitionSpecified && (options.cameraMotion != CameraMotion::None)) {
+        std::fprintf(stderr, "--transition-at cannot be combined with --camera-motion\n");
+        return false;
+    }
+
     if (!options.stress && options.transitionsSpecified) {
         std::fprintf(stderr, "--transitions requires --stress\n");
         return false;
@@ -360,9 +419,10 @@ bool parseArguments(int argc, char* argv[], Options& options) {
     // 모드를 섞으면 어떤 월드를 먼저 만들지 모호해진다. 스트레스는 자기가 씬을
     // 만들고 전환하므로 다른 월드 옵션과 함께 쓸 수 없다.
     if (options.stress && (!options.meshPaths.empty() || options.objectsSpecified || options.benchmark ||
-                           options.transitionSpecified || options.cameraMoveSpecified)) {
+                           options.transitionSpecified || options.cameraMoveSpecified || !options.cameraEnabled ||
+                           options.cameraMotionSpecified)) {
         std::fprintf(stderr, "--stress cannot be combined with --mesh, --texture, --objects, --benchmark, "
-                             "--transition-at, or --camera-move\n");
+                             "--transition-at, --camera-move, --camera, or --camera-motion\n");
         return false;
     }
 
@@ -387,6 +447,20 @@ const char* presentModeName(graphics::rhi::PresentMode mode) noexcept {
             return "mailbox";
         case PresentMode::Immediate:
             return "immediate";
+    }
+    return "unknown";
+}
+
+const char* cameraMotionName(CameraMotion motion) noexcept {
+    switch (motion) {
+        case CameraMotion::None:
+            return "none";
+        case CameraMotion::Move:
+            return "move";
+        case CameraMotion::Rotate:
+            return "rotate";
+        case CameraMotion::Zoom:
+            return "zoom";
     }
     return "unknown";
 }

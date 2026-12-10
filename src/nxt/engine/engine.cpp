@@ -115,20 +115,42 @@ Engine::Engine(const EngineDesc& desc, std::unique_ptr<platform::window::Window>
     renderer::Camera* sceneCamera = &camera_;
     const bool culling = desc.culling;
 
+    // 3-A4: --camera off 비교는 같은 콘텐츠에서 카메라 연산만 빼는 것이다. 생성
+    // 시점의 swapchain aspect로 행렬을 한 번 계산해 두고, 프레임 경로는 그 값을
+    // 그대로 쓴다. 렌더 결과와 draw call 수는 켠 실행과 같다.
+    const bool cameraEnabled = desc.cameraEnabled;
+    const rhi::Extent2D initialExtent = swapchain_->extent();
+    const float initialAspect =
+        (initialExtent.height > 0) ? static_cast<float>(initialExtent.width) / static_cast<float>(initialExtent.height)
+                                   : 1.0f;
+    (void)camera_.setAspect(initialAspect);
+    const math::Mat4 cachedView = camera_.view();
+    const math::Mat4 cachedProjection = camera_.projection();
+    const math::Frustum cachedFrustum = camera_.frustum();
+
     frameLoop_ = FrameLoop::create(*device_, *swapchain_,
-                                   [sceneRenderer, sceneWorld, sceneDrawList, sceneCamera,
-                                    culling](rhi::CommandEncoder& encoder, const FrameTarget& target) {
+                                   [sceneRenderer, sceneWorld, sceneDrawList, sceneCamera, culling, cameraEnabled,
+                                    cachedView, cachedProjection, cachedFrustum](
+                                       rhi::CommandEncoder& encoder, const FrameTarget& target) {
                                        const float width = static_cast<float>(target.extent.width);
                                        const float height = static_cast<float>(target.extent.height);
                                        const float aspect = (height > 0.0f) ? (width / height) : 1.0f;
 
-                                       // extent가 0이면 setAspect()가 값을 거부하고 이전 aspect를
-                                       // 유지한다. 창이 정상이면 항상 유한한 양수다 (3-A1).
-                                       (void)sceneCamera->setAspect(aspect);
+                                       math::Mat4 view = cachedView;
+                                       math::Mat4 projection = cachedProjection;
+                                       math::Frustum cameraFrustum = cachedFrustum;
 
-                                       const math::Mat4 view = sceneCamera->view();
-                                       const math::Mat4 projection = sceneCamera->projection();
-                                       const math::Frustum cameraFrustum = sceneCamera->frustum();
+                                       if (cameraEnabled) {
+                                           NXT_PROFILE_SCOPE("camera");
+
+                                           // extent가 0이면 setAspect()가 값을 거부하고 이전 aspect를
+                                           // 유지한다. 창이 정상이면 항상 유한한 양수다 (3-A1).
+                                           (void)sceneCamera->setAspect(aspect);
+
+                                           view = sceneCamera->view();
+                                           projection = sceneCamera->projection();
+                                           cameraFrustum = sceneCamera->frustum();
+                                       }
 
                                        {
                                            NXT_PROFILE_SCOPE("cull");
