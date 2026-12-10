@@ -18,9 +18,11 @@
 #include <nxt/graphics/rhi/rhi.hpp>
 #include <nxt/platform/window/window.hpp>
 #include <nxt/renderer/camera.hpp>
+#include <nxt/renderer/camera_controller.hpp>
 #include <nxt/renderer/draw_list.hpp>
 #include <nxt/renderer/renderer.hpp>
 #include <nxt/renderer/world/world.hpp>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -134,6 +136,18 @@ struct EngineDesc {
     /// 콘텐츠에서 카메라 비용을 비교할 때 쓴다. 생성 시점 aspect를 고정하므로
     /// 창 크기가 바뀌어도 aspect를 다시 계산하지 않는다. 측정 전용이다.
     bool cameraEnabled = true;
+
+    /// @brief WASD·마우스·휠 입력으로 카메라를 제어할지 여부이다 (3-A5).
+    ///
+    /// true면 Engine이 프레임마다 창 입력을 읽어 CameraController를 갱신한다.
+    /// cameraEnabled가 false면 행렬을 캐시하므로 입력이 화면에 반영되지 않아 무시한다.
+    bool cameraControl = false;
+
+    /// @brief 입력 이동 속도이다. 월드 단위/초 (3-A5).
+    float cameraMoveSpeed = renderer::CameraController::kDefaultMoveSpeed;
+
+    /// @brief 마우스 회전 감도이다. 라디안/논리 픽셀 (3-A5).
+    float cameraLookSensitivity = renderer::CameraController::kDefaultLookSensitivity;
 };
 
 /**
@@ -185,6 +199,7 @@ public:
      * 결과를 받으면 그 자리에서 재생성하고 다음 프레임을 이어간다.
      *
      * @note 1초마다 프레임 요약(p50 · p95)을 남기고, 종료 시 한 번 더 남긴다.
+     * @note cameraControl이 켜져 있으면 프레임마다 창 입력을 읽어 카메라에 반영한다 (3-A5).
      */
     void run();
 
@@ -250,6 +265,8 @@ public:
      * 캐시하지 않으므로 별도의 갱신 호출이 필요 없다.
      *
      * @note run() 도중에 바꾸려면 메인 스레드에서 프레임 사이에 호출한다.
+     *       cameraControl이 켜져 있으면 Engine도 같은 카메라를 갱신하므로,
+     *       앱이 같은 프레임에 동시에 바꾸지 않는다.
      */
     [[nodiscard]]
     renderer::Camera& camera() noexcept;
@@ -501,6 +518,12 @@ private:
 
     /// @brief 2-A5의 고정 카메라이다. 프레임 루프가 참조하므로 먼저 파괴하지 않는다.
     renderer::Camera camera_;
+
+    /// @brief 3-A5 입력 컨트롤러이다. camera_를 참조하므로 camera_ 뒤에 선언한다.
+    std::optional<renderer::CameraController> cameraController_;
+
+    /// @brief 입력 dt를 재는 타이머이다. 입력을 적용할 때마다 비운다.
+    core::time::Timer inputTimer_;
 
     /// @brief 프레임 루프를 소유한다. 렌더러 · 월드 · 카메라를 참조로 잡으므로
     ///        그보다 먼저 파괴한다 (멤버 선언 순서).

@@ -1,3 +1,6 @@
+#include "pointer-constraints-client-protocol.h"
+#include "relative-pointer-client-protocol.h"
+
 #include <algorithm>
 #include <cerrno>
 #include <chrono>
@@ -11,6 +14,7 @@
 #include <nxt/platform/window/window.hpp>
 #include <poll.h>
 #include <string>
+#include <unistd.h>
 #include <utility>
 #include <wayland-client.h>
 
@@ -48,6 +52,17 @@ constexpr std::uint32_t kMaxCompositorVersion = 4;
 /// @brief wl_surface.set_buffer_scale이 추가된 compositor 버전이다.
 constexpr std::uint32_t kBufferScaleSinceVersion = 3;
 
+/// @brief wl_keyboard.key의 xkb 키코드에서 evdev 키코드를 빼는 값이다.
+constexpr std::uint32_t kXkbKeycodeOffset = 8;
+
+/// @brief WASD·C·Esc의 evdev 키코드이다.
+constexpr std::uint32_t kEvdevKeyEscape = 1;
+constexpr std::uint32_t kEvdevKeyW = 17;
+constexpr std::uint32_t kEvdevKeyA = 30;
+constexpr std::uint32_t kEvdevKeyS = 31;
+constexpr std::uint32_t kEvdevKeyD = 32;
+constexpr std::uint32_t kEvdevKeyC = 46;
+
 } // namespace
 
 /**
@@ -81,6 +96,32 @@ struct WaylandCallbacks {
     static void frameConfigure(libdecor_frame* frame, libdecor_configuration* configuration, void* data);
     static void frameClose(libdecor_frame* frame, void* data);
     static void frameCommit(libdecor_frame* frame, void* data);
+
+    // 3-A5 입력 콜백이다.
+    static void seatCapabilities(void* data, wl_seat* seat, std::uint32_t capabilities);
+    static void seatName(void* data, wl_seat* seat, const char* name);
+    static void keyboardKeymap(void* data, wl_keyboard* keyboard, std::uint32_t format, std::int32_t fd,
+                               std::uint32_t size);
+    static void keyboardEnter(void* data, wl_keyboard* keyboard, std::uint32_t serial, wl_surface* surface,
+                              wl_array* keys);
+    static void keyboardLeave(void* data, wl_keyboard* keyboard, std::uint32_t serial, wl_surface* surface);
+    static void keyboardKey(void* data, wl_keyboard* keyboard, std::uint32_t serial, std::uint32_t time,
+                            std::uint32_t key, std::uint32_t state);
+    static void keyboardModifiers(void* data, wl_keyboard* keyboard, std::uint32_t serial, std::uint32_t modsDepressed,
+                                  std::uint32_t modsLatched, std::uint32_t modsLocked, std::uint32_t group);
+    static void pointerEnter(void* data, wl_pointer* pointer, std::uint32_t serial, wl_surface* surface,
+                             wl_fixed_t surfaceX, wl_fixed_t surfaceY);
+    static void pointerLeave(void* data, wl_pointer* pointer, std::uint32_t serial, wl_surface* surface);
+    static void pointerMotion(void* data, wl_pointer* pointer, std::uint32_t time, wl_fixed_t surfaceX,
+                              wl_fixed_t surfaceY);
+    static void pointerButton(void* data, wl_pointer* pointer, std::uint32_t serial, std::uint32_t time,
+                              std::uint32_t button, std::uint32_t state);
+    static void pointerAxis(void* data, wl_pointer* pointer, std::uint32_t time, std::uint32_t axis, wl_fixed_t value);
+    static void relativePointerMotion(void* data, zwp_relative_pointer_v1* relativePointer, std::uint32_t utimeHi,
+                                      std::uint32_t utimeLo, wl_fixed_t dx, wl_fixed_t dy, wl_fixed_t dxUnaccel,
+                                      wl_fixed_t dyUnaccel);
+    static void lockedPointerLocked(void* data, zwp_locked_pointer_v1* lockedPointer);
+    static void lockedPointerUnlocked(void* data, zwp_locked_pointer_v1* lockedPointer);
 };
 
 namespace {
@@ -139,6 +180,46 @@ libdecor_frame_interface kFrameInterface = [] {
     return iface;
 }();
 
+const wl_seat_listener kSeatListener = [] {
+    wl_seat_listener listener{};
+    listener.capabilities = &WaylandCallbacks::seatCapabilities;
+    listener.name = &WaylandCallbacks::seatName;
+    return listener;
+}();
+
+const wl_keyboard_listener kKeyboardListener = [] {
+    wl_keyboard_listener listener{};
+    listener.keymap = &WaylandCallbacks::keyboardKeymap;
+    listener.enter = &WaylandCallbacks::keyboardEnter;
+    listener.leave = &WaylandCallbacks::keyboardLeave;
+    listener.key = &WaylandCallbacks::keyboardKey;
+    listener.modifiers = &WaylandCallbacks::keyboardModifiers;
+    return listener;
+}();
+
+const wl_pointer_listener kPointerListener = [] {
+    wl_pointer_listener listener{};
+    listener.enter = &WaylandCallbacks::pointerEnter;
+    listener.leave = &WaylandCallbacks::pointerLeave;
+    listener.motion = &WaylandCallbacks::pointerMotion;
+    listener.button = &WaylandCallbacks::pointerButton;
+    listener.axis = &WaylandCallbacks::pointerAxis;
+    return listener;
+}();
+
+const zwp_relative_pointer_v1_listener kRelativePointerListener = [] {
+    zwp_relative_pointer_v1_listener listener{};
+    listener.relative_motion = &WaylandCallbacks::relativePointerMotion;
+    return listener;
+}();
+
+const zwp_locked_pointer_v1_listener kLockedPointerListener = [] {
+    zwp_locked_pointer_v1_listener listener{};
+    listener.locked = &WaylandCallbacks::lockedPointerLocked;
+    listener.unlocked = &WaylandCallbacks::lockedPointerUnlocked;
+    return listener;
+}();
+
 } // namespace
 
 std::unique_ptr<WaylandWindow> WaylandWindow::create(const WindowDesc& desc) {
@@ -165,8 +246,7 @@ bool WaylandWindow::initialize(const WindowDesc& desc) {
         NXT_LOG_ERROR(Platform, Window, "wl_display_connect failed (WAYLAND_DISPLAY={})",
                       (waylandDisplay != nullptr) ? waylandDisplay : "(unset)");
         // Wayland이 유일한 창 백엔드다. 다른 창 시스템으로 대체하지 않고 이유만 남긴다.
-        NXT_LOG_ERROR(Platform, Window,
-                      "is a Wayland compositor running? check WAYLAND_DISPLAY and XDG_RUNTIME_DIR");
+        NXT_LOG_ERROR(Platform, Window, "is a Wayland compositor running? check WAYLAND_DISPLAY and XDG_RUNTIME_DIR");
         return false;
     }
 
@@ -247,9 +327,11 @@ bool WaylandWindow::initializeDecorated() {
             NXT_LOG_ERROR(Platform, Window, "libdecor dispatch failed while waiting for initial configure");
             return false;
         }
-        // libdecor는 자기 큐만 디스패치한다. 우리 큐(출력·registry)도 처리한다.
-        if (wl_display_dispatch_pending(display_) < 0) {
-            NXT_LOG_ERROR(Platform, Window, "wayland dispatch_pending failed while waiting for initial configure");
+        // libdecor는 자기 큐만 디스패치한다. roundtrip은 기본 큐을 flush·read·dispatch하므로
+        // registry·output·seat 이벤트가 여기서 처리된다. dispatch_pending만으로는 소켓에서
+        // 새로 읽어오지 못해 seat capabilities/keyboard enter를 놓친다.
+        if (wl_display_roundtrip(display_) < 0) {
+            NXT_LOG_ERROR(Platform, Window, "wayland roundtrip failed while waiting for initial configure");
             return false;
         }
     }
@@ -335,19 +417,35 @@ void WaylandWindow::pollEvents() {
         return;
     }
 
+    // 누적량과 엣지는 프레임마다 새로 센다. keyDown은 눌린 동안 유지된다.
+    input_.mouseDeltaX = 0.0f;
+    input_.mouseDeltaY = 0.0f;
+    input_.wheelDelta = 0.0f;
+    input_.keyPressed.fill(false);
+
     if (decor_ != nullptr) {
-        // libdecor가 소켓을 읽고 자기 큐를 디스패치한다. timeout 0이라 프레임을 막지 않는다.
-        // 우리가 wl_display_prepare_read를 잡으면 libdecor와 충돌하므로 섞지 않는다.
+        // libdecor가 소켓을 읽고 자기 큐(private queue)를 디스패치한다. timeout 0이라
+        // 프레임을 막지 않는다. libdecor이 읽은 소켓 데이터에는 default 큐(seat/
+        // keyboard/pointer/registry) 이벤트도 섞여 있으므로, libdecor_dispatch 뒤에
+        // dispatch_pending으로 default 큐를 비우면 된다. 별도 prepare_read를 하면
+        // libdecor의 prepare_read_queue와 충돌한다.
         if (libdecor_dispatch(decor_, 0) < 0) {
             NXT_LOG_ERROR(Platform, Window, "libdecor dispatch failed");
             closed_ = true;
             return;
         }
 
-        // libdecor는 자기 큐만 디스패치한다. default 큐의 이벤트(출력 scale,
-        // surface enter/leave, registry)는 여기서 처리한다.
+        // libdecor가 소켓을 이미 읽었으므로, default 큐에 들어온 이벤트만 디스패치한다.
         if (wl_display_dispatch_pending(display_) < 0) {
             NXT_LOG_ERROR(Platform, Window, "wayland dispatch_pending failed");
+            closed_ = true;
+            return;
+        }
+
+        // 콜백에서 만든 요청(get_keyboard, lock_pointer 등)을 즉시 서버로 보낸다.
+        // libdecor_dispatch의 flush는 다음 프레임이라 요청이 한 프레임 늦게 도착한다.
+        if ((wl_display_flush(display_) < 0) && (errno != EAGAIN)) {
+            NXT_LOG_ERROR(Platform, Window, "wayland flush failed: errno={}", errno);
             closed_ = true;
         }
         return;
@@ -409,7 +507,172 @@ void WaylandWindow::pollEvents() {
     }
 }
 
+input::InputState WaylandWindow::inputState() const noexcept {
+    return input_;
+}
+
+bool WaylandWindow::isCursorCaptured() const noexcept {
+    return captured_;
+}
+
+void WaylandWindow::setCursorCaptured(bool captured) {
+    if (captured == captured_) {
+        return;
+    }
+
+    if (!captured) {
+        releasePointerLock();
+        input_.mouseDeltaX = 0.0f;
+        input_.mouseDeltaY = 0.0f;
+        return;
+    }
+
+    if ((surface_ == nullptr) || (pointer_ == nullptr)) {
+        NXT_LOG_WARN(Platform, Window, "pointer capture unavailable: no pointer");
+        return;
+    }
+
+    // 상대 포인터가 없으면 잠금만 해서는 회전 입력을 받을 수 없다. 잠그지 않고
+    // 포인터가 창 안에 있는 동안의 상대 이동을 쓴다.
+    if ((pointerConstraints_ == nullptr) || (relativePointer_ == nullptr)) {
+        captured_ = true;
+        input_.mouseDeltaX = 0.0f;
+        input_.mouseDeltaY = 0.0f;
+        NXT_LOG_WARN(Platform, Window, "wayland pointer lock unavailable; mouse look follows the pointer");
+        return;
+    }
+
+    lockedPointer_ = zwp_pointer_constraints_v1_lock_pointer(pointerConstraints_, surface_, pointer_, nullptr,
+                                                             ZWP_POINTER_CONSTRAINTS_V1_LIFETIME_PERSISTENT);
+    if (lockedPointer_ == nullptr) {
+        captured_ = true;
+        input_.mouseDeltaX = 0.0f;
+        input_.mouseDeltaY = 0.0f;
+        NXT_LOG_WARN(Platform, Window, "wayland pointer lock request failed; mouse look follows the pointer");
+        return;
+    }
+
+    zwp_locked_pointer_v1_add_listener(lockedPointer_, &kLockedPointerListener, this);
+    captured_ = true;
+    input_.mouseDeltaX = 0.0f;
+    input_.mouseDeltaY = 0.0f;
+    NXT_LOG_INFO(Platform, Window, "pointer captured (C toggles, Esc releases)");
+}
+
+void WaylandWindow::applyKeyState(std::uint32_t rawKey, bool down) noexcept {
+    // wl_keyboard.key는 보통 xkb 키코드(evdev + 8)지만, 일부 컴포지터/환경은
+    // raw evdev를 그대로 보낸다. 두 규약을 모두 시도해 환경 차이를 흡수한다.
+    // 우리가 쓰는 소수 키 집합에서는 두 해석이 겹치지 않아 순서대로 시도하면 된다.
+    const auto mapCode = [](std::uint32_t code, input::Key& out, const char*& name) noexcept {
+        switch (code) {
+            case kEvdevKeyW:
+                out = input::Key::W;
+                name = "W";
+                return true;
+            case kEvdevKeyA:
+                out = input::Key::A;
+                name = "A";
+                return true;
+            case kEvdevKeyS:
+                out = input::Key::S;
+                name = "S";
+                return true;
+            case kEvdevKeyD:
+                out = input::Key::D;
+                name = "D";
+                return true;
+            case kEvdevKeyC:
+                out = input::Key::C;
+                name = "C";
+                return true;
+            case kEvdevKeyEscape:
+                out = input::Key::Escape;
+                name = "Escape";
+                return true;
+            default:
+                return false;
+        }
+    };
+
+    input::Key key{};
+    const char* keyName = nullptr;
+    bool mapped = false;
+    if (rawKey >= kXkbKeycodeOffset) {
+        mapped = mapCode(rawKey - kXkbKeycodeOffset, key, keyName);
+    }
+    if (!mapped) {
+        mapped = mapCode(rawKey, key, keyName);
+    }
+
+    if (!mapped) {
+        // 매핑하지 않은 키는 누를 때만, 원본 코드를 함께 남긴다. 반복 입력으로
+        // 로그가 넘치지 않게 release는 버린다.
+        if (down) {
+            NXT_LOG_DEBUG(Platform, Window, "wayland key unmapped: key={} (evdev={})", rawKey,
+                          (rawKey >= kXkbKeycodeOffset) ? (rawKey - kXkbKeycodeOffset) : rawKey);
+        }
+        return;
+    }
+
+    const std::size_t index = input::keyIndex(key);
+    if (down) {
+        if (!input_.keyDown[index]) {
+            input_.keyDown[index] = true;
+            input_.keyPressed[index] = true;
+            NXT_LOG_INFO(Platform, Window, "key down: {} (key={})", keyName, rawKey);
+        }
+        return;
+    }
+    if (input_.keyDown[index]) {
+        input_.keyDown[index] = false;
+        NXT_LOG_INFO(Platform, Window, "key up: {} (key={})", keyName, rawKey);
+    }
+}
+
+void WaylandWindow::clearKeys() noexcept {
+    input_.keyDown.fill(false);
+    input_.keyPressed.fill(false);
+}
+
+void WaylandWindow::releasePointerLock() noexcept {
+    if (lockedPointer_ != nullptr) {
+        zwp_locked_pointer_v1_destroy(lockedPointer_);
+        lockedPointer_ = nullptr;
+    }
+    if (captured_) {
+        captured_ = false;
+        NXT_LOG_INFO(Platform, Window, "pointer released");
+    }
+}
+
 void WaylandWindow::destroyWaylandObjects() noexcept {
+    // 입력 프록시를 먼저 정리한다. 잠금 → 상대 포인터 → 포인터 → 키보드 → 좌석 순서다.
+    releasePointerLock();
+    if (relativePointer_ != nullptr) {
+        zwp_relative_pointer_v1_destroy(relativePointer_);
+        relativePointer_ = nullptr;
+    }
+    if (keyboard_ != nullptr) {
+        wl_keyboard_destroy(keyboard_);
+        keyboard_ = nullptr;
+    }
+    if (pointer_ != nullptr) {
+        wl_pointer_destroy(pointer_);
+        pointer_ = nullptr;
+    }
+    if (seat_ != nullptr) {
+        wl_seat_destroy(seat_);
+        seat_ = nullptr;
+    }
+    if (relativePointerManager_ != nullptr) {
+        zwp_relative_pointer_manager_v1_destroy(relativePointerManager_);
+        relativePointerManager_ = nullptr;
+    }
+    if (pointerConstraints_ != nullptr) {
+        zwp_pointer_constraints_v1_destroy(pointerConstraints_);
+        pointerConstraints_ = nullptr;
+    }
+
     // Surface → Wayland 객체 → 전역 → display 연결 순서로 정리한다.
     // graphics 계층의 VkSurfaceKHR는 Engine이 이 창보다 먼저 파괴한다.
     for (const auto& binding : outputs_) {
@@ -514,6 +777,30 @@ void WaylandCallbacks::global(void* data, wl_registry* registry, std::uint32_t n
         return;
     }
 
+    if (std::strcmp(interface, wl_seat_interface.name) == 0) {
+        // 좌석은 버전 1로 묶는다. 필요한 것은 capabilities/keyboard/pointer뿐이고,
+        // repeat_info·axis_discrete는 쓰지 않는다.
+        self->seat_ = static_cast<wl_seat*>(wl_registry_bind(registry, name, &wl_seat_interface, 1));
+        if (self->seat_ != nullptr) {
+            wl_seat_add_listener(self->seat_, &kSeatListener, self);
+        }
+        return;
+    }
+
+    if (std::strcmp(interface, zwp_relative_pointer_manager_v1_interface.name) == 0) {
+        // 잠금 중 상대 이동을 받는다. 없으면 포인터가 창 안에 있는 동안만 회전한다.
+        self->relativePointerManager_ = static_cast<zwp_relative_pointer_manager_v1*>(
+            wl_registry_bind(registry, name, &zwp_relative_pointer_manager_v1_interface, 1));
+        return;
+    }
+
+    if (std::strcmp(interface, zwp_pointer_constraints_v1_interface.name) == 0) {
+        // 커서 잠금에 필요하다. compositor가 지원하지 않으면 폴백한다.
+        self->pointerConstraints_ = static_cast<zwp_pointer_constraints_v1*>(
+            wl_registry_bind(registry, name, &zwp_pointer_constraints_v1_interface, 1));
+        return;
+    }
+
     if (std::strcmp(interface, wl_output_interface.name) == 0) {
         // 출력마다 scale을 따로 받아 둔다. wl_surface.enter에서 어느 출력인지 알려 준다.
         auto binding = std::make_unique<WaylandWindow::OutputBinding>();
@@ -609,6 +896,148 @@ void WaylandCallbacks::outputGeometry(void*, wl_output*, std::int32_t, std::int3
 void WaylandCallbacks::outputMode(void*, wl_output*, std::uint32_t, std::int32_t, std::int32_t, std::int32_t) {}
 
 void WaylandCallbacks::outputDone(void*, wl_output*) {}
+
+void WaylandCallbacks::seatCapabilities(void* data, wl_seat* seat, std::uint32_t capabilities) {
+    auto* self = static_cast<WaylandWindow*>(data);
+    const bool hasKeyboard = (capabilities & WL_SEAT_CAPABILITY_KEYBOARD) != 0;
+    const bool hasPointer = (capabilities & WL_SEAT_CAPABILITY_POINTER) != 0;
+
+    if (hasKeyboard && (self->keyboard_ == nullptr)) {
+        self->keyboard_ = wl_seat_get_keyboard(seat);
+        if (self->keyboard_ != nullptr) {
+            wl_keyboard_add_listener(self->keyboard_, &kKeyboardListener, self);
+        }
+    } else if (!hasKeyboard && (self->keyboard_ != nullptr)) {
+        wl_keyboard_destroy(self->keyboard_);
+        self->keyboard_ = nullptr;
+        self->clearKeys();
+    }
+
+    if (hasPointer && (self->pointer_ == nullptr)) {
+        self->pointer_ = wl_seat_get_pointer(seat);
+        if (self->pointer_ != nullptr) {
+            wl_pointer_add_listener(self->pointer_, &kPointerListener, self);
+            if (self->relativePointerManager_ != nullptr) {
+                self->relativePointer_ =
+                    zwp_relative_pointer_manager_v1_get_relative_pointer(self->relativePointerManager_, self->pointer_);
+                if (self->relativePointer_ != nullptr) {
+                    zwp_relative_pointer_v1_add_listener(self->relativePointer_, &kRelativePointerListener, self);
+                }
+            }
+        }
+    } else if (!hasPointer && (self->pointer_ != nullptr)) {
+        self->releasePointerLock();
+        self->input_.mouseDeltaX = 0.0f;
+        self->input_.mouseDeltaY = 0.0f;
+        if (self->relativePointer_ != nullptr) {
+            zwp_relative_pointer_v1_destroy(self->relativePointer_);
+            self->relativePointer_ = nullptr;
+        }
+        wl_pointer_destroy(self->pointer_);
+        self->pointer_ = nullptr;
+    }
+
+    NXT_LOG_INFO(Platform, Window,
+                 "seat capabilities: keyboard={} pointer={} (keyboard={} pointer={})",
+                 hasKeyboard, hasPointer, (self->keyboard_ != nullptr), (self->pointer_ != nullptr));
+}
+
+void WaylandCallbacks::seatName(void*, wl_seat*, const char*) {}
+
+void WaylandCallbacks::keyboardKeymap(void*, wl_keyboard*, std::uint32_t, std::int32_t fd, std::uint32_t) {
+    // 키맵을 쓰지 않는다. fd를 닫지 않으면 누수가 난다.
+    if (fd >= 0) {
+        ::close(fd);
+    }
+}
+
+void WaylandCallbacks::keyboardEnter(void* data, wl_keyboard*, std::uint32_t, wl_surface*, wl_array*) {
+    // 포커스를 얻을 때 눌린 키를 모두 놓은 상태로 시작한다.
+    static_cast<WaylandWindow*>(data)->clearKeys();
+    NXT_LOG_INFO(Platform, Window, "keyboard focus entered");
+}
+
+void WaylandCallbacks::keyboardLeave(void* data, wl_keyboard*, std::uint32_t, wl_surface*) {
+    auto* self = static_cast<WaylandWindow*>(data);
+    self->clearKeys();
+    self->setCursorCaptured(false);
+    NXT_LOG_INFO(Platform, Window, "keyboard focus left");
+}
+
+void WaylandCallbacks::keyboardKey(void* data, wl_keyboard*, std::uint32_t, std::uint32_t, std::uint32_t key,
+                                   std::uint32_t state) {
+    // 원본 키 코드를 그대로 넘긴다. applyKeyState가 xkb(evdev+8)와 raw evdev를
+    // 모두 시도하므로 컴포지터별 오프셋 차이를 흡수한다.
+    auto* self = static_cast<WaylandWindow*>(data);
+    NXT_LOG_DEBUG(Platform, Window, "wayland raw key: key={} state={}", key, state);
+    self->applyKeyState(key, state == WL_KEYBOARD_KEY_STATE_PRESSED);
+}
+
+void WaylandCallbacks::keyboardModifiers(void*, wl_keyboard*, std::uint32_t, std::uint32_t, std::uint32_t,
+                                         std::uint32_t, std::uint32_t) {}
+
+void WaylandCallbacks::pointerEnter(void* data, wl_pointer*, std::uint32_t, wl_surface*, wl_fixed_t surfaceX,
+                                    wl_fixed_t surfaceY) {
+    auto* self = static_cast<WaylandWindow*>(data);
+    self->pointerInside_ = true;
+    self->lastPointerX_ = static_cast<float>(wl_fixed_to_double(surfaceX));
+    self->lastPointerY_ = static_cast<float>(wl_fixed_to_double(surfaceY));
+    NXT_LOG_INFO(Platform, Window, "pointer entered surface");
+}
+
+void WaylandCallbacks::pointerLeave(void* data, wl_pointer*, std::uint32_t, wl_surface*) {
+    auto* self = static_cast<WaylandWindow*>(data);
+    self->pointerInside_ = false;
+    NXT_LOG_INFO(Platform, Window, "pointer left surface");
+}
+
+void WaylandCallbacks::pointerMotion(void* data, wl_pointer*, std::uint32_t, wl_fixed_t surfaceX, wl_fixed_t surfaceY) {
+    auto* self = static_cast<WaylandWindow*>(data);
+    const float x = static_cast<float>(wl_fixed_to_double(surfaceX));
+    const float y = static_cast<float>(wl_fixed_to_double(surfaceY));
+
+    // 캡처 중이고 relative pointer가 있으면 그쪽이 회전을 채운다. 그 외에는 포인터가
+    // 창 위에 있는 동안의 절대 이동 차이를 회전 입력으로 쓴다. 캡처를 해제해도
+    // relativePointer_ 객체는 남아 있으므로 captured_까지 함께 봐야 한다.
+    const bool relativeActive = self->captured_ && (self->relativePointer_ != nullptr);
+    if ((!relativeActive) && self->pointerInside_) {
+        self->input_.mouseDeltaX += x - self->lastPointerX_;
+        self->input_.mouseDeltaY += y - self->lastPointerY_;
+    }
+    self->lastPointerX_ = x;
+    self->lastPointerY_ = y;
+}
+
+void WaylandCallbacks::pointerButton(void*, wl_pointer*, std::uint32_t, std::uint32_t, std::uint32_t, std::uint32_t) {}
+
+void WaylandCallbacks::pointerAxis(void* data, wl_pointer*, std::uint32_t, std::uint32_t axis, wl_fixed_t value) {
+    if (axis != WL_POINTER_AXIS_VERTICAL_SCROLL) {
+        return;
+    }
+    // Wayland의 세로 축은 아래로 갈수록 양수다. Windows의 WM_MOUSEWHEEL은 위로
+    // 굴릴 때 양수이므로 부호를 맞춘다. 10은 한 휠 노치의 관례적 크기다.
+    auto* self = static_cast<WaylandWindow*>(data);
+    const float wheel = -static_cast<float>(wl_fixed_to_double(value)) / 10.0f;
+    self->input_.wheelDelta += wheel;
+}
+
+void WaylandCallbacks::relativePointerMotion(void* data, zwp_relative_pointer_v1*, std::uint32_t, std::uint32_t,
+                                             wl_fixed_t dx, wl_fixed_t dy, wl_fixed_t, wl_fixed_t) {
+    auto* self = static_cast<WaylandWindow*>(data);
+    if (!self->captured_) {
+        return;
+    }
+    self->input_.mouseDeltaX += static_cast<float>(wl_fixed_to_double(dx));
+    self->input_.mouseDeltaY += static_cast<float>(wl_fixed_to_double(dy));
+}
+
+void WaylandCallbacks::lockedPointerLocked(void*, zwp_locked_pointer_v1*) {}
+
+void WaylandCallbacks::lockedPointerUnlocked(void* data, zwp_locked_pointer_v1*) {
+    // 합성기가 포커스 이동 등으로 잠금을 풀었다. 객체를 정리하고 캡처 상태를
+    // 되돌린다. 같은 객체의 콜백 안에서 destroy해도 된다.
+    static_cast<WaylandWindow*>(data)->releasePointerLock();
+}
 
 // ---- libdecor ----
 

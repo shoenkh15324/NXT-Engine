@@ -21,6 +21,7 @@
 #endif
 
 #include <windows.h>
+#include <windowsx.h>
 
 namespace {
 
@@ -159,6 +160,9 @@ using nxt::platform::window::Window;
 Win32Window::Win32Window(void* hwnd) noexcept : hwnd_{hwnd} {}
 
 Win32Window::~Win32Window() {
+    // 창이 이미 파괴됐어도 숨긴 커서와 캡처는 되돌린다.
+    setCursorCaptured(false);
+
     // 사용자가 X 버튼으로 이미 닫았다면 hwnd_는 오래된 값이다.
     // IsWindow로 확인한 뒤에만 부수적으로 다시 파괴하지 않는다.
     const auto hwnd = static_cast<HWND>(hwnd_);
@@ -191,21 +195,165 @@ bool Win32Window::isOpen() const noexcept {
 }
 
 void Win32Window::pollEvents() {
-    // 핸들로 걸러 이 창의 메시지만 처리한다. 창이 하나뿐인 지금은 차이가
-    // 없지만, 여러 개가 되면 창 하나만 닫은 채 다른 창이 멈추는 일이 생긴다.
+    const auto hwnd = static_cast<HWND>(hwnd_);
+
+    // 누적량과 엣지는 프레임마다 새로 센다. keyDown은 눌린 동안 유지된다.
+    input_.mouseDeltaX = 0.0f;
+    input_.mouseDeltaY = 0.0f;
+    input_.wheelDelta = 0.0f;
+    input_.keyPressed.fill(false);
+
+    // 포커스를 잃으면 키보드 메시지가 오지 않는다. 눌린 키와 캡처를 함께 푼다.
+    if (::GetForegroundWindow() != hwnd) {
+        clearKeys();
+        setCursorCaptured(false);
+    }
+
+    const auto setKey = [this](input::Key key, bool down) {
+        const std::size_t index = input::keyIndex(key);
+        if (!down) {
+            input_.keyDown[index] = false;
+            return;
+        }
+        if (!input_.keyDown[index]) {
+            input_.keyDown[index] = true;
+            input_.keyPressed[index] = true;
+        }
+    };
+
+    const auto updateKey = [&setKey](WPARAM virtualKey, bool down) {
+        switch (virtualKey) {
+            case 'W':
+                setKey(input::Key::W, down);
+                break;
+            case 'A':
+                setKey(input::Key::A, down);
+                break;
+            case 'S':
+                setKey(input::Key::S, down);
+                break;
+            case 'D':
+                setKey(input::Key::D, down);
+                break;
+            case 'C':
+                setKey(input::Key::C, down);
+                break;
+            case VK_ESCAPE:
+                setKey(input::Key::Escape, down);
+                break;
+            default:
+                break;
+        }
+    };
+
+    const auto handleInput = [this, hwnd, &updateKey](const MSG& message) {
+        switch (message.message) {
+            case WM_KEYDOWN:
+                updateKey(message.wParam, true);
+                break;
+            case WM_KEYUP:
+                updateKey(message.wParam, false);
+                break;
+            case WM_MOUSEMOVE: {
+                if (!captured_) {
+                    break;
+                }
+
+                const RECT client = clientRectOf(hwnd);
+                const int centerX = (client.right - client.left) / 2;
+                const int centerY = (client.bottom - client.top) / 2;
+                const int x = GET_X_LPARAM(message.lParam);
+                const int y = GET_Y_LPARAM(message.lParam);
+
+                // DPI 배율을 나눠 논리 픽셀 감도로 맞춘다. Wayland의 표면 좌표도
+                // 논리 좌표이므로 두 플랫폼의 감도가 같아진다.
+                const UINT dpi = ::GetDpiForWindow(hwnd);
+                const float scale = (dpi > 0) ? static_cast<float>(dpi) / 96.0f : 1.0f;
+                input_.mouseDeltaX += static_cast<float>(x - centerX) / scale;
+                input_.mouseDeltaY += static_cast<float>(y - centerY) / scale;
+
+                if ((x != centerX) || (y != centerY)) {
+                    POINT target{centerX, centerY};
+                    ::ClientToScreen(hwnd, &target);
+                    ::SetCursorPos(target.x, target.y);
+                }
+                break;
+            }
+            case WM_MOUSEWHEEL:
+                input_.wheelDelta += static_cast<float>(GET_WHEEL_DELTA_WPARAM(message.wParam)) / 120.0f;
+                break;
+            default:
+                break;
+        }
+    };
+
     MSG message{};
     int processed = 0;
-    while (::PeekMessageW(&message, static_cast<HWND>(hwnd_), 0, 0, PM_REMOVE) != FALSE) {
+    while (::PeekMessageW(&message, hwnd, 0, 0, PM_REMOVE) != FALSE) {
+        handleInput(message);
         ::TranslateMessage(&message);
         ::DispatchMessageW(&message);
         ++processed;
     }
 
-    // 대부분의 프레임에는 메시지가 없다. 무조건 로그하면 조용한 프레임마다
-    // 포맷 비용만 내므로, 처리된 것이 있을 때만 남긴다.
     if (processed > 0) {
         NXT_LOG_TRACE(Platform, Win32, "processed {} message(s)", processed);
     }
+}
+
+input::InputState Win32Window::inputState() const noexcept {
+    return input_;
+}
+
+bool Win32Window::isCursorCaptured() const noexcept {
+    return captured_;
+}
+
+void Win32Window::setCursorCaptured(bool captured) {
+    if (captured == captured_) {
+        return;
+    }
+
+    const auto hwnd = static_cast<HWND>(hwnd_);
+    const bool windowValid = (hwnd != nullptr) && (::IsWindow(hwnd) != FALSE);
+
+    if (captured) {
+        if (!windowValid) {
+            return;
+        }
+
+        // 커서를 클라이언트 중앙으로 옮긴 뒤 캡처한다. 이후 WM_MOUSEMOVE는
+        // 중앙에서 벗어난 거리로 회전량을 계산하고 다시 중앙으로 되돌린다.
+        RECT client = clientRectOf(hwnd);
+        POINT center{(client.right - client.left) / 2, (client.bottom - client.top) / 2};
+        ::ClientToScreen(hwnd, &center);
+        ::SetCursorPos(center.x, center.y);
+        ::SetCapture(hwnd);
+
+        // ShowCursor는 표시 횟수를 센다. 음수가 될 때까지 호출해야 확실히 숨는다.
+        while (::ShowCursor(FALSE) >= 0) {
+        }
+
+        captured_ = true;
+        input_.mouseDeltaX = 0.0f;
+        input_.mouseDeltaY = 0.0f;
+        NXT_LOG_INFO(Platform, Win32, "pointer captured (C toggles, Esc releases)");
+        return;
+    }
+
+    ::ReleaseCapture();
+    // 엔진이 숨긴 커서를 되돌린다. 표시 횟수가 0 이상이 될 때까지만 되돌린다.
+    while (::ShowCursor(TRUE) < 0) {
+    }
+    captured_ = false;
+    input_.mouseDeltaX = 0.0f;
+    input_.mouseDeltaY = 0.0f;
+    NXT_LOG_INFO(Platform, Win32, "pointer released");
+}
+
+void Win32Window::clearKeys() noexcept {
+    input_.keyDown.fill(false);
+    input_.keyPressed.fill(false);
 }
 
 } // namespace nxt::platform::win32

@@ -41,8 +41,41 @@ if(UNIX AND NOT APPLE)
         VERBATIM
     )
 
+    # 3-A5: 커서 잠금과 상대 마우스 이동에 쓰는 unstable 프로토콜이다.
+    set(RELATIVE_POINTER_XML "${WAYLAND_PROTOCOLS_DATADIR}/unstable/relative-pointer/relative-pointer-unstable-v1.xml")
+    set(POINTER_CONSTRAINTS_XML "${WAYLAND_PROTOCOLS_DATADIR}/unstable/pointer-constraints/pointer-constraints-unstable-v1.xml")
+    set(RELATIVE_POINTER_HEADER "${WAYLAND_GENERATED_DIR}/relative-pointer-client-protocol.h")
+    set(RELATIVE_POINTER_SOURCE "${WAYLAND_GENERATED_DIR}/relative-pointer-protocol.c")
+    set(POINTER_CONSTRAINTS_HEADER "${WAYLAND_GENERATED_DIR}/pointer-constraints-client-protocol.h")
+    set(POINTER_CONSTRAINTS_SOURCE "${WAYLAND_GENERATED_DIR}/pointer-constraints-protocol.c")
+
+    add_custom_command(
+        OUTPUT "${RELATIVE_POINTER_HEADER}" "${RELATIVE_POINTER_SOURCE}"
+        COMMAND "${CMAKE_COMMAND}" -E make_directory "${WAYLAND_GENERATED_DIR}"
+        COMMAND "${WAYLAND_SCANNER_EXECUTABLE}" client-header "${RELATIVE_POINTER_XML}" "${RELATIVE_POINTER_HEADER}"
+        COMMAND "${WAYLAND_SCANNER_EXECUTABLE}" private-code "${RELATIVE_POINTER_XML}" "${RELATIVE_POINTER_SOURCE}"
+        DEPENDS "${RELATIVE_POINTER_XML}"
+        COMMENT "Generating relative-pointer Wayland protocol"
+        VERBATIM
+    )
+
+    add_custom_command(
+        OUTPUT "${POINTER_CONSTRAINTS_HEADER}" "${POINTER_CONSTRAINTS_SOURCE}"
+        COMMAND "${CMAKE_COMMAND}" -E make_directory "${WAYLAND_GENERATED_DIR}"
+        COMMAND "${WAYLAND_SCANNER_EXECUTABLE}" client-header "${POINTER_CONSTRAINTS_XML}" "${POINTER_CONSTRAINTS_HEADER}"
+        COMMAND "${WAYLAND_SCANNER_EXECUTABLE}" private-code "${POINTER_CONSTRAINTS_XML}" "${POINTER_CONSTRAINTS_SOURCE}"
+        DEPENDS "${POINTER_CONSTRAINTS_XML}"
+        COMMENT "Generating pointer-constraints Wayland protocol"
+        VERBATIM
+    )
+
+
     # 생성 헤더를 include할 수 있게 하고, 생성 C 소스를 nxt_platform에 넣는다.
-    target_sources(nxt_platform PRIVATE "${XDG_SHELL_SOURCE}" "${XDG_SHELL_HEADER}")
+    target_sources(nxt_platform PRIVATE
+        "${XDG_SHELL_SOURCE}" "${XDG_SHELL_HEADER}"
+        "${RELATIVE_POINTER_SOURCE}" "${RELATIVE_POINTER_HEADER}"
+        "${POINTER_CONSTRAINTS_SOURCE}" "${POINTER_CONSTRAINTS_HEADER}"
+    )
     target_include_directories(nxt_platform PRIVATE "${WAYLAND_GENERATED_DIR}")
     target_link_libraries(nxt_platform PRIVATE PkgConfig::WAYLAND_CLIENT PkgConfig::LIBDECOR)
 endif()

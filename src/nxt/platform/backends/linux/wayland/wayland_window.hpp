@@ -17,6 +17,13 @@ struct wl_surface;
 struct xdg_surface;
 struct xdg_toplevel;
 struct xdg_wm_base;
+struct wl_keyboard;
+struct wl_pointer;
+struct wl_seat;
+struct zwp_locked_pointer_v1;
+struct zwp_pointer_constraints_v1;
+struct zwp_relative_pointer_manager_v1;
+struct zwp_relative_pointer_v1;
 
 namespace nxt::platform::wayland {
 
@@ -70,6 +77,17 @@ public:
     /// @brief 대기 중인 Wayland 이벤트를 블로킹 없이 처리한다.
     void pollEvents() override;
 
+    /// @brief 마지막 pollEvents() 이후의 키·마우스 상태를 반환한다.
+    [[nodiscard]]
+    input::InputState inputState() const noexcept override;
+
+    /// @brief 커서 잠금을 요청하거나 해제한다.
+    void setCursorCaptured(bool captured) override;
+
+    /// @brief 커서가 잠겨 있는지 반환한다.
+    [[nodiscard]]
+    bool isCursorCaptured() const noexcept override;
+
 private:
     friend struct WaylandCallbacks;
 
@@ -94,6 +112,15 @@ private:
     void applyOutputScale(wl_output* output) noexcept;
     void applyScale(std::int32_t scale) noexcept;
 
+    /// @brief wl_keyboard.key 원본 코드를 해석해 InputState에 반영한다.
+    void applyKeyState(std::uint32_t rawKey, bool down) noexcept;
+
+    /// @brief 눌린 키와 이번 프레임 엣지를 모두 지운다.
+    void clearKeys() noexcept;
+
+    /// @brief 잠금 객체를 파괴하고 캡처 상태를 되돌린다.
+    void releasePointerLock() noexcept;
+
     /// @brief 바인딩한 wl_output 하나와 그 scale을 보관한다.
     struct OutputBinding {
         WaylandWindow* owner{nullptr};
@@ -112,15 +139,27 @@ private:
     libdecor_frame* frame_{nullptr};     ///< 장식이 붙은 창. xdg_surface/toplevel을 소유한다.
     xdg_surface* xdgSurface_{nullptr};   ///< 무장식 경로의 configure/ack 표면. 장식 경로에서는 nullptr.
     xdg_toplevel* toplevel_{nullptr};    ///< 무장식 경로의 최상위 창. 장식 경로에서는 nullptr.
-    std::vector<std::unique_ptr<OutputBinding>> outputs_; ///< scale을 읽기 위해 바인딩한 출력들.
-    wl_output* currentOutput_{nullptr};  ///< 이 창이 올라가 있는 출력. 없으면 nullptr.
+    std::vector<std::unique_ptr<OutputBinding>> outputs_;              ///< scale을 읽기 위해 바인딩한 출력들.
+    wl_output* currentOutput_{nullptr};                                ///< 이 창이 올라가 있는 출력. 없으면 nullptr.
+    wl_seat* seat_{nullptr};                                           ///< 키보드·포인터를 만드는 좌석.
+    wl_keyboard* keyboard_{nullptr};                                   ///< 키 이벤트를 받는 객체.
+    wl_pointer* pointer_{nullptr};                                     ///< 포인터 이벤트를 받는 객체.
+    zwp_relative_pointer_manager_v1* relativePointerManager_{nullptr}; ///< 상대 이동 관리자. 없으면 폴백.
+    zwp_pointer_constraints_v1* pointerConstraints_{nullptr};          ///< 커서 잠금 관리자. 없으면 폴백.
+    zwp_relative_pointer_v1* relativePointer_{nullptr};                ///< 잠금 중 상대 이동.
+    zwp_locked_pointer_v1* lockedPointer_{nullptr};                    ///< 활성·대기 중인 잠금.
 
-    std::string title_;                  ///< 창 제목. 요청이 복사하지만 소유해 둔다.
-    std::uint32_t logicalWidth_{1280};   ///< 장식을 뺀 논리 가로 크기.
-    std::uint32_t logicalHeight_{720};   ///< 장식을 뺀 논리 세로 크기.
-    std::int32_t scale_{1};              ///< 현재 출력의 정수 buffer scale. width()가 곱한다.
-    bool configured_{false};             ///< 첫 configure를 받고 ack했는지.
-    bool closed_{false};                 ///< 닫기 요청이나 연결 오류가 있었는지.
+    input::InputState input_{};
+    std::string title_;                ///< 창 제목. 요청이 복사하지만 소유해 둔다.
+    std::uint32_t logicalWidth_{1280}; ///< 장식을 뺀 논리 가로 크기.
+    std::uint32_t logicalHeight_{720}; ///< 장식을 뺀 논리 세로 크기.
+    std::int32_t scale_{1};            ///< 현재 출력의 정수 buffer scale. width()가 곱한다.
+    float lastPointerX_{0.0f};
+    float lastPointerY_{0.0f};
+    bool pointerInside_{false}; ///< 포인터가 이 표면 위에 있는지. 폴백 마우스 회전의 게이트.
+    bool configured_{false};    ///< 첫 configure를 받고 ack했는지.
+    bool closed_{false};        ///< 닫기 요청이나 연결 오류가 있었는지.
+    bool captured_{false};
 };
 
 } // namespace nxt::platform::wayland

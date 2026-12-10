@@ -119,7 +119,7 @@ Phase 2 인계 → 3-A → [게이트 A] → 3-B → [게이트 B] → 3-C → [
 - **측정 결과:** [phase3-a4.md](../benchmarks/phase3-a4.md) — 카메라 재계산 2µs,
   이동·회전·줌 주입 1.7~3.8µs, draws·cpu·gpu 프레임 비용 변화 없음, 기본값 카메라 on.
 
-### 3-A5 — 카메라 입력 컨트롤러 (WASD·마우스·휠)
+### 3-A5 — 카메라 입력 컨트롤러 (WASD·마우스·휠) (완료)
 
 - **목표:** 키보드·마우스 입력으로 카메라를 실시간 제어한다.
 - **작업 내용:** `CameraController`를 두고, WASD 키로 카메라 위치 이동, 마우스 움직임으로 시점 회전(look/orbit), 마우스 휠로 확대/축소(FOV 변경)를 카메라에 반영한다.
@@ -127,6 +127,7 @@ Phase 2 인계 → 3-A → [게이트 A] → 3-B → [게이트 B] → 3-C → [
   마우스 커서 잠금·잠금 해제(캡처 토글)를 지원한다.
 - **제약:** 첫 구현은 단일 창, 단일 카메라에 국한한다. 마우스 감도·이동 속도는 상수 또는 CLI 옵션(`--camera-speed`, `--camera-sensitivity`)로 조절한다.
 - **완료 조건:** WASD로 카메라가 전후좌우 이동하고, 마우스 움직임으로 시점이 회전하며, 휠로 확대/축소가 실시간 반영된다. 검증 오류 0이다.
+- **구현 결과:** `renderer::CameraController`가 `Camera::move/rotate/zoom`을 프레임 단위 입력으로 옮기고, `Engine::pumpFrame()`이 `pollEvents()` 직후·렌더 직전에 갱신해 같은 프레임에 반영한다. `platform::window::Window`가 `inputState()`·`setCursorCaptured()`·`isCursorCaptured()`를 추가했고, Wayland는 `wl_seat`+`wp_relative_pointer_v1`+`wp_pointer_constraints_v1`, Win32는 `WM_KEY*`/`WM_MOUSEMOVE`/`WM_MOUSEWHEEL`+`SetCapture`로 처리한다. 캡처 토글 `C`, 해제 `Esc`, 속도·감도는 `--camera-speed`/`--camera-sensitivity`로 조절한다.
 
 **게이트 A — 투영 행렬을 넣을 것인가**
 

@@ -5,6 +5,7 @@
 #include <nxt/core/diagnostics/log.hpp>
 #include <nxt/graphics/rhi/rhi.hpp>
 #include <nxt/math/vec3.hpp>
+#include <nxt/renderer/camera_controller.hpp>
 #include <optional>
 #include <string>
 #include <vector>
@@ -47,6 +48,18 @@ struct Options {
 
     /// @brief --camera-motion을 명시했는지 여부이다.
     bool cameraMotionSpecified = false;
+
+    /// @brief --camera-speed로 준 WASD 이동 속도이다 (3-A5). 월드 단위/초.
+    float cameraSpeed = renderer::CameraController::kDefaultMoveSpeed;
+
+    /// @brief --camera-speed를 명시했는지 여부이다.
+    bool cameraSpeedSpecified = false;
+
+    /// @brief --camera-sensitivity로 준 마우스 회전 감도이다 (3-A5). 라디안/논리 픽셀.
+    float cameraSensitivity = renderer::CameraController::kDefaultLookSensitivity;
+
+    /// @brief --camera-sensitivity를 명시했는지 여부이다.
+    bool cameraSensitivitySpecified = false;
 
     /// @brief CPU 구간 계측(Profiler)을 켤지 여부이다.
     bool profiler = true;

@@ -49,7 +49,21 @@ public:
     /// @brief 이 창의 대기 중인 메시지를 모두 처리한다.
     void pollEvents() override;
 
+    /// @brief 마지막 pollEvents() 이후의 키·마우스 상태를 반환한다.
+    [[nodiscard]]
+    input::InputState inputState() const noexcept override;
+
+    /// @brief 마우스 커서를 이 창에 캡처하거나 해제한다.
+    void setCursorCaptured(bool captured) override;
+
+    /// @brief 커서가 캡처되어 있는지 반환한다.
+    [[nodiscard]]
+    bool isCursorCaptured() const noexcept override;
+
 private:
+    /// @brief 눌린 키와 이번 프레임 엣지를 모두 지운다.
+    void clearKeys() noexcept;
+
     /**
      * @brief 창 핸들이다.
      *
@@ -57,6 +71,9 @@ private:
      * 이 클래스의 private 멤버이고 이 TU 밖에서 읽히지 않으므로 안전하다.
      */
     void* hwnd_{nullptr};
+
+    input::InputState input_{};
+    bool captured_{false};
 };
 
 } // namespace nxt::platform::win32

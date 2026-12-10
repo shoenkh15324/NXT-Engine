@@ -7,6 +7,7 @@ add_library(nxt_renderer STATIC
     renderer.cpp
     frame_context.cpp
     draw_list.cpp
+    camera_controller.cpp
     world/world.cpp
     passes/triangle_pass.cpp
     mesh/mesh_upload.cpp
@@ -24,6 +25,7 @@ target_sources(nxt_renderer
             frame_context.hpp
             draw_list.hpp
             camera.hpp
+            camera_controller.hpp
             mesh/mesh.hpp
             mesh/mesh_upload.hpp
             mesh/mesh_handle.hpp
