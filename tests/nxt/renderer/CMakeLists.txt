@@ -3,6 +3,7 @@
 # 기본 테스트 (setarch -R 없이도 통과)
 add_executable(nxt_renderer_tests
     main.cpp
+    camera_test.cpp
     draw_list_test.cpp
     mesh_upload_test.cpp
     texture_upload_test.cpp
@@ -21,6 +22,7 @@ nxt_discover_tests_by_source(nxt_renderer_tests
     TIMEOUT 30
     LABELS default
     SOURCES
+        camera_test.cpp
         draw_list_test.cpp
         mesh_upload_test.cpp
         texture_registry_test.cpp

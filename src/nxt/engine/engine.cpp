@@ -12,7 +12,6 @@
 #include <nxt/engine/scene/scene_proxy_bridge.hpp>
 #include <nxt/math/aabb.hpp>
 #include <nxt/math/frustum.hpp>
-#include <optional>
 #include <span>
 #include <string>
 #include <thread>
@@ -41,11 +40,6 @@ constexpr std::size_t kEventQueueCapacity = 1024;
  * 앞으로 잡 종류가 늘어도 제출이 큐 대기로 멈추지 않게 한다.
  */
 constexpr std::size_t kJobQueueCapacity = 64;
-
-/// @brief 나노초를 밀리초 실수로 바꾼다. 지연 로그에 쓴다.
-constexpr double nsToMs(std::uint64_t ns) noexcept {
-    return static_cast<double>(ns) / 1.0e6;
-}
 
 /**
  * @brief EngineDesc의 worker 수를 실제 worker 수로 바꾼다.
@@ -128,8 +122,12 @@ Engine::Engine(const EngineDesc& desc, std::unique_ptr<platform::window::Window>
                                        const float height = static_cast<float>(target.extent.height);
                                        const float aspect = (height > 0.0f) ? (width / height) : 1.0f;
 
-                                       const math::Mat4 viewProjection = sceneCamera->viewProjection(aspect);
-                                       const math::Frustum cameraFrustum = sceneCamera->frustum(aspect);
+                                       // extent가 0이면 setAspect()가 값을 거부하고 이전 aspect를
+                                       // 유지한다. 창이 정상이면 항상 유한한 양수다 (3-A1).
+                                       (void)sceneCamera->setAspect(aspect);
+
+                                       const math::Mat4 viewProjection = sceneCamera->viewProjection();
+                                       const math::Frustum cameraFrustum = sceneCamera->frustum();
 
                                        {
                                            NXT_PROFILE_SCOPE("cull");
