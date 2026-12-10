@@ -35,6 +35,7 @@ target_sources(nxt_renderer
             world/scene_proxy.hpp
             world/world.hpp
             passes/triangle_pass.hpp
+            passes/frame_uniforms.hpp
 )
 
 target_include_directories(nxt_renderer PUBLIC "${PROJECT_SOURCE_DIR}/src")
