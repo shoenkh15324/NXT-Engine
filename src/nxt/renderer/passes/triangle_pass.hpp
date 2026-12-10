@@ -35,10 +35,11 @@ public:
      * @param[in] vertexShader   버텍스 단계 SPIR-V 워드 배열.
      * @param[in] fragmentShader 프래그먼트 단계 SPIR-V 워드 배열.
      * @param[in] textureLayout  base color 텍스처의 descriptor set layout. 이 객체보다 오래 산다.
+     * @param[in] frameUniformLayout 프레임 공통 uniform의 descriptor set layout. 이 객체보다 오래 산다.
      */
     TrianglePass(const rhi::Device& device, rhi::Format colorFormat, rhi::Format depthFormat,
                  std::span<const std::uint32_t> vertexShader, std::span<const std::uint32_t> fragmentShader,
-                 const rhi::DescriptorSetLayout& textureLayout);
+                 const rhi::DescriptorSetLayout& textureLayout, const rhi::DescriptorSetLayout& frameUniformLayout);
 
     /**
      * @brief 파이프라인과 정점 버퍼를 해제한다.
@@ -65,18 +66,19 @@ public:
      *
      * 오브젝트마다 base color descriptor set을 묶는다. 텍스처 핸들이 무효이거나
      * 레지스트리에 없으면 fallbackSet을 묶고 `useTexture = 0`으로 넘겨 프래그먼트가
-     * 샘플링을 건너뛰게 한다.
+     * 샘플링을 건너뛰게 한다. 프레임 공통 uniform set은 파이프라인을 묶을 때 함께
+     * 묶는다.
      *
      * @param[in,out] encoder        기록 중인 command buffer의 창구.
      * @param[in]     target         부착물 · 크기 · clear 값.
      * @param[in]     objects        draw 순서대로 정렬된 오브젝트 목록.
-     * @param[in]     viewProjection 이번 프레임의 월드 → clip 변환.
+     * @param[in]     frameUniformSet 이번 프레임의 뷰·투영 uniform set.
      * @param[in]     meshes         GPU Mesh 핸들 레지스트리.
      * @param[in]     textures       GPU Texture 핸들 레지스트리.
      * @param[in]     fallbackTexture 텍스처 없는 오브젝트의 set을 채울 1x1 텍스처.
      */
     void record(rhi::CommandEncoder& encoder, const rhi::RenderPassDesc& target,
-                std::span<const WorldObject* const> objects, const math::Mat4& viewProjection,
+                std::span<const WorldObject* const> objects, const rhi::DescriptorSet& frameUniformSet,
                 const MeshRegistry& meshes, const TextureRegistry& textures, TextureHandle fallbackTexture) const;
 
 private:
@@ -85,7 +87,8 @@ private:
     rhi::GraphicsPipeline createPipeline(const rhi::Shader& vertexShader, const rhi::Shader& fragmentShader,
                                          rhi::Format colorFormat, rhi::Format depthFormat, std::uint32_t vertexStride,
                                          std::span<const rhi::VertexAttribute> attributes,
-                                         const rhi::DescriptorSetLayout& textureLayout) const;
+                                         const rhi::DescriptorSetLayout& textureLayout,
+                                         const rhi::DescriptorSetLayout& frameUniformLayout) const;
 
     /// @brief 단위 삼각형 정점 세 개를 담은 정점 버퍼를 만든다.
     void createUnitTriangle();

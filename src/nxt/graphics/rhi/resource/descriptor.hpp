@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <nxt/graphics/rhi/common/enums.hpp>
 #include <nxt/graphics/rhi/common/handle.hpp>
+#include <nxt/graphics/rhi/resource/buffer.hpp>
 #include <nxt/graphics/rhi/resource/image.hpp>
 #include <nxt/graphics/rhi/resource/sampler.hpp>
 #include <span>
@@ -32,8 +33,8 @@ using DescriptorSet = ResourceHandle<DescriptorSetTag>;
 /**
  * @brief set 안의 binding 하나이다.
  *
- * 2-B3은 combined image sampler 하나만 쓴다. binding 번호는 shader의
- * `layout(set = N, binding = M)`과 같아야 하고, stage는 그 리소스를 읽는 단계다.
+ * binding 번호는 shader의 `layout(set = N, binding = M)`과 같아야 하고,
+ * stage는 그 리소스를 읽는 단계다. 3-A3은 set 1에 uniform buffer 하나를 둔다.
  */
 struct DescriptorBinding {
     /// @brief set 안의 binding 번호이다.
@@ -91,6 +92,9 @@ struct DescriptorPoolDesc {
 
     /// @brief combined image sampler descriptor 수이다. 1 이상이어야 한다.
     std::uint32_t combinedImageSamplers = 0;
+
+    /// @brief uniform buffer descriptor 수이다. 3-A3의 프레임 uniform이 쓴다.
+    std::uint32_t uniformBuffers = 0;
 };
 
 /**
@@ -153,5 +157,21 @@ void freeDescriptorSet(const Device& device, const DescriptorPool& pool, const D
  */
 void updateCombinedImageSampler(const Device& device, const DescriptorSet& set, std::uint32_t binding,
                                 const ImageView& view, const Sampler& sampler);
+
+/**
+ * @brief set의 한 binding에 uniform buffer를 묶는다.
+ *
+ * set은 기록 전에만 갱신한다. 프레임이 사용 중인 set을 다시 쓰면 그 제출의
+ * 결과를 보장할 수 없다. 3-A3은 프레임 레인마다 set을 만들어 두고 내용만 바꾼다.
+ *
+ * @param[in] device  set을 만든 디바이스.
+ * @param[in] set     갱신할 set.
+ * @param[in] binding uniform buffer binding 번호.
+ * @param[in] buffer  셰이더가 읽을 buffer.
+ * @param[in] offset  buffer 안에서 읽기 시작할 바이트 오프셋.
+ * @param[in] range   읽을 바이트 수. 0이면 안 된다.
+ */
+void updateUniformBuffer(const Device& device, const DescriptorSet& set, std::uint32_t binding, const Buffer& buffer,
+                         std::uint64_t offset, std::uint64_t range);
 
 } // namespace nxt::graphics::rhi

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <nxt/graphics/rhi/rhi.hpp>
 #include <nxt/math/mat4.hpp>
 #include <span>
@@ -20,9 +21,8 @@ struct SceneProxy;
  * @brief 한 프레임 동안만 사는 렌더러 쪽 임시 상태이다.
  *
  * 프레임을 넘어 살아남는 것(월드, GPU 핸들, 메시)은 World가 들고, 이번 프레임을 그리는
- * 동안에만 쓰고 버리는 것을 이 구조체가 든다 (scene_world.md §5). Phase 1 1-A4는
- * 컬링 결과인 visible 목록(DrawList의 뷰)까지 들고, 카메라 행렬과 업로드용 임시
- * 버퍼는 앞으로 여기에 붙는다.
+ * 동안에만 쓰고 버리는 것을 이 구조체가 든다 (scene_world.md §5). 컬링 결과인
+ * visible 목록과 카메라의 뷰·투영 행렬을 든다.
  *
  * engine이 넘긴 engine::FrameTarget을 renderer의 어휘로 옮긴 값이다. 의존 방향이
  * engine → renderer라서 renderer는 engine을 include할 수 없고, 그 변환은 두 계층을
@@ -47,8 +47,15 @@ struct FrameContext {
     /// @brief 렌더 영역의 크기이다. 두 부착물의 크기와 같아야 한다.
     rhi::Extent2D extent;
 
-    /// @brief 이번 프레임의 월드 -> clip 변환이다. World 공간 오브젝트에 적용한다.
-    math::Mat4 viewProjection{};
+    /// @brief 이번 프레임의 레인 인덱스이다. 프레임 uniform buffer를 고르는 데 쓴다.
+    ///        FrameTarget::frameIndex와 같다.
+    std::uint32_t frameIndex = 0;
+
+    /// @brief 이번 프레임의 월드 -> 뷰 변환이다. World 공간 오브젝트에만 적용한다.
+    math::Mat4 view{};
+
+    /// @brief 이번 프레임의 뷰 -> clip 변환이다. World 공간 오브젝트에만 적용한다.
+    math::Mat4 projection{};
 
     /**
      * @brief 이번 프레임에 그릴 visible 오브젝트 목록이다.

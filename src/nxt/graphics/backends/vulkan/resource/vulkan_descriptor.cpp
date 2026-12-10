@@ -16,9 +16,7 @@ DescriptorSetLayout createDescriptorSetLayout(const Device& device, const Descri
     std::vector<vk::DescriptorSetLayoutBinding> bindings;
     bindings.reserve(desc.bindings.size());
     for (const DescriptorBinding& binding : desc.bindings) {
-        NXT_ASSERT_MSG(binding.type == DescriptorType::CombinedImageSampler,
-                       "2-B3은 combined image sampler binding만 지원한다.");
-
+        // CombinedImageSampler와 UniformBuffer를 모두 받는다. 매핑은 toVulkan이 한다.
         vk::DescriptorSetLayoutBinding vkBinding{};
         vkBinding.binding = binding.binding;
         vkBinding.descriptorType = vulkan::toVulkan(binding.type);
@@ -50,25 +48,32 @@ void destroyDescriptorSetLayout(const Device& device, const DescriptorSetLayout&
 
 DescriptorPool createDescriptorPool(const Device& device, const DescriptorPoolDesc& desc) {
     NXT_ASSERT_MSG(desc.maxSets > 0, "set 수가 0인 descriptor pool은 만들 수 없다.");
-    NXT_ASSERT_MSG(desc.combinedImageSamplers > 0, "descriptor가 0개인 pipeline pool은 만들 수 없다.");
+    NXT_ASSERT_MSG(desc.combinedImageSamplers > 0 || desc.uniformBuffers > 0,
+                   "descriptor가 0개인 pipeline pool은 만들 수 없다.");
 
-    const std::array<vk::DescriptorPoolSize, 1> sizes{{
-        vk::DescriptorPoolSize{vk::DescriptorType::eCombinedImageSampler, desc.combinedImageSamplers},
-    }};
+    std::array<vk::DescriptorPoolSize, 2> sizes{};
+    std::uint32_t sizeCount = 0;
+    if (desc.combinedImageSamplers > 0) {
+        sizes[sizeCount++] =
+            vk::DescriptorPoolSize{vk::DescriptorType::eCombinedImageSampler, desc.combinedImageSamplers};
+    }
+    if (desc.uniformBuffers > 0) {
+        sizes[sizeCount++] = vk::DescriptorPoolSize{vk::DescriptorType::eUniformBuffer, desc.uniformBuffers};
+    }
 
     vk::DescriptorPoolCreateInfo createInfo{};
     // 텍스처를 해제할 때 set을 하나씩 돌려주므로 free가 가능해야 한다.
     createInfo.flags = vk::DescriptorPoolCreateFlagBits::eFreeDescriptorSet;
     createInfo.maxSets = desc.maxSets;
-    createInfo.poolSizeCount = static_cast<std::uint32_t>(sizes.size());
+    createInfo.poolSizeCount = sizeCount;
     createInfo.pPoolSizes = sizes.data();
 
     const auto created = vulkan::toVulkanDevice(device).device().createDescriptorPool(createInfo);
     VK_CHECK(created.result);
 
     const DescriptorPool pool = vulkan::fromVkHandle<DescriptorPoolTag>(created.value);
-    NXT_LOG_DEBUG(Graphics, Vulkan, "descriptor pool created: pool={:#x} maxSets={} samplers={}", pool.value(),
-                  desc.maxSets, desc.combinedImageSamplers);
+    NXT_LOG_DEBUG(Graphics, Vulkan, "descriptor pool created: pool={:#x} maxSets={} samplers={} uniforms={}",
+                  pool.value(), desc.maxSets, desc.combinedImageSamplers, desc.uniformBuffers);
     return pool;
 }
 
@@ -134,6 +139,30 @@ void updateCombinedImageSampler(const Device& device, const DescriptorSet& set, 
     write.pImageInfo = &imageInfo;
 
     vulkan::toVulkanDevice(device).device().updateDescriptorSets(1, &write, 0, nullptr);
+}
+
+void updateUniformBuffer(const Device& device, const DescriptorSet& set, std::uint32_t binding, const Buffer& buffer,
+                         std::uint64_t offset, std::uint64_t range) {
+    NXT_ASSERT_MSG(set.valid(), "유효하지 않은 descriptor set을 갱신하려 했다.");
+    NXT_ASSERT_MSG(buffer.valid(), "유효하지 않은 uniform buffer를 descriptor에 묶으려 했다.");
+    NXT_ASSERT_MSG(range > 0, "uniform buffer descriptor의 range가 0이다.");
+
+    vk::DescriptorBufferInfo bufferInfo{};
+    bufferInfo.buffer = vulkan::toVkHandle<vk::Buffer>(buffer);
+    bufferInfo.offset = offset;
+    bufferInfo.range = range;
+
+    vk::WriteDescriptorSet write{};
+    write.dstSet = vulkan::toVkHandle<vk::DescriptorSet>(set);
+    write.dstBinding = binding;
+    write.dstArrayElement = 0;
+    write.descriptorCount = 1;
+    write.descriptorType = vk::DescriptorType::eUniformBuffer;
+    write.pBufferInfo = &bufferInfo;
+
+    vulkan::toVulkanDevice(device).device().updateDescriptorSets(1, &write, 0, nullptr);
+    NXT_LOG_DEBUG(Graphics, Vulkan, "uniform buffer bound: set={:#x} binding={} buffer={:#x} range={}", set.value(),
+                  binding, buffer.value(), range);
 }
 
 } // namespace nxt::graphics::rhi

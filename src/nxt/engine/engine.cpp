@@ -126,7 +126,8 @@ Engine::Engine(const EngineDesc& desc, std::unique_ptr<platform::window::Window>
                                        // 유지한다. 창이 정상이면 항상 유한한 양수다 (3-A1).
                                        (void)sceneCamera->setAspect(aspect);
 
-                                       const math::Mat4 viewProjection = sceneCamera->viewProjection();
+                                       const math::Mat4 view = sceneCamera->view();
+                                       const math::Mat4 projection = sceneCamera->projection();
                                        const math::Frustum cameraFrustum = sceneCamera->frustum();
 
                                        {
@@ -140,7 +141,9 @@ Engine::Engine(const EngineDesc& desc, std::unique_ptr<platform::window::Window>
                                                                         .depth = target.depth,
                                                                         .depthFormat = target.depthFormat,
                                                                         .extent = target.extent,
-                                                                        .viewProjection = viewProjection,
+                                                                        .frameIndex = target.frameIndex,
+                                                                        .view = view,
+                                                                        .projection = projection,
                                                                         .drawList = sceneDrawList->objects(),
                                                                     },
                                                                     *sceneWorld);

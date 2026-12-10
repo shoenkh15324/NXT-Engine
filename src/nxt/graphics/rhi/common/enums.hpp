@@ -167,6 +167,9 @@ enum class AddressMode : std::uint8_t {
 enum class DescriptorType : std::uint8_t {
     /// @brief sampler와 image view를 함께 묶은 텍스처 바인딩이다.
     CombinedImageSampler = 0,
+
+    /// @brief 셰이더가 읽는 uniform buffer 바인딩이다. 3-A3의 카메라 행렬이 쓴다.
+    UniformBuffer,
 };
 
 /**

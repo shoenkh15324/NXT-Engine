@@ -114,6 +114,8 @@ inline vk::DescriptorType toVulkan(rhi::DescriptorType type) noexcept {
     switch (type) {
         case rhi::DescriptorType::CombinedImageSampler:
             return vk::DescriptorType::eCombinedImageSampler;
+        case rhi::DescriptorType::UniformBuffer:
+            return vk::DescriptorType::eUniformBuffer;
     }
 
     NXT_ASSERT(false && "rhi::DescriptorType 값이 매핑되지 않았다");
