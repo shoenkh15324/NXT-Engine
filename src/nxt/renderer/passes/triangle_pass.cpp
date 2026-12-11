@@ -5,7 +5,7 @@
 #include <nxt/core/diagnostics/assert.hpp>
 #include <nxt/core/diagnostics/log.hpp>
 #include <nxt/math/mat4.hpp>
-#include <nxt/renderer/passes/frame_uniforms.hpp>
+#include <nxt/renderer/passes/object_push_constants.hpp>
 #include <nxt/renderer/passes/triangle_pass.hpp>
 #include <span>
 
@@ -52,37 +52,19 @@ constexpr std::array<MeshVertex, 3> kUnitTriangleVertices{{
     {.position = {0.0f, 0.5f, 0.0f}, .color = {1.0f, 1.0f, 1.0f}, .texCoord = {0.5f, 0.0f}},
 }};
 
-/// @brief triangle.vert의 push constant 블록과 같은 배치이다.
-struct TrianglePushConstants {
-    math::Mat4 transform;
-
-    /// @brief base color factor이다. 텍스처가 있으면 곱해진다.
-    float color[4];
-
-    /// @brief x는 텍스처 사용, y는 월드 공간 여부이다. z·w는 예약이다.
-    float params[4];
-};
-
-static_assert(sizeof(math::Mat4) == 64, "Mat4는 64바이트여야 한다.");
-static_assert(sizeof(TrianglePushConstants) == 96, "push constant는 96바이트여야 한다.");
-
-constexpr std::uint32_t kPushConstantSize = static_cast<std::uint32_t>(sizeof(TrianglePushConstants));
-
 } // namespace
 
 TrianglePass::TrianglePass(const rhi::Device& device, rhi::Format colorFormat, rhi::Format depthFormat,
                            std::span<const std::uint32_t> vertexShader, std::span<const std::uint32_t> fragmentShader,
-                           const rhi::DescriptorSetLayout& textureLayout,
-                           const rhi::DescriptorSetLayout& frameUniformLayout)
+                           const rhi::DescriptorSetLayout& textureLayout)
     : device_{device} {
     const rhi::Shader vertex = rhi::createShader(device_, vertexShader);
     const rhi::Shader fragment = rhi::createShader(device_, fragmentShader);
 
-    pipeline_ =
-        createPipeline(vertex, fragment, colorFormat, depthFormat, static_cast<std::uint32_t>(sizeof(MeshVertex)),
-                       kVertexAttributes, textureLayout, frameUniformLayout);
+    pipeline_ = createPipeline(vertex, fragment, colorFormat, depthFormat,
+                               static_cast<std::uint32_t>(sizeof(MeshVertex)), kVertexAttributes, textureLayout);
     indexedPipeline_ = createPipeline(vertex, fragment, colorFormat, depthFormat, kCpuVertexStride,
-                                      kIndexedVertexAttributes, textureLayout, frameUniformLayout);
+                                      kIndexedVertexAttributes, textureLayout);
 
     // 파이프라인이 모듈을 다 읽었으므로 바로 해제한다.
     rhi::destroyShader(device_, vertex);
@@ -91,7 +73,7 @@ TrianglePass::TrianglePass(const rhi::Device& device, rhi::Format colorFormat, r
     createUnitTriangle();
 
     NXT_LOG_DEBUG(Renderer, Passes, "triangle pass created: pipeline={:#x} indexedPipeline={:#x} pushConstants={}",
-                  pipeline_.value(), indexedPipeline_.value(), kPushConstantSize);
+                  pipeline_.value(), indexedPipeline_.value(), kObjectPushConstantSize);
 }
 
 TrianglePass::~TrianglePass() {
@@ -119,17 +101,16 @@ rhi::GraphicsPipeline TrianglePass::createPipeline(const rhi::Shader& vertexShad
                                                    rhi::Format colorFormat, rhi::Format depthFormat,
                                                    std::uint32_t vertexStride,
                                                    std::span<const rhi::VertexAttribute> attributes,
-                                                   const rhi::DescriptorSetLayout& textureLayout,
-                                                   const rhi::DescriptorSetLayout& frameUniformLayout) const {
+                                                   const rhi::DescriptorSetLayout& textureLayout) const {
     const rhi::VertexLayout vertexLayout{
         .binding = kVertexBinding,
         .stride = vertexStride,
         .attributes = attributes,
     };
 
-    // 두 파이프라인이 같은 set layout 하나를 쓴다. 그래서 set 0은 pipeline을
-    // 바꿔도 계속 호환되고, draw 사이에 다시 묶지 않아도 된다.
-    const std::array<rhi::DescriptorSetLayout, 2> setLayouts{textureLayout, frameUniformLayout};
+    // set 0은 base color 텍스처 하나뿐이다. World 변환은 push constant의 uMVP로
+    // 넘어가므로 프레임 공통 view/projection uniform set은 쓰지 않는다.
+    const std::array<rhi::DescriptorSetLayout, 1> setLayouts{textureLayout};
 
     const rhi::GraphicsPipelineDesc desc{
         .vertexShader = vertexShader,
@@ -139,7 +120,7 @@ rhi::GraphicsPipeline TrianglePass::createPipeline(const rhi::Shader& vertexShad
         .colorFormat = colorFormat,
         .depthFormat = depthFormat,
         .depth = {.testEnabled = true, .writeEnabled = true, .compareOp = rhi::CompareOp::Less},
-        .pushConstants = {.stage = rhi::ShaderStage::Vertex, .offset = 0, .size = kPushConstantSize},
+        .pushConstants = {.stage = rhi::ShaderStage::Vertex, .offset = 0, .size = kObjectPushConstantSize},
         .descriptorSetLayouts = setLayouts,
     };
 
@@ -162,7 +143,7 @@ void TrianglePass::createUnitTriangle() {
 }
 
 void TrianglePass::record(rhi::CommandEncoder& encoder, const rhi::RenderPassDesc& target,
-                          std::span<const WorldObject* const> objects, const rhi::DescriptorSet& frameUniformSet,
+                          std::span<const WorldObject* const> objects, const math::Mat4& viewProjection,
                           const MeshRegistry& meshes, const TextureRegistry& textures,
                           TextureHandle fallbackTexture) const {
     encoder.beginRenderPass(target);
@@ -189,20 +170,20 @@ void TrianglePass::record(rhi::CommandEncoder& encoder, const rhi::RenderPassDes
         const bool textured = texture != nullptr;
         const rhi::DescriptorSet descriptorSet = textured ? texture->descriptorSet : fallbackSet;
 
-        // 월드 공간 오브젝트만 셰이더에서 uProjection * uView를 적용한다.
-        // Clip 공간 회귀 경로는 기존처럼 transform만 쓴다 (parmas.y = 0).
-        const bool worldSpace = object->space == ObjectSpace::World;
+        // World 공간은 Projection x View x Model을 미리 곱해 넘긴다. Clip 공간
+        // 회귀 경로는 기존 transform을 그대로 MVP 자리에넣어 셰이더 분기를 없앤다.
+        const math::Mat4 objectMvp =
+            (object->space == ObjectSpace::World) ? (viewProjection * object->transform) : object->transform;
 
-        const TrianglePushConstants constants{
-            .transform = object->transform,
-            .color = {object->color.x, object->color.y, object->color.z, 1.0f},
-            .params = {textured ? 1.0f : 0.0f, worldSpace ? 1.0f : 0.0f, 0.0f, 0.0f},
+        const ObjectPushConstants constants{
+            .mvp = objectMvp,
+            .color = {object->color.x, object->color.y, object->color.z},
+            .params = {textured ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f},
         };
 
         if (entry != nullptr) {
             if (!meshPipelineBound) {
                 encoder.setPipeline(indexedPipeline_);
-                encoder.bindDescriptorSet(frameUniformSet, kFrameUniformSet);
                 meshPipelineBound = true;
                 unitPipelineBound = false;
                 boundEntry = nullptr;
@@ -234,7 +215,6 @@ void TrianglePass::record(rhi::CommandEncoder& encoder, const rhi::RenderPassDes
             if (!unitPipelineBound) {
                 encoder.setPipeline(pipeline_);
                 encoder.setVertexBuffer(kVertexBinding, vertexBuffer_.buffer);
-                encoder.bindDescriptorSet(frameUniformSet, kFrameUniformSet);
                 unitPipelineBound = true;
                 meshPipelineBound = false;
                 boundEntry = nullptr;

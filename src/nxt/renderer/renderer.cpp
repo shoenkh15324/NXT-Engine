@@ -4,7 +4,6 @@
 #include <nxt/core/diagnostics/assert.hpp>
 #include <nxt/core/diagnostics/log.hpp>
 #include <nxt/renderer/draw_list.hpp>
-#include <nxt/renderer/passes/frame_uniforms.hpp>
 #include <nxt/renderer/renderer.hpp>
 #include <nxt/renderer/texture/texture_sampler.hpp>
 #include <utility>
@@ -22,9 +21,6 @@ constexpr rhi::ClearColor kClearColor{0.10f, 0.20f, 0.30f, 1.0f};
 
 /// @brief base color 텍스처가 쓰는 descriptor binding이다. triangle.frag와 같아야 한다.
 constexpr std::array<rhi::DescriptorBinding, 1> kTextureBindings{{baseColorTextureBinding()}};
-
-/// @brief 프레임 공통 uniform의 descriptor binding이다. triangle.vert와 같아야 한다.
-constexpr std::array<rhi::DescriptorBinding, 1> kFrameUniformBindings{{frameUniformBinding()}};
 
 /**
  * @brief descriptor pool이 발급할 수 있는 텍스처 set 수이다.
@@ -49,15 +45,10 @@ Renderer::Renderer(const rhi::Device& device, jobs::Scheduler& scheduler, rhi::F
           device, rhi::DescriptorPoolDesc{.maxSets = kTextureDescriptorCapacity,
                                           .combinedImageSamplers = kTextureDescriptorCapacity})),
       baseColorSampler_(rhi::createSampler(device, baseColorSamplerDesc())),
-      frameUniformLayout_(
-          rhi::createDescriptorSetLayout(device, rhi::DescriptorSetLayoutDesc{.bindings = kFrameUniformBindings})),
-      frameUniformPool_(rhi::createDescriptorPool(
-          device, rhi::DescriptorPoolDesc{.maxSets = kMaxFrameUniformLanes, .uniformBuffers = kMaxFrameUniformLanes})),
-      pass_(device, colorFormat, depthFormat, vertexShader, fragmentShader, textureSetLayout_, frameUniformLayout_),
+      pass_(device, colorFormat, depthFormat, vertexShader, fragmentShader, textureSetLayout_),
       device_(device),
       uploader_(device),
       textureUploader_(device, textureSetLayout_, texturePool_, baseColorSampler_) {
-    createFrameUniforms();
     createWhiteTexture();
 }
 
@@ -82,31 +73,6 @@ Renderer::~Renderer() {
     // 파이프라인의 pipeline layout이 textureSetLayout_을 참조한다. layout을 버리기
     // 전에 파이프라인을 먼저 해제한다. 소멸자에서 한 번 더 불러도 안전하다.
     pass_.destroy();
-
-    // 프레임 uniform set을 모두 돌려준 뒤에 pool과 layout을 버린다.
-    // 매핑을 먼저 풀어야 buffer를 해제할 수 있다.
-    for (FrameUniformState& state : frameUniforms_) {
-        if (state.mapped != nullptr) {
-            rhi::unmapMemory(device_, state.buffer.memory);
-            state.mapped = nullptr;
-        }
-        if (state.set.valid()) {
-            rhi::freeDescriptorSet(device_, frameUniformPool_, state.set);
-            state.set = {};
-        }
-        if (state.buffer.buffer.valid()) {
-            rhi::destroyBuffer(device_, state.buffer);
-            state.buffer = {};
-        }
-    }
-    if (frameUniformPool_.valid()) {
-        rhi::destroyDescriptorPool(device_, frameUniformPool_);
-        frameUniformPool_ = {};
-    }
-    if (frameUniformLayout_.valid()) {
-        rhi::destroyDescriptorSetLayout(device_, frameUniformLayout_);
-        frameUniformLayout_ = {};
-    }
 
     // set을 모두 돌려준 뒤에 pool과 layout을 버린다. sampler는 마지막이다.
     if (texturePool_.valid()) {
@@ -139,15 +105,12 @@ std::uint32_t Renderer::record(rhi::CommandEncoder& encoder, const FrameContext&
         recordedVisibleCount_ = visibleCount;
     }
 
-    NXT_ASSERT_MSG(context.frameIndex < frameUniforms_.size(), "프레임 레인 인덱스가 uniform 슬롯 수를 넘었다.");
+    // MVP는 Projection × View × Model 순서다. 프레임 공통인 Projection × View를
+    // 한 번만 곱하고, draw마다 모델 행렬을 곱해 push constant로 넘긴다.
+    const math::Mat4 viewProjection = context.projection * context.view;
 
-    // 이 레인의 buffer는 FrameLoop가 fence를 기다린 뒤에만 기록되므로 덮어써도
-    // 다른 in-flight 프레임과 경쟁하지 않는다. HostCoherent라 flush가 필요 없다.
-    const FrameUniformState& uniforms = frameUniforms_[context.frameIndex];
-    *uniforms.mapped = FrameUniformData{.view = context.view, .projection = context.projection};
-
-    pass_.record(encoder, makeRenderPassDesc(context, kClearColor), context.drawList, uniforms.set, meshes_, textures_,
-                 whiteTexture_);
+    pass_.record(encoder, makeRenderPassDesc(context, kClearColor), context.drawList, viewProjection, meshes_,
+                 textures_, whiteTexture_);
 
     return static_cast<std::uint32_t>(visibleCount);
 }
@@ -202,26 +165,6 @@ TextureHandle Renderer::createTexture(const TextureUploadData& data) {
                  handle.index(), texture->width, texture->height, texture->mipLevels, texture->gpuBytes,
                  texture->descriptorSet.value());
     return handle;
-}
-
-void Renderer::createFrameUniforms() {
-    for (FrameUniformState& state : frameUniforms_) {
-        state.buffer = rhi::createBuffer(
-            device_, rhi::BufferDesc{
-                         .size = sizeof(FrameUniformData),
-                         .usage = rhi::BufferUsage::Uniform,
-                         .memoryProperty = rhi::MemoryProperty::HostVisible | rhi::MemoryProperty::HostCoherent,
-                     });
-        state.set = rhi::allocateDescriptorSet(device_, frameUniformPool_, frameUniformLayout_);
-        rhi::updateUniformBuffer(device_, state.set, kFrameUniformBinding, state.buffer.buffer, 0,
-                                 sizeof(FrameUniformData));
-        state.mapped =
-            static_cast<FrameUniformData*>(rhi::mapMemory(device_, state.buffer.memory, 0, sizeof(FrameUniformData)));
-        *state.mapped = FrameUniformData{};
-    }
-
-    NXT_LOG_DEBUG(Renderer, Passes, "frame uniforms ready: lanes={} bytes={}", kMaxFrameUniformLanes,
-                  sizeof(FrameUniformData));
 }
 
 TextureHandle Renderer::reserveTexture() {

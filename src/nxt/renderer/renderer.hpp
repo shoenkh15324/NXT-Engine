@@ -1,6 +1,5 @@
 #pragma once
 
-#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <nxt/core/jobs/scheduler.hpp>
@@ -10,7 +9,6 @@
 #include <nxt/renderer/frame_context.hpp>
 #include <nxt/renderer/mesh/mesh_registry.hpp>
 #include <nxt/renderer/mesh/mesh_upload.hpp>
-#include <nxt/renderer/passes/frame_uniforms.hpp>
 #include <nxt/renderer/passes/triangle_pass.hpp>
 #include <nxt/renderer/texture/texture_registry.hpp>
 #include <nxt/renderer/texture/texture_sampler.hpp>
@@ -223,21 +221,6 @@ private:
     /// @brief 텍스처 없는 오브젝트의 바인딩을 채울 1x1 흰색 텍스처를 만든다.
     void createWhiteTexture();
 
-    /// @brief 프레임 레인마다 uniform buffer와 descriptor set을 만든다.
-    void createFrameUniforms();
-
-    /// @brief 한 프레임 레인의 uniform buffer와 descriptor set이다.
-    struct FrameUniformState {
-        /// @brief CPU가 매 프레임 쓰는 uniform buffer이다.
-        rhi::BufferAllocation buffer{};
-
-        /// @brief buffer를 set 1 binding 0에 묶은 descriptor set이다.
-        rhi::DescriptorSet set{};
-
-        /// @brief buffer에 영구 매핑한 CPU 주소이다.
-        FrameUniformData* mapped = nullptr;
-    };
-
     /// @brief 컬링 잡을 제출할 스케줄러이다. 이 객체보다 오래 산다.
     jobs::Scheduler& scheduler_;
 
@@ -257,15 +240,6 @@ private:
 
     /// @brief 모든 base color 텍스처가 공유하는 sampler이다. 텍스처보다 오래 산다.
     rhi::Sampler baseColorSampler_;
-
-    /// @brief 프레임 공통 uniform의 descriptor set layout이다. 파이프라인이 참조한다.
-    rhi::DescriptorSetLayout frameUniformLayout_;
-
-    /// @brief 프레임 공통 uniform set을 발급하는 pool이다.
-    rhi::DescriptorPool frameUniformPool_;
-
-    /// @brief 프레임 레인별 uniform buffer와 set이다.
-    std::array<FrameUniformState, kMaxFrameUniformLanes> frameUniforms_{};
 
     /// @brief 메시를 그리는 패스이다. 셰이더 · 파이프라인 · 정점 버퍼를 소유한다.
     TrianglePass pass_;

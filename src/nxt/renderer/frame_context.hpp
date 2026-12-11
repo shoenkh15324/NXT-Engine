@@ -47,8 +47,8 @@ struct FrameContext {
     /// @brief 렌더 영역의 크기이다. 두 부착물의 크기와 같아야 한다.
     rhi::Extent2D extent;
 
-    /// @brief 이번 프레임의 레인 인덱스이다. 프레임 uniform buffer를 고르는 데 쓴다.
-    ///        FrameTarget::frameIndex와 같다.
+    /// @brief 이번 프레임의 레인 인덱스이다. FrameTarget::frameIndex와 같다.
+    ///        지연 파괴와 후속 패스가 프레임 단위 자원을 고르는 데 쓴다.
     std::uint32_t frameIndex = 0;
 
     /// @brief 이번 프레임의 월드 -> 뷰 변환이다. World 공간 오브젝트에만 적용한다.

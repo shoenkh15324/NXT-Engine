@@ -7,9 +7,9 @@
 using nxt::math::cross;
 using nxt::math::dot;
 using nxt::math::length;
-using nxt::math::normalized;
 using nxt::math::lookAt;
 using nxt::math::Mat4;
+using nxt::math::normalized;
 using nxt::math::perspective;
 using nxt::math::rotationX;
 using nxt::math::rotationY;
@@ -302,6 +302,20 @@ TEST_SUITE("math::Mat4") {
 
         CHECK(matrix(3, 2) == -1.0f);
         CHECK(matrix(3, 3) == 0.0f);
+    }
+
+    // ── MVP 결합 ──────────────────────────────────────────
+
+    TEST_CASE("MVP는 모델 → 뷰 → 프로젝션 순서로 적용된다") {
+        const Mat4 model = translation(Vec3{1.0f, 2.0f, 3.0f}) * scale(2.0f);
+        const Mat4 view = lookAt(Vec3{0.0f, 0.0f, 5.0f}, Vec3{0.0f, 0.0f, 0.0f}, Vec3{0.0f, 1.0f, 0.0f});
+        const Mat4 projection = perspective(kPi * 0.5f, 1.0f, 1.0f, 10.0f);
+        const Vec3 point{1.0f, 0.0f, 0.0f};
+
+        const Vec3 byMvp = transformPoint(projection * view * model, point);
+        const Vec3 bySteps = transformPoint(projection, transformPoint(view, transformPoint(model, point)));
+
+        checkVec3(byMvp, bySteps);
     }
 
     // ── 뷰 행렬 ───────────────────────────────────────────
