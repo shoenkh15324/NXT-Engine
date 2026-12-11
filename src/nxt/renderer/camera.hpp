@@ -6,6 +6,7 @@
 #include <nxt/math/frustum.hpp>
 #include <nxt/math/mat4.hpp>
 #include <nxt/math/vec3.hpp>
+#include <nxt/renderer/projection.hpp>
 
 namespace nxt::renderer {
 
@@ -27,9 +28,6 @@ enum class CameraError : std::uint8_t {
     DegenerateUpVector,      ///< up이 영 벡터이거나 시선과 평행하다.
     Count,
 };
-
-/// @brief 원주율이다. FOV 상한 검사에 쓴다.
-inline constexpr float kPiRadians = 3.14159265358979323846f;
 
 /// @brief 시선 길이의 제곱이 이 값 이하면 퇴화로 본다.
 inline constexpr float kMinViewDistanceSquared = 1e-12f;
@@ -86,6 +84,33 @@ inline bool isFinite(const math::Vec3& value) noexcept {
 }
 
 /**
+ * @brief 투영 계약의 오류를 카메라 계약의 오류로 옮긴다.
+ *
+ * 두 계약은 검증 순서가 같으므로 이름이 같은 값으로 1:1 대응한다. 열거형을
+ * 직접 캐스팅하지 않고 switch로 옮겨, 한쪽에 값이 늘어나면 컴파일 경고로
+ * 드러나게 한다.
+ */
+[[nodiscard]]
+inline CameraError toCameraError(ProjectionError error) noexcept {
+    switch (error) {
+        case ProjectionError::None:
+        case ProjectionError::Count:
+            return CameraError::None;
+        case ProjectionError::NonFiniteParameter:
+            return CameraError::NonFiniteParameter;
+        case ProjectionError::InvalidFieldOfView:
+            return CameraError::InvalidFieldOfView;
+        case ProjectionError::InvalidAspect:
+            return CameraError::InvalidAspect;
+        case ProjectionError::InvalidNearPlane:
+            return CameraError::InvalidNearPlane;
+        case ProjectionError::InvalidFarPlane:
+            return CameraError::InvalidFarPlane;
+    }
+    return CameraError::None;
+}
+
+/**
  * @brief 단위 축 주위로 벡터를 회전한다 (로드리게스 공식).
  *
  * math::rotationX/Y/Z는 월드 축 전용이라 임의 축이 필요한 카메라 회전에는 쓸 수
@@ -132,37 +157,12 @@ inline CameraValidation validateCameraParameters(const CameraParameters& paramet
         return {CameraError::NonFiniteParameter};
     }
 
-    if (!(parameters.fovYRadians > 0.0f) || !(parameters.fovYRadians < kPiRadians)) {
-        return {CameraError::InvalidFieldOfView};
-    }
-
-    if (!(parameters.aspect > 0.0f)) {
-        return {CameraError::InvalidAspect};
-    }
-
-    if (!(parameters.nearPlane > 0.0f)) {
-        return {CameraError::InvalidNearPlane};
-    }
-
-    if (!(parameters.farPlane > parameters.nearPlane)) {
-        return {CameraError::InvalidFarPlane};
-    }
-
-    const math::Vec3 forward = parameters.target - parameters.eye;
-    const float forwardLengthSquared = math::lengthSquared(forward);
-    if (!(forwardLengthSquared > kMinViewDistanceSquared)) {
-        return {CameraError::DegenerateViewDirection};
-    }
-
-    const float upLengthSquared = math::lengthSquared(parameters.up);
-    if (!(upLengthSquared > 0.0f)) {
-        return {CameraError::DegenerateUpVector};
-    }
-
-    const math::Vec3 unitForward = forward / std::sqrt(forwardLengthSquared);
-    const math::Vec3 unitUp = parameters.up / std::sqrt(upLengthSquared);
-    if (!(math::lengthSquared(math::cross(unitForward, unitUp)) > kMinUpOrthogonalitySquared)) {
-        return {CameraError::DegenerateUpVector};
+    // 투영 파라미터 규칙은 Projection 계약 한 곳에 둔다. 검사 순서와 오류 이름은
+    // 3-A1 그대로이며, ProjectionError를 CameraError로 옮겨 기존 호출자 계약을 지킨다.
+    const ProjectionValidation projectionValidation = validateProjectionParameters(
+        ProjectionParameters{parameters.fovYRadians, parameters.aspect, parameters.nearPlane, parameters.farPlane});
+    if (!projectionValidation.ok()) {
+        return {detail::toCameraError(projectionValidation.error)};
     }
 
     return {};
@@ -193,16 +193,16 @@ struct Camera {
     math::Vec3 up = kDefaultCameraParameters.up;
 
     /// @brief 세로 시야각이다. 라디안.
-    float fovYRadians = kDefaultCameraParameters.fovYRadians;
+    float fovYRadians = kDefaultProjectionParameters.fovYRadians;
 
     /// @brief 가로/세로 비율이다.
-    float aspect = kDefaultCameraParameters.aspect;
+    float aspect = kDefaultProjectionParameters.aspect;
 
     /// @brief 가까운 평면 거리이다.
-    float nearPlane = kDefaultCameraParameters.nearPlane;
+    float nearPlane = kDefaultProjectionParameters.nearPlane;
 
     /// @brief 먼 평면 거리이다.
-    float farPlane = kDefaultCameraParameters.farPlane;
+    float farPlane = kDefaultProjectionParameters.farPlane;
 
     /// @brief 현재 필드를 파라미터 집합으로 복사한다.
     [[nodiscard]]
@@ -358,7 +358,7 @@ struct Camera {
     /// @brief 뷰 -> clip 변환이다.
     [[nodiscard]]
     math::Mat4 projection() const noexcept {
-        return math::perspective(fovYRadians, aspect, nearPlane, farPlane);
+        return Projection{fovYRadians, aspect, nearPlane, farPlane}.matrix();
     }
 
     /// @brief 월드 -> clip 변환이다.

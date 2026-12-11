@@ -26,6 +26,7 @@ target_sources(nxt_renderer
             draw_list.hpp
             camera.hpp
             camera_controller.hpp
+            projection.hpp
             mesh/mesh.hpp
             mesh/mesh_upload.hpp
             mesh/mesh_handle.hpp
