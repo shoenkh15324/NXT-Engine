@@ -165,6 +165,26 @@ inline CameraValidation validateCameraParameters(const CameraParameters& paramet
         return {detail::toCameraError(projectionValidation.error)};
     }
 
+    // 3-A1의 시선·up 퇴화 규칙은 투영 규칙 뒤에 남는다. 3-B1이 투영 검증만
+    // Projection 계약으로 옮기면서 이 두 검사를 빠뜨리면, lookAt()이 0으로 나누는
+    // 카메라가 validate()를 통과한다.
+    const math::Vec3 forward = parameters.target - parameters.eye;
+    const float forwardLengthSquared = math::lengthSquared(forward);
+    if (!(forwardLengthSquared > kMinViewDistanceSquared)) {
+        return {CameraError::DegenerateViewDirection};
+    }
+
+    const float upLengthSquared = math::lengthSquared(parameters.up);
+    if (!(upLengthSquared > 0.0f)) {
+        return {CameraError::DegenerateUpVector};
+    }
+
+    const math::Vec3 unitForward = forward / std::sqrt(forwardLengthSquared);
+    const math::Vec3 unitUp = parameters.up / std::sqrt(upLengthSquared);
+    if (!(math::lengthSquared(math::cross(unitForward, unitUp)) > kMinUpOrthogonalitySquared)) {
+        return {CameraError::DegenerateUpVector};
+    }
+
     return {};
 }
 
@@ -176,7 +196,7 @@ inline CameraValidation validateCameraParameters(const CameraParameters& paramet
  * 같은 값에서 항상 같은 행렬이 나온다.
  *
  * @note 값 타입이다. Engine이 하나를 소유하고, 앱이 이동·회전·줌을 적용하며,
- *       프레임 루프가 매 프레임 aspect를 갱신한다.
+ *       Engine이 리사이즈 때 aspect를 갱신한다.
  * @note view·projection 행렬을 캐시하지 않는다. move()·rotate()·zoom() 뒤 첫
  *       view() 호출이 바뀐 값으로 계산되므로 별도의 갱신 호출이 필요 없다.
  * @note view()·projection()은 파라미터가 유효하다고 가정한다. 생성은
@@ -373,6 +393,26 @@ struct Camera {
         return math::Frustum::fromViewProjection(viewProjection());
     }
 };
+
+/**
+ * @brief 창·스왑체인의 픽셀 크기에서 종횡비를 계산해 카메라에 반영한다.
+ *
+ * 리사이즈 경로가 쓰는 aspect 갱신 함수이다. 가로나 세로가 0이면 그릴 영역이
+ * 없다는 뜻이므로 아무것도 바꾸지 않고 InvalidAspect를 돌려준다. 이때 카메라는
+ * 이전 aspect를 유지하므로, 최소화 중에 마지막 유효 비율로 계속 그릴 수 있다.
+ *
+ * @param[in,out] camera 갱신할 카메라.
+ * @param[in]     width  새 가로 픽셀 수.
+ * @param[in]     height 새 세로 픽셀 수.
+ * @return 성공하면 None. 실패하면 카메라는 이전 aspect를 유지한다.
+ */
+[[nodiscard]]
+inline CameraError setAspectFromSize(Camera& camera, std::uint32_t width, std::uint32_t height) noexcept {
+    if ((width == 0) || (height == 0)) {
+        return CameraError::InvalidAspect;
+    }
+    return camera.setAspect(static_cast<float>(width) / static_cast<float>(height));
+}
 
 /// @brief 카메라 생성 결과이다.
 struct CameraCreateResult {
