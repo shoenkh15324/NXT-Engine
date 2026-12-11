@@ -260,9 +260,9 @@ public:
     /**
      * @brief 카메라를 반환한다. 앱이 run() 전에 이동·회전·줌을 적용한다 (3-A2).
      *
-     * 프레임 루프가 매 프레임 aspect를 갱신하고 뷰·투영 행렬과 프러스텀을
-     * 계산하므로, 여기서 바꾼 값은 다음 프레임에 그대로 반영된다. view 행렬을
-     * 캐시하지 않으므로 별도의 갱신 호출이 필요 없다.
+     * 엔진이 리사이즈 때 aspect를 갱신하고, 프레임 루프가 매 프레임 뷰·투영
+     * 행렬과 프러스텀을 계산하므로, 여기서 바꾼 값은 다음 프레임에 그대로 반영된다.
+     * view 행렬을 캐시하지 않으므로 별도의 갱신 호출이 필요 없다.
      *
      * @note run() 도중에 바꾸려면 메인 스레드에서 프레임 사이에 호출한다.
      *       cameraControl이 켜져 있으면 Engine도 같은 카메라를 갱신하므로,
@@ -462,6 +462,15 @@ private:
     PumpResult pumpFrame();
 
     /**
+     * @brief 스왑체인의 현재 extent로 카메라 종횡비를 갱신한다.
+     *
+     * 리사이즈로 swapchain을 다시 만든 직후에 부른다. Camera는 투영 행렬을
+     * 캐시하지 않으므로 이 호출 뒤의 projection()·frustum()은 새 aspect를 쓴다.
+     * 그릴 영역이 없으면 이전 aspect를 유지한다.
+     */
+    void updateCameraAspect() noexcept;
+
+    /**
      * @brief 지금까지 모인 프레임 지표를 한 줄로 남기고 비운다.
      *
      * 1초마다 부르고, 종료 직전에도 한 번 부른다. 매 프레임 로그를 찍지 않는 이유는
@@ -515,6 +524,10 @@ private:
 
     /// @brief 이번 프레임에 그릴 visible 목록이다. 프레임 루프가 참조한다.
     renderer::DrawList drawList_;
+
+    /// @brief 프레임마다 카메라 행렬을 다시 계산할지 여부이다 (3-A4)
+    ///        false면 리사이즈 때도 aspect를 갱신하지 않는다 - 생성 시점 값이 측정 기준이다.
+    bool cameraEnabled_{true};
 
     /// @brief 2-A5의 고정 카메라이다. 프레임 루프가 참조하므로 먼저 파괴하지 않는다.
     renderer::Camera camera_;

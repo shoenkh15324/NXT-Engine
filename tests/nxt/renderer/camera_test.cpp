@@ -193,7 +193,57 @@ TEST_CASE("setAspect는 유효한 값만 반영하고 실패하면 이전 값을
     CHECK(camera.aspect == 2.0f);
 }
 
-TEST_CASE("Camera::validate는 현재 필드를 검사한다") {
+TEST_CASE("setAspectFromSize는 리사이즈된 extent로 투영 행렬을 즉시 갱신한다") {
+    renderer::CameraCreateResult created = renderer::createCamera(renderer::kDefaultCameraParameters);
+    REQUIRE(created.ok());
+
+    renderer::Camera& camera = created.camera;
+    REQUIRE(renderer::setAspectFromSize(camera, 1280, 720) == renderer::CameraError::None);
+    CHECK(camera.aspect == doctest::Approx(1280.0f / 720.0f).epsilon(kEpsilon));
+
+    const float wideAspect = camera.aspect;
+    const float wideScale = camera.projection()(0, 0);
+
+    // 16:9에서 4:3으로 줄이면 aspect가 작아지고 x 스케일은 그만큼 커진다.
+    REQUIRE(renderer::setAspectFromSize(camera, 1024, 768) == renderer::CameraError::None);
+    CHECK(camera.aspect == doctest::Approx(4.0f / 3.0f).epsilon(kEpsilon));
+    CHECK(camera.projection()(0, 0) == doctest::Approx(wideScale * (wideAspect / camera.aspect)).epsilon(kEpsilon));
+}
+
+TEST_CASE("리사이즈 후 3D 정사각형은 화면에서도 정사각형으로 그려진다") {
+    renderer::Camera camera;
+    constexpr std::uint32_t kWidth = 1024;
+    constexpr std::uint32_t kHeight = 768;
+    REQUIRE(renderer::setAspectFromSize(camera, kWidth, kHeight) == renderer::CameraError::None);
+
+    // 뷰 공간 z=-1 평면의 정사각형 두 모서리를 NDC로 옮긴 뒤 뷰포트를 적용한다.
+    const math::Mat4 projection = camera.projection();
+    const math::Vec3 bottomLeft = math::transformPoint(projection, math::Vec3{-0.5f, -0.5f, -1.0f});
+    const math::Vec3 topRight = math::transformPoint(projection, math::Vec3{0.5f, 0.5f, -1.0f});
+
+    const float pixelWidth = std::abs(topRight.x - bottomLeft.x) * 0.5f * static_cast<float>(kWidth);
+    const float pixelHeight = std::abs(topRight.y - bottomLeft.y) * 0.5f * static_cast<float>(kHeight);
+    CHECK(pixelWidth == doctest::Approx(pixelHeight).epsilon(kEpsilon));
+}
+
+TEST_CASE("setAspectFromSize는 그릴 영역이 없으면 이전 종횡비를 유지한다") {
+    renderer::CameraCreateResult created = renderer::createCamera(renderer::kDefaultCameraParameters);
+    REQUIRE(created.ok());
+
+    renderer::Camera& camera = created.camera;
+    REQUIRE(camera.setAspect(2.0f) == renderer::CameraError::None);
+
+    CHECK(renderer::setAspectFromSize(camera, 0, 0) == renderer::CameraError::InvalidAspect);
+    CHECK(camera.aspect == 2.0f);
+
+    CHECK(renderer::setAspectFromSize(camera, 800, 0) == renderer::CameraError::InvalidAspect);
+    CHECK(camera.aspect == 2.0f);
+
+    CHECK(renderer::setAspectFromSize(camera, 0, 600) == renderer::CameraError::InvalidAspect);
+    CHECK(camera.aspect == 2.0f);
+}
+
+TEST_CASE("validate는 현재 필드를 검사한다") {
     renderer::Camera camera;
     CHECK(camera.validate().ok());
 

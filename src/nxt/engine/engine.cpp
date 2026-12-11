@@ -135,12 +135,12 @@ Engine::Engine(const EngineDesc& desc, std::unique_ptr<platform::window::Window>
     // 3-A4: --camera off 비교는 같은 콘텐츠에서 카메라 연산만 빼는 것이다. 생성
     // 시점의 swapchain aspect로 행렬을 한 번 계산해 두고, 프레임 경로는 그 값을
     // 그대로 쓴다. 렌더 결과와 draw call 수는 켠 실행과 같다.
-    const bool cameraEnabled = desc.cameraEnabled;
-    const rhi::Extent2D initialExtent = swapchain_->extent();
-    const float initialAspect = (initialExtent.height > 0)
-                                    ? static_cast<float>(initialExtent.width) / static_cast<float>(initialExtent.height)
-                                    : 1.0f;
-    (void)camera_.setAspect(initialAspect);
+    cameraEnabled_ = desc.cameraEnabled;
+    const bool cameraEnabled = cameraEnabled_;
+
+    // 3-B3: 생성 시점에도 실제 swapchain extent로 aspect를 맞춘다. --camera off는
+    // 이 값을 캐시하므로 창이 16:9가 아니어도 화면 비율과 투영이 어긋나지 않는다.
+    updateCameraAspect();
     const math::Mat4 cachedView = camera_.view();
     const math::Mat4 cachedProjection = camera_.projection();
     const math::Frustum cachedFrustum = camera_.frustum();
@@ -157,52 +157,54 @@ Engine::Engine(const EngineDesc& desc, std::unique_ptr<platform::window::Window>
         NXT_LOG_WARN(Engine, None, "camera input ignored: cameraEnabled is false");
     }
 
-    frameLoop_ =
-        FrameLoop::create(*device_, *swapchain_,
-                          [sceneRenderer, sceneWorld, sceneDrawList, sceneCamera, culling, cameraEnabled, cachedView,
-                           cachedProjection, cachedFrustum](rhi::CommandEncoder& encoder, const FrameTarget& target) {
-                              const float width = static_cast<float>(target.extent.width);
-                              const float height = static_cast<float>(target.extent.height);
-                              const float aspect = (height > 0.0f) ? (width / height) : 1.0f;
+    frameLoop_ = FrameLoop::create(
+        *device_, *swapchain_,
+        [sceneRenderer, sceneWorld, sceneDrawList, sceneCamera, culling, cameraEnabled, cachedView, cachedProjection,
+         cachedFrustum](rhi::CommandEncoder& encoder, const FrameTarget& target) {
+            math::Mat4 view = cachedView;
+            math::Mat4 projection = cachedProjection;
+            math::Frustum cameraFrustum = cachedFrustum;
 
-                              math::Mat4 view = cachedView;
-                              math::Mat4 projection = cachedProjection;
-                              math::Frustum cameraFrustum = cachedFrustum;
+            if (cameraEnabled) {
+                NXT_PROFILE_SCOPE("camera");
 
-                              if (cameraEnabled) {
-                                  NXT_PROFILE_SCOPE("camera");
+                // 3-B3: 리사이즈 경로가 이미 갱신했지만, 프레임이 보는
+                // swapchain extent를 권위 값으로 삼아 매 프레임 다시 맞춘다.
+                // 0 크기면 setAspectFromSize()가 이전 aspect를 유지한다.
+                (void)renderer::setAspectFromSize(*sceneCamera, target.extent.width, target.extent.height);
 
-                                  // extent가 0이면 setAspect()가 값을 거부하고 이전 aspect를
-                                  // 유지한다. 창이 정상이면 항상 유한한 양수다 (3-A1).
-                                  (void)sceneCamera->setAspect(aspect);
+                view = sceneCamera->view();
+                projection = sceneCamera->projection();
+                cameraFrustum = sceneCamera->frustum();
+            }
 
-                                  view = sceneCamera->view();
-                                  projection = sceneCamera->projection();
-                                  cameraFrustum = sceneCamera->frustum();
-                              }
-
-                              {
-                                  NXT_PROFILE_SCOPE("cull");
-                                  sceneRenderer->cull(*sceneWorld, cameraFrustum, culling, *sceneDrawList);
-                              }
-                              return sceneRenderer->record(encoder,
-                                                           renderer::FrameContext{
-                                                               .color = target.color,
-                                                               .colorFormat = target.colorFormat,
-                                                               .depth = target.depth,
-                                                               .depthFormat = target.depthFormat,
-                                                               .extent = target.extent,
-                                                               .frameIndex = target.frameIndex,
-                                                               .view = view,
-                                                               .projection = projection,
-                                                               .drawList = sceneDrawList->objects(),
-                                                           },
-                                                           *sceneWorld);
-                          });
+            {
+                NXT_PROFILE_SCOPE("cull");
+                sceneRenderer->cull(*sceneWorld, cameraFrustum, culling, *sceneDrawList);
+            }
+            return sceneRenderer->record(encoder,
+                                         renderer::FrameContext{
+                                             .color = target.color,
+                                             .colorFormat = target.colorFormat,
+                                             .depth = target.depth,
+                                             .depthFormat = target.depthFormat,
+                                             .extent = target.extent,
+                                             .frameIndex = target.frameIndex,
+                                             .view = view,
+                                             .projection = projection,
+                                             .drawList = sceneDrawList->objects(),
+                                         },
+                                         *sceneWorld);
+        });
 
     frameLoop_->setProfilerEnabled(desc.profiler);
     renderer_->setResourceDeletion(&frameLoop_->deletion());
     NXT_LOG_INFO(Engine, None, "profiler: enabled={}", desc.profiler ? "on" : "off");
+}
+
+void Engine::updateCameraAspect() noexcept {
+    const rhi::Extent2D extent = swapchain_->extent();
+    (void)renderer::setAspectFromSize(camera_, extent.width, extent.height);
 }
 
 Engine::~Engine() {
@@ -579,6 +581,11 @@ Engine::PumpResult Engine::pumpFrame() {
     const rhi::Extent2D extent = swapchain_->extent();
     if ((windowExtent.width != extent.width) || (windowExtent.height != extent.height)) {
         frameLoop_->recreate(windowExtent);
+        // 3-B3: swapchain이 새 extent를 확정한 뒤 aspect를 즉시 갱신한다. Camera는
+        // 투영 행렬을 캐시하지 않으므로 같은 호출의 frame()부터 새 값이 쓰인다.
+        if (cameraEnabled_) {
+            updateCameraAspect();
+        }
     }
 
     // 3-A5: 렌더 직전에 입력을 반영한다. FrameLoop 람다가 이 카메라로 view와
@@ -616,6 +623,10 @@ Engine::PumpResult Engine::pumpFrame() {
     if (frameLoop_->frame() == FrameLoop::Status::OutOfDate) {
         NXT_LOG_INFO(Engine, FrameLoop, "swapchain out of date: recreating");
         frameLoop_->recreate(windowExtent);
+        // 3-B3: acquire/present가 낡았다고 알린 경우에도 다음 프레임 전에 aspect를 맞춘다.
+        if (cameraEnabled_) {
+            updateCameraAspect();
+        }
         return PumpResult::Skipped;
     }
 
