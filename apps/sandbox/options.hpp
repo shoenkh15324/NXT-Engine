@@ -35,6 +35,12 @@ struct Options {
     /// @brief 프러스텀 컬링을 켤지 여부이다.
     bool culling = true;
 
+    /// @brief 배치(모델) 변환을 적용할지 여부이다 (3-C4).
+    bool transformEnabled = true;
+
+    /// @brief --transform을 명시했는지 여부이다.
+    bool transformSpecified = false;
+
     /// @brief 깊이 테스트·쓰기를 켤지 여부이다.
     bool depthEnabled = true;
 

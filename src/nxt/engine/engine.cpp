@@ -117,7 +117,11 @@ Engine::Engine(const EngineDesc& desc, std::unique_ptr<platform::window::Window>
                                              desc.depthEnabled, desc.vertexShader, desc.fragmentShader);
 
     // 애셋 로더는 renderer_·world_·scene_ 참조가 필요하다.
-    assetLoader_ = std::make_unique<AssetLoader>(*renderer_, world_, scene_, desc.contentRoot, desc.loadWorkerCount);
+    // 3-C4: 배치 변환 on/off는 에셋 로더가 만드는 World 경계와 모델 행렬에 함께
+    // 적용되어야 컬링과 그리기가 일치한다. addObject 경로도 같은 값을 쓴다.
+    transformEnabled_ = desc.transformEnabled;
+    assetLoader_ = std::make_unique<AssetLoader>(*renderer_, world_, scene_, desc.contentRoot, desc.loadWorkerCount,
+                                                 desc.transformEnabled);
     assetLoader_->start();
 
     // 첫 씬도 세대 1에 묶는다. 전달하지 않으면 로더의 현재 세대(0)와 달라
@@ -205,6 +209,7 @@ Engine::Engine(const EngineDesc& desc, std::unique_ptr<platform::window::Window>
     frameLoop_->setProfilerEnabled(desc.profiler);
     renderer_->setResourceDeletion(&frameLoop_->deletion());
     NXT_LOG_INFO(Engine, None, "profiler: enabled={}", desc.profiler ? "on" : "off");
+    NXT_LOG_INFO(Engine, None, "transform: enabled={}", desc.transformEnabled ? "on" : "off");
 }
 
 void Engine::updateCameraAspect() noexcept {
@@ -470,9 +475,10 @@ void Engine::addObject(SceneObject object) {
     }
 
     const renderer::TextureHandle gpuTexture = assetLoader_->findGpuTexture(object.texture);
-    const math::Aabb worldBounds = math::transformed(object.localBounds, object.transform);
+    const math::Mat4 model = transformEnabled_ ? object.transform : math::Mat4{};
+    const math::Aabb worldBounds = math::transformed(object.localBounds, model);
 
-    world_.add(makeSceneProxy(object, object.transform, worldBounds, renderer::MeshHandle{}, gpuTexture));
+    world_.add(makeSceneProxy(object, model, worldBounds, renderer::MeshHandle{}, gpuTexture));
     scene_.add(std::move(object));
 }
 

@@ -115,6 +115,15 @@ struct EngineDesc {
     /// true이고 비교 함수는 LESS다.
     bool depthEnabled = true;
 
+    /// @brief 배치(모델) 변환을 적용할지 여부이다 (3-C4).
+    ///
+    /// false면 World 게시에서 SceneObject::transform을 무시하고, GPU 메시는 glTF
+    /// 노드 변환만 적용한다. 월드 경계도 같은 변환으로 계산하므로 컬링과 그리기가
+    /// 일관된다. 변환이 화면 표시와 프레임 비용에 미치는 영향을 비교할 때 쓰는
+    /// 측정 전용 값이다. 기본값은 true이고, 클립 공간(Phase 1) 오브젝트는
+    /// addObject에서도 이 값을 따른다.
+    bool transformEnabled = true;
+
     /// @brief 컬링 잡을 실행할 worker 수이다. 0이면 hardware_concurrency()를 쓴다.
     std::size_t workerCount = 0;
 
@@ -543,6 +552,10 @@ private:
     /// @brief 프레임마다 카메라 행렬을 다시 계산할지 여부이다 (3-A4)
     ///        false면 리사이즈 때도 aspect를 갱신하지 않는다 - 생성 시점 값이 측정 기준이다.
     bool cameraEnabled_{true};
+
+    /// @brief 배치 변환을 적용할지 여부이다 (3-C4). false면 addObject와 메시 게시가
+    ///        SceneObject::transform을 무시하고 노드 변환만 쓴다.
+    bool transformEnabled_{true};
 
     /// @brief 2-A5의 고정 카메라이다. 프레임 루프가 참조하므로 먼저 파괴하지 않는다.
     renderer::Camera camera_;

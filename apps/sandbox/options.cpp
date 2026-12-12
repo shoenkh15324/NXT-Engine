@@ -191,6 +191,18 @@ bool parseArguments(int argc, char* argv[], Options& options) {
             continue;
         }
 
+        if (argument == "--transform") {
+            if ((index + 1) >= argc) {
+                std::fprintf(stderr, "--transform requires on|off\n");
+                return false;
+            }
+            if (!parseOnOff(argv[++index], "--transform", options.transformEnabled)) {
+                return false;
+            }
+            options.transformSpecified = true;
+            continue;
+        }
+
         if (argument == "--profiler") {
             if ((index + 1) >= argc) {
                 std::fprintf(stderr, "--profiler requires on|off\n");
@@ -546,9 +558,10 @@ bool parseArguments(int argc, char* argv[], Options& options) {
     if (options.stress &&
         (!options.meshPaths.empty() || options.objectsSpecified || options.benchmark || options.transitionSpecified ||
          options.cameraMoveSpecified || !options.cameraEnabled || options.cameraMotionSpecified ||
-         options.fovSpecified || options.nearSpecified || options.farSpecified)) {
+         options.fovSpecified || options.nearSpecified || options.farSpecified || options.transformSpecified)) {
         std::fprintf(stderr, "--stress cannot be combined with --mesh, --texture, --objects, --benchmark, "
-                             "--transition-at, --camera-move, --camera, --camera-motion, --fov, --near, or --far\n");
+                             "--transition-at, --camera-move, --camera, --camera-motion, --fov, --near, --far, "
+                             "or --transform\n");
         return false;
     }
 
@@ -563,6 +576,13 @@ bool parseArguments(int argc, char* argv[], Options& options) {
     // 월드는 투영 행렬을 쓰지 않으므로 값을 줘도 화면이 바뀌지 않는다.
     if (options.objectsSpecified && (options.fovSpecified || options.nearSpecified || options.farSpecified)) {
         std::fprintf(stderr, "--fov, --near, and --far require --mesh or the default demo scene\n");
+        return false;
+    }
+
+    // 3-C4: --transform은 World 공간 배치 변환을 끄는 측정 스위치이다. clip 공간
+    // 회귀 월드는 SceneObject::transform으로 clip 좌표를 만들므로 대상이 아니다.
+    if (options.objectsSpecified && options.transformSpecified) {
+        std::fprintf(stderr, "--transform requires --mesh or the default demo scene\n");
         return false;
     }
 
