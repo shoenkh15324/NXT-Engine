@@ -1,6 +1,7 @@
 #include <doctest/doctest.h>
 #include <nxt/math/aabb.hpp>
 #include <nxt/math/frustum.hpp>
+#include <nxt/math/mat4.hpp>
 
 namespace {
 
@@ -44,4 +45,23 @@ TEST_CASE("프러스텀 경계를 걸친 AABB는 겹친다.") {
 
     constexpr auto touching = box(-1.0f, -1.0f, 0.0f, 1.0f, 1.0f, 1.0f); // 여섯 평면에 정확히 닿는다.
     CHECK(nxt::math::intersects(touching, kFrustum));
+}
+
+TEST_CASE("회전 변환은 상자의 모든 꼭짓점을 감싸는 보수적 AABB를 만든다.") {
+    const nxt::math::Aabb unitQuad = box(-0.5f, -0.5f, 0.0f, 0.5f, 0.5f, 0.0f);
+    const nxt::math::Mat4 model = nxt::math::translation(nxt::math::Vec3{2.0f, -1.0f, -3.0f}) *
+                                  nxt::math::rotationZ(0.78539816f) * nxt::math::scale(2.0f);
+
+    const nxt::math::Aabb world = nxt::math::transformed(unitQuad, model);
+
+    // 반폭 1인 정사각형을 45도 돌리면 x·y 반폭이 √2가 된다.
+    constexpr float kRotatedHalfExtent = 1.41421356f;
+    CHECK(world.min.x == doctest::Approx(2.0f - kRotatedHalfExtent).epsilon(1e-5f));
+    CHECK(world.max.x == doctest::Approx(2.0f + kRotatedHalfExtent).epsilon(1e-5f));
+    CHECK(world.min.y == doctest::Approx(-1.0f - kRotatedHalfExtent).epsilon(1e-5f));
+    CHECK(world.max.y == doctest::Approx(-1.0f + kRotatedHalfExtent).epsilon(1e-5f));
+
+    // z=0인 평면이므로 이동한 z에 그대로 남는다.
+    CHECK(world.min.z == doctest::Approx(-3.0f).epsilon(1e-5f));
+    CHECK(world.max.z == doctest::Approx(-3.0f).epsilon(1e-5f));
 }

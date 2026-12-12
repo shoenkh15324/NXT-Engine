@@ -210,3 +210,29 @@ TEST_CASE("World 공간 오브젝트는 카메라 프러스텀으로 컬링한�
 
     CHECK(list.size() == 1);
 }
+
+TEST_CASE("회전한 World 오브젝트는 보수적 AABB로 프러스텀 가장자리를 놓치지 않는다.") {
+    const math::Mat4 viewProjection =
+        math::perspective(1.04719755f, 1.0f, 0.1f, 100.0f) *
+        math::lookAt(math::Vec3{0.0f, 0.0f, 4.0f}, math::Vec3{0.0f, 0.0f, 0.0f}, math::Vec3{0.0f, 1.0f, 0.0f});
+    const math::Frustum camera = math::Frustum::fromViewProjection(viewProjection);
+
+    const math::Aabb localBounds{.min = {-1.0f, -1.0f, 0.0f}, .max = {1.0f, 1.0f, 0.0f}};
+    const math::Mat4 placement = math::translation(math::Vec3{4.7f, 0.0f, -2.0f});
+
+    // 회전이 없으면 오른쪽 프러스텀 밖에 있다.
+    const math::Aabb unrotated = math::transformed(localBounds, placement);
+    REQUIRE_FALSE(math::intersects(unrotated, camera));
+
+    // 45도 회전하면 왼쪽 모서리가 프러스텀 안으로 들어온다. 변환된 AABB는 그
+    // 모서리를 감싸도록 커지므로 컬링은 오브젝트를 지우지 않아야 한다.
+    const math::Aabb rotated = math::transformed(localBounds, placement * math::rotationZ(0.78539816f));
+    REQUIRE(math::intersects(rotated, camera));
+
+    renderer::World world;
+    world.add(renderer::WorldObject{.bounds = rotated, .space = renderer::ObjectSpace::World});
+
+    renderer::DrawList list;
+    renderer::buildDrawList(world, camera, true, list);
+    CHECK(list.size() == 1);
+}

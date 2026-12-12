@@ -2,6 +2,8 @@
 #include <cstdint>
 #include <doctest/doctest.h>
 #include <limits>
+#include <nxt/math/aabb.hpp>
+#include <nxt/math/frustum.hpp>
 #include <nxt/math/mat4.hpp>
 #include <nxt/math/vec3.hpp>
 #include <nxt/renderer/camera.hpp>
@@ -367,4 +369,17 @@ TEST_CASE("rotate와 zoom은 비유한 입력과 계약 위반을 거부하고 �
     const math::Vec3 brokenTarget = camera.target;
     CHECK(camera.rotate(0.1f, 0.1f) == renderer::CameraError::DegenerateViewDirection);
     checkVec3(camera.target, brokenTarget);
+}
+
+TEST_CASE("카메라 프러스텀은 현재 view·projection으로 월드 상자를 판정한다") {
+    const renderer::CameraCreateResult created = renderer::createCamera(renderer::kDefaultCameraParameters);
+    REQUIRE(created.ok());
+
+    const math::Aabb inFront{.min = {-0.5f, -0.5f, -0.5f}, .max = {0.5f, 0.5f, 0.5f}};
+    CHECK(math::intersects(inFront, created.camera.frustum()));
+
+    // 카메라를 +X로 20만큼 옮기면 같은 상자는 프러스텀 밖으로 나간다.
+    renderer::Camera moved = created.camera;
+    REQUIRE(moved.move(math::Vec3{20.0f, 0.0f, 0.0f}) == renderer::CameraError::None);
+    CHECK_FALSE(math::intersects(inFront, moved.frustum()));
 }

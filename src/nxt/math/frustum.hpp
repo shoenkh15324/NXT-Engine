@@ -12,8 +12,8 @@ namespace nxt::math {
  * @brief 프러스텀을 이루는 평면 하나이다.
  *
  * 평면의 안쪽은 dot(normal, point) + distance >= 0인 반공간이다. normal은
- * 바깥쪽을 가리키며, 단위 벡터이면 distance가 원점에서 평면까지의 부호 있는
- * 거리와 같은 의미를 갖는다.
+ * 프러스텀 안쪽을 가리키고, 단위 벡터이면 distance는 원점까지의 부호 있는
+ * 거리(안쪽이 양수)이다.
  *
  * @note 값 타입이다. Frustum이 배열로 소유한다.
  */
