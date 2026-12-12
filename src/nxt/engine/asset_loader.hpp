@@ -43,9 +43,11 @@ public:
      * @param[in] scene     논리 씬. requestMesh로 추가된 물체를 기록한다.
      * @param[in] contentRoot glTF 경로의 기준 디렉터리.
      * @param[in] loadWorkerCount 로딩 전용 worker 수. 0이면 1로 본다.
+     * @param[in] transformEnabled 배치 변환을 적용할지 여부 (3-C4). false면
+     *            SceneObject::transform을 무시하고 glTF 노드 변환만 쓴다.
      */
     AssetLoader(renderer::Renderer& renderer, renderer::World& world, Scene& scene,
-                const std::filesystem::path& contentRoot, std::size_t loadWorkerCount);
+                const std::filesystem::path& contentRoot, std::size_t loadWorkerCount, bool transformEnabled = true);
 
     ~AssetLoader();
 
@@ -222,6 +224,9 @@ private:
     Scene& scene_;
     assets::AssetManager assetManager_;
     std::unique_ptr<assets::AsyncAssetLoader> assetLoader_;
+
+    /// @brief 배치 변환 적용 여부이다 (3-C4). false면 노드 변환만 게시한다.
+    bool transformEnabled_{true};
 
     std::vector<PendingMesh> pendingMeshes_;
     std::vector<PendingTexture> pendingTextures_;

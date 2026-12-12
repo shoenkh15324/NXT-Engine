@@ -60,15 +60,17 @@ math::Aabb cpuBoundsToAabb(const assets::CpuBounds& bounds) noexcept {
 } // namespace
 
 AssetLoader::AssetLoader(renderer::Renderer& renderer, renderer::World& world, Scene& scene,
-                         const std::filesystem::path& contentRoot, std::size_t loadWorkerCount)
+                         const std::filesystem::path& contentRoot, std::size_t loadWorkerCount, bool transformEnabled)
     : renderer_(renderer),
       world_(world),
       scene_(scene),
-      assetLoader_(std::make_unique<assets::AsyncAssetLoader>(
-          assetManager_, assets::AsyncLoadConfig{
-                             .contentRoot = contentRoot,
-                             .workerCount = (loadWorkerCount == 0) ? 1 : loadWorkerCount,
-                         })) {}
+      assetLoader_(
+          std::make_unique<assets::AsyncAssetLoader>(assetManager_,
+                                                     assets::AsyncLoadConfig{
+                                                         .contentRoot = contentRoot,
+                                                         .workerCount = (loadWorkerCount == 0) ? 1 : loadWorkerCount,
+                                                     })),
+      transformEnabled_(transformEnabled) {}
 
 AssetLoader::~AssetLoader() {
     // AssetManager보다 먼저 파괴되지 않아야 한다. 생성 순서는 멤버 선언 순서를 따른다.
@@ -433,7 +435,9 @@ void AssetLoader::pump() {
             continue;
         }
 
-        const math::Mat4 worldTransform = pending.placement.transform * columnMajorMat4(mesh->transform);
+        const math::Mat4 meshTransform = columnMajorMat4(mesh->transform);
+        const math::Mat4 worldTransform =
+            transformEnabled_ ? (pending.placement.transform * meshTransform) : meshTransform;
         const math::Aabb worldBounds = math::transformed(cpuBoundsToAabb(mesh->bounds), worldTransform);
         world_.add(makeSceneProxy(pending.placement, worldTransform, worldBounds, gpuMesh, pending.gpuTexture));
 
