@@ -22,6 +22,9 @@ constexpr float kCameraMotionStep = 0.1f;
 /// @brief 3-A4 카메라 측정에서 한 프레임에 적용하는 회전·FOV 변화량이다. 라디안.
 constexpr float kCameraMotionDelta = 0.01f;
 
+/// @brief 라디안을 도로 바꾸는 배율이다. 측정 로그를 사람이 읽기 쉽게 남긴다.
+constexpr float kRadiansToDegrees = 180.0f / nxt::renderer::kPiRadians;
+
 /**
  * @brief 측정 프레임마다 카메라를 조금 움직여 행렬이 매 프레임 바뀌게 한다.
  *
@@ -49,6 +52,45 @@ void applyCameraMotion(nxt::renderer::Camera& camera, nxt::sandbox::CameraMotion
         case nxt::sandbox::CameraMotion::None:
             break;
     }
+}
+
+/**
+ * @brief 3-B4 측정용 투영 파라미터를 엔진 카메라에 적용한다.
+ *
+ * FOV·near·far는 Camera 계약을 통과해야 한다. 하나라도 어기면 카메라를 바꾸지
+ * 않고 false를 돌려주어, 잘못된 투영으로 프레임을 재는 일을 막는다.
+ *
+ * @param[in,out] engine  카메라를 가진 엔진.
+ * @param[in]     options 명령행 옵션.
+ * @return 적용·검증에 성공하면 true. --fov/--near/--far가 없으면 아무것도 하지 않는다.
+ */
+bool applyProjectionOptions(nxt::engine::Engine& engine, const nxt::sandbox::Options& options) {
+    if (!options.fovSpecified && !options.nearSpecified && !options.farSpecified) {
+        return true;
+    }
+
+    nxt::renderer::Camera& camera = engine.camera();
+    if (options.fovSpecified) {
+        camera.fovYRadians = options.fovYRadians;
+    }
+    if (options.nearSpecified) {
+        camera.nearPlane = options.nearPlane;
+    }
+    if (options.farSpecified) {
+        camera.farPlane = options.farPlane;
+    }
+
+    const nxt::renderer::CameraValidation validation = camera.validate();
+    if (!validation.ok()) {
+        NXT_LOG_ERROR(Renderer, None, "camera projection rejected: error={} fov={:.1f}deg near={} far={}",
+                      static_cast<int>(validation.error), camera.fovYRadians * kRadiansToDegrees, camera.nearPlane,
+                      camera.farPlane);
+        return false;
+    }
+
+    NXT_LOG_INFO(Renderer, None, "camera projection: fov={:.1f}deg near={} far={}",
+                 camera.fovYRadians * kRadiansToDegrees, camera.nearPlane, camera.farPlane);
+    return true;
 }
 
 } // namespace
@@ -124,6 +166,7 @@ int main(int argc, char* argv[]) {
         .presentMode = options.presentMode,
         .profiler = options.profiler,
         .cameraEnabled = options.cameraEnabled,
+        .projectionEnabled = options.projectionEnabled,
         .cameraControl = !options.benchmark && !options.stress && options.cameraEnabled,
         .cameraMoveSpeed = options.cameraSpeed,
         .cameraLookSensitivity = options.cameraSensitivity,
@@ -153,6 +196,10 @@ int main(int argc, char* argv[]) {
         return 1;
     }
 
+    if (!applyProjectionOptions(*engineInstance, options)) {
+        return 1;
+    }
+
     // --transition-at은 switchScene()이 실제로 자원을 해제해야 비용을 잴 수 있다.
     // 전환 벤치마크에서만 씬 소유로 요청하고, 그 외 실행은 기존 App 소유를 유지한다.
     const nxt::assets::AssetOwnership sceneOwnership =
@@ -175,8 +222,11 @@ int main(int argc, char* argv[]) {
     }
 
     // 3-A4: 측정 결과 옆에 어떤 카메라 정책으로 돌았는지 남긴다.
-    NXT_LOG_INFO(Renderer, None, "camera: enabled={} motion={}", options.cameraEnabled ? "on" : "off",
-                 nxt::sandbox::cameraMotionName(options.cameraMotion));
+    // 3-B4: 투영 on/off와 FOV·near·far도 같은 줄에 남겨 재현 조건을 고정한다.
+    NXT_LOG_INFO(Renderer, None, "camera: enabled={} motion={} projection={} fov={:.1f}deg near={} far={}",
+                 options.cameraEnabled ? "on" : "off", nxt::sandbox::cameraMotionName(options.cameraMotion),
+                 options.projectionEnabled ? "on" : "off", options.fovYRadians * kRadiansToDegrees, options.nearPlane,
+                 options.farPlane);
 
     if (desc.cameraControl) {
         NXT_LOG_INFO(Renderer, None,
@@ -206,12 +256,15 @@ int main(int argc, char* argv[]) {
             options.transitionSpecified ? std::to_string(options.transitionAt) : std::string{"none"};
         NXT_LOG_INFO(Engine, None,
                      "benchmark: settings objects={} meshes={} content={} frames={} warmup={} workers={} "
-                     "loadWorkers={} transitionAt={} camera={} motion={} culling={} profiler={} present={} build={}",
+                     "loadWorkers={} transitionAt={} camera={} motion={} projection={} fov={:.1f} near={} far={} "
+                     "culling={} profiler={} present={} build={}",
                      objectCount, meshCount, options.contentRoot.string(), options.benchmarkFrames,
                      options.benchmarkWarmup, engineInstance->workerCount(), options.loadWorkerCount, transitionAt,
                      options.cameraEnabled ? "on" : "off", nxt::sandbox::cameraMotionName(options.cameraMotion),
-                     options.culling ? "on" : "off", options.profiler ? "on" : "off",
-                     nxt::sandbox::presentModeName(options.presentMode), NXT_BUILD_TYPE);
+                     options.projectionEnabled ? "on" : "off", options.fovYRadians * kRadiansToDegrees,
+                     options.nearPlane, options.farPlane, options.culling ? "on" : "off",
+                     options.profiler ? "on" : "off", nxt::sandbox::presentModeName(options.presentMode),
+                     NXT_BUILD_TYPE);
     }
 
     if (options.objectsSpecified) {

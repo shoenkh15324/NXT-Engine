@@ -266,6 +266,56 @@ bool parseArguments(int argc, char* argv[], Options& options) {
             continue;
         }
 
+        if (argument == "--projection") {
+            if ((index + 1) >= argc) {
+                std::fprintf(stderr, "--projection requires on|off\n");
+                return false;
+            }
+            if (!parseOnOff(argv[++index], "--projection", options.projectionEnabled)) {
+                return false;
+            }
+            continue;
+        }
+
+        if (argument == "--fov") {
+            if ((index + 1) >= argc) {
+                std::fprintf(stderr, "--fov requires an angle in degrees\n");
+                return false;
+            }
+
+            float degrees = 0.0f;
+            if (!parsePositiveFloat(argv[++index], "--fov", degrees)) {
+                return false;
+            }
+            options.fovYRadians = degrees * (renderer::kPiRadians / 180.0f);
+            options.fovSpecified = true;
+            continue;
+        }
+
+        if (argument == "--near") {
+            if ((index + 1) >= argc) {
+                std::fprintf(stderr, "--near requires a value\n");
+                return false;
+            }
+            if (!parsePositiveFloat(argv[++index], "--near", options.nearPlane)) {
+                return false;
+            }
+            options.nearSpecified = true;
+            continue;
+        }
+
+        if (argument == "--far") {
+            if ((index + 1) >= argc) {
+                std::fprintf(stderr, "--far requires a value\n");
+                return false;
+            }
+            if (!parsePositiveFloat(argv[++index], "--far", options.farPlane)) {
+                return false;
+            }
+            options.farSpecified = true;
+            continue;
+        }
+
         if (argument == "--benchmark") {
             options.benchmark = true;
             continue;
@@ -443,6 +493,13 @@ bool parseArguments(int argc, char* argv[], Options& options) {
         return false;
     }
 
+    // 3-B4: FOV·near·far는 프레임마다 투영을 다시 계산하는 경로에만 반영된다.
+    // --camera off는 생성 시점 투영을 캐시하므로 값을 줘도 화면에 적용되지 않는다.
+    if (!options.cameraEnabled && (options.fovSpecified || options.nearSpecified || options.farSpecified)) {
+        std::fprintf(stderr, "--fov, --near, and --far require --camera on\n");
+        return false;
+    }
+
     // 벤치마크·스트레스는 키보드·마우스를 주입하지 않는다. 받은 값을 쓰지 않으면
     // 재현성 문제가 생기므로 조용히 무시하지 않고 거부한다.
     if ((options.benchmark || options.stress) && (options.cameraSpeedSpecified || options.cameraSensitivitySpecified)) {
@@ -477,9 +534,10 @@ bool parseArguments(int argc, char* argv[], Options& options) {
     // 만들고 전환하므로 다른 월드 옵션과 함께 쓸 수 없다.
     if (options.stress &&
         (!options.meshPaths.empty() || options.objectsSpecified || options.benchmark || options.transitionSpecified ||
-         options.cameraMoveSpecified || !options.cameraEnabled || options.cameraMotionSpecified)) {
+         options.cameraMoveSpecified || !options.cameraEnabled || options.cameraMotionSpecified ||
+         options.fovSpecified || options.nearSpecified || options.farSpecified)) {
         std::fprintf(stderr, "--stress cannot be combined with --mesh, --texture, --objects, --benchmark, "
-                             "--transition-at, --camera-move, --camera, or --camera-motion\n");
+                             "--transition-at, --camera-move, --camera, --camera-motion, --fov, --near, or --far\n");
         return false;
     }
 
@@ -487,6 +545,13 @@ bool parseArguments(int argc, char* argv[], Options& options) {
     // 월드에서는 화면 결과가 바뀌지 않으므로 조용히 무시하지 않고 거부한다.
     if (options.objectsSpecified && options.cameraMoveSpecified) {
         std::fprintf(stderr, "--camera-move requires --mesh or the default demo scene\n");
+        return false;
+    }
+
+    // 3-B4: FOV·near·far도 World 공간 오브젝트에만 반영된다. clip 공간 회귀
+    // 월드는 투영 행렬을 쓰지 않으므로 값을 줘도 화면이 바뀌지 않는다.
+    if (options.objectsSpecified && (options.fovSpecified || options.nearSpecified || options.farSpecified)) {
+        std::fprintf(stderr, "--fov, --near, and --far require --mesh or the default demo scene\n");
         return false;
     }
 

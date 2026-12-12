@@ -6,6 +6,7 @@
 #include <nxt/graphics/rhi/rhi.hpp>
 #include <nxt/math/vec3.hpp>
 #include <nxt/renderer/camera_controller.hpp>
+#include <nxt/renderer/projection.hpp>
 #include <optional>
 #include <string>
 #include <vector>
@@ -60,6 +61,27 @@ struct Options {
 
     /// @brief --camera-sensitivity를 명시했는지 여부이다.
     bool cameraSensitivitySpecified = false;
+
+    /// @brief --projection으로 준 원근 투영 적용 여부이다 (3-B4).
+    bool projectionEnabled = true;
+
+    /// @brief --fov로 준 세로 시야각이다 (3-B4). 라디안.
+    float fovYRadians = renderer::kDefaultProjectionParameters.fovYRadians;
+
+    /// @brief --fov를 명시했는지 여부이다.
+    bool fovSpecified = false;
+
+    /// @brief --near로 준 가까운 평면 거리이다 (3-B4).
+    float nearPlane = renderer::kDefaultProjectionParameters.nearPlane;
+
+    /// @brief --near를 명시했는지 여부이다.
+    bool nearSpecified = false;
+
+    /// @brief --far로 준 먼 평면 거리이다 (3-B4).
+    float farPlane = renderer::kDefaultProjectionParameters.farPlane;
+
+    /// @brief --far를 명시했는지 여부이다.
+    bool farSpecified = false;
 
     /// @brief CPU 구간 계측(Profiler)을 켤지 여부이다.
     bool profiler = true;
