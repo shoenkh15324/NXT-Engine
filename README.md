@@ -268,13 +268,18 @@ In `--benchmark` mode the per-second summaries are replaced by one `benchmark:` 
 
 | Document                                                          | Description                                                      |
 | ----------------------------------------------------------------- | ---------------------------------------------------------------- |
-| [Design: Sequences](docs/design/sequences.md)                     | Engine initialization, frame loop, culling, job system, shutdown |
+| [Roadmap Index](docs/roadmap/README.md)                          | Execution tracks, maintenance gates, external library policy      |
+| [Design: Sequences](docs/design/03-sequences/README.md)           | Engine initialization, frame loop, culling, job system, shutdown |
 | [Roadmap Phase 1](docs/roadmap/phase1.md)                         | 100k triangles, CPU runtime, gates A/B                           |
 | [Roadmap Phase 2](docs/roadmap/phase2.md)                         | glTF loading, textures, scene lifetime, gates A/B/C              |
-| [Roadmap Phase 3](docs/roadmap/phase3.md)                         | Render graph, materials, shadows, instancing                     |
-| [Roadmap Phase 4](docs/roadmap/phase4.md)                         | Bindless, indirect/GPU-driven, async compute, IBL, post-processing |
-| [Roadmap Phase 5](docs/roadmap/phase5.md)                         | Scientific visualization: compute, volumetric, astronomy, data pipeline |
+| [Roadmap Phase 3](docs/roadmap/phase3.md)                         | 3D camera, projection, transforms, depth, culling; 3-E window UX |
+| [Roadmap Phase 4](docs/roadmap/phase4.md)                         | Render graph, materials, lighting, shadows, instancing, skybox/grid |
+| [Roadmap Phase 5](docs/roadmap/phase5.md)                         | Bindless, indirect/GPU-driven, async compute, IBL, post-processing |
+| [Roadmap Phase 6](docs/roadmap/phase6.md)                         | Scientific visualization foundation: compute, volumetric, data, exploration |
+| [Roadmap Phase 7](docs/roadmap/phase7.md)                         | Interaction UX, simulation core, Bullet physics                  |
+| [Roadmap Phase 8](docs/roadmap/phase8.md)                         | Domain expansion: astronomy, advanced volumes, FITS/HDF5/DICOM   |
 | [Benchmark: Phase 1 Baseline](docs/benchmarks/phase1-baseline.md) | 100k objects, culling on/off, immediate/FIFO                     |
+| [Benchmark: Phase 3-C4](docs/benchmarks/phase3-c4.md)             | Transform, depth, and culling toggle measurements                |
 | [Benchmark: Concurrency](docs/benchmarks/phase1-concurrency.md)   | 100-round stress, TSan results, invariants                       |
 | [Coding Rules](docs/CODING_RULES.md)                              | Naming, formatting, API, concurrency conventions                 |
 
@@ -289,7 +294,7 @@ NXT-Engine/
 ├── docs/
 │   ├── benchmarks/           # Performance baselines, concurrency results
 │   ├── design/               # Architecture sequences
-│   ├── roadmap/              # Phase 0/1/2/3/4/5 planning
+│   ├── roadmap/              # Phase 0/1/2/3/4/5/6/7 planning
 │   └── issues/               # Platform-specific workarounds
 ├── shaders/                  # GLSL → SPIR-V
 ├── src/
@@ -299,8 +304,9 @@ NXT-Engine/
 │       ├── platform/         # Window abstraction
 │       ├── graphics/         # RHI + Vulkan backend
 │       ├── renderer/         # Scene, culling, passes
-│       ├── engine/           # Composition, frame loop
-│       └── assets/           # Resource loading (planned)
+│       ├── engine/           # Composition, frame loop, input, simulation
+│       ├── physics/          # Bullet adapter (planned)
+│       └── assets/           # Resource loading
 ├── tests/
 │   └── nxt/                  # Unit + stress tests (doctest)
 │       └── core/             # Mirrors src/nxt/core subdirectories
@@ -369,19 +375,19 @@ rest of the suite.
 
 We welcome contributions! This is a learning-focused engine — clarity and correctness over velocity.
 
-**See [GETTING_STARTED.md](GETTING_STARTED.md) for complete setup, testing, and contribution guidelines.**
+**See [GETTING_STARTED.md](docs/GETTING_STARTED.md) for complete setup, testing, and contribution guidelines.**
 
 ### Quick Reference
 
 | Topic                          | Location                                                                                 |
 | ------------------------------ | ---------------------------------------------------------------------------------------- |
-| Prerequisites & Install        | [GETTING_STARTED.md#prerequisites](GETTING_STARTED.md#prerequisites)                     |
-| IDE Setup (VS Code, CLion, VS) | [GETTING_STARTED.md#ide-setup](GETTING_STARTED.md#ide-setup)                             |
-| Build & Test Commands          | [GETTING_STARTED.md#quick-start](GETTING_STARTED.md#quick-start)                         |
-| Code Style & Conventions       | [GETTING_STARTED.md#code-style](GETTING_STARTED.md#code-style)                           |
-| Commit / PR Guidelines         | [GETTING_STARTED.md#commit-style](GETTING_STARTED.md#commit-style)                       |
-| Architecture Guidelines        | [GETTING_STARTED.md#architecture-guidelines](GETTING_STARTED.md#architecture-guidelines) |
-| Debugging Common Issues        | [GETTING_STARTED.md#common-issues](GETTING_STARTED.md#common-issues)                     |
+| Prerequisites & Install        | [GETTING_STARTED.md#prerequisites](docs/GETTING_STARTED.md#prerequisites)                     |
+| IDE Setup (VS Code, CLion, VS) | [GETTING_STARTED.md#ide-setup](docs/GETTING_STARTED.md#ide-setup)                             |
+| Build & Test Commands          | [GETTING_STARTED.md#quick-start](docs/GETTING_STARTED.md#quick-start)                         |
+| Code Style & Conventions       | [GETTING_STARTED.md#code-style](docs/GETTING_STARTED.md#code-style)                           |
+| Commit / PR Guidelines         | [GETTING_STARTED.md#commit-style](docs/GETTING_STARTED.md#commit-style)                       |
+| Architecture Guidelines        | [GETTING_STARTED.md#architecture-guidelines](docs/GETTING_STARTED.md#architecture-guidelines) |
+| Debugging Common Issues        | [GETTING_STARTED.md#common-issues](docs/GETTING_STARTED.md#common-issues)                     |
 
 ---
 
@@ -399,17 +405,27 @@ Triangle rendering, window, Vulkan instance/device/swapchain, frame loop.
 **Phase 1: Complete** ✅
 CPU runtime, parallel culling, concurrency verification all passing.
 
-**Phase 2: Planning** 📋
-glTF loading, resource system, descriptor management.
+**Phase 2: Complete** ✅
+glTF loading, texture and mesh registry, scene lifetime, asynchronous asset loading.
 
-**Phase 3: Planning** 📋
-Render graph, materials and lighting, shadows, draw-call reduction.
+**Phase 3: In progress** 🚧
+3D camera, perspective projection, world transforms, depth buffer, frustum culling
+complete (3-C). 3-D baseline and 3-E window UX are planned.
 
 **Phase 4: Planning** 📋
-Bindless, indirect/GPU-driven, async compute, IBL, post-processing.
+Render graph, materials and lighting, shadows, instancing, skybox/grid.
 
 **Phase 5: Planning** 📋
-Scientific visualization: compute pipeline, volumetric rendering, astronomy, scientific data pipeline.
+Bindless, indirect/GPU-driven, async compute, IBL, post-processing.
+
+**Phase 6: Planning** 📋
+Scientific visualization foundation: compute pipeline, volumetric rendering, data pipeline, exploration.
+
+**Phase 7: Planning** 📋
+Interaction UX, deterministic simulation core, Bullet physics integration.
+
+**Phase 8: Planning** 📋
+Domain expansion: astronomy simulation, advanced volumes, FITS/HDF5/DICOM.
 
 ---
 

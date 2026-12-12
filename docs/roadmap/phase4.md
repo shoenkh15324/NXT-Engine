@@ -14,7 +14,7 @@
 
 | 마일스톤 | 답하려는 질문 | 산출물 |
 |---|---|---|
-| **4-A 렌더 그래프** | 패스 의존성과 자원 수명을 프레임 단위로 표현할 수 있나? | RenderGraph, transient 자원, 배리어, 2-pass 증명 |
+| **4-A 렌더 그래프** | 패스 의존성과 자원 수명을 프레임 단위로 표현할 수 있나? | RenderGraph, transient 자원, 배리어, 2-pass 증명, 기본 환경(스카이박스·그리드) |
 | **4-B 재질·조명** | 표면과 빛을 데이터로 표현할 수 있나? | Material, descriptor, 방향광, 최소 BRDF |
 | **4-C 그림자** | 빛 시점의 깊이를 본 패스에서 쓸 수 있나? | shadow pass, 광원 행렬, bias, comparison sampler |
 | **4-D draw 호출 절감** | 10만 오브젝트의 제출 비용을 줄일 수 있나? | instancing/batching, 비교 표, Phase 5 인계 |
@@ -33,6 +33,9 @@ Phase 3 인계 → 4-A → [게이트 A] → 4-B → [게이트 B] → 4-C → [
   3D 카메라·원근 투영·월드 변환·깊이 테스트가 검증되어야 한다.
 - Phase 3 기준선을 같은 빌드·환경에서 다시 잴 수 있어야 한다.
   기존 10만 삼각형 모드는 회귀 비교용으로 유지한다.
+- 3-E(창 조작 UX 1차)는 4-A와 **병렬로 진행할 수 있다.** 입력·카메라 경로만
+  바꾸므로 렌더 그래프 계약과 독립이다. 다만 4-A5의 스카이박스·그리드 토글 키는
+  3-E의 입력 확장을 전제로 한다.
 - `src/nxt/renderer/graph/render_graph.hpp`, `material/material.hpp`,
   `passes/render_pass.hpp`는 현재 주석 한 줄짜리 스텁이고 CMake에 등록되어 있지 않다.
   이 Phase가 계약부터 채운다.
@@ -144,7 +147,19 @@ graphics/backends/vulkan        이미지·버퍼·배리어·제출
 - 메모리 aliasing은 하지 않는다. transient는 풀에서 재사용만 한다.
 - 기존 `TrianglePass`를 첫 패스 노드로 옮겨 **동작 동일성**을 먼저 증명한다.
 
-**순서**: 4-A1 → 4-A2 → 4-A3 → 4-A4
+**순서**: 4-A0 → 4-A1 → 4-A2 → 4-A3 → 4-A4 → 4-A5
+
+### 4-A0 — 렌더 경로 정리
+
+- **목표:** 그래프를 얹기 전에 현재 단일 패스 경로의 경계·캐시·수명을 정리한다.
+- **작업 내용:** `FrameContext`·`RenderPass` 계약을 정하고 `TrianglePass`를 그 계약으로
+  분해한다. 파이프라인 캐시와 리소스 레지스트리의 중복 등록을 제거하고, 셰이더
+  리플렉션으로 uniform·binding layout 불일치를 시작 시 명시적 오류로 만든다.
+  Phase 4-A4가 쓸 RHI copy/blit 최소 경로를 준비한다. 300프레임 수명 stress와
+  ASan/UBSan을 이 경로에 먼저 적용한다.
+- **완료 조건:** 기존 삼각형·메시 씬의 출력과 draw 수가 이전과 같고, 프레임 중
+  파이프라인 생성·중복 리소스 등록이 0이며, layout 불일치가 조용히 지나가지 않는다.
+  300프레임 뒤 자원 수·바이트가 기준 상태로 돌아온다.
 
 ### 4-A1 — 패스·자원 계약
 
@@ -183,13 +198,31 @@ graphics/backends/vulkan        이미지·버퍼·배리어·제출
   swapchain에 옮긴다. 셰이딩은 바꾸지 않아 그래프만의 차이를 본다.
   RHI에 아직 image copy 경로가 없으므로 최소 copy(또는 blit) 명령을 이 단계에서 추가한다.
   copy 패스는 color 패스 뒤에만 실행되고, transient 이미지는 다음 프레임에 남지 않는다.
-- **완료 조건:** 2-pass 출력이 직접 그린 경로와 허용 오차 안에서 같고,
-  검증 레이어 오류가 0이며, 패스 순서가 로그와 일치한다.
+- **완료 조건:** 2-pass 출력이 직접 그린 경로와 3-D0-2의 프레임 비교 도구(허용
+  오차)로 일치하고, 검증 레이어 오류가 0이며, 패스 순서가 로그와 일치한다.
+
+### 4-A5 — 기본 환경(스카이박스·그리드·기준면)
+
+- **목표:** 단색 배경 대신 3D 씬의 방향·스케일·원점을 읽을 수 있는 기본 환경을
+  만든다. 과학 시뮬레이션에서 "어디가 위이고, 한 칸이 몇 미터인지"를 화면에서
+  바로 알 수 있어야 한다.
+- **작업 내용:** 첫 스카이박스는 **절차적 하늘(그라디언트·지평선)** 로 시작한다.
+  fullscreen triangle과 inverse view-projection으로 배경을 그리고, depth write는
+  끄고 불투명 지오메트리 뒤에 둔다. 큐브맵·HDR 환경 맵·IBL은 5-D에서 얹는다.
+  그리드는 셰이더 기반 평면 그리드로 시작한다. minor/major 선, 거리 페이드,
+  X/Y/Z 축 색, 원점 마커를 지원하고 `--grid-scale`로 1m·10m 단위를 바꾼다.
+  기준면·축·스케일 라벨은 7-B0의 단위 규약과 맞춘다. `--skybox on|off`,
+  `--grid on|off`, `--env <dark|neutral|scientific>`으로 같은 빌드에서 비교한다.
+  스카이박스·그리드는 패스 그래프의 패스로 넣고, 프레임 중 파이프라인·자원을
+  새로 만들지 않는다.
+- **완료 조건:** 스카이박스·그리드 on/off가 화면 해시로 구분되고, 깊이 관계가
+  올바르며(그리드가 오브젝트 앞/뒤에서 정확히 가려짐), 검증 오류가 0이다.
+  3-D0-2의 프레임 비교 도구로 환경 on/off를 판정하고, 프레임 비용이 예산 안에 있다.
 
 **게이트 A — 재질을 얹을 것인가**
 
 - 순서가 결정적이고, 순환·누락·중복 쓰기가 거부되며, 검증 오류 0, 2-pass 출력 일치,
-  transient 메모리 상한 유지 → 4-B로 진행한다.
+  스카이박스·그리드 on/off 화면 구분, transient 메모리 상한 유지 → 4-B로 진행한다.
 - `graph compile`이 프레임 예산을 잡아먹는다 → 선언 시그니처 캐시 또는 정적 그래프
   1회 컴파일을 검토한다. 측정 전 캐시를 넣지 않는다.
 - 배리어 누락·검증 오류 → 4-A2를 먼저 고친다. 재질을 얹어 증상을 숨기지 않는다.
@@ -352,7 +385,7 @@ Phase 5의 최적화 후보를 정한다.
 - RHI의 `draw(vertexCount, instanceCount, firstVertex, firstInstance)` 경로는 이미 있다.
   파이프라인 vertex layout·셰이더·배치 경로를 추가하는 것이 이 단계의 일이다.
 
-**순서**: 4-D1 → 4-D2 → 4-D3 → 4-D4
+**순서**: 4-D1 → 4-D2 → 4-D3 → 4-D4 → 4-D5
 
 ### 4-D1 — 배치 계약
 
@@ -393,17 +426,32 @@ Phase 5의 최적화 후보를 정한다.
 - **완료 조건:** draw 수·`cpu record`·`cpu submit`·`gpu frame`·p50/p95·메모리 표와
   게이트 판정이 문서에 있고, 기존 10만 삼각형 모드의 회귀 결과가 같은 빌드에 있다.
 
+### 4-D5 — 유지보수 게이트
+
+- **목표:** Phase 4에서 늘어난 패스·재질·그림자·인스턴스 경로의 부채를 닫고
+  Phase 5로 넘긴다.
+- **작업 내용:** ASan/UBSan과 TSan stress를 패스·그래프·인스턴스 경로에 적용한다.
+  300프레임 수명 stress에서 transient·descriptor·pipeline·그림자 자원이 기준
+  상태로 돌아오는지 확인한다. 파일·함수 크기, 모듈 경계, 벤치마크 회귀 임계값을
+  점검하고 남은 항목을 부채 등록부에 넣는다. 장치 손실·OOM 시 자원 정리 정책을
+  문서화한다.
+- **완료 조건:** sanitizer 오류 0, 수명 stress 통과, 프레임 중 파이프라인 생성 0,
+  기준선 대비 p50/p95 회귀가 임계값 이내, 부채 등록부 갱신.
+
 **Phase 4 완료 정의**
 
 - [ ] 패스 그래프가 순환·누락·중복 쓰기를 거부하고, 같은 선언을 같은 순서로 컴파일한다.
 - [ ] transient 자원과 배리어가 검증 레이어에서 오류 없이 동작하고, 프레임 간 메모리가 증가하지 않는다.
 - [ ] 2-pass 출력이 직접 그린 경로와 일치한다.
+- [ ] 스카이박스·그리드·기준면이 depth 관계를 지키며 동작하고, on/off가 화면 해시로 판정된다.
 - [ ] 재질·노멀·색 공간이 맞고, 재질이 늘어도 프레임 중 파이프라인 생성이 0이다.
 - [ ] 방향광과 그림자가 동작하고, bias·PCF·해상도 정책이 문서에 있다.
 - [ ] instancing이 draw 수를 줄이면서 visible 집합과 출력을 유지한다.
 - [ ] Debug 검증 레이어 VUID/ERROR가 0건이다.
+- [ ] ASan/UBSan 오류 0, TSan stress 통과, 300프레임 수명 stress 통과
 - [ ] Release/RelWithDebInfo 기준선과 기존 모드 회귀 결과가 있다.
 - [ ] Phase 5가 쓸 병목 판정과 지원 제한이 문서에 있다.
+- [ ] Phase 7-A가 쓸 편집 가능한 씬·변환 갱신 계약이 문서에 있다.
 
 ---
 
@@ -415,11 +463,11 @@ Phase 5의 최적화 후보를 정한다.
 | async compute · 전용 transfer queue | 큐·동기화 복잡도를 먼저 늘리지 않는다 | 병목이 측정될 때 |
 | indirect draw · GPU driven · meshlet | CPU 제출 비용을 먼저 재고 비교한다 | Phase 5 |
 | CSM · 점광·스팟 그림자 | 방향광 한 장의 품질·비용 기준이 먼저다 | 후속 Phase |
-| IBL · 환경 맵 · area light | 최소 직접광 BRDF부터 검증한다 | 후속 Phase |
+| HDR 큐브맵 · IBL 환경광 · area light | 4-A5의 절차적 스카이박스와 최소 직접광부터 검증한다 | Phase 5-D |
 | normal map · emissive · transparency · OIT | 재질·패스 계약을 먼저 고정한다 | 후속 Phase |
 | bloom · tonemap · FXAA · TAA | 다중 패스와 그림자 기준선이 먼저다 | Phase 5 이후 |
 | transient 메모리 aliasing | 수명·배리어가 맞은 뒤 메모리를 잰다 | 4-A2 이후 |
-| scene graph · ECS · 에디터 · 핫 리로드 | Phase 2의 SceneProxy로 충분하다 | 별도 요구가 생길 때 |
+| scene graph · ECS · 에디터 · 핫 리로드 | Phase 2의 SceneProxy로 충분하다 | Phase 7-A에서 최소 씬 모델만 도입, 전체 ECS·에디터는 별도 |
 | ray tracing · variable rate shading | 현재 병목과 무관하다 | 측정 근거가 생길 때 |
 
 ---
@@ -448,8 +496,10 @@ Phase 5의 최적화 후보를 정한다.
 
 ## 10. 참고 문서
 
-- [phase3.md](phase3.md) — 3D 카메라·투영·변환·깊이 버퍼 인계 조건
+- [phase3.md](phase3.md) — 3D 카메라·투영·변환·깊이 버퍼 인계 조건, 3-E 조작 UX
 - [phase5.md](phase5.md) — GPU 구동 렌더링과 고급 기법 인계 조건
+- [phase7.md](phase7.md) — 상호작용·최소 씬 모델·변환 갱신 인계 조건
+- [README.md](README.md) — 트랙·유지보수 게이트·외부 라이브러리 정책
 - [phase2.md](phase2.md) — AssetManager·SceneProxy·GPU 핸들 인계 조건
 - [phase1.md](phase1.md) — 계측·기준선·이벤트·게이트 정책
 - [CODING_RULES.md](../CODING_RULES.md) — §9 Ownership, §10 API, §16 성능, §17 동시성, §19 구조
