@@ -141,9 +141,10 @@ Engine::Engine(const EngineDesc& desc, std::unique_ptr<platform::window::Window>
     // 3-B3: 생성 시점에도 실제 swapchain extent로 aspect를 맞춘다. --camera off는
     // 이 값을 캐시하므로 창이 16:9가 아니어도 화면 비율과 투영이 어긋나지 않는다.
     updateCameraAspect();
+    const bool projectionEnabled = desc.projectionEnabled;
     const math::Mat4 cachedView = camera_.view();
-    const math::Mat4 cachedProjection = camera_.projection();
-    const math::Frustum cachedFrustum = camera_.frustum();
+    const math::Mat4 cachedProjection = projectionEnabled ? camera_.projection() : math::Mat4{};
+    const math::Frustum cachedFrustum = math::Frustum::fromViewProjection(cachedProjection * cachedView);
 
     // 3-A5: 입력 컨트롤러는 카메라를 참조한다. 카메라는 frameLoop_보다 먼저
     // 선언되어 있으므로 수명이 안전하다. cameraEnabled=false면 프레임 경로가
@@ -159,8 +160,8 @@ Engine::Engine(const EngineDesc& desc, std::unique_ptr<platform::window::Window>
 
     frameLoop_ = FrameLoop::create(
         *device_, *swapchain_,
-        [sceneRenderer, sceneWorld, sceneDrawList, sceneCamera, culling, cameraEnabled, cachedView, cachedProjection,
-         cachedFrustum](rhi::CommandEncoder& encoder, const FrameTarget& target) {
+        [sceneRenderer, sceneWorld, sceneDrawList, sceneCamera, culling, cameraEnabled, projectionEnabled, cachedView,
+         cachedProjection, cachedFrustum](rhi::CommandEncoder& encoder, const FrameTarget& target) {
             math::Mat4 view = cachedView;
             math::Mat4 projection = cachedProjection;
             math::Frustum cameraFrustum = cachedFrustum;
@@ -174,8 +175,11 @@ Engine::Engine(const EngineDesc& desc, std::unique_ptr<platform::window::Window>
                 (void)renderer::setAspectFromSize(*sceneCamera, target.extent.width, target.extent.height);
 
                 view = sceneCamera->view();
-                projection = sceneCamera->projection();
-                cameraFrustum = sceneCamera->frustum();
+                // 3-B4: --projection off는 원근 행렬을 단위 행렬로 바꿔 뷰 공간
+                // 좌표를 그대로 clip 공간으로 보낸다. 컬링 프러스텀도 같은 변환에서
+                // 뽑아 on/off가 같은 경로를 쓰게 한다.
+                projection = projectionEnabled ? sceneCamera->projection() : math::Mat4{};
+                cameraFrustum = math::Frustum::fromViewProjection(projection * view);
             }
 
             {

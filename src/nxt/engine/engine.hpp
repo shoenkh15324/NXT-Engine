@@ -137,6 +137,13 @@ struct EngineDesc {
     /// 창 크기가 바뀌어도 aspect를 다시 계산하지 않는다. 측정 전용이다.
     bool cameraEnabled = true;
 
+    /// @brief 원근 투영 행렬을 적용할지 여부이다 (3-B4).
+    ///
+    /// false면 월드 → clip 변환이 뷰 행렬까지만 적용된다(투영 행렬은 단위 행렬).
+    /// 같은 콘텐츠에서 원근 투영이 화면 표시와 프레임 비용에 미치는 영향을 비교할 때
+    /// 쓴다. 측정 전용이며, 클립 공간(Phase 1) 오브젝트는 이 값과 무관하다.
+    bool projectionEnabled = true;
+
     /// @brief WASD·마우스·휠 입력으로 카메라를 제어할지 여부이다 (3-A5).
     ///
     /// true면 Engine이 프레임마다 창 입력을 읽어 CameraController를 갱신한다.
