@@ -15,7 +15,7 @@ renderer::SceneProxy makeSceneProxy(const SceneObject& object, const math::Mat4&
                                     const math::Aabb& worldBounds, renderer::MeshHandle mesh,
                                     renderer::TextureHandle texture) noexcept {
     return renderer::SceneProxy{
-        .transform = worldTransform,
+        .model = worldTransform,
         .bounds = worldBounds,
         .color = object.color,
         .texture = texture,

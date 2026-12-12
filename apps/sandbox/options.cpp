@@ -180,6 +180,17 @@ bool parseArguments(int argc, char* argv[], Options& options) {
             continue;
         }
 
+        if (argument == "--depth") {
+            if ((index + 1) >= argc) {
+                std::fprintf(stderr, "--depth requires on|off\n");
+                return false;
+            }
+            if (!parseOnOff(argv[++index], "--depth", options.depthEnabled)) {
+                return false;
+            }
+            continue;
+        }
+
         if (argument == "--profiler") {
             if ((index + 1) >= argc) {
                 std::fprintf(stderr, "--profiler requires on|off\n");

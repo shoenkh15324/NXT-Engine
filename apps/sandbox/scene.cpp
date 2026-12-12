@@ -9,6 +9,7 @@
 #include <nxt/engine/scene/scene.hpp>
 #include <nxt/math/aabb.hpp>
 #include <nxt/math/mat4.hpp>
+#include <nxt/math/transform.hpp>
 
 namespace nxt::sandbox {
 
@@ -33,6 +34,7 @@ struct DemoPlacement {
     const char* meshPath;
     const char* texturePath;
     math::Vec3 position;
+    math::Vec3 rotationRadians;
     float scale;
     math::Vec3 color;
 };
@@ -40,11 +42,22 @@ struct DemoPlacement {
 /// @brief 기본 실행에서 쓰는 Phase 2 데모 씬이다.
 ///
 /// 경로는 NXT_FIXTURES_DIR 기준이다. PNG·JPEG 디코더와 비동기 업로드가 같은
-/// 자산을 쓰므로 테스트 fixture를 그대로 데모 콘텐츠로 쓴다.
+/// 자산을 쓰므로 테스트 fixture를 그대로 데모 콘텐츠로 쓴다. 세 쿼드는 위치·
+/// 회전·크기를 모두 다르게 두어 3-C1의 모델 변환을 눈으로 확인할 수 있게 한다.
 constexpr DemoPlacement kDemoPlacements[] = {
-    {"texture/uv_quad.gltf", "texture/uv_quad.gltf", {-1.7f, 0.0f, -2.5f}, 0.60f, {1.0f, 1.0f, 1.0f}},
-    {"texture/uv_quad_jpeg.gltf", "texture/uv_quad_jpeg.gltf", {0.0f, 0.0f, -3.8f}, 0.75f, {1.0f, 1.0f, 1.0f}},
-    {"texture/uv_quad.gltf", nullptr, {1.7f, 0.0f, -5.1f}, 0.90f, {0.35f, 0.85f, 1.0f}},
+    {"texture/uv_quad.gltf",
+     "texture/uv_quad.gltf",
+     {-1.7f, 0.0f, -2.5f},
+     {-0.15f, 0.35f, 0.10f},
+     0.60f,
+     {1.0f, 1.0f, 1.0f}},
+    {"texture/uv_quad_jpeg.gltf",
+     "texture/uv_quad_jpeg.gltf",
+     {0.0f, 0.0f, -3.8f},
+     {0.10f, -0.30f, -0.12f},
+     0.75f,
+     {1.0f, 1.0f, 1.0f}},
+    {"texture/uv_quad.gltf", nullptr, {1.7f, 0.0f, -5.1f}, {0.20f, 0.45f, 0.15f}, 0.90f, {0.35f, 0.85f, 1.0f}},
 };
 
 /**
@@ -100,13 +113,20 @@ bool buildDemoWorld(engine::Engine& engine, assets::AssetOwnership ownership) {
             ++textured;
         }
 
-        const math::Mat4 transform = math::translation(placement.position) * math::scale(placement.scale);
-        const assets::MeshHandle handle = engine.requestMesh(placement.meshPath, engine::SceneObject{
-                                                                                 .transform = transform,
-                                                                                 .color = placement.color,
-                                                                                 .texture = texture,
-                                                                                 .space = engine::SceneSpace::World,
-                                                                             },
+        const math::Transform placementTransform{
+            .translation = placement.position,
+            .rotationRadians = placement.rotationRadians,
+            .scale = math::Vec3{placement.scale},
+        };
+        const math::Mat4 model = placementTransform.matrix();
+
+        const assets::MeshHandle handle = engine.requestMesh(placement.meshPath,
+                                                             engine::SceneObject{
+                                                                 .transform = model,
+                                                                 .color = placement.color,
+                                                                 .texture = texture,
+                                                                 .space = engine::SceneSpace::World,
+                                                             },
                                                              ownership);
         if (!handle.valid()) {
             NXT_LOG_ERROR(Assets, Loaders, "demo mesh request rejected: path={}", placement.meshPath);
@@ -114,8 +134,7 @@ bool buildDemoWorld(engine::Engine& engine, assets::AssetOwnership ownership) {
         }
     }
 
-    NXT_LOG_INFO(Assets, Loaders, "demo scene requested: meshes={} textures={}", std::size(kDemoPlacements),
-                 textured);
+    NXT_LOG_INFO(Assets, Loaders, "demo scene requested: meshes={} textures={}", std::size(kDemoPlacements), textured);
     return true;
 }
 
@@ -158,12 +177,13 @@ bool buildMeshWorld(engine::Engine& engine, const std::filesystem::path& content
         }
 
         const assets::MeshHandle handle =
-            engine.requestMesh(meshPaths[meshIndex], engine::SceneObject{
-                                                         .transform = math::translation(meshPosition(meshIndex)),
-                                                         .color = meshColor(meshIndex),
-                                                         .texture = texture,
-                                                         .space = engine::SceneSpace::World,
-                                                     },
+            engine.requestMesh(meshPaths[meshIndex],
+                               engine::SceneObject{
+                                   .transform = math::translation(meshPosition(meshIndex)),
+                                   .color = meshColor(meshIndex),
+                                   .texture = texture,
+                                   .space = engine::SceneSpace::World,
+                               },
                                ownership);
         if (!handle.valid()) {
             NXT_LOG_ERROR(Assets, Loaders, "mesh request rejected: path={}", meshPaths[meshIndex]);
