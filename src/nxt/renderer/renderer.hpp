@@ -52,15 +52,15 @@ public:
      * FrameContext::colorFormat · depthFormat과 같아야 하고, 다르면 검증 레이어가
      * draw 시점에 거부한다.
      *
-     * @param[in] device         패스를 만들 디바이스. 이 객체보다 오래 산다.
-     * @param[in] scheduler      컬링 잡을 제출할 스케줄러. 이 객체보다 오래 산다.
      * @param[in] colorFormat    색 부착물의 형식. 보통 swapchain.format()이다.
      * @param[in] depthFormat    깊이 부착물의 형식. FrameLoop::kDepthFormat이다.
+     * @param[in] depthEnabled   깊이 테스트·쓰기를 켤지 여부. false면 draw 순서가 앞뒤를 정한다.
      * @param[in] vertexShader   버텍스 단계 SPIR-V 워드 배열.
      * @param[in] fragmentShader 프래그먼트 단계 SPIR-V 워드 배열.
      */
     Renderer(const rhi::Device& device, jobs::Scheduler& scheduler, rhi::Format colorFormat, rhi::Format depthFormat,
-             std::span<const std::uint32_t> vertexShader, std::span<const std::uint32_t> fragmentShader);
+             bool depthEnabled, std::span<const std::uint32_t> vertexShader,
+             std::span<const std::uint32_t> fragmentShader);
 
     /**
      * @brief 패스와 정점 버퍼를 해제한다.

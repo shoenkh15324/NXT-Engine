@@ -55,15 +55,15 @@ constexpr std::array<MeshVertex, 3> kUnitTriangleVertices{{
 } // namespace
 
 TrianglePass::TrianglePass(const rhi::Device& device, rhi::Format colorFormat, rhi::Format depthFormat,
-                           std::span<const std::uint32_t> vertexShader, std::span<const std::uint32_t> fragmentShader,
-                           const rhi::DescriptorSetLayout& textureLayout)
+                           bool depthEnabled, std::span<const std::uint32_t> vertexShader,
+                           std::span<const std::uint32_t> fragmentShader, const rhi::DescriptorSetLayout& textureLayout)
     : device_{device} {
     const rhi::Shader vertex = rhi::createShader(device_, vertexShader);
     const rhi::Shader fragment = rhi::createShader(device_, fragmentShader);
 
-    pipeline_ = createPipeline(vertex, fragment, colorFormat, depthFormat,
+    pipeline_ = createPipeline(vertex, fragment, colorFormat, depthFormat, depthEnabled,
                                static_cast<std::uint32_t>(sizeof(MeshVertex)), kVertexAttributes, textureLayout);
-    indexedPipeline_ = createPipeline(vertex, fragment, colorFormat, depthFormat, kCpuVertexStride,
+    indexedPipeline_ = createPipeline(vertex, fragment, colorFormat, depthFormat, depthEnabled, kCpuVertexStride,
                                       kIndexedVertexAttributes, textureLayout);
 
     // 파이프라인이 모듈을 다 읽었으므로 바로 해제한다.
@@ -98,7 +98,7 @@ void TrianglePass::destroy() noexcept {
 }
 
 rhi::GraphicsPipeline TrianglePass::createPipeline(const rhi::Shader& vertexShader, const rhi::Shader& fragmentShader,
-                                                   rhi::Format colorFormat, rhi::Format depthFormat,
+                                                   rhi::Format colorFormat, rhi::Format depthFormat, bool depthEnabled,
                                                    std::uint32_t vertexStride,
                                                    std::span<const rhi::VertexAttribute> attributes,
                                                    const rhi::DescriptorSetLayout& textureLayout) const {
@@ -119,7 +119,10 @@ rhi::GraphicsPipeline TrianglePass::createPipeline(const rhi::Shader& vertexShad
         .rasterizer = {.cullMode = rhi::CullMode::None, .frontFace = rhi::FrontFace::CounterClockwise},
         .colorFormat = colorFormat,
         .depthFormat = depthFormat,
-        .depth = {.testEnabled = true, .writeEnabled = true, .compareOp = rhi::CompareOp::Less},
+        // 3-C2: 깊이 on/off를 같은 빌드에서 비교한다. 끄면 테스트와 쓰기를 함께
+        // 끄고 draw 순서가 앞뒤를 정한다. 부착물은 계속 clear되므로 render pass
+        // 구성은 바꾸지 않는다.
+        .depth = {.testEnabled = depthEnabled, .writeEnabled = depthEnabled, .compareOp = rhi::CompareOp::Less},
         .pushConstants = {.stage = rhi::ShaderStage::Vertex, .offset = 0, .size = kObjectPushConstantSize},
         .descriptorSetLayouts = setLayouts,
     };
@@ -173,7 +176,7 @@ void TrianglePass::record(rhi::CommandEncoder& encoder, const rhi::RenderPassDes
         // World 공간은 Projection x View x Model을 미리 곱해 넘긴다. Clip 공간
         // 회귀 경로는 기존 transform을 그대로 MVP 자리에넣어 셰이더 분기를 없앤다.
         const math::Mat4 objectMvp =
-            (object->space == ObjectSpace::World) ? (viewProjection * object->transform) : object->transform;
+            (object->space == ObjectSpace::World) ? (viewProjection * object->model) : object->model;
 
         const ObjectPushConstants constants{
             .mvp = objectMvp,

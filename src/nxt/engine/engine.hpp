@@ -107,6 +107,14 @@ struct EngineDesc {
     /// @brief 프러스텀 컬링을 켤지 여부이다. false면 모든 오브젝트를 그린다.
     bool culling = true;
 
+    /// @brief 깊이 테스트·쓰기를 켤지 여부이다 (3-C2).
+    ///
+    /// false면 파이프라인이 깊이 테스트와 깊이 쓰기를 함께 끈다. 깊이 부착물은
+    /// 계속 clear되지만 앞뒤 비교에 쓰이지 않으므로 draw 순서가 가림을 정한다.
+    /// 같은 콘텐츠에서 깊이 버퍼의 효과를 draw 순서와 비교할 때 쓴다. 기본값은
+    /// true이고 비교 함수는 LESS다.
+    bool depthEnabled = true;
+
     /// @brief 컬링 잡을 실행할 worker 수이다. 0이면 hardware_concurrency()를 쓴다.
     std::size_t workerCount = 0;
 

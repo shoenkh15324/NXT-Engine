@@ -27,16 +27,13 @@ namespace rhi = ::nxt::graphics::rhi;
 class TrianglePass {
 public:
     /**
-     * @brief 파이프라인과 단위 삼각형 정점 버퍼를 만들고 그릴 준비를 한다.
-     *
-     * @param[in] device         파이프라인을 만들 디바이스. 이 객체보다 오래 산다.
-     * @param[in] colorFormat    색 부착물의 형식. RenderPassDesc::colorFormat과 같아야 한다.
      * @param[in] depthFormat    깊이 부착물의 형식. RenderPassDesc::depthFormat과 같아야 한다.
+     * @param[in] depthEnabled   깊이 테스트·쓰기를 켤지 여부. false면 draw 순서가 앞뒤를 정한다.
      * @param[in] vertexShader   버텍스 단계 SPIR-V 워드 배열.
      * @param[in] fragmentShader 프래그먼트 단계 SPIR-V 워드 배열.
      * @param[in] textureLayout  base color 텍스처의 descriptor set layout. 이 객체보다 오래 산다.
      */
-    TrianglePass(const rhi::Device& device, rhi::Format colorFormat, rhi::Format depthFormat,
+    TrianglePass(const rhi::Device& device, rhi::Format colorFormat, rhi::Format depthFormat, bool depthEnabled,
                  std::span<const std::uint32_t> vertexShader, std::span<const std::uint32_t> fragmentShader,
                  const rhi::DescriptorSetLayout& textureLayout);
 
@@ -84,8 +81,8 @@ private:
     /// @brief 정점 stride와 속성 배치, descriptor layout으로 파이프라인을 만든다.
     [[nodiscard]]
     rhi::GraphicsPipeline createPipeline(const rhi::Shader& vertexShader, const rhi::Shader& fragmentShader,
-                                         rhi::Format colorFormat, rhi::Format depthFormat, std::uint32_t vertexStride,
-                                         std::span<const rhi::VertexAttribute> attributes,
+                                         rhi::Format colorFormat, rhi::Format depthFormat, bool depthEnabled,
+                                         std::uint32_t vertexStride, std::span<const rhi::VertexAttribute> attributes,
                                          const rhi::DescriptorSetLayout& textureLayout) const;
 
     /// @brief 단위 삼각형 정점 세 개를 담은 정점 버퍼를 만든다.

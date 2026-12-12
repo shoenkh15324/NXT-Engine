@@ -16,4 +16,5 @@ target_sources(nxt_math INTERFACE
         math/mat4.hpp
         math/aabb.hpp
         math/frustum.hpp
+        math/transform.hpp
 )

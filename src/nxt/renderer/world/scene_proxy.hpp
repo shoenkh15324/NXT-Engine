@@ -28,10 +28,10 @@ enum class ObjectSpace : std::uint8_t {
  * @note 값 타입이다. World가 vector로 소유한다.
  */
 struct SceneProxy {
-    /// @brief 적용할 최종 변환이다.
-    math::Mat4 transform{};
+    ///@brief World 공간에서는 모델 행렬, Clip 공간에서는 오브젝트 -> clip 변환이다.
+    math::Mat4 model{};
 
-    /// @brief transform을 적용한 뒤의 축 정렬 경계 상자이다.
+    /// @brief model을 적용한 뒤의 축 정렬 경계 상자이다.
     math::Aabb bounds{};
 
     /// @brief 프래그먼트의 base color factor이다.
@@ -46,7 +46,5 @@ struct SceneProxy {
     /// @brief transform과 bounds의 공간이다.
     ObjectSpace space = ObjectSpace::Clip;
 };
-
-
 
 } // namespace nxt::renderer

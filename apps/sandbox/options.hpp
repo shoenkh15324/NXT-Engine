@@ -35,6 +35,9 @@ struct Options {
     /// @brief 프러스텀 컬링을 켤지 여부이다.
     bool culling = true;
 
+    /// @brief 깊이 테스트·쓰기를 켤지 여부이다.
+    bool depthEnabled = true;
+
     /// @brief --camera-move로 준 월드 축 이동량이다.
     math::Vec3 cameraMove{};
 

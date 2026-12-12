@@ -160,6 +160,7 @@ int main(int argc, char* argv[]) {
         .vertexShader = vertexShader,
         .fragmentShader = fragmentShader,
         .culling = options.culling,
+        .depthEnabled = options.depthEnabled,
         .workerCount = options.workerCount,
         .contentRoot = options.contentRoot,
         .loadWorkerCount = options.loadWorkerCount,
@@ -257,14 +258,14 @@ int main(int argc, char* argv[]) {
         NXT_LOG_INFO(Engine, None,
                      "benchmark: settings objects={} meshes={} content={} frames={} warmup={} workers={} "
                      "loadWorkers={} transitionAt={} camera={} motion={} projection={} fov={:.1f} near={} far={} "
-                     "culling={} profiler={} present={} build={}",
+                     "culling={} depth={} profiler={} present={} build={}",
                      objectCount, meshCount, options.contentRoot.string(), options.benchmarkFrames,
                      options.benchmarkWarmup, engineInstance->workerCount(), options.loadWorkerCount, transitionAt,
                      options.cameraEnabled ? "on" : "off", nxt::sandbox::cameraMotionName(options.cameraMotion),
                      options.projectionEnabled ? "on" : "off", options.fovYRadians * kRadiansToDegrees,
                      options.nearPlane, options.farPlane, options.culling ? "on" : "off",
-                     options.profiler ? "on" : "off", nxt::sandbox::presentModeName(options.presentMode),
-                     NXT_BUILD_TYPE);
+                     options.depthEnabled ? "on" : "off", options.profiler ? "on" : "off",
+                     nxt::sandbox::presentModeName(options.presentMode), NXT_BUILD_TYPE);
     }
 
     if (options.objectsSpecified) {

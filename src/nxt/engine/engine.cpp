@@ -112,8 +112,9 @@ Engine::Engine(const EngineDesc& desc, std::unique_ptr<platform::window::Window>
     // 파이프라인이 두 부착물의 형식을 알아야 하므로 swapchain 뒤에 만든다. 깊이 형식은
     // 프레임 루프가 이미지를 만들 때 쓰는 값과 같아야 한다. 렌더러는 컬링을 스케줄러에
     // 맡기므로 스케줄러보다 먼저 파괴되어야 한다 (멤버 선언 순서).
-    renderer_ = std::make_unique<renderer::Renderer>(*device_, scheduler_, swapchain_->format(),
-                                                     FrameLoop::kDepthFormat, desc.vertexShader, desc.fragmentShader);
+    renderer_ =
+        std::make_unique<renderer::Renderer>(*device_, scheduler_, swapchain_->format(), FrameLoop::kDepthFormat,
+                                             desc.depthEnabled, desc.vertexShader, desc.fragmentShader);
 
     // 애셋 로더는 renderer_·world_·scene_ 참조가 필요하다.
     assetLoader_ = std::make_unique<AssetLoader>(*renderer_, world_, scene_, desc.contentRoot, desc.loadWorkerCount);

@@ -89,7 +89,7 @@ TEST_CASE("makeSceneProxy는 변환·경계·색·핸들을 그대로 복사한�
     const renderer::SceneProxy proxy = engine::makeSceneProxy(object, transform, bounds, mesh, texture);
 
     for (std::size_t index = 0; index < 16; ++index) {
-        CHECK(proxy.transform.data()[index] == doctest::Approx(transform.data()[index]));
+        CHECK(proxy.model.data()[index] == doctest::Approx(transform.data()[index]));
     }
 
     CHECK(proxy.bounds.min.x == doctest::Approx(-1.0f));
@@ -175,12 +175,12 @@ TEST_CASE("씬 전환 후 이전 세대의 완료는 stale로 폐기된다.") {
 
     AssetManager manager;
     AsyncAssetLoader loader(manager, AsyncLoadConfig{
-                                          .contentRoot = std::filesystem::path{NXT_SOURCE_DIR} / "tests/fixtures",
-                                          .workerCount = 1,
-                                          .jobQueueCapacity = 16,
-                                          .inFlightLimit = 4,
-                                          .eventCapacity = 16,
-                                      });
+                                         .contentRoot = std::filesystem::path{NXT_SOURCE_DIR} / "tests/fixtures",
+                                         .workerCount = 1,
+                                         .jobQueueCapacity = 16,
+                                         .inFlightLimit = 4,
+                                         .eventCapacity = 16,
+                                     });
     loader.start();
 
     // 세대 1로 요청
@@ -214,12 +214,12 @@ TEST_CASE("A→B→C 연속 전환 시 최신 세대 C만 완료된다.") {
 
     AssetManager manager;
     AsyncAssetLoader loader(manager, AsyncLoadConfig{
-                                          .contentRoot = std::filesystem::path{NXT_SOURCE_DIR} / "tests/fixtures",
-                                          .workerCount = 1,
-                                          .jobQueueCapacity = 16,
-                                          .inFlightLimit = 4,
-                                          .eventCapacity = 16,
-                                      });
+                                         .contentRoot = std::filesystem::path{NXT_SOURCE_DIR} / "tests/fixtures",
+                                         .workerCount = 1,
+                                         .jobQueueCapacity = 16,
+                                         .inFlightLimit = 4,
+                                         .eventCapacity = 16,
+                                     });
     loader.start();
 
     // 세대를 올리며 A, B, C 요청. 마지막 currentSceneGeneration_은 3.
@@ -258,12 +258,12 @@ TEST_CASE("실패 완료는 stale이 아니라 failed로 집계된다.") {
 
     AssetManager manager;
     AsyncAssetLoader loader(manager, AsyncLoadConfig{
-                                          .contentRoot = std::filesystem::path{NXT_SOURCE_DIR} / "tests/fixtures",
-                                          .workerCount = 1,
-                                          .jobQueueCapacity = 16,
-                                          .inFlightLimit = 4,
-                                          .eventCapacity = 16,
-                                      });
+                                         .contentRoot = std::filesystem::path{NXT_SOURCE_DIR} / "tests/fixtures",
+                                         .workerCount = 1,
+                                         .jobQueueCapacity = 16,
+                                         .inFlightLimit = 4,
+                                         .eventCapacity = 16,
+                                     });
     loader.start();
 
     // 현재 세대와 요청 세대를 일치시켜 stale이 아닌 failed로 처리되게 한다.

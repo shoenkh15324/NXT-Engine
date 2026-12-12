@@ -36,7 +36,7 @@ constexpr std::array<std::byte, 4> kWhitePixel{std::byte{0xFF}, std::byte{0xFF},
 } // namespace
 
 Renderer::Renderer(const rhi::Device& device, jobs::Scheduler& scheduler, rhi::Format colorFormat,
-                   rhi::Format depthFormat, std::span<const std::uint32_t> vertexShader,
+                   rhi::Format depthFormat, bool depthEnabled, std::span<const std::uint32_t> vertexShader,
                    std::span<const std::uint32_t> fragmentShader)
     : scheduler_(scheduler),
       textureSetLayout_(
@@ -45,7 +45,7 @@ Renderer::Renderer(const rhi::Device& device, jobs::Scheduler& scheduler, rhi::F
           device, rhi::DescriptorPoolDesc{.maxSets = kTextureDescriptorCapacity,
                                           .combinedImageSamplers = kTextureDescriptorCapacity})),
       baseColorSampler_(rhi::createSampler(device, baseColorSamplerDesc())),
-      pass_(device, colorFormat, depthFormat, vertexShader, fragmentShader, textureSetLayout_),
+      pass_(device, colorFormat, depthFormat, depthEnabled, vertexShader, fragmentShader, textureSetLayout_),
       device_(device),
       uploader_(device),
       textureUploader_(device, textureSetLayout_, texturePool_, baseColorSampler_) {
