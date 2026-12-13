@@ -133,6 +133,14 @@ struct BenchmarkResult {
 };
 
 /**
+ * @brief 투영 방식이다 (3-D3). Orthographic은 --view 2d이다.
+ */
+enum class ProjectionMode : std::uint8_t {
+    Perspective,  ///< 원근 투영이다.
+    Orthographic, ///< 정사영 투영이다 (2D 비교용).
+};
+
+/**
  * @brief 측정 스위치 묶음이다. (3-D0-1).
  *
  * CLI·벤치마크 로그·엔진이 같은 정의를 쓰기 위한 단일 출처이다.
@@ -152,6 +160,9 @@ struct RenderFeatures {
 
     /// @brief 원근 투영을 적용할지 여부이다 (3-B4). false면 단위 행렬이다.
     bool projectionEnabled = true;
+
+    /// @brief 투영 방식이다 (3-D3). projectionEnabled가 false면 무시된다.
+    ProjectionMode projectionMode = ProjectionMode::Perspective;
 
     /// @brief WASD·마우스·휠 입력으로 카메라를 제어할지 여부이다 (3-A5).
     bool cameraControl = false;

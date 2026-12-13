@@ -189,3 +189,33 @@ TEST_CASE("benchmarkFailed distinguishes success and failure (3-D2)") {
     textureFailed.assetTotals.textureFailed = 1;
     CHECK(nxt::sandbox::benchmarkFailed(textureFailed));
 }
+
+TEST_CASE("sandbox view mode is parsed (3-D3)") {
+    std::vector<std::string> storage;
+    {
+        nxt::sandbox::Options options;
+        REQUIRE(parse(storage, {"sandbox", "--view", "2d"}, options));
+        CHECK(options.features.projectionMode == nxt::engine::ProjectionMode::Orthographic);
+    }
+    {
+        nxt::sandbox::Options options;
+        REQUIRE(parse(storage, {"sandbox", "--view", "3d"}, options));
+        CHECK(options.features.projectionMode == nxt::engine::ProjectionMode::Perspective);
+    }
+    {
+        nxt::sandbox::Options options;
+        CHECK_FALSE(parse(storage, {"sandbox", "--view", "iso"}, options));
+    }
+}
+
+TEST_CASE("sandbox 2d view rejects invalid combinations (3-D3)") {
+    std::vector<std::string> storage;
+    {
+        nxt::sandbox::Options options;
+        CHECK_FALSE(parse(storage, {"sandbox", "--view", "2d", "--projection", "off"}, options));
+    }
+    {
+        nxt::sandbox::Options options;
+        CHECK_FALSE(parse(storage, {"sandbox", "--objects", "10", "--view", "2d"}, options));
+    }
+}

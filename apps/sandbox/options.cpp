@@ -268,6 +268,19 @@ bool parseArguments(int argc, char* argv[], Options& options) {
         {"--depth", 1, featureOnOff("--depth", &engine::RenderFeatures::depthEnabled)},
         {"--camera", 1, featureOnOff("--camera", &engine::RenderFeatures::cameraEnabled)},
         {"--projection", 1, featureOnOff("--projection", &engine::RenderFeatures::projectionEnabled)},
+        {"--view", 1,
+         [](Options& options, const std::vector<std::string_view>& values) {
+             const std::string_view text = values[0];
+             if (text == "2d") {
+                 options.features.projectionMode = engine::ProjectionMode::Orthographic;
+             } else if (text == "3d") {
+                 options.features.projectionMode = engine::ProjectionMode::Perspective;
+             } else {
+                 std::fprintf(stderr, "invalid --view: %.*s\n", static_cast<int>(text.size()), text.data());
+                 return false;
+             }
+             return true;
+         }},
         {"--profiler", 1, featureOnOff("--profiler", &engine::RenderFeatures::profiler)},
         {"--transform", 1,
          [](Options& options, const std::vector<std::string_view>& values) {
@@ -581,6 +594,17 @@ bool parseArguments(int argc, char* argv[], Options& options) {
     }
     if (absoluteCamera && options.objectsSpecified) {
         std::fprintf(stderr, "--camera-eye/--camera-target/--camera-up require --mesh or the default demo scene\n");
+        return false;
+    }
+
+    // 3-D3: 정사영은 투영이 켜져 있고 World 공간 월드에서만 의미가 있다.
+    if ((options.features.projectionMode == engine::ProjectionMode::Orthographic) &&
+        !options.features.projectionEnabled) {
+        std::fprintf(stderr, "--view 2d requires --projection on\n");
+        return false;
+    }
+    if ((options.features.projectionMode == engine::ProjectionMode::Orthographic) && options.objectsSpecified) {
+        std::fprintf(stderr, "--view 2d requires --mesh or the default demo scene\n");
         return false;
     }
 
