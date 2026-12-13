@@ -14,7 +14,14 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y ninja-build libvulkan-dev glslang-tools \
-            libwayland-dev wayland-protocols libxkbcommon-dev libdecor-0-dev pkg-config
+            libwayland-dev wayland-protocols libxkbcommon-dev libdecor-0-dev pkg-config sccache
+      - name: Cache sccache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/sccache
+          key: sccache-${{ runner.os }}-${{ hashFiles('CMakeLists.txt', 'CMakePresets.json', '**/*.cmake') }}
+          restore-keys: |
+            sccache-${{ runner.os }}-
       - name: Configure (GCC Debug)
         run: cmake --preset gcc
       - name: Build
@@ -30,7 +37,14 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y ninja-build libvulkan-dev glslang-tools \
-            libwayland-dev wayland-protocols libxkbcommon-dev libdecor-0-dev pkg-config
+            libwayland-dev wayland-protocols libxkbcommon-dev libdecor-0-dev pkg-config sccache
+      - name: Cache sccache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/sccache
+          key: sccache-${{ runner.os }}-${{ hashFiles('CMakeLists.txt', 'CMakePresets.json', '**/*.cmake') }}
+          restore-keys: |
+            sccache-${{ runner.os }}-
       - name: Configure (ASan/UBSan)
         run: cmake --preset gcc-asan
       - name: Build
@@ -46,7 +60,14 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y ninja-build libvulkan-dev glslang-tools \
-            libwayland-dev wayland-protocols libxkbcommon-dev libdecor-0-dev pkg-config
+            libwayland-dev wayland-protocols libxkbcommon-dev libdecor-0-dev pkg-config sccache
+      - name: Cache sccache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/sccache
+          key: sccache-${{ runner.os }}-${{ hashFiles('CMakeLists.txt', 'CMakePresets.json', '**/*.cmake') }}
+          restore-keys: |
+            sccache-${{ runner.os }}-
       - name: Configure (ThreadSanitizer)
         run: cmake --preset gcc-tsan
       - name: Build
@@ -62,7 +83,23 @@ jobs:
       - uses: actions/checkout@v4
       # msvc 프리셋은 개발자 셸(cl이 PATH에 있음)을 전제하므로 dev-cmd로 환경을 맞춘다.
       - uses: ilammy/msvc-dev-cmd@v1
+      - name: Install sccache
+        run: choco install -y sccache --no-progress
+      - name: Cache sccache
+        uses: actions/cache@v4
+        with:
+          path: ~\AppData\Local\Mozilla\sccache
+          key: sccache-${{ runner.os }}-${{ hashFiles('CMakeLists.txt', 'CMakePresets.json', '**/*.cmake') }}
+          restore-keys: |
+            sccache-${{ runner.os }}-
+      - name: Cache Vulkan SDK
+        id: vulkan-sdk-cache
+        uses: actions/cache@v4
+        with:
+          path: C:\VulkanSDK
+          key: vulkan-sdk-1.4.363.1
       - name: Install Vulkan SDK
+        if: steps.vulkan-sdk-cache.outputs.cache-hit != 'true'
         run: choco install -y vulkan-sdk --no-progress
       - name: Configure (MSVC)
         run: |
@@ -111,8 +148,15 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y ninja-build libvulkan-dev glslang-tools \
-            libwayland-dev wayland-protocols libxkbcommon-dev libdecor-0-dev pkg-config
+            libwayland-dev wayland-protocols libxkbcommon-dev libdecor-0-dev pkg-config sccache
           pipx install gcovr
+      - name: Cache sccache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/sccache
+          key: sccache-${{ runner.os }}-${{ hashFiles('CMakeLists.txt', 'CMakePresets.json', '**/*.cmake') }}
+          restore-keys: |
+            sccache-${{ runner.os }}-
       - name: Configure (coverage)
         run: cmake -S . -B build/cov -G Ninja -DCMAKE_BUILD_TYPE=Debug -DNXT_BUILD_TESTS=ON -DCMAKE_CXX_FLAGS=--coverage -DCMAKE_C_FLAGS=--coverage -DCMAKE_EXE_LINKER_FLAGS=--coverage
       - name: Build and test
