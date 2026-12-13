@@ -172,6 +172,11 @@ Options:
   --texture PATH        --mesh와 같은 인덱스에 붙일 base color glTF 경로 (반복 가능)
   --camera-speed X      WASD 이동 속도, 월드 단위/초 (기본: 3, 3-A5)
   --camera-sensitivity X 마우스 회전 감도, 라디안/논리 픽셀 (기본: 0.003, 3-A5)
+  --scene KIND         demo | mesh | objects (월드 종류 명시, 실제 선택과 일치해야 함, 3-D1)
+  --camera-eye X Y Z   절대 카메라 위치 (기본: 0 0 4, 3-D1)
+  --camera-target X Y Z 바라보는 점 (기본: 0 0 0, 3-D1)
+  --camera-up X Y Z    위쪽 벡터 (기본: 0 1 0, 3-D1)
+  --upload-bytes N     프레임당 GPU 업로드 예산 바이트, 0 = 기본 4MiB (3-D1)
 ```
 
 `--frames`와 `--warmup`은 `--benchmark`와 함께 쓸 때만 유효합니다.

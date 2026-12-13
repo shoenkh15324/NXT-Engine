@@ -133,6 +133,7 @@ Engine::Engine(const EngineDesc& desc, std::unique_ptr<platform::window::Window>
                                                      .contentRoot = desc.contentRoot,
                                                      .loadWorkerCount = desc.loadWorkerCount,
                                                      .transformEnabled = desc.features.transformEnabled,
+                                                     .uploadBytesPerFrame = desc.uploadBytesPerFrame,
                                                  });
     assetLoader_->start();
 

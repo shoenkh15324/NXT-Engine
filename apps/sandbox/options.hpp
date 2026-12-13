@@ -26,6 +26,13 @@ enum class CameraMotion : std::uint8_t {
     Zoom,   ///< Camera::zoom()을 매 프레임 적용한다.
 };
 
+/// @brief --scene으로 고른 월드 종류이다.
+enum class SceneKind : std::uint8_t {
+    Demo,    ///< 기본 데모 씬이다.
+    Mesh,    ///< --mesh 월드이다.
+    Objects, ///< --objects 클립 공간 월드이다.
+};
+
 /// @brief 샌드박스 명령행 옵션이다.
 struct Options {
     /// @brief 만들 오브젝트 수이다. --objects를 줬을 때만 Phase 1 모드로 쓴다.
@@ -57,6 +64,30 @@ struct Options {
 
     /// @brief --camera-move를 명시했는지 여부이다.
     bool cameraMoveSpecified = false;
+
+    /// @brief --camera-eye로 준 절대 카메라 위치이다 (3-D1).
+    math::Vec3 cameraEye = renderer::kDefaultCameraParameters.eye;
+
+    /// @brief --camera-eye를 명시했는지 여부이다.
+    bool cameraEyeSpecified = false;
+
+    /// @brief --camera-target으로 준 절대 카메라 시선점이다 (3-D1).
+    math::Vec3 cameraTarget = renderer::kDefaultCameraParameters.target;
+
+    /// @brief --camera-target을 명시했는지 여부이다.
+    bool cameraTargetSpecified = false;
+
+    /// @brief --camera-up으로 준 절대 카메라 위쪽 벡터이다 (3-D1).
+    math::Vec3 cameraUp = renderer::kDefaultCameraParameters.up;
+
+    /// @brief --camera-up을 명시했는지 여부이다.
+    bool cameraUpSpecified = false;
+
+    /// @brief --scene으로 준 월드 종류이다 (3-D1). 비어 있으면 선택에서 유추한다.
+    std::optional<SceneKind> sceneKind{};
+
+    /// @brief --upload-bytes로 준 프레임당 업로드 예산이다 (3-D1). 0이면 기본값이다.
+    std::uint64_t uploadBytesPerFrame = 0;
 
     /// @brief --camera-motion으로 준 측정 프레임별 카메라 동작이다 (3-A4).
     CameraMotion cameraMotion = CameraMotion::None;
