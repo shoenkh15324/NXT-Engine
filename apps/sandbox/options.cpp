@@ -3,8 +3,10 @@
 #include <charconv>
 #include <cmath>
 #include <cstdio>
+#include <functional>
 #include <string_view>
 #include <system_error>
+#include <vector>
 
 namespace nxt::sandbox {
 
@@ -132,356 +134,230 @@ bool parsePositiveFloat(std::string_view text, const char* option, float& value)
 } // namespace
 
 bool parseArguments(int argc, char* argv[], Options& options) {
+    // 3-D0-1: 옵션 표가 파싱 규칙의 단일 출처이다. 각 행이 값의 개수와 변환을
+    // 들고 있고, 본문은 표를 순서대로 적용하기만 한다. 조합 검사는 표 뒤에 둔다.
+    using Handler = std::function<bool(Options&, const std::vector<std::string_view>&)>;
+
+    const auto featureOnOff = [](const char* name, bool engine::RenderFeatures::*field) {
+        return [name, field](Options& options, const std::vector<std::string_view>& values) {
+            return parseOnOff(values[0], name, options.features.*field);
+        };
+    };
+
+    const auto countOpt = [](const char* name, std::uint32_t Options::*field, bool Options::*specified) {
+        return [name, field, specified](Options& options, const std::vector<std::string_view>& values) {
+            std::uint32_t parsed = 0;
+            if (!parsePositiveCount(values[0], name, parsed)) {
+                return false;
+            }
+            options.*field = parsed;
+            if (specified != nullptr) {
+                options.*specified = true;
+            }
+            return true;
+        };
+    };
+
+    const auto nonNegOpt = [](const char* name, std::uint32_t Options::*field, bool Options::*specified) {
+        return [name, field, specified](Options& options, const std::vector<std::string_view>& values) {
+            std::uint32_t parsed = 0;
+            if (!parseNonNegativeCount(values[0], name, parsed)) {
+                return false;
+            }
+            options.*field = parsed;
+            if (specified != nullptr) {
+                options.*specified = true;
+            }
+            return true;
+        };
+    };
+
+    const auto floatOpt = [](const char* name, float Options::*field, bool Options::*specified) {
+        return [name, field, specified](Options& options, const std::vector<std::string_view>& values) {
+            float parsed = 0.0f;
+            if (!parsePositiveFloat(values[0], name, parsed)) {
+                return false;
+            }
+            options.*field = parsed;
+            if (specified != nullptr) {
+                options.*specified = true;
+            }
+            return true;
+        };
+    };
+
+    const auto vec3Opt = [](const char* name, math::Vec3 Options::*field, bool Options::*specified) {
+        return [name, field, specified](Options& options, const std::vector<std::string_view>& values) {
+            math::Vec3 value;
+            if (!parseFloat(values[0], name, value.x) || !parseFloat(values[1], name, value.y) ||
+                !parseFloat(values[2], name, value.z)) {
+                return false;
+            }
+            options.*field = value;
+            options.*specified = true;
+            return true;
+        };
+    };
+
+    const auto flagOpt = [](bool Options::*field) {
+        return [field](Options& options, const std::vector<std::string_view>&) {
+            options.*field = true;
+            return true;
+        };
+    };
+
+    struct Spec {
+        const char* name;
+        int arity;
+        Handler apply;
+    };
+
+    const Spec kSpecs[] = {
+        {"--objects", 1, countOpt("--objects", &Options::objectCount, &Options::objectsSpecified)},
+        {"--workers", 1, countOpt("--workers", &Options::workerCount, nullptr)},
+        {"--load-workers", 1, countOpt("--load-workers", &Options::loadWorkerCount, nullptr)},
+        {"--frames", 1, countOpt("--frames", &Options::benchmarkFrames, &Options::framesSpecified)},
+        {"--transitions", 1, countOpt("--transitions", &Options::stressTransitions, &Options::transitionsSpecified)},
+        {"--warmup", 1, nonNegOpt("--warmup", &Options::benchmarkWarmup, &Options::warmupSpecified)},
+        {"--transition-at", 1, nonNegOpt("--transition-at", &Options::transitionAt, &Options::transitionSpecified)},
+        {"--culling", 1, featureOnOff("--culling", &engine::RenderFeatures::culling)},
+        {"--depth", 1, featureOnOff("--depth", &engine::RenderFeatures::depthEnabled)},
+        {"--camera", 1, featureOnOff("--camera", &engine::RenderFeatures::cameraEnabled)},
+        {"--projection", 1, featureOnOff("--projection", &engine::RenderFeatures::projectionEnabled)},
+        {"--profiler", 1, featureOnOff("--profiler", &engine::RenderFeatures::profiler)},
+        {"--transform", 1,
+         [](Options& options, const std::vector<std::string_view>& values) {
+             if (!parseOnOff(values[0], "--transform", options.features.transformEnabled)) {
+                 return false;
+             }
+             options.transformSpecified = true;
+             return true;
+         }},
+        {"--camera-move", 3, vec3Opt("--camera-move", &Options::cameraMove, &Options::cameraMoveSpecified)},
+        {"--camera-speed", 1, floatOpt("--camera-speed", &Options::cameraSpeed, &Options::cameraSpeedSpecified)},
+        {"--camera-sensitivity", 1,
+         floatOpt("--camera-sensitivity", &Options::cameraSensitivity, &Options::cameraSensitivitySpecified)},
+        {"--near", 1, floatOpt("--near", &Options::nearPlane, &Options::nearSpecified)},
+        {"--far", 1, floatOpt("--far", &Options::farPlane, &Options::farSpecified)},
+        {"--fov", 1,
+         [](Options& options, const std::vector<std::string_view>& values) {
+             float degrees = 0.0f;
+             if (!parsePositiveFloat(values[0], "--fov", degrees)) {
+                 return false;
+             }
+             options.fovYRadians = degrees * (renderer::kPiRadians / 180.0f);
+             options.fovSpecified = true;
+             return true;
+         }},
+        {"--camera-motion", 1,
+         [](Options& options, const std::vector<std::string_view>& values) {
+             const std::string_view motion = values[0];
+             if (motion == "none") {
+                 options.cameraMotion = CameraMotion::None;
+             } else if (motion == "move") {
+                 options.cameraMotion = CameraMotion::Move;
+             } else if (motion == "rotate") {
+                 options.cameraMotion = CameraMotion::Rotate;
+             } else if (motion == "zoom") {
+                 options.cameraMotion = CameraMotion::Zoom;
+             } else {
+                 std::fprintf(stderr, "invalid --camera-motion: %.*s\n", static_cast<int>(motion.size()),
+                              motion.data());
+                 return false;
+             }
+             options.cameraMotionSpecified = true;
+             return true;
+         }},
+        {"--benchmark", 0, flagOpt(&Options::benchmark)},
+        {"--stress", 0, flagOpt(&Options::stress)},
+        {"--log-level", 1,
+         [](Options& options, const std::vector<std::string_view>& values) {
+             const std::string_view text = values[0];
+             if (text == "trace") {
+                 options.logLevel = core::log::LogLevel::Trace;
+             } else if (text == "debug") {
+                 options.logLevel = core::log::LogLevel::Debug;
+             } else if (text == "info") {
+                 options.logLevel = core::log::LogLevel::Info;
+             } else if (text == "warn") {
+                 options.logLevel = core::log::LogLevel::Warn;
+             } else if (text == "error") {
+                 options.logLevel = core::log::LogLevel::Error;
+             } else if (text == "fatal") {
+                 options.logLevel = core::log::LogLevel::Fatal;
+             } else {
+                 std::fprintf(stderr, "invalid --log-level: %.*s\n", static_cast<int>(text.size()), text.data());
+                 return false;
+             }
+             return true;
+         }},
+        {"--present", 1,
+         [](Options& options, const std::vector<std::string_view>& values) {
+             const std::string_view text = values[0];
+             using graphics::rhi::PresentMode;
+             if (text == "fifo") {
+                 options.presentMode = PresentMode::Fifo;
+             } else if (text == "mailbox") {
+                 options.presentMode = PresentMode::Mailbox;
+             } else if (text == "immediate") {
+                 options.presentMode = PresentMode::Immediate;
+             } else {
+                 std::fprintf(stderr, "invalid --present: %.*s\n", static_cast<int>(text.size()), text.data());
+                 return false;
+             }
+             return true;
+         }},
+        {"--content", 1,
+         [](Options& options, const std::vector<std::string_view>& values) {
+             options.contentRoot = values[0];
+             options.contentSpecified = true;
+             return true;
+         }},
+        {"--mesh", 1,
+         [](Options& options, const std::vector<std::string_view>& values) {
+             if (values[0].empty()) {
+                 std::fprintf(stderr, "--mesh requires a non-empty path\n");
+                 return false;
+             }
+             options.meshPaths.emplace_back(values[0]);
+             return true;
+         }},
+        {"--texture", 1,
+         [](Options& options, const std::vector<std::string_view>& values) {
+             if (values[0].empty()) {
+                 std::fprintf(stderr, "--texture requires a non-empty path\n");
+                 return false;
+             }
+             options.texturePaths.emplace_back(values[0]);
+             return true;
+         }},
+    };
+
     for (int index = 1; index < argc; ++index) {
         const std::string_view argument{argv[index]};
-
-        if (argument == "--objects") {
-            if ((index + 1) >= argc) {
-                std::fprintf(stderr, "--objects requires a value\n");
-                return false;
+        const Spec* found = nullptr;
+        for (const Spec& spec : kSpecs) {
+            if (argument == spec.name) {
+                found = &spec;
+                break;
             }
-            if (!parsePositiveCount(argv[++index], "--objects", options.objectCount)) {
-                return false;
-            }
-            options.objectsSpecified = true;
-            continue;
         }
-
-        if (argument == "--workers") {
-            if ((index + 1) >= argc) {
-                std::fprintf(stderr, "--workers requires a value\n");
-                return false;
-            }
-            if (!parsePositiveCount(argv[++index], "--workers", options.workerCount)) {
-                return false;
-            }
-            continue;
+        if (found == nullptr) {
+            std::fprintf(stderr, "unknown argument: %.*s\n", static_cast<int>(argument.size()), argument.data());
+            return false;
         }
-
-        if (argument == "--load-workers") {
-            if ((index + 1) >= argc) {
-                std::fprintf(stderr, "--load-workers requires a value\n");
-                return false;
-            }
-            if (!parsePositiveCount(argv[++index], "--load-workers", options.loadWorkerCount)) {
-                return false;
-            }
-            continue;
+        if ((index + found->arity) >= argc) {
+            std::fprintf(stderr, "%s requires a value\n", found->name);
+            return false;
         }
-
-        if (argument == "--culling") {
-            if ((index + 1) >= argc) {
-                std::fprintf(stderr, "--culling requires on|off\n");
-                return false;
-            }
-            if (!parseOnOff(argv[++index], "--culling", options.culling)) {
-                return false;
-            }
-            continue;
+        std::vector<std::string_view> values;
+        for (int offset = 1; offset <= found->arity; ++offset) {
+            values.emplace_back(argv[index + offset]);
         }
-
-        if (argument == "--depth") {
-            if ((index + 1) >= argc) {
-                std::fprintf(stderr, "--depth requires on|off\n");
-                return false;
-            }
-            if (!parseOnOff(argv[++index], "--depth", options.depthEnabled)) {
-                return false;
-            }
-            continue;
+        index += found->arity;
+        if (!found->apply(options, values)) {
+            return false;
         }
-
-        if (argument == "--transform") {
-            if ((index + 1) >= argc) {
-                std::fprintf(stderr, "--transform requires on|off\n");
-                return false;
-            }
-            if (!parseOnOff(argv[++index], "--transform", options.transformEnabled)) {
-                return false;
-            }
-            options.transformSpecified = true;
-            continue;
-        }
-
-        if (argument == "--profiler") {
-            if ((index + 1) >= argc) {
-                std::fprintf(stderr, "--profiler requires on|off\n");
-                return false;
-            }
-            if (!parseOnOff(argv[++index], "--profiler", options.profiler)) {
-                return false;
-            }
-            continue;
-        }
-
-        if (argument == "--camera-move") {
-            if ((index + 3) >= argc) {
-                std::fprintf(stderr, "--camera-move requires DX DY DZ\n");
-                return false;
-            }
-
-            math::Vec3 offset;
-            if (!parseFloat(argv[++index], "--camera-move", offset.x) ||
-                !parseFloat(argv[++index], "--camera-move", offset.y) ||
-                !parseFloat(argv[++index], "--camera-move", offset.z)) {
-                return false;
-            }
-            options.cameraMove = offset;
-            options.cameraMoveSpecified = true;
-            continue;
-        }
-
-        if (argument == "--camera") {
-            if ((index + 1) >= argc) {
-                std::fprintf(stderr, "--camera requires on|off\n");
-                return false;
-            }
-            if (!parseOnOff(argv[++index], "--camera", options.cameraEnabled)) {
-                return false;
-            }
-            continue;
-        }
-
-        if (argument == "--camera-motion") {
-            if ((index + 1) >= argc) {
-                std::fprintf(stderr, "--camera-motion requires none|move|rotate|zoom\n");
-                return false;
-            }
-
-            const std::string_view motion{argv[++index]};
-            if (motion == "none") {
-                options.cameraMotion = CameraMotion::None;
-            } else if (motion == "move") {
-                options.cameraMotion = CameraMotion::Move;
-            } else if (motion == "rotate") {
-                options.cameraMotion = CameraMotion::Rotate;
-            } else if (motion == "zoom") {
-                options.cameraMotion = CameraMotion::Zoom;
-            } else {
-                std::fprintf(stderr, "invalid --camera-motion: %.*s\n", static_cast<int>(motion.size()), motion.data());
-                return false;
-            }
-            options.cameraMotionSpecified = true;
-            continue;
-        }
-
-        if (argument == "--camera-speed") {
-            if ((index + 1) >= argc) {
-                std::fprintf(stderr, "--camera-speed requires a value\n");
-                return false;
-            }
-            if (!parsePositiveFloat(argv[++index], "--camera-speed", options.cameraSpeed)) {
-                return false;
-            }
-            options.cameraSpeedSpecified = true;
-            continue;
-        }
-
-        if (argument == "--camera-sensitivity") {
-            if ((index + 1) >= argc) {
-                std::fprintf(stderr, "--camera-sensitivity requires a value\n");
-                return false;
-            }
-            if (!parsePositiveFloat(argv[++index], "--camera-sensitivity", options.cameraSensitivity)) {
-                return false;
-            }
-            options.cameraSensitivitySpecified = true;
-            continue;
-        }
-
-        if (argument == "--projection") {
-            if ((index + 1) >= argc) {
-                std::fprintf(stderr, "--projection requires on|off\n");
-                return false;
-            }
-            if (!parseOnOff(argv[++index], "--projection", options.projectionEnabled)) {
-                return false;
-            }
-            continue;
-        }
-
-        if (argument == "--fov") {
-            if ((index + 1) >= argc) {
-                std::fprintf(stderr, "--fov requires an angle in degrees\n");
-                return false;
-            }
-
-            float degrees = 0.0f;
-            if (!parsePositiveFloat(argv[++index], "--fov", degrees)) {
-                return false;
-            }
-            options.fovYRadians = degrees * (renderer::kPiRadians / 180.0f);
-            options.fovSpecified = true;
-            continue;
-        }
-
-        if (argument == "--near") {
-            if ((index + 1) >= argc) {
-                std::fprintf(stderr, "--near requires a value\n");
-                return false;
-            }
-            if (!parsePositiveFloat(argv[++index], "--near", options.nearPlane)) {
-                return false;
-            }
-            options.nearSpecified = true;
-            continue;
-        }
-
-        if (argument == "--far") {
-            if ((index + 1) >= argc) {
-                std::fprintf(stderr, "--far requires a value\n");
-                return false;
-            }
-            if (!parsePositiveFloat(argv[++index], "--far", options.farPlane)) {
-                return false;
-            }
-            options.farSpecified = true;
-            continue;
-        }
-
-        if (argument == "--benchmark") {
-            options.benchmark = true;
-            continue;
-        }
-
-        if (argument == "--stress") {
-            options.stress = true;
-            continue;
-        }
-
-        if (argument == "--transition-at") {
-            if ((index + 1) >= argc) {
-                std::fprintf(stderr, "--transition-at requires a value\n");
-                return false;
-            }
-            if (!parseNonNegativeCount(argv[++index], "--transition-at", options.transitionAt)) {
-                return false;
-            }
-            options.transitionSpecified = true;
-            continue;
-        }
-
-        if (argument == "--transitions") {
-            if ((index + 1) >= argc) {
-                std::fprintf(stderr, "--transitions requires a value\n");
-                return false;
-            }
-            if (!parsePositiveCount(argv[++index], "--transitions", options.stressTransitions)) {
-                return false;
-            }
-            options.transitionsSpecified = true;
-            continue;
-        }
-
-        if (argument == "--frames") {
-            if ((index + 1) >= argc) {
-                std::fprintf(stderr, "--frames requires a value\n");
-                return false;
-            }
-            if (!parsePositiveCount(argv[++index], "--frames", options.benchmarkFrames)) {
-                return false;
-            }
-            options.framesSpecified = true;
-            continue;
-        }
-
-        if (argument == "--warmup") {
-            if ((index + 1) >= argc) {
-                std::fprintf(stderr, "--warmup requires a value\n");
-                return false;
-            }
-            if (!parseNonNegativeCount(argv[++index], "--warmup", options.benchmarkWarmup)) {
-                return false;
-            }
-            options.warmupSpecified = true;
-            continue;
-        }
-
-        if (argument == "--log-level") {
-            if ((index + 1) >= argc) {
-                std::fprintf(stderr, "--log-level requires trace|debug|info|warn|error|fatal\n");
-                return false;
-            }
-
-            const std::string_view text{argv[++index]};
-            if (text == "trace") {
-                options.logLevel = core::log::LogLevel::Trace;
-            } else if (text == "debug") {
-                options.logLevel = core::log::LogLevel::Debug;
-            } else if (text == "info") {
-                options.logLevel = core::log::LogLevel::Info;
-            } else if (text == "warn") {
-                options.logLevel = core::log::LogLevel::Warn;
-            } else if (text == "error") {
-                options.logLevel = core::log::LogLevel::Error;
-            } else if (text == "fatal") {
-                options.logLevel = core::log::LogLevel::Fatal;
-            } else {
-                std::fprintf(stderr, "invalid --log-level: %.*s\n", static_cast<int>(text.size()), text.data());
-                return false;
-            }
-            continue;
-        }
-
-        if (argument == "--present") {
-            if ((index + 1) >= argc) {
-                std::fprintf(stderr, "--present requires fifo|mailbox|immediate\n");
-                return false;
-            }
-
-            const std::string_view text{argv[++index]};
-            using graphics::rhi::PresentMode;
-            if (text == "fifo") {
-                options.presentMode = PresentMode::Fifo;
-            } else if (text == "mailbox") {
-                options.presentMode = PresentMode::Mailbox;
-            } else if (text == "immediate") {
-                options.presentMode = PresentMode::Immediate;
-            } else {
-                std::fprintf(stderr, "invalid --present: %.*s\n", static_cast<int>(text.size()), text.data());
-                return false;
-            }
-            continue;
-        }
-
-        if (argument == "--content") {
-            if ((index + 1) >= argc) {
-                std::fprintf(stderr, "--content requires a directory\n");
-                return false;
-            }
-            options.contentRoot = argv[++index];
-            options.contentSpecified = true;
-            continue;
-        }
-
-        if (argument == "--mesh") {
-            if ((index + 1) >= argc) {
-                std::fprintf(stderr, "--mesh requires a glTF path\n");
-                return false;
-            }
-            options.meshPaths.emplace_back(argv[++index]);
-            if (options.meshPaths.back().empty()) {
-                std::fprintf(stderr, "--mesh requires a non-empty path\n");
-                return false;
-            }
-            continue;
-        }
-
-        if (argument == "--texture") {
-            if ((index + 1) >= argc) {
-                std::fprintf(stderr, "--texture requires a glTF path\n");
-                return false;
-            }
-            options.texturePaths.emplace_back(argv[++index]);
-            if (options.texturePaths.back().empty()) {
-                std::fprintf(stderr, "--texture requires a non-empty path\n");
-                return false;
-            }
-            continue;
-        }
-
-        std::fprintf(stderr, "unknown argument: %.*s\n", static_cast<int>(argument.size()), argument.data());
-        return false;
     }
 
     // --frames/--warmup은 벤치마크 모드에서만 의미가 있다. 일반 실행에서 조용히
@@ -499,26 +375,26 @@ bool parseArguments(int argc, char* argv[], Options& options) {
     }
 
     // 행렬을 다시 계산하지 않는 실행에서는 움직일 카메라가 프레임 경로에 없다.
-    if (!options.cameraEnabled && (options.cameraMotion != CameraMotion::None)) {
+    if (!options.features.cameraEnabled && (options.cameraMotion != CameraMotion::None)) {
         std::fprintf(stderr, "--camera-motion requires --camera on\n");
         return false;
     }
 
     // 생성 시점 행렬을 재사용하므로 run() 전 이동도 반영되지 않는다.
-    if (!options.cameraEnabled && options.cameraMoveSpecified) {
+    if (!options.features.cameraEnabled && options.cameraMoveSpecified) {
         std::fprintf(stderr, "--camera-move requires --camera on\n");
         return false;
     }
 
     // 3-A5: 입력 컨트롤러는 카메라 행렬을 매 프레임 다시 계산하는 실행에서만 돈다.
-    if (!options.cameraEnabled && (options.cameraSpeedSpecified || options.cameraSensitivitySpecified)) {
+    if (!options.features.cameraEnabled && (options.cameraSpeedSpecified || options.cameraSensitivitySpecified)) {
         std::fprintf(stderr, "--camera-speed and --camera-sensitivity require --camera on\n");
         return false;
     }
 
     // 3-B4: FOV·near·far는 프레임마다 투영을 다시 계산하는 경로에만 반영된다.
     // --camera off는 생성 시점 투영을 캐시하므로 값을 줘도 화면에 적용되지 않는다.
-    if (!options.cameraEnabled && (options.fovSpecified || options.nearSpecified || options.farSpecified)) {
+    if (!options.features.cameraEnabled && (options.fovSpecified || options.nearSpecified || options.farSpecified)) {
         std::fprintf(stderr, "--fov, --near, and --far require --camera on\n");
         return false;
     }
@@ -557,7 +433,7 @@ bool parseArguments(int argc, char* argv[], Options& options) {
     // 만들고 전환하므로 다른 월드 옵션과 함께 쓸 수 없다.
     if (options.stress &&
         (!options.meshPaths.empty() || options.objectsSpecified || options.benchmark || options.transitionSpecified ||
-         options.cameraMoveSpecified || !options.cameraEnabled || options.cameraMotionSpecified ||
+         options.cameraMoveSpecified || !options.features.cameraEnabled || options.cameraMotionSpecified ||
          options.fovSpecified || options.nearSpecified || options.farSpecified || options.transformSpecified)) {
         std::fprintf(stderr, "--stress cannot be combined with --mesh, --texture, --objects, --benchmark, "
                              "--transition-at, --camera-move, --camera, --camera-motion, --fov, --near, --far, "

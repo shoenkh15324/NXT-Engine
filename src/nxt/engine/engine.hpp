@@ -83,6 +83,43 @@ struct ResourceSnapshot {
 };
 
 /**
+ * @brief 측정 스위치 묶음이다. (3-D0-1).
+ *
+ * CLI·벤치마크 로그·엔진이 같은 정의를 쓰기 위한 단일 출처이다.
+ */
+struct RenderFeatures {
+    /// @brief 프러스텀 컬링을 켤지 여부이다.
+    bool culling = true;
+
+    /// @brief 깊이 테스트·쓰기를 켤지 여부이다 (3-C2).
+    bool depthEnabled = true;
+
+    /// @brief 배치(모델) 변환을 적용할지 여부이다 (3-C4).
+    bool transformEnabled = true;
+
+    /// @brief 프레임마다 카메라 행렬을 다시 계산할지 여부이다 (3-A4).
+    bool cameraEnabled = true;
+
+    /// @brief 원근 투영을 적용할지 여부이다 (3-B4). false면 단위 행렬이다.
+    bool projectionEnabled = true;
+
+    /// @brief WASD·마우스·휠 입력으로 카메라를 제어할지 여부이다 (3-A5).
+    bool cameraControl = false;
+
+    /// @brief CPU 구간 계측(Profiler)을 켤지 여부이다.
+    bool profiler = true;
+};
+
+/**
+ * @brief 측정 스위치를 한 줄 설정으로 바꾼다 (3-D0-1).
+ *
+ * @param[in] features 측정 스위치 묶음.
+ * @return 로그·캡처 JSON에 그대로 쓰는 한 줄 설명이다.
+ */
+[[nodiscard]]
+std::string describeRenderFeatures(const RenderFeatures& features);
+
+/**
  * @brief Engine을 만들 때 필요한 설정이다.
  *
  * 모든 필드에 기본값이 있으므로 앱은 자기가 바꾸는 값만 지정한다. 셰이더 배열은
@@ -104,26 +141,6 @@ struct EngineDesc {
     /// @brief 프래그먼트 단계 SPIR-V 워드 배열이다.
     std::span<const std::uint32_t> fragmentShader;
 
-    /// @brief 프러스텀 컬링을 켤지 여부이다. false면 모든 오브젝트를 그린다.
-    bool culling = true;
-
-    /// @brief 깊이 테스트·쓰기를 켤지 여부이다 (3-C2).
-    ///
-    /// false면 파이프라인이 깊이 테스트와 깊이 쓰기를 함께 끈다. 깊이 부착물은
-    /// 계속 clear되지만 앞뒤 비교에 쓰이지 않으므로 draw 순서가 가림을 정한다.
-    /// 같은 콘텐츠에서 깊이 버퍼의 효과를 draw 순서와 비교할 때 쓴다. 기본값은
-    /// true이고 비교 함수는 LESS다.
-    bool depthEnabled = true;
-
-    /// @brief 배치(모델) 변환을 적용할지 여부이다 (3-C4).
-    ///
-    /// false면 World 게시에서 SceneObject::transform을 무시하고, GPU 메시는 glTF
-    /// 노드 변환만 적용한다. 월드 경계도 같은 변환으로 계산하므로 컬링과 그리기가
-    /// 일관된다. 변환이 화면 표시와 프레임 비용에 미치는 영향을 비교할 때 쓰는
-    /// 측정 전용 값이다. 기본값은 true이고, 클립 공간(Phase 1) 오브젝트는
-    /// addObject에서도 이 값을 따른다.
-    bool transformEnabled = true;
-
     /// @brief 컬링 잡을 실행할 worker 수이다. 0이면 hardware_concurrency()를 쓴다.
     std::size_t workerCount = 0;
 
@@ -140,38 +157,14 @@ struct EngineDesc {
     /// (vulkan_swapchain.cpp의 choosePresentMode).
     rhi::PresentMode presentMode = rhi::PresentMode::Fifo;
 
-    /// @brief CPU 구간 계측(Profiler)을 켤지 여부이다.
-    ///
-    /// 끄면 cull · record · submit 구간을 재지 않는다. 1-C5는 이 값만 바꾼 두 실행의
-    /// cpu frame p50을 비교해 계측 오버헤드를 잰다. 기본값은 게이트 C에서 정한다.
-    bool profiler = true;
-
-    /// @brief 프레임마다 카메라 행렬을 다시 계산할지 여부이다 (3-A4).
-    ///
-    /// false면 Engine이 생성 시점의 view · projection · frustum을 한 번만 계산해
-    /// 재사용한다. 렌더 결과는 같고 프레임 경로에서 카메라 연산만 빠지므로, 같은
-    /// 콘텐츠에서 카메라 비용을 비교할 때 쓴다. 생성 시점 aspect를 고정하므로
-    /// 창 크기가 바뀌어도 aspect를 다시 계산하지 않는다. 측정 전용이다.
-    bool cameraEnabled = true;
-
-    /// @brief 원근 투영 행렬을 적용할지 여부이다 (3-B4).
-    ///
-    /// false면 월드 → clip 변환이 뷰 행렬까지만 적용된다(투영 행렬은 단위 행렬).
-    /// 같은 콘텐츠에서 원근 투영이 화면 표시와 프레임 비용에 미치는 영향을 비교할 때
-    /// 쓴다. 측정 전용이며, 클립 공간(Phase 1) 오브젝트는 이 값과 무관하다.
-    bool projectionEnabled = true;
-
-    /// @brief WASD·마우스·휠 입력으로 카메라를 제어할지 여부이다 (3-A5).
-    ///
-    /// true면 Engine이 프레임마다 창 입력을 읽어 CameraController를 갱신한다.
-    /// cameraEnabled가 false면 행렬을 캐시하므로 입력이 화면에 반영되지 않아 무시한다.
-    bool cameraControl = false;
-
     /// @brief 입력 이동 속도이다. 월드 단위/초 (3-A5).
     float cameraMoveSpeed = renderer::CameraController::kDefaultMoveSpeed;
 
     /// @brief 마우스 회전 감도이다. 라디안/논리 픽셀 (3-A5).
     float cameraLookSensitivity = renderer::CameraController::kDefaultLookSensitivity;
+
+    /// @brief 측정 스위치 묶음이다 (3-D0-1).
+    RenderFeatures features{};
 };
 
 /**

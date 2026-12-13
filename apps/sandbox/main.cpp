@@ -154,24 +154,21 @@ int main(int argc, char* argv[]) {
     // 창 · instance · device · swapchain · 렌더러 · 프레임 루프를 엔진이 조립하고
     // 소유한다. 앱은 셰이더와 창 설정만 넘긴다. 셰이더 배열은 create()가 끝나면
     // 버려도 된다 — 파이프라인을 만드는 동안만 읽는다.
+    // cameraControl은 앱이 계산해 features에 넣는다 (3-D0-1).
+    options.features.cameraControl = !options.benchmark && !options.stress && options.features.cameraEnabled;
+
     const nxt::engine::EngineDesc desc{
         .appName = "NXT Sandbox",
         .window = {.title = "NXT Sandbox"},
         .vertexShader = vertexShader,
         .fragmentShader = fragmentShader,
-        .culling = options.culling,
-        .depthEnabled = options.depthEnabled,
-        .transformEnabled = options.transformEnabled,
         .workerCount = options.workerCount,
         .contentRoot = options.contentRoot,
         .loadWorkerCount = options.loadWorkerCount,
         .presentMode = options.presentMode,
-        .profiler = options.profiler,
-        .cameraEnabled = options.cameraEnabled,
-        .projectionEnabled = options.projectionEnabled,
-        .cameraControl = !options.benchmark && !options.stress && options.cameraEnabled,
         .cameraMoveSpeed = options.cameraSpeed,
         .cameraLookSensitivity = options.cameraSensitivity,
+        .features = options.features,
     };
 
     // 2-C5: 정상·손상 씬 100회 전환과 로딩·업로드·전환 시점 종료 주입.
@@ -225,12 +222,11 @@ int main(int argc, char* argv[]) {
 
     // 3-A4: 측정 결과 옆에 어떤 카메라 정책으로 돌았는지 남긴다.
     // 3-B4: 투영 on/off와 FOV·near·far도 같은 줄에 남겨 재현 조건을 고정한다.
-    NXT_LOG_INFO(Renderer, None, "camera: enabled={} motion={} projection={} fov={:.1f}deg near={} far={}",
-                 options.cameraEnabled ? "on" : "off", nxt::sandbox::cameraMotionName(options.cameraMotion),
-                 options.projectionEnabled ? "on" : "off", options.fovYRadians * kRadiansToDegrees, options.nearPlane,
-                 options.farPlane);
+    NXT_LOG_INFO(Renderer, None, "camera: motion={} fov={:.1f}deg near={} far={} features={}",
+                 nxt::sandbox::cameraMotionName(options.cameraMotion), options.fovYRadians * kRadiansToDegrees,
+                 options.nearPlane, options.farPlane, nxt::engine::describeRenderFeatures(options.features));
 
-    if (desc.cameraControl) {
+    if (options.features.cameraControl) {
         NXT_LOG_INFO(Renderer, None,
                      "camera input: WASD move, mouse look, wheel zoom, C capture, Esc release "
                      "(speed={} units/s, sensitivity={} rad/px)",
@@ -258,23 +254,20 @@ int main(int argc, char* argv[]) {
             options.transitionSpecified ? std::to_string(options.transitionAt) : std::string{"none"};
         NXT_LOG_INFO(Engine, None,
                      "benchmark: settings objects={} meshes={} content={} frames={} warmup={} workers={} "
-                     "loadWorkers={} transitionAt={} camera={} motion={} projection={} fov={:.1f} near={} far={} "
-                     "transform={} culling={} depth={} profiler={} present={} build={}",
+                     "loadWorkers={} transitionAt={} motion={} fov={:.1f} near={} far={} "
+                     "features={} present={} build={}",
                      objectCount, meshCount, options.contentRoot.string(), options.benchmarkFrames,
                      options.benchmarkWarmup, engineInstance->workerCount(), options.loadWorkerCount, transitionAt,
-                     options.cameraEnabled ? "on" : "off", nxt::sandbox::cameraMotionName(options.cameraMotion),
-                     options.projectionEnabled ? "on" : "off", options.fovYRadians * kRadiansToDegrees,
-                     options.nearPlane, options.farPlane, options.transformEnabled ? "on" : "off",
-                     options.culling ? "on" : "off", options.depthEnabled ? "on" : "off",
-                     options.profiler ? "on" : "off", nxt::sandbox::presentModeName(options.presentMode),
-                     NXT_BUILD_TYPE);
+                     nxt::sandbox::cameraMotionName(options.cameraMotion), options.fovYRadians * kRadiansToDegrees,
+                     options.nearPlane, options.farPlane, nxt::engine::describeRenderFeatures(options.features),
+                     nxt::sandbox::presentModeName(options.presentMode), NXT_BUILD_TYPE);
     }
 
     if (options.objectsSpecified) {
         nxt::sandbox::buildBenchmarkWorld(*engineInstance, options.objectCount);
         NXT_LOG_INFO(Renderer, World, "world built: objects={} culling={} present={} profiler={}",
-                     engineInstance->world().objectCount(), options.culling ? "on" : "off",
-                     nxt::sandbox::presentModeName(options.presentMode), options.profiler ? "on" : "off");
+                     engineInstance->world().objectCount(), options.features.culling ? "on" : "off",
+                     nxt::sandbox::presentModeName(options.presentMode), options.features.profiler ? "on" : "off");
     }
 
     // 창이 닫힐 때까지 이벤트 · 프레임 · 리사이즈 · fps 로그를 엔진이 처리한다.
