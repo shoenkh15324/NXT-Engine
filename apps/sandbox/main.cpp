@@ -56,21 +56,32 @@ void applyCameraMotion(nxt::renderer::Camera& camera, nxt::sandbox::CameraMotion
 }
 
 /**
- * @brief 3-B4 측정용 투영 파라미터를 엔진 카메라에 적용한다.
+ * @brief 3-B4 투영 파라미터와 3-D1 절대 카메라를 엔진 카메라에 적용한다.
  *
- * FOV·near·far는 Camera 계약을 통과해야 한다. 하나라도 어기면 카메라를 바꾸지
- * 않고 false를 돌려주어, 잘못된 투영으로 프레임을 재는 일을 막는다.
+ * 지정된 값만 덮어쓰고 전체 카메라를 계약으로 검사한다. 하나라도 어기면
+ * 카메라를 바꾸지 않고 false를 돌려주어, 잘못된 카메라로 프레임을 재는 일을 막는다.
  *
  * @param[in,out] engine  카메라를 가진 엔진.
  * @param[in]     options 명령행 옵션.
- * @return 적용·검증에 성공하면 true. --fov/--near/--far가 없으면 아무것도 하지 않는다.
+ * @return 적용·검증에 성공하면 true. 카메라 관련 지정이 없으면 아무것도 하지 않는다.
  */
-bool applyProjectionOptions(nxt::engine::Engine& engine, const nxt::sandbox::Options& options) {
-    if (!options.fovSpecified && !options.nearSpecified && !options.farSpecified) {
+bool applyCameraOptions(nxt::engine::Engine& engine, const nxt::sandbox::Options& options) {
+    const bool anyCamera = options.fovSpecified || options.nearSpecified || options.farSpecified ||
+                           options.cameraEyeSpecified || options.cameraTargetSpecified || options.cameraUpSpecified;
+    if (!anyCamera) {
         return true;
     }
 
     nxt::renderer::Camera& camera = engine.camera();
+    if (options.cameraEyeSpecified) {
+        camera.eye = options.cameraEye;
+    }
+    if (options.cameraTargetSpecified) {
+        camera.target = options.cameraTarget;
+    }
+    if (options.cameraUpSpecified) {
+        camera.up = options.cameraUp;
+    }
     if (options.fovSpecified) {
         camera.fovYRadians = options.fovYRadians;
     }
@@ -83,14 +94,19 @@ bool applyProjectionOptions(nxt::engine::Engine& engine, const nxt::sandbox::Opt
 
     const nxt::renderer::CameraValidation validation = camera.validate();
     if (!validation.ok()) {
-        NXT_LOG_ERROR(Renderer, None, "camera projection rejected: error={} fov={:.1f}deg near={} far={}",
-                      static_cast<int>(validation.error), camera.fovYRadians * kRadiansToDegrees, camera.nearPlane,
+        NXT_LOG_ERROR(Renderer, None,
+                      "camera rejected: error={} eye=({}, {}, {}) target=({}, {}, {}) fov={:.1f}deg near={} far={}",
+                      static_cast<int>(validation.error), camera.eye.x, camera.eye.y, camera.eye.z, camera.target.x,
+                      camera.target.y, camera.target.z, camera.fovYRadians * kRadiansToDegrees, camera.nearPlane,
                       camera.farPlane);
         return false;
     }
 
-    NXT_LOG_INFO(Renderer, None, "camera projection: fov={:.1f}deg near={} far={}",
-                 camera.fovYRadians * kRadiansToDegrees, camera.nearPlane, camera.farPlane);
+    NXT_LOG_INFO(Renderer, None,
+                 "camera applied: eye=({}, {}, {}) target=({}, {}, {}) up=({}, {}, {}) fov={:.1f}deg near={} far={}",
+                 camera.eye.x, camera.eye.y, camera.eye.z, camera.target.x, camera.target.y, camera.target.z,
+                 camera.up.x, camera.up.y, camera.up.z, camera.fovYRadians * kRadiansToDegrees, camera.nearPlane,
+                 camera.farPlane);
     return true;
 }
 
@@ -170,6 +186,7 @@ int main(int argc, char* argv[]) {
         .cameraMoveSpeed = options.cameraSpeed,
         .cameraLookSensitivity = options.cameraSensitivity,
         .features = options.features,
+        .uploadBytesPerFrame = options.uploadBytesPerFrame,
     };
 
     // 2-C5: 정상·손상 씬 100회 전환과 로딩·업로드·전환 시점 종료 주입.
@@ -196,7 +213,7 @@ int main(int argc, char* argv[]) {
         return 1;
     }
 
-    if (!applyProjectionOptions(*engineInstance, options)) {
+    if (!applyCameraOptions(*engineInstance, options)) {
         return 1;
     }
 
@@ -219,6 +236,7 @@ int main(int argc, char* argv[]) {
         }
     }
     const std::uint64_t fixtureHash = nxt::sandbox::hashFiles(fixtureFiles);
+    NXT_LOG_INFO(Engine, None, "fixture hash: {:016x} files={}", fixtureHash, fixtureFiles.size());
 
     // --transition-at은 switchScene()이 실제로 자원을 해제해야 비용을 잴 수 있다.
     // 전환 벤치마크에서만 씬 소유로 요청하고, 그 외 실행은 기존 App 소유를 유지한다.

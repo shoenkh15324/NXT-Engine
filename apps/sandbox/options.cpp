@@ -65,6 +65,26 @@ bool parseNonNegativeCount(std::string_view text, const char* option, std::uint3
 }
 
 /**
+ * @brief 부호 없는 64비트 십진수 인자를 읽는다.
+ *
+ * 업로드 예산처럼 32비트보다 클 수 있는 값에 쓴다.
+ */
+bool parseUnsigned64(std::string_view text, const char* option, std::uint64_t& value) {
+    std::uint64_t parsed = 0;
+    const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), parsed);
+
+    const bool invalid =
+        text.empty() || (text.front() == '-') || (error != std::errc{}) || (end != text.data() + text.size());
+    if (invalid) {
+        std::fprintf(stderr, "invalid %s: %.*s\n", option, static_cast<int>(text.size()), text.data());
+        return false;
+    }
+
+    value = parsed;
+    return true;
+}
+
+/**
  * @brief on|off 인자를 읽는다.
  *
  * @param[in]  text   읽을 문자열.
@@ -216,6 +236,30 @@ bool parseArguments(int argc, char* argv[], Options& options) {
         {"--objects", 1, countOpt("--objects", &Options::objectCount, &Options::objectsSpecified)},
         {"--workers", 1, countOpt("--workers", &Options::workerCount, nullptr)},
         {"--load-workers", 1, countOpt("--load-workers", &Options::loadWorkerCount, nullptr)},
+        {"--upload-bytes", 1,
+         [](Options& options, const std::vector<std::string_view>& values) {
+             std::uint64_t parsed = 0;
+             if (!parseUnsigned64(values[0], "--upload-bytes", parsed)) {
+                 return false;
+             }
+             options.uploadBytesPerFrame = parsed;
+             return true;
+         }},
+        {"--scene", 1,
+         [](Options& options, const std::vector<std::string_view>& values) {
+             const std::string_view text = values[0];
+             if (text == "demo") {
+                 options.sceneKind = SceneKind::Demo;
+             } else if (text == "mesh") {
+                 options.sceneKind = SceneKind::Mesh;
+             } else if (text == "objects") {
+                 options.sceneKind = SceneKind::Objects;
+             } else {
+                 std::fprintf(stderr, "invalid --scene: %.*s\n", static_cast<int>(text.size()), text.data());
+                 return false;
+             }
+             return true;
+         }},
         {"--frames", 1, countOpt("--frames", &Options::benchmarkFrames, &Options::framesSpecified)},
         {"--transitions", 1, countOpt("--transitions", &Options::stressTransitions, &Options::transitionsSpecified)},
         {"--warmup", 1, nonNegOpt("--warmup", &Options::benchmarkWarmup, &Options::warmupSpecified)},
@@ -234,6 +278,9 @@ bool parseArguments(int argc, char* argv[], Options& options) {
              return true;
          }},
         {"--camera-move", 3, vec3Opt("--camera-move", &Options::cameraMove, &Options::cameraMoveSpecified)},
+        {"--camera-eye", 3, vec3Opt("--camera-eye", &Options::cameraEye, &Options::cameraEyeSpecified)},
+        {"--camera-target", 3, vec3Opt("--camera-target", &Options::cameraTarget, &Options::cameraTargetSpecified)},
+        {"--camera-up", 3, vec3Opt("--camera-up", &Options::cameraUp, &Options::cameraUpSpecified)},
         {"--camera-speed", 1, floatOpt("--camera-speed", &Options::cameraSpeed, &Options::cameraSpeedSpecified)},
         {"--camera-sensitivity", 1,
          floatOpt("--camera-sensitivity", &Options::cameraSensitivity, &Options::cameraSensitivitySpecified)},
@@ -462,10 +509,12 @@ bool parseArguments(int argc, char* argv[], Options& options) {
     if (options.stress &&
         (!options.meshPaths.empty() || options.objectsSpecified || options.benchmark || options.transitionSpecified ||
          options.cameraMoveSpecified || !options.features.cameraEnabled || options.cameraMotionSpecified ||
-         options.fovSpecified || options.nearSpecified || options.farSpecified || options.transformSpecified)) {
+         options.fovSpecified || options.nearSpecified || options.farSpecified || options.transformSpecified ||
+         options.sceneKind.has_value() || options.cameraEyeSpecified || options.cameraTargetSpecified ||
+         options.cameraUpSpecified)) {
         std::fprintf(stderr, "--stress cannot be combined with --mesh, --texture, --objects, --benchmark, "
                              "--transition-at, --camera-move, --camera, --camera-motion, --fov, --near, --far, "
-                             "or --transform\n");
+                             "--scene, --camera-eye/target/up, or --transform\n");
         return false;
     }
 
@@ -494,6 +543,35 @@ bool parseArguments(int argc, char* argv[], Options& options) {
     if (options.captureFrame.has_value() && options.benchmark &&
         (*options.captureFrame >= options.benchmarkWarmup + options.benchmarkFrames)) {
         std::fprintf(stderr, "--capture-frame must be less than warmup+frames\n");
+        return false;
+    }
+
+    // 3-D1: --scene은 실제 월드 선택과 어긋나면 거부한다.
+    if (options.sceneKind.has_value()) {
+        const bool isObjects = options.objectsSpecified;
+        const bool isMesh = !options.meshPaths.empty();
+        const bool mismatch = ((*options.sceneKind == SceneKind::Objects) != isObjects) ||
+                              ((*options.sceneKind == SceneKind::Mesh) != isMesh) ||
+                              ((*options.sceneKind == SceneKind::Demo) && (isObjects || isMesh));
+        if (mismatch) {
+            std::fprintf(stderr, "--scene does not match --objects/--mesh selection\n");
+            return false;
+        }
+    }
+
+    // 3-D1: 절대 카메라는 상대 이동과 겹칠 수 없다.
+    const bool absoluteCamera =
+        options.cameraEyeSpecified || options.cameraTargetSpecified || options.cameraUpSpecified;
+    if (absoluteCamera && options.cameraMoveSpecified) {
+        std::fprintf(stderr, "--camera-eye/--camera-target/--camera-up cannot be combined with --camera-move\n");
+        return false;
+    }
+    if (absoluteCamera && !options.features.cameraEnabled) {
+        std::fprintf(stderr, "--camera-eye/--camera-target/--camera-up require --camera on\n");
+        return false;
+    }
+    if (absoluteCamera && options.objectsSpecified) {
+        std::fprintf(stderr, "--camera-eye/--camera-target/--camera-up require --mesh or the default demo scene\n");
         return false;
     }
 

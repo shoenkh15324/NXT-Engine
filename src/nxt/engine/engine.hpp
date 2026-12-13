@@ -165,6 +165,9 @@ struct EngineDesc {
 
     /// @brief 측정 스위치 묶음이다 (3-D0-1).
     RenderFeatures features{};
+
+    /// @brief 프레임당 GPU 업로드 바이트 예산이다. 0이면 기본값(4MB)을 쓴다.
+    std::uint64_t uploadBytesPerFrame = 0;
 };
 
 /**

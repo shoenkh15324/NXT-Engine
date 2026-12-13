@@ -96,3 +96,61 @@ TEST_CASE("sandbox capture frame must be inside benchmark range (3-D0-2)") {
     nxt::sandbox::Options options;
     CHECK_FALSE(parse(storage, {"sandbox", "--benchmark", "--capture-frame", "660"}, options));
 }
+
+TEST_CASE("sandbox absolute camera is parsed with defaults (3-D1)") {
+    std::vector<std::string> storage;
+    nxt::sandbox::Options options;
+    REQUIRE(parse(storage, {"sandbox", "--camera-eye", "1", "2", "5"}, options));
+    CHECK(options.cameraEyeSpecified);
+    CHECK(options.cameraEye.x == doctest::Approx(1.0f));
+    CHECK(options.cameraEye.z == doctest::Approx(5.0f));
+    // 지정하지 않은 축은 기본 카메라 값을 유지한다.
+    CHECK_FALSE(options.cameraTargetSpecified);
+    CHECK(options.cameraTarget.y == doctest::Approx(0.0f));
+}
+
+TEST_CASE("sandbox absolute camera rejects invalid combinations (3-D1)") {
+    std::vector<std::string> storage;
+    nxt::sandbox::Options options;
+    // 상대 이동과 동시 지정 거부.
+    CHECK_FALSE(parse(storage, {"sandbox", "--camera-eye", "1", "2", "3", "--camera-move", "1", "0", "0"}, options));
+    // --camera off 거부.
+    CHECK_FALSE(parse(storage, {"sandbox", "--camera", "off", "--camera-eye", "1", "2", "3"}, options));
+    // clip 월드 거부.
+    CHECK_FALSE(parse(storage, {"sandbox", "--objects", "10", "--camera-eye", "1", "2", "3"}, options));
+}
+
+TEST_CASE("sandbox scene kind must match world selection (3-D1)") {
+    std::vector<std::string> storage;
+    {
+        nxt::sandbox::Options options;
+        CHECK_FALSE(parse(storage, {"sandbox", "--scene", "mesh"}, options));
+    }
+    {
+        nxt::sandbox::Options options;
+        CHECK_FALSE(parse(storage, {"sandbox", "--scene", "demo", "--mesh", "a.gltf"}, options));
+    }
+    {
+        nxt::sandbox::Options options;
+        CHECK(parse(storage, {"sandbox", "--scene", "demo"}, options));
+    }
+    {
+        nxt::sandbox::Options options;
+        CHECK(parse(storage, {"sandbox", "--scene", "objects", "--objects", "10"}, options));
+    }
+    {
+        nxt::sandbox::Options options;
+        CHECK(parse(storage, {"sandbox", "--scene", "mesh", "--mesh", "a.gltf"}, options));
+    }
+}
+
+TEST_CASE("sandbox upload budget is parsed (3-D1)") {
+    std::vector<std::string> storage;
+    nxt::sandbox::Options options;
+    REQUIRE(parse(storage, {"sandbox", "--upload-bytes", "0"}, options));
+    CHECK(options.uploadBytesPerFrame == 0);
+    REQUIRE(parse(storage, {"sandbox", "--upload-bytes", "1048576"}, options));
+    CHECK(options.uploadBytesPerFrame == 1048576);
+    CHECK_FALSE(parse(storage, {"sandbox", "--upload-bytes", "-1"}, options));
+    CHECK_FALSE(parse(storage, {"sandbox", "--upload-bytes", "abc"}, options));
+}

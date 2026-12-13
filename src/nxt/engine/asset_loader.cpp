@@ -70,7 +70,9 @@ AssetLoader::AssetLoader(renderer::Renderer& renderer, renderer::World& world, S
               .contentRoot = desc.contentRoot,
               .workerCount = (desc.loadWorkerCount == 0) ? 1 : desc.loadWorkerCount,
           })),
-      transformEnabled_(desc.transformEnabled) {}
+      transformEnabled_(desc.transformEnabled),
+      uploadBytesPerFrame_((desc.uploadBytesPerFrame == 0) ? assets::gltf::kGltfBudgets.uploadBytesPerFrame
+                                                           : desc.uploadBytesPerFrame) {}
 
 AssetLoader::~AssetLoader() {
     // AssetManager보다 먼저 파괴되지 않아야 한다. 생성 순서는 멤버 선언 순서를 따른다.
@@ -247,7 +249,7 @@ void AssetLoader::pump() {
     assetTotals_.textureFailed += loaded.textureFailed;
     assetTotals_.textureUnreferenced += loaded.textureUnreferenced;
 
-    std::uint64_t byteBudget = assets::gltf::kGltfBudgets.uploadBytesPerFrame;
+    std::uint64_t byteBudget = uploadBytesPerFrame_;
     std::uint32_t uploads = 0;
 
     // 텍스처를 먼저 올린다. 씬에 색이 먼저 나타나고, 큰 메시 업로드는 다음
@@ -306,8 +308,7 @@ void AssetLoader::pump() {
         };
 
         // 단일 자원의 절대 상한이다. 넘으면 분할하지 않고 명시적으로 실패시킨다.
-        const renderer::TextureUploadPlan hardLimit =
-            renderer::planTextureUpload(uploadData, assets::gltf::kGltfBudgets.uploadBytesPerFrame);
+        const renderer::TextureUploadPlan hardLimit = renderer::planTextureUpload(uploadData, uploadBytesPerFrame_);
         if (!hardLimit.ok()) {
             NXT_LOG_ERROR(Renderer, Texture, "texture upload limit exceeded: error={} path={}",
                           static_cast<int>(hardLimit.error), assetManager_.path<assets::CpuImage>(pending.handle));
@@ -404,8 +405,7 @@ void AssetLoader::pump() {
         };
 
         // 단일 자원의 절대 상한이다. 넘으면 분할하지 않고 명시적으로 실패시킨다.
-        const renderer::MeshUploadPlan hardLimit =
-            renderer::planMeshUpload(uploadData, assets::gltf::kGltfBudgets.uploadBytesPerFrame);
+        const renderer::MeshUploadPlan hardLimit = renderer::planMeshUpload(uploadData, uploadBytesPerFrame_);
         if (!hardLimit.ok()) {
             NXT_LOG_ERROR(Renderer, Mesh, "mesh upload limit exceeded: error={} path={}",
                           static_cast<int>(hardLimit.error), assetManager_.path<assets::CpuMesh>(pending.handle));
