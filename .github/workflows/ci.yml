@@ -65,7 +65,10 @@ jobs:
       - name: Install Vulkan SDK
         run: choco install -y vulkan-sdk --no-progress
       - name: Configure (MSVC)
-        run: cmake -S . -B build/msvc-ci -G Ninja -DCMAKE_BUILD_TYPE=Debug -DNXT_BUILD_TESTS=ON -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl
+        run: |
+          $sdk = (Get-ChildItem 'C:\VulkanSDK' -Directory | Sort-Object Name -Descending | Select-Object -First 1).FullName
+          $env:VULKAN_SDK = $sdk
+          cmake -S . -B build/msvc-ci -G Ninja -DCMAKE_BUILD_TYPE=Debug -DNXT_BUILD_TESTS=ON -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl
       - name: Build
         run: cmake --build build/msvc-ci -j
       - name: Test
@@ -117,7 +120,7 @@ jobs:
           cmake --build build/cov -j
           ctest --test-dir build/cov -L default --output-on-failure
       - name: Report
-        run: pipx run gcovr build/cov/src build/cov/apps build/cov/tests --root . --xml-pretty -o coverage.xml
+        run: pipx run gcovr build/cov/src build/cov/apps build/cov/tests --root . --xml-pretty -o coverage.xml --gcov-ignore-parse-errors=negative_hits.warn
       - uses: actions/upload-artifact@v4
         with:
           name: coverage-xml
