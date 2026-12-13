@@ -30,8 +30,8 @@ flowchart LR
 
 | 클래스 | 역할 | 파일 |
 |---|---|---|
-| **AssetManager** | CPU 메시·이미지 요청·완료·실패 상태 관리 | `src/nxt/assets/asset_manager.hpp/.cpp` |
-| **AsyncAssetLoader** | 메시 파싱·텍스처 디코딩을 비동기로 수행하고 완료 이벤트 전달 | `src/nxt/assets/async_asset_loader.hpp/.cpp` |
+| **AssetManager** | CPU 메시·이미지 요청·완료·실패 상태 관리 | `src/nxt/assets/loading/asset_manager.hpp` |
+| **AsyncAssetLoader** | 메시 파싱·텍스처 디코딩을 비동기로 수행하고 완료 이벤트 전달 | `src/nxt/assets/loading/async_asset_loader.hpp` |
 | **gltf_loader** | glTF 파일 파싱, CpuMesh 생성 | `src/nxt/assets/gltf/gltf_loader.hpp/.cpp` |
 | **CpuMesh** | 파싱된 CPU 메시 데이터 (정점, 인덱스, 경계) | `src/nxt/assets/types/cpu_mesh.hpp` |
 | **GltfError** | 오류 분류 (파일 없음, 손상 JSON, 미지원 등) | `src/nxt/assets/gltf/gltf_contract.hpp` |
@@ -168,10 +168,10 @@ RGBA8로 디코딩합니다. 상세 계약은 [texture-contract.md](../../assets
 
 | 파일 | 역할 |
 |---|---|
-| `src/nxt/assets/asset_manager.hpp` | AssetManager 선언 |
+| `src/nxt/assets/loading/asset_manager.hpp` | AssetManager 선언 |
 | `src/nxt/assets/asset_manager.cpp` | AssetManager 구현 |
-| `src/nxt/assets/async_asset_loader.hpp` | AsyncAssetLoader 선언 |
-| `src/nxt/assets/async_asset_loader.cpp` | AsyncAssetLoader 구현 (메시·텍스처) |
+| `src/nxt/assets/loading/async_asset_loader.hpp` | AsyncAssetLoader 선언 |
+| `src/nxt/assets/loading/async_asset_loader.cpp` | AsyncAssetLoader 구현 (메시·텍스처) |
 | `src/nxt/assets/gltf/gltf_loader.hpp` | glTF 로더 선언 |
 | `src/nxt/assets/gltf/gltf_loader.cpp` | glTF 로더 구현 |
 | `src/nxt/assets/gltf/gltf_contract.hpp` | GltfError, 예산 상수 등 계약 |

@@ -12,7 +12,7 @@
 #include <functional>
 #include <nxt/core/diagnostics/log.hpp>
 #include <nxt/engine/engine.hpp>
-#include <nxt/renderer/camera.hpp>
+#include <nxt/renderer/camera/camera.hpp>
 #include <string>
 #include <vector>
 

@@ -3,16 +3,16 @@
 # 기본 테스트 (setarch -R 없이도 통과)
 add_executable(nxt_renderer_tests
     main.cpp
-    camera_test.cpp
+    camera/camera_test.cpp
     draw_list_test.cpp
-    mesh_upload_test.cpp
-    texture_upload_test.cpp
-    texture_sampler_test.cpp
-    texture_registry_test.cpp
-    texture_budget_test.cpp
-    camera_controller_test.cpp
-    projection_test.cpp
-    object_push_constants_test.cpp
+    mesh/mesh_upload_test.cpp
+    texture/texture_upload_test.cpp
+    texture/texture_sampler_test.cpp
+    texture/texture_registry_test.cpp
+    texture/texture_budget_test.cpp
+    camera/camera_controller_test.cpp
+    camera/projection_test.cpp
+    passes/object_push_constants_test.cpp
 )
 
 target_link_libraries(nxt_renderer_tests PRIVATE
@@ -25,14 +25,14 @@ nxt_discover_tests_by_source(nxt_renderer_tests
     TIMEOUT 30
     LABELS default
     SOURCES
-        camera_test.cpp
+        camera/camera_test.cpp
         draw_list_test.cpp
-        mesh_upload_test.cpp
-        texture_registry_test.cpp
-        texture_budget_test.cpp
-        camera_controller_test.cpp
-        projection_test.cpp
-        object_push_constants_test.cpp
+        mesh/mesh_upload_test.cpp
+        texture/texture_registry_test.cpp
+        texture/texture_budget_test.cpp
+        camera/camera_controller_test.cpp
+        camera/projection_test.cpp
+        passes/object_push_constants_test.cpp
 )
 
 # 스트레스/TSan 테스트 (WSL2에서는 setarch -R 필요)

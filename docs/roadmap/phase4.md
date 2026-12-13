@@ -36,9 +36,9 @@ Phase 3 인계 → 4-A → [게이트 A] → 4-B → [게이트 B] → 4-C → [
 - 3-E(창 조작 UX 1차)는 4-A와 **병렬로 진행할 수 있다.** 입력·카메라 경로만
   바꾸므로 렌더 그래프 계약과 독립이다. 다만 4-A5의 스카이박스·그리드 토글 키는
   3-E의 입력 확장을 전제로 한다.
-- `src/nxt/renderer/graph/render_graph.hpp`, `material/material.hpp`,
-  `passes/render_pass.hpp`는 현재 주석 한 줄짜리 스텁이고 CMake에 등록되어 있지 않다.
-  이 Phase가 계약부터 채운다.
+- `src/nxt/renderer/graph/render_graph.hpp`와 `material/material.hpp`는 아직 없다.
+  이 Phase에서 계약부터 신설하고 CMake에 등록한다. `passes/render_pass.hpp`는 기존
+  인터페이스를 이 Phase의 패스 계약으로 확장한다.
 - `engine/scene`의 scene graph · component 체계는 이 Phase의 전제가 아니다.
   Phase 2의 SceneProxy와 정적 씬으로 시작한다.
 - Phase 3가 끝나지 않았다면 4-A만 먼저 만들지 않는다. 그래프는 실제 재질·그림자 패스를

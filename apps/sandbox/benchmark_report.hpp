@@ -5,7 +5,7 @@
 #include <cstddef>
 #include <filesystem>
 #include <nxt/engine/engine.hpp>
-#include <nxt/renderer/camera.hpp>
+#include <nxt/renderer/camera/camera.hpp>
 #include <string>
 
 namespace nxt::sandbox {

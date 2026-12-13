@@ -1,6 +1,6 @@
 #include <memory>
 #include <nxt/core/diagnostics/log.hpp>
-#include <nxt/platform/backends/linux/wayland/wayland_window.hpp>
+#include <nxt/platform/backends/linux/wayland_window.hpp>
 #include <nxt/platform/window/window.hpp>
 
 namespace nxt::platform::window {

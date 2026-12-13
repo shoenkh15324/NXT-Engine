@@ -5,9 +5,9 @@
 > 같은 커밋에서 갱신한다.
 >
 > - 계약 코드: `src/nxt/assets/gltf/gltf_contract.hpp`
-> - fixture: `tests/fixtures/gltf/`, `tests/nxt/assets/gltf_fixture_manifest.hpp`
+> - fixture: `tests/fixtures/gltf/`, `tests/nxt/assets/gltf/gltf_fixture_manifest.hpp`
 > - fixture 안내: `tests/fixtures/gltf/README.md`
-> - 계약 검증: `tests/nxt/assets/gltf_contract_test.cpp`
+> - 계약 검증: `tests/nxt/assets/gltf/gltf_contract_test.cpp`
 
 ## 1. 범위
 

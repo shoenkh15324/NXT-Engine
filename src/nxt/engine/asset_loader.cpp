@@ -1,7 +1,7 @@
 #include <algorithm>
 #include <array>
 #include <format>
-#include <nxt/assets/async_asset_loader.hpp>
+#include <nxt/assets/loading/async_asset_loader.hpp>
 #include <nxt/assets/texture/texture_contract.hpp>
 #include <nxt/assets/types/cpu_image.hpp>
 #include <nxt/assets/types/cpu_mesh.hpp>

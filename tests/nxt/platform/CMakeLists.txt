@@ -5,14 +5,14 @@
 if(WIN32)
     set(NXT_PLATFORM_TEST_SOURCES
         filesystem_test.cpp
-        win32_console_log_sink_test.cpp
-        win32_file_log_sink_test.cpp
+        windows/log_sink/win32_console_log_sink_test.cpp
+        windows/log_sink/win32_file_log_sink_test.cpp
     )
 elseif(UNIX AND NOT APPLE)
     set(NXT_PLATFORM_TEST_SOURCES
         filesystem_test.cpp
-        posix_console_log_sink_test.cpp
-        posix_file_log_sink_test.cpp
+        linux/log_sink/posix_console_log_sink_test.cpp
+        linux/log_sink/posix_file_log_sink_test.cpp
     )
 else()
     set(NXT_PLATFORM_TEST_SOURCES

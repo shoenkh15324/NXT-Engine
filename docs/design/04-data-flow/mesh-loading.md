@@ -187,8 +187,8 @@ flowchart TD
 
 | 파일 | 역할 |
 |---|---|
-| `src/nxt/assets/asset_manager.hpp/.cpp` | 요청 소유권, 보유량 카운터 |
-| `src/nxt/assets/async_asset_loader.hpp/.cpp` | 비동기 메시·텍스처 로딩, join() 정리 |
+| `src/nxt/assets/loading/asset_manager.hpp` | 요청 소유권, 보유량 카운터 |
+| `src/nxt/assets/loading/async_asset_loader.hpp` | 비동기 메시·텍스처 로딩, join() 정리 |
 | `src/nxt/assets/gltf/gltf_loader.hpp/.cpp` | glTF 파싱, readNs/parseNs |
 | `src/nxt/assets/gltf/gltf_contract.hpp` | GltfError, 예산 상수 |
 | `src/nxt/assets/types/cpu_mesh.hpp` | CpuMesh, byteSize() |

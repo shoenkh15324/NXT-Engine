@@ -501,10 +501,12 @@ NXT-Engine/
 │   ├── math/               # 선형 대수, 기하
 │   ├── platform/           # 윈도우 추상화
 │   ├── graphics/           # RHI + Vulkan 백엔드
-│   ├── renderer/           # 씬, 컬링, 패스
-│   ├── engine/             # 합성, 프레임 루프
-│   └── assets/             # 리소스 로딩 (예정)
-├── tests/nxt/              # 단위 + 스트레스 테스트
+│   ├── renderer/           # 씬, 컬링, 패스, 카메라
+│   ├── engine/             # 합성, 프레임 루프, 씬
+│   └── assets/             # 리소스 로딩 (loading·glTF·이미지·텍스처)
+├── tests/
+│   ├── nxt/                # 단위 + 스트레스 테스트 (src/nxt 미러링)
+│   └── fixtures/           # glTF·텍스처 테스트 데이터
 ├── tools/
 │   ├── linux/              # tsan_test_runner.sh
 │   └── win32/              # measure-baseline.ps1, measure-benchmark.ps1

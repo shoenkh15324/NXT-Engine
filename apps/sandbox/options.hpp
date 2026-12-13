@@ -7,8 +7,8 @@
 #include <nxt/engine/engine.hpp>
 #include <nxt/graphics/rhi/rhi.hpp>
 #include <nxt/math/vec3.hpp>
-#include <nxt/renderer/camera_controller.hpp>
-#include <nxt/renderer/projection.hpp>
+#include <nxt/renderer/camera/camera_controller.hpp>
+#include <nxt/renderer/camera/projection.hpp>
 #include <optional>
 #include <string>
 #include <vector>

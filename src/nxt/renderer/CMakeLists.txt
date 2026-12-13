@@ -7,7 +7,8 @@ add_library(nxt_renderer STATIC
     renderer.cpp
     frame_context.cpp
     draw_list.cpp
-    camera_controller.cpp
+    camera/camera.cpp
+    camera/camera_controller.cpp
     world/world.cpp
     passes/triangle_pass.cpp
     mesh/mesh_upload.cpp
@@ -24,9 +25,9 @@ target_sources(nxt_renderer
             renderer.hpp
             frame_context.hpp
             draw_list.hpp
-            camera.hpp
-            camera_controller.hpp
-            projection.hpp
+            camera/camera.hpp
+            camera/camera_controller.hpp
+            camera/projection.hpp
             mesh/mesh.hpp
             mesh/mesh_upload.hpp
             mesh/mesh_handle.hpp
@@ -49,9 +50,7 @@ target_link_libraries(nxt_renderer
     PUBLIC nxt_graphics
 )
 
-# Phase 2 / 3에서 material·graph가 생기면 그때 추가한다.
-#     material/material.hpp
-#     graph/render_graph.hpp
+# material·graph는 Phase 5에서 구현과 함께 신설한다.
 
 if(MSVC)
     target_compile_options(nxt_renderer PRIVATE /W4)

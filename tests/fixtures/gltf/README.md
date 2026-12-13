@@ -6,7 +6,7 @@
 
 - 계약: `docs/assets/gltf-input-contract.md`
 - 목록·해시: `tests/nxt/assets/gltf_fixture_manifest.hpp`
-- 검증: `tests/nxt/assets/gltf_contract_test.cpp`
+- 검증: `tests/nxt/assets/gltf/gltf_contract_test.cpp`
 
 ## 파일
 

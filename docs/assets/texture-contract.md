@@ -10,9 +10,9 @@
 > - glTF 이미지 참조: `src/nxt/assets/gltf/gltf_texture.hpp/.cpp`
 > - GPU 업로드·연결: `src/nxt/renderer/texture/texture_upload.hpp/.cpp`,
 >   `src/nxt/renderer/texture/texture_sampler.hpp`
-> - fixture: `tests/fixtures/texture/`, `tests/nxt/assets/texture_fixture_manifest.hpp`
+> - fixture: `tests/fixtures/texture/`, `tests/nxt/assets/texture/texture_fixture_manifest.hpp`
 > - fixture 생성기: `tools/make_texture_fixtures.py`
-> - 계약 검증: `tests/nxt/assets/texture_contract_test.cpp`, `texture_loader_test.cpp`
+> - 계약 검증: `tests/nxt/assets/texture/texture_contract_test.cpp`, `texture_loader_test.cpp`
 
 ## 1. 범위
 
@@ -289,6 +289,6 @@ Debug 빌드는 검증 레이어를 자동으로 켠다. 저장소 fixture로 �
 - `kTextureLimits`와 `kGltfBudgets`는 바꾸지 않았다. 2048x2048은 staging 16 MiB로
   `uploadBytesPerFrame` 4 MiB를 넘어 현재 정책에서 거부된다.
 - 요청 반환은 디코딩 크기를 기다리지 않고, CPU 이미지 메모리는 in-flight 한도로 제한된다.
-  두 계약은 `tests/nxt/assets/async_texture_loader_test.cpp`와
-  `tests/nxt/renderer/texture_budget_test.cpp`로 고정했다.
+  두 계약은 `tests/nxt/assets/texture/async_texture_loader_test.cpp`와
+  `tests/nxt/renderer/texture/texture_budget_test.cpp`로 고정했다.
 - 작은/큰 텍스처와 로딩/정적 창의 프레임 p95 차이는 예산 안에서 유의미하지 않았다.

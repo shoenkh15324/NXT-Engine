@@ -4,8 +4,8 @@
 #include <cstdint>
 #include <filesystem>
 #include <memory>
-#include <nxt/assets/asset_manager.hpp>
-#include <nxt/assets/async_asset_loader.hpp>
+#include <nxt/assets/loading/asset_manager.hpp>
+#include <nxt/assets/loading/async_asset_loader.hpp>
 #include <nxt/assets/types/asset_type.hpp>
 #include <nxt/core/time/timer.hpp>
 #include <nxt/engine/scene/scene.hpp>

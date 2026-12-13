@@ -299,17 +299,16 @@ NXT-Engine/
 ├── shaders/                  # GLSL → SPIR-V
 ├── src/
 │   └── nxt/
-│       ├── core/             # Diagnostics, memory, jobs, time
+│       ├── core/             # Diagnostics, memory, jobs, time, event
 │       ├── math/             # Linear algebra, geometry
-│       ├── platform/         # Window abstraction
+│       ├── platform/         # Window abstraction + OS backends
 │       ├── graphics/         # RHI + Vulkan backend
-│       ├── renderer/         # Scene, culling, passes
-│       ├── engine/           # Composition, frame loop, input, simulation
-│       ├── physics/          # Bullet adapter (planned)
-│       └── assets/           # Resource loading
+│       ├── renderer/         # Scene, culling, passes, camera
+│       ├── engine/           # Composition, frame loop, scene, asset loading
+│       └── assets/           # Resource loading (loading, glTF, image, texture)
 ├── tests/
-│   └── nxt/                  # Unit + stress tests (doctest)
-│       └── core/             # Mirrors src/nxt/core subdirectories
+│   ├── nxt/                  # Unit + stress tests (doctest), mirrors src/nxt
+│   └── fixtures/             # glTF and texture test data
 ├── tools/
 │   ├── linux/                # tsan_test_runner.sh
 │   └── win32/                # measure-baseline.ps1

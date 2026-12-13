@@ -6,6 +6,8 @@
 
 add_library(nxt_engine STATIC
     engine.cpp
+    engine_benchmark.cpp
+    render_features.cpp
     asset_loader.cpp
     frame_loop.cpp
     frame_stats.cpp
@@ -22,6 +24,7 @@ target_sources(nxt_engine
             asset_loader.hpp
             frame_loop.hpp
             frame_stats.hpp
+            render_features.hpp
             scene/scene.hpp
             scene/scene_proxy_bridge.hpp
 )

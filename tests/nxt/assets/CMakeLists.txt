@@ -1,13 +1,13 @@
 # tests/nxt/assets/CMakeLists.txt
 
 set(NXT_ASSETS_TEST_SOURCES
-    gltf_contract_test.cpp
-    asset_manager.cpp
-    gltf_loader_test.cpp
-    async_asset_loader_test.cpp
-    texture_contract_test.cpp
-    texture_loader_test.cpp
-    async_texture_loader_test.cpp
+    gltf/gltf_contract_test.cpp
+    loading/asset_manager_test.cpp
+    gltf/gltf_loader_test.cpp
+    loading/async_asset_loader_test.cpp
+    texture/texture_contract_test.cpp
+    texture/texture_loader_test.cpp
+    texture/async_texture_loader_test.cpp
 )
 
 add_executable(nxt_assets_tests

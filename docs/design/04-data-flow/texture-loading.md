@@ -194,7 +194,7 @@ Debug 빌드는 Vulkan 검증 레이어를 자동으로 켭니다.
 | 파일 | 역할 |
 |---|---|
 | `src/nxt/engine/engine.cpp` | `requestTexture`, `pumpAssets` 텍스처 업로드, 실패 시 예약 핸들 정리 |
-| `src/nxt/assets/async_asset_loader.hpp/.cpp` | 비동기 텍스처 디코딩·완료 이벤트 |
+| `src/nxt/assets/loading/async_asset_loader.hpp` | 비동기 텍스처 디코딩·완료 이벤트 |
 | `src/nxt/assets/gltf/gltf_texture.hpp/.cpp` | glTF base color 이미지 참조 해석 |
 | `src/nxt/assets/image/image_decoder.hpp/.cpp` | PNG/JPEG 디코딩 |
 | `src/nxt/assets/texture/texture_contract.hpp` | 오류·크기·색 공간·sampler 계약 |

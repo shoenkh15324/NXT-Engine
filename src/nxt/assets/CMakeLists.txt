@@ -34,8 +34,12 @@ else()
 endif()
 
 add_library(nxt_assets STATIC
-    async_asset_loader.cpp
+    loading/async_asset_loader.cpp
     gltf/gltf_loader.cpp
+    gltf/gltf_uri.cpp
+    gltf/gltf_container.cpp
+    gltf/gltf_validate.cpp
+    gltf/gltf_resolve.cpp
     gltf/cgltf_impl.c
     gltf/gltf_texture.cpp
     image/image_decoder.cpp
@@ -46,9 +50,9 @@ target_sources(nxt_assets
         FILE_SET HEADERS
         BASE_DIRS "${PROJECT_SOURCE_DIR}/src"
         FILES
-            events.hpp
-            asset_manager.hpp
-            async_asset_loader.hpp
+            loading/events.hpp
+            loading/asset_manager.hpp
+            loading/async_asset_loader.hpp
             gltf/gltf_contract.hpp
             gltf/gltf_loader.hpp
             gltf/gltf_texture.hpp
@@ -57,6 +61,16 @@ target_sources(nxt_assets
             types/cpu_image.hpp
             texture/texture_contract.hpp
             image/image_decoder.hpp
+)
+
+# gltf 구현 파일들이 공유하는 내부 헤더다. 공개 계약이 아니므로 PRIVATE으로 둔다.
+target_sources(nxt_assets
+    PRIVATE
+        FILE_SET internal_headers
+        TYPE HEADERS
+        BASE_DIRS "${PROJECT_SOURCE_DIR}/src"
+        FILES
+            gltf/gltf_loader_internal.hpp
 )
 
 target_include_directories(nxt_assets

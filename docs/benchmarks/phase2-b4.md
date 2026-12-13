@@ -132,7 +132,7 @@ PY
 | 1024x1024 둘 | 11,184,808 | 4 | 11,184,812 B |
 
 `reserved`는 종료 시 항상 0이고, 아직 채워지지 않은 예약 슬롯은 GPU 바이트로 세지 않는다
-(`tests/nxt/renderer/texture_registry_test.cpp`).
+(`tests/nxt/renderer/texture/texture_registry_test.cpp`).
 
 ---
 
@@ -210,9 +210,9 @@ PY
 
 | 파일 | 고정한 내용 |
 |---|---|
-| `tests/nxt/renderer/texture_budget_test.cpp` | 4x2/1024x1024의 밉·staging·GPU 바이트, 4 MiB 경계, 배치 GPU 바이트 합 |
-| `tests/nxt/assets/async_texture_loader_test.cpp` | 디코딩이 막혀 있어도 요청 반환, 디코딩 크기별 CPU 이미지 바이트, in-flight 한도가 CPU 메모리 상한 |
-| `tests/nxt/renderer/texture_registry_test.cpp` | 예약 핸들이 `find()`에서 숨겨지고 GPU 바이트로 세어지지 않음 |
+| `tests/nxt/renderer/texture/texture_budget_test.cpp` | 4x2/1024x1024의 밉·staging·GPU 바이트, 4 MiB 경계, 배치 GPU 바이트 합 |
+| `tests/nxt/assets/texture/async_texture_loader_test.cpp` | 디코딩이 막혀 있어도 요청 반환, 디코딩 크기별 CPU 이미지 바이트, in-flight 한도가 CPU 메모리 상한 |
+| `tests/nxt/renderer/texture/texture_registry_test.cpp` | 예약 핸들이 `find()`에서 숨겨지고 GPU 바이트로 세어지지 않음 |
 
 ```bash
 cmake --build build/gcc --target nxt_assets_tests nxt_renderer_tests -j4

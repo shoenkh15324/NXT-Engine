@@ -14,11 +14,12 @@
 #include <nxt/core/time/timer.hpp>
 #include <nxt/engine/asset_loader.hpp>
 #include <nxt/engine/frame_loop.hpp>
+#include <nxt/engine/render_features.hpp>
 #include <nxt/engine/scene/scene.hpp>
 #include <nxt/graphics/rhi/rhi.hpp>
 #include <nxt/platform/window/window.hpp>
-#include <nxt/renderer/camera.hpp>
-#include <nxt/renderer/camera_controller.hpp>
+#include <nxt/renderer/camera/camera.hpp>
+#include <nxt/renderer/camera/camera_controller.hpp>
 #include <nxt/renderer/draw_list.hpp>
 #include <nxt/renderer/renderer.hpp>
 #include <nxt/renderer/world/world.hpp>
@@ -131,54 +132,6 @@ struct BenchmarkResult {
     /// @brief cpu p50의 역수이다.
     double fpsUpper{0.0};
 };
-
-/**
- * @brief 투영 방식이다 (3-D3). Orthographic은 --view 2d이다.
- */
-enum class ProjectionMode : std::uint8_t {
-    Perspective,  ///< 원근 투영이다.
-    Orthographic, ///< 정사영 투영이다 (2D 비교용).
-};
-
-/**
- * @brief 측정 스위치 묶음이다. (3-D0-1).
- *
- * CLI·벤치마크 로그·엔진이 같은 정의를 쓰기 위한 단일 출처이다.
- */
-struct RenderFeatures {
-    /// @brief 프러스텀 컬링을 켤지 여부이다.
-    bool culling = true;
-
-    /// @brief 깊이 테스트·쓰기를 켤지 여부이다 (3-C2).
-    bool depthEnabled = true;
-
-    /// @brief 배치(모델) 변환을 적용할지 여부이다 (3-C4).
-    bool transformEnabled = true;
-
-    /// @brief 프레임마다 카메라 행렬을 다시 계산할지 여부이다 (3-A4).
-    bool cameraEnabled = true;
-
-    /// @brief 원근 투영을 적용할지 여부이다 (3-B4). false면 단위 행렬이다.
-    bool projectionEnabled = true;
-
-    /// @brief 투영 방식이다 (3-D3). projectionEnabled가 false면 무시된다.
-    ProjectionMode projectionMode = ProjectionMode::Perspective;
-
-    /// @brief WASD·마우스·휠 입력으로 카메라를 제어할지 여부이다 (3-A5).
-    bool cameraControl = false;
-
-    /// @brief CPU 구간 계측(Profiler)을 켤지 여부이다.
-    bool profiler = true;
-};
-
-/**
- * @brief 측정 스위치를 한 줄 설정으로 바꾼다 (3-D0-1).
- *
- * @param[in] features 측정 스위치 묶음.
- * @return 로그·캡처 JSON에 그대로 쓰는 한 줄 설명이다.
- */
-[[nodiscard]]
-std::string describeRenderFeatures(const RenderFeatures& features);
 
 /**
  * @brief Engine을 만들 때 필요한 설정이다.
