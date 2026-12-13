@@ -23,6 +23,20 @@ class World;
 namespace nxt::engine {
 
 /**
+ * @brief 애셋 로더 설정이다 (3-D0-1).
+ */
+struct AssetLoaderDesc {
+    /// @brief glTF 경로의 기준 디렉토리이다.
+    std::filesystem::path contentRoot{"content"};
+
+    /// @brief 로딩 전용 worker 수이다. 0이면 1로 본다.
+    std::size_t loadWorkerCount = 1;
+
+    /// @brief 배치 변환 적용 여부이다 (3-C4).
+    bool transformEnabled = true;
+};
+
+/**
  * @brief 비동기 애셋 로딩과 예산 기반 GPU 업로드를 조율한다.
  *
  * Engine의 god class 방지를 위해 애셋 관련 책임을 이곳으로 옮긴다.
@@ -41,13 +55,9 @@ public:
      * @param[in] renderer  GPU 업로드(mesh/texture)를 수행할 렌더러.
      * @param[in] world     업로드 완료 후 SceneProxy를 게시할 렌더 월드.
      * @param[in] scene     논리 씬. requestMesh로 추가된 물체를 기록한다.
-     * @param[in] contentRoot glTF 경로의 기준 디렉터리.
-     * @param[in] loadWorkerCount 로딩 전용 worker 수. 0이면 1로 본다.
-     * @param[in] transformEnabled 배치 변환을 적용할지 여부 (3-C4). false면
-     *            SceneObject::transform을 무시하고 glTF 노드 변환만 쓴다.
+     * @param[in] desc      설정 묶음.
      */
-    AssetLoader(renderer::Renderer& renderer, renderer::World& world, Scene& scene,
-                const std::filesystem::path& contentRoot, std::size_t loadWorkerCount, bool transformEnabled = true);
+    AssetLoader(renderer::Renderer& renderer, renderer::World& world, Scene& scene, const AssetLoaderDesc& desc);
 
     ~AssetLoader();
 
@@ -85,7 +95,9 @@ public:
      * @return CPU 이미지 요청 핸들. 요청이 거부되면 무효 핸들.
      */
     [[nodiscard]]
-    assets::TextureHandle requestTexture(std::string path, assets::AssetOwnership ownership = assets::AssetOwnership::App, uint32_t sceneGeneration = 0);
+    assets::TextureHandle requestTexture(std::string path,
+                                         assets::AssetOwnership ownership = assets::AssetOwnership::App,
+                                         uint32_t sceneGeneration = 0);
 
     /**
      * @brief 프레임 경계에서 완료 이벤트를 소비하고 예산 안에서 GPU 업로드·World 게시를 한다.

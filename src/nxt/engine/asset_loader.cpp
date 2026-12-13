@@ -60,17 +60,17 @@ math::Aabb cpuBoundsToAabb(const assets::CpuBounds& bounds) noexcept {
 } // namespace
 
 AssetLoader::AssetLoader(renderer::Renderer& renderer, renderer::World& world, Scene& scene,
-                         const std::filesystem::path& contentRoot, std::size_t loadWorkerCount, bool transformEnabled)
+                         const AssetLoaderDesc& desc)
     : renderer_(renderer),
       world_(world),
       scene_(scene),
-      assetLoader_(
-          std::make_unique<assets::AsyncAssetLoader>(assetManager_,
-                                                     assets::AsyncLoadConfig{
-                                                         .contentRoot = contentRoot,
-                                                         .workerCount = (loadWorkerCount == 0) ? 1 : loadWorkerCount,
-                                                     })),
-      transformEnabled_(transformEnabled) {}
+      assetLoader_(std::make_unique<assets::AsyncAssetLoader>(
+          assetManager_,
+          assets::AsyncLoadConfig{
+              .contentRoot = desc.contentRoot,
+              .workerCount = (desc.loadWorkerCount == 0) ? 1 : desc.loadWorkerCount,
+          })),
+      transformEnabled_(desc.transformEnabled) {}
 
 AssetLoader::~AssetLoader() {
     // AssetManager보다 먼저 파괴되지 않아야 한다. 생성 순서는 멤버 선언 순서를 따른다.

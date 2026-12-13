@@ -74,6 +74,14 @@ renderer::CameraInput makeCameraInput(const platform::input::InputState& state) 
 
 } // namespace
 
+std::string describeRenderFeatures(const RenderFeatures& features) {
+    const auto onOff = [](bool value) { return value ? "on" : "off"; };
+    return std::format("culling={} depth={} transform={} camera={} projection={} control={} profiler={}",
+                       onOff(features.culling), onOff(features.depthEnabled), onOff(features.transformEnabled),
+                       onOff(features.cameraEnabled), onOff(features.projectionEnabled), onOff(features.cameraControl),
+                       onOff(features.profiler));
+}
+
 std::unique_ptr<Engine> Engine::create(const EngineDesc& desc) {
     auto window = platform::window::createWindow(desc.window);
     if (!window) {
@@ -114,14 +122,18 @@ Engine::Engine(const EngineDesc& desc, std::unique_ptr<platform::window::Window>
     // 맡기므로 스케줄러보다 먼저 파괴되어야 한다 (멤버 선언 순서).
     renderer_ =
         std::make_unique<renderer::Renderer>(*device_, scheduler_, swapchain_->format(), FrameLoop::kDepthFormat,
-                                             desc.depthEnabled, desc.vertexShader, desc.fragmentShader);
+                                             desc.features.depthEnabled, desc.vertexShader, desc.fragmentShader);
 
     // 애셋 로더는 renderer_·world_·scene_ 참조가 필요하다.
     // 3-C4: 배치 변환 on/off는 에셋 로더가 만드는 World 경계와 모델 행렬에 함께
     // 적용되어야 컬링과 그리기가 일치한다. addObject 경로도 같은 값을 쓴다.
-    transformEnabled_ = desc.transformEnabled;
-    assetLoader_ = std::make_unique<AssetLoader>(*renderer_, world_, scene_, desc.contentRoot, desc.loadWorkerCount,
-                                                 desc.transformEnabled);
+    transformEnabled_ = desc.features.transformEnabled;
+    assetLoader_ = std::make_unique<AssetLoader>(*renderer_, world_, scene_,
+                                                 AssetLoaderDesc{
+                                                     .contentRoot = desc.contentRoot,
+                                                     .loadWorkerCount = desc.loadWorkerCount,
+                                                     .transformEnabled = desc.features.transformEnabled,
+                                                 });
     assetLoader_->start();
 
     // 첫 씬도 세대 1에 묶는다. 전달하지 않으면 로더의 현재 세대(0)와 달라
@@ -135,18 +147,18 @@ Engine::Engine(const EngineDesc& desc, std::unique_ptr<platform::window::Window>
     renderer::World* sceneWorld = &world_;
     renderer::DrawList* sceneDrawList = &drawList_;
     renderer::Camera* sceneCamera = &camera_;
-    const bool culling = desc.culling;
+    const bool culling = desc.features.culling;
 
     // 3-A4: --camera off 비교는 같은 콘텐츠에서 카메라 연산만 빼는 것이다. 생성
     // 시점의 swapchain aspect로 행렬을 한 번 계산해 두고, 프레임 경로는 그 값을
     // 그대로 쓴다. 렌더 결과와 draw call 수는 켠 실행과 같다.
-    cameraEnabled_ = desc.cameraEnabled;
+    cameraEnabled_ = desc.features.cameraEnabled;
     const bool cameraEnabled = cameraEnabled_;
 
     // 3-B3: 생성 시점에도 실제 swapchain extent로 aspect를 맞춘다. --camera off는
     // 이 값을 캐시하므로 창이 16:9가 아니어도 화면 비율과 투영이 어긋나지 않는다.
     updateCameraAspect();
-    const bool projectionEnabled = desc.projectionEnabled;
+    const bool projectionEnabled = desc.features.projectionEnabled;
     const math::Mat4 cachedView = camera_.view();
     const math::Mat4 cachedProjection = projectionEnabled ? camera_.projection() : math::Mat4{};
     const math::Frustum cachedFrustum = math::Frustum::fromViewProjection(cachedProjection * cachedView);
@@ -154,12 +166,12 @@ Engine::Engine(const EngineDesc& desc, std::unique_ptr<platform::window::Window>
     // 3-A5: 입력 컨트롤러는 카메라를 참조한다. 카메라는 frameLoop_보다 먼저
     // 선언되어 있으므로 수명이 안전하다. cameraEnabled=false면 프레임 경로가
     // 캐시된 행렬을 쓰므로 입력을 받아도 화면에 반영되지 않는다.
-    if (desc.cameraControl && desc.cameraEnabled) {
+    if (desc.features.cameraControl && desc.features.cameraEnabled) {
         cameraController_.emplace(camera_, desc.cameraMoveSpeed, desc.cameraLookSensitivity,
                                   renderer::CameraController::kDefaultZoomSensitivity);
         NXT_LOG_INFO(Engine, None, "camera input: enabled (speed={} units/s, sensitivity={} rad/px)",
                      desc.cameraMoveSpeed, desc.cameraLookSensitivity);
-    } else if (desc.cameraControl) {
+    } else if (desc.features.cameraControl) {
         NXT_LOG_WARN(Engine, None, "camera input ignored: cameraEnabled is false");
     }
 
@@ -206,10 +218,9 @@ Engine::Engine(const EngineDesc& desc, std::unique_ptr<platform::window::Window>
                                          *sceneWorld);
         });
 
-    frameLoop_->setProfilerEnabled(desc.profiler);
+    frameLoop_->setProfilerEnabled(desc.features.profiler);
     renderer_->setResourceDeletion(&frameLoop_->deletion());
-    NXT_LOG_INFO(Engine, None, "profiler: enabled={}", desc.profiler ? "on" : "off");
-    NXT_LOG_INFO(Engine, None, "transform: enabled={}", desc.transformEnabled ? "on" : "off");
+    NXT_LOG_INFO(Engine, None, "features: {}", describeRenderFeatures(desc.features));
 }
 
 void Engine::updateCameraAspect() noexcept {

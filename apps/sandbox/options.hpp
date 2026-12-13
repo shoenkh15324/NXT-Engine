@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <nxt/core/diagnostics/log.hpp>
+#include <nxt/engine/engine.hpp>
 #include <nxt/graphics/rhi/rhi.hpp>
 #include <nxt/math/vec3.hpp>
 #include <nxt/renderer/camera_controller.hpp>
@@ -29,29 +30,20 @@ struct Options {
     /// @brief 만들 오브젝트 수이다. --objects를 줬을 때만 Phase 1 모드로 쓴다.
     std::uint32_t objectCount = kDefaultObjectCount;
 
+    /// @brief 측정 스위치 묶음이다 (3-D0-1). CLI·로그·엔진이 그대로 쓴다.
+    engine::RenderFeatures features{};
+
     /// @brief --objects를 명시했는지 여부이다. false면 Phase 2 데모 씬을 만든다.
     bool objectsSpecified = false;
 
-    /// @brief 프러스텀 컬링을 켤지 여부이다.
-    bool culling = true;
-
-    /// @brief 배치(모델) 변환을 적용할지 여부이다 (3-C4).
-    bool transformEnabled = true;
-
     /// @brief --transform을 명시했는지 여부이다.
     bool transformSpecified = false;
-
-    /// @brief 깊이 테스트·쓰기를 켤지 여부이다.
-    bool depthEnabled = true;
 
     /// @brief --camera-move로 준 월드 축 이동량이다.
     math::Vec3 cameraMove{};
 
     /// @brief --camera-move를 명시했는지 여부이다.
     bool cameraMoveSpecified = false;
-
-    /// @brief --camera로 준 프레임별 카메라 행렬 갱신 여부이다 (3-A4).
-    bool cameraEnabled = true;
 
     /// @brief --camera-motion으로 준 측정 프레임별 카메라 동작이다 (3-A4).
     CameraMotion cameraMotion = CameraMotion::None;
@@ -71,9 +63,6 @@ struct Options {
     /// @brief --camera-sensitivity를 명시했는지 여부이다.
     bool cameraSensitivitySpecified = false;
 
-    /// @brief --projection으로 준 원근 투영 적용 여부이다 (3-B4).
-    bool projectionEnabled = true;
-
     /// @brief --fov로 준 세로 시야각이다 (3-B4). 라디안.
     float fovYRadians = renderer::kDefaultProjectionParameters.fovYRadians;
 
@@ -91,9 +80,6 @@ struct Options {
 
     /// @brief --far를 명시했는지 여부이다.
     bool farSpecified = false;
-
-    /// @brief CPU 구간 계측(Profiler)을 켤지 여부이다.
-    bool profiler = true;
 
     /// @brief 컬링 잡을 실행할 worker 수이다. 0이면 하드웨어 코어 수를 쓴다.
     std::uint32_t workerCount = 0;
