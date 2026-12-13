@@ -50,6 +50,9 @@ struct Options {
     /// @brief --capture-json으로 준 캡처 정보 JSON 경로이다.
     std::filesystem::path captureJsonPath{};
 
+    /// @brief --report-json으로 준 벤치마크 전체 리포트 경로이다.
+    std::filesystem::path reportPath{};
+
     /// @brief --frame-hash로 준 해시만 출력할지 여부이다.
     bool frameHash = false;
 

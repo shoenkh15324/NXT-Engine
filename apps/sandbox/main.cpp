@@ -1,3 +1,4 @@
+#include "benchmark_report.hpp"
 #include "capture.hpp"
 #include "logging.hpp"
 #include "options.hpp"
@@ -309,25 +310,29 @@ int main(int argc, char* argv[]) {
                      nxt::sandbox::presentModeName(options.presentMode), options.features.profiler ? "on" : "off");
     }
 
-    const auto finishCapture = [&]() {
-        if (!options.captureFrame.has_value() && options.capturePath.empty() && options.captureJsonPath.empty() &&
-            !options.frameHash) {
-            return;
+    int exitCode = 0;
+    const bool captureRequested = options.captureFrame.has_value() || !options.capturePath.empty() ||
+                                  !options.captureJsonPath.empty() || options.frameHash;
+
+    const auto finishCapture = [&]() -> std::string {
+        if (!captureRequested) {
+            return {};
         }
         const auto captured = engineInstance->takeCapturedFrame();
         if (!captured) {
-            // 3-D0에서는 로그로만 보고한다. non-zero 종료는 3-D2이다.
             NXT_LOG_ERROR(Engine, None, "frame capture missing: frame={}", options.captureFrame.value_or(0));
-            return;
+            return {};
         }
-        NXT_LOG_INFO(Engine, None, "frame capture: hash={:016x} size={}x{}", nxt::sandbox::hashCapturedFrame(*captured),
-                     captured->extent.width, captured->extent.height);
+        const std::string frameHash = std::format("{:016x}", nxt::sandbox::hashCapturedFrame(*captured));
+        NXT_LOG_INFO(Engine, None, "frame capture: hash={} size={}x{}", frameHash, captured->extent.width,
+                     captured->extent.height);
         if (!options.capturePath.empty()) {
             (void)nxt::sandbox::writeCapturedFramePpm(*captured, options.capturePath);
         }
         if (!options.captureJsonPath.empty()) {
             (void)nxt::sandbox::writeCaptureInfoJson(options.captureJsonPath, options.features, fixtureHash, *captured);
         }
+        return frameHash;
     };
 
     // 창이 닫힐 때까지 이벤트 · 프레임 · 리사이즈 · fps 로그를 엔진이 처리한다.
@@ -374,8 +379,21 @@ int main(int argc, char* argv[]) {
             };
         }
 
-        engineInstance->runBenchmark(options.benchmarkWarmup, options.benchmarkFrames, onMeasuredFrame);
-        finishCapture();
+        const nxt::engine::BenchmarkResult result =
+            engineInstance->runBenchmark(options.benchmarkWarmup, options.benchmarkFrames, onMeasuredFrame);
+        const std::string frameHash = finishCapture();
+
+        // 3-D2: 창 닫힘·자산 실패·캡처 누락은 성공으로 보고하지 않는다.
+        if (nxt::sandbox::benchmarkFailed(result) || (captureRequested && frameHash.empty())) {
+            exitCode = 1;
+        }
+        if (!options.reportPath.empty() &&
+            !nxt::sandbox::writeBenchmarkReportJson(
+                options.reportPath, options, result, fixtureHash, frameHash, engineInstance->workerCount(),
+                demoMode ? nxt::sandbox::kDemoMeshCount : options.meshPaths.size(), engineInstance->camera())) {
+            NXT_LOG_ERROR(Engine, None, "benchmark report write failed: {}", options.reportPath.string());
+            exitCode = 1;
+        }
 
         if (cameraMotionCalls > 0) {
             const double averageUs =
@@ -384,8 +402,11 @@ int main(int argc, char* argv[]) {
         }
     } else {
         engineInstance->run();
-        finishCapture();
+        const std::string frameHash = finishCapture();
+        if (captureRequested && frameHash.empty()) {
+            exitCode = 1;
+        }
     }
 
-    return 0;
+    return exitCode;
 }

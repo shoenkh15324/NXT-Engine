@@ -6,6 +6,7 @@ add_executable(sandbox
     scene.cpp
     stress.cpp
     capture.cpp
+    benchmark_report.cpp
 )
 
 # nxt_core를 직접 링크한다. main.cpp가 nxt/core를 include하므로

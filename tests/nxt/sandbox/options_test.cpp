@@ -1,3 +1,4 @@
+#include "benchmark_report.hpp"
 #include "options.hpp"
 
 #include <doctest/doctest.h>
@@ -153,4 +154,38 @@ TEST_CASE("sandbox upload budget is parsed (3-D1)") {
     CHECK(options.uploadBytesPerFrame == 1048576);
     CHECK_FALSE(parse(storage, {"sandbox", "--upload-bytes", "-1"}, options));
     CHECK_FALSE(parse(storage, {"sandbox", "--upload-bytes", "abc"}, options));
+}
+
+TEST_CASE("sandbox report json requires benchmark (3-D2)") {
+    std::vector<std::string> storage;
+    {
+        nxt::sandbox::Options options;
+        CHECK_FALSE(parse(storage, {"sandbox", "--report-json", "report.json"}, options));
+    }
+    {
+        nxt::sandbox::Options options;
+        REQUIRE(parse(storage, {"sandbox", "--benchmark", "--report-json", "report.json"}, options));
+        CHECK(options.reportPath == "report.json");
+    }
+}
+
+TEST_CASE("benchmarkFailed distinguishes success and failure (3-D2)") {
+    nxt::engine::BenchmarkResult ok;
+    CHECK_FALSE(nxt::sandbox::benchmarkFailed(ok));
+
+    nxt::engine::BenchmarkResult closed;
+    closed.windowClosed = true;
+    CHECK(nxt::sandbox::benchmarkFailed(closed));
+
+    nxt::engine::BenchmarkResult loadFailed;
+    loadFailed.assetTotals.loadFailed = 1;
+    CHECK(nxt::sandbox::benchmarkFailed(loadFailed));
+
+    nxt::engine::BenchmarkResult meshFailed;
+    meshFailed.assetTotals.meshFailed = 1;
+    CHECK(nxt::sandbox::benchmarkFailed(meshFailed));
+
+    nxt::engine::BenchmarkResult textureFailed;
+    textureFailed.assetTotals.textureFailed = 1;
+    CHECK(nxt::sandbox::benchmarkFailed(textureFailed));
 }
