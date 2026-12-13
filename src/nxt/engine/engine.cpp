@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <format>
@@ -72,14 +73,34 @@ renderer::CameraInput makeCameraInput(const platform::input::InputState& state) 
     };
 }
 
+/// @brief RenderFeatures에 따라 투영 행렬을 만든다 (3-B4, 3-D3).
+///
+/// 정사영의 높이는 원근 화면과 같은 구도를 주려고 eye-target 거리에서 구한다.
+[[nodiscard]]
+math::Mat4 makeProjection(const renderer::Camera& camera, const RenderFeatures& features) noexcept {
+    if (!features.projectionEnabled) {
+        return math::Mat4{};
+    }
+    if (features.projectionMode == ProjectionMode::Perspective) {
+        return camera.projection();
+    }
+
+    const math::Vec3 delta{camera.target.x - camera.eye.x, camera.target.y - camera.eye.y,
+                           camera.target.z - camera.eye.z};
+    const float distance = std::sqrt((delta.x * delta.x) + (delta.y * delta.y) + (delta.z * delta.z));
+    const float halfHeight = std::tan(camera.fovYRadians * 0.5f) * distance;
+    return math::orthographic(halfHeight, camera.aspect, camera.nearPlane, camera.farPlane);
+}
+
 } // namespace
 
 std::string describeRenderFeatures(const RenderFeatures& features) {
     const auto onOff = [](bool value) { return value ? "on" : "off"; };
-    return std::format("culling={} depth={} transform={} camera={} projection={} control={} profiler={}",
+    return std::format("culling={} depth={} transform={} camera={} projection={} view={} control={} profiler={}",
                        onOff(features.culling), onOff(features.depthEnabled), onOff(features.transformEnabled),
-                       onOff(features.cameraEnabled), onOff(features.projectionEnabled), onOff(features.cameraControl),
-                       onOff(features.profiler));
+                       onOff(features.cameraEnabled), onOff(features.projectionEnabled),
+                       (features.projectionMode == ProjectionMode::Orthographic) ? "2d" : "perspective",
+                       onOff(features.cameraControl), onOff(features.profiler));
 }
 
 std::unique_ptr<Engine> Engine::create(const EngineDesc& desc) {
@@ -159,9 +180,9 @@ Engine::Engine(const EngineDesc& desc, std::unique_ptr<platform::window::Window>
     // 3-B3: 생성 시점에도 실제 swapchain extent로 aspect를 맞춘다. --camera off는
     // 이 값을 캐시하므로 창이 16:9가 아니어도 화면 비율과 투영이 어긋나지 않는다.
     updateCameraAspect();
-    const bool projectionEnabled = desc.features.projectionEnabled;
+    const RenderFeatures features = desc.features;
     const math::Mat4 cachedView = camera_.view();
-    const math::Mat4 cachedProjection = projectionEnabled ? camera_.projection() : math::Mat4{};
+    const math::Mat4 cachedProjection = makeProjection(camera_, features);
     const math::Frustum cachedFrustum = math::Frustum::fromViewProjection(cachedProjection * cachedView);
 
     // 3-A5: 입력 컨트롤러는 카메라를 참조한다. 카메라는 frameLoop_보다 먼저
@@ -178,7 +199,7 @@ Engine::Engine(const EngineDesc& desc, std::unique_ptr<platform::window::Window>
 
     frameLoop_ = FrameLoop::create(
         *device_, *swapchain_,
-        [sceneRenderer, sceneWorld, sceneDrawList, sceneCamera, culling, cameraEnabled, projectionEnabled, cachedView,
+        [sceneRenderer, sceneWorld, sceneDrawList, sceneCamera, culling, cameraEnabled, features, cachedView,
          cachedProjection, cachedFrustum](rhi::CommandEncoder& encoder, const FrameTarget& target) {
             math::Mat4 view = cachedView;
             math::Mat4 projection = cachedProjection;
@@ -196,7 +217,7 @@ Engine::Engine(const EngineDesc& desc, std::unique_ptr<platform::window::Window>
                 // 3-B4: --projection off는 원근 행렬을 단위 행렬로 바꿔 뷰 공간
                 // 좌표를 그대로 clip 공간으로 보낸다. 컬링 프러스텀도 같은 변환에서
                 // 뽑아 on/off가 같은 경로를 쓰게 한다.
-                projection = projectionEnabled ? sceneCamera->projection() : math::Mat4{};
+                projection = makeProjection(*sceneCamera, features);
                 cameraFrustum = math::Frustum::fromViewProjection(projection * view);
             }
 

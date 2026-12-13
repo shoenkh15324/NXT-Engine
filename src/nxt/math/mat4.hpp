@@ -227,6 +227,29 @@ inline Mat4 perspective(float fovYRadians, float aspect, float nearPlane, float 
 }
 
 /**
+ * @brief Vulkan용 정사영 행렬을 만든다 (3-D3 --view 2d).
+ *
+ * 오른손 좌표계(카메라가 -Z를 봄)와 Vulkan 클립 공간 규약이며 `perspective()`와
+ * 같은 규약을 쓴다. 화면 중앙 기준 대칭 범위만 표현한다.
+ *
+ * @param[in] halfHeight 화면 중앙 높이의 절반이다. aspect와 함께 가로 범위를 정한다.
+ * @param[in] aspect     가로/세로 비율이다. 0보다 커야 한다.
+ * @param[in] nearPlane  가까운 평면 거리이다. 0보다 커야 한다.
+ * @param[in] farPlane   먼 평면 거리이다. nearPlane보다 커야 한다.
+ */
+[[nodiscard]]
+inline Mat4 orthographic(float halfHeight, float aspect, float nearPlane, float farPlane) noexcept {
+    const float halfWidth = halfHeight * aspect;
+
+    Mat4 result;
+    result(0, 0) = 1.0f / halfWidth;
+    result(1, 1) = -1.0f / halfHeight;
+    result(2, 2) = 1.0f / (nearPlane - farPlane);
+    result(2, 3) = nearPlane / (nearPlane - farPlane);
+    return result;
+}
+
+/**
  * @brief 오른손 좌표계 뷰 행렬을 만든다.
  *
  * eye에서 target을 바라본다. up은 시선과 평행하지 않아야 한다.

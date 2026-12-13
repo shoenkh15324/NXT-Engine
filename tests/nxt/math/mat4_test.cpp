@@ -386,4 +386,13 @@ TEST_SUITE("math::Mat4") {
         checkVec3(transformPoint(matrix, eye + trueUp), Vec3{0.0f, 1.0f, 0.0f});
         checkVec3(transformPoint(matrix, eye - forward), Vec3{0.0f, 0.0f, 1.0f});
     }
+
+    TEST_CASE("orthographic maps the view box to NDC (3-D3)") {
+        const Mat4 matrix = nxt::math::orthographic(2.0f, 16.0f / 9.0f, 0.1f, 100.0f);
+        CHECK(matrix(0, 0) == doctest::Approx(1.0f / (2.0f * (16.0f / 9.0f))));
+        CHECK(matrix(1, 1) == doctest::Approx(-0.5f));
+        CHECK(matrix(2, 2) == doctest::Approx(1.0f / (0.1f - 100.0f)));
+        CHECK(matrix(2, 3) == doctest::Approx(0.1f / (0.1f - 100.0f)));
+        CHECK(matrix(3, 3) == doctest::Approx(1.0f));
+    }
 }

@@ -178,6 +178,7 @@ Options:
   --camera-up X Y Z    위쪽 벡터 (기본: 0 1 0, 3-D1)
   --upload-bytes N     프레임당 GPU 업로드 예산 바이트, 0 = 기본 4MiB (3-D1)
   --report-json PATH   벤치마크 전체 결과 JSON (3-D2, --benchmark 필요)
+  --view 2d|3d         정사영(2d) / 원근(3d) 투영 (기본: 3d, 3-D3)
 ```
 
 `--frames`와 `--warmup`은 `--benchmark`와 함께 쓸 때만 유효합니다.
