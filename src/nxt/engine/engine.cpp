@@ -261,8 +261,8 @@ void Engine::run() {
     NXT_LOG_INFO(Platform, Window, "window closed");
 }
 
-void Engine::runBenchmark(std::size_t warmupFrames, std::size_t frames,
-                          const std::function<void(std::size_t)>& onMeasuredFrame) {
+BenchmarkResult Engine::runBenchmark(std::size_t warmupFrames, std::size_t frames,
+                                     const std::function<void(std::size_t)>& onMeasuredFrame) {
     // warmup 값을 적용하고 이전 표본을 버린다. run()과 달리 중간 요약을 찍지 않아
     // 로그 I/O가 측정 구간에 섞이지 않는다.
     frameLoop_->resetStats(warmupFrames);
@@ -350,6 +350,23 @@ void Engine::runBenchmark(std::size_t warmupFrames, std::size_t frames,
                  totals.loadEvents, totals.loadCompleted, totals.loadFailed, totals.loadStale, totals.meshCompleted,
                  totals.textureCompleted, totals.meshFailed, totals.textureFailed, totals.uploads, totals.meshUploads,
                  totals.textureUploads, totals.uploadBytes, totals.uploadDeferred, totals.uploadDropped);
+
+    BenchmarkResult benchmarkResult;
+    benchmarkResult.windowClosed = windowClosed;
+    benchmarkResult.warmupFrames = warmupFrames;
+    benchmarkResult.summary = summary;
+    benchmarkResult.assetTotals = totals;
+    benchmarkResult.peakCpuBytes = peakCpuBytes;
+    benchmarkResult.peakGpuBytes = peakGpuBytes;
+    benchmarkResult.peakMeshes = peakMeshes;
+    benchmarkResult.peakTextures = peakTextures;
+    benchmarkResult.peakReservedTextures = peakReservedTextures;
+    benchmarkResult.peakSceneObjects = peakSceneObjects;
+    benchmarkResult.peakWorldObjects = peakWorldObjects;
+    benchmarkResult.wallSeconds = wallSeconds;
+    benchmarkResult.fps = fps;
+    benchmarkResult.fpsUpper = fpsUpper;
+
     assetLoader_->clearTotals();
     NXT_LOG_INFO(Engine, FrameLoop,
                  "benchmark: memory peak cpu={}B gpu={}B meshes={} textures={} reservedTextures={} "
@@ -358,7 +375,7 @@ void Engine::runBenchmark(std::size_t warmupFrames, std::size_t frames,
                  peakWorldObjects);
 
     if (summary.segmentCount == 0) {
-        return;
+        return benchmarkResult;
     }
 
     std::string segments;
@@ -370,6 +387,7 @@ void Engine::runBenchmark(std::size_t warmupFrames, std::size_t frames,
                                 summary.segments[index].medianMs, summary.segments[index].p95Ms);
     }
     NXT_LOG_INFO(Engine, FrameLoop, "benchmark: segments {}", segments);
+    return benchmarkResult;
 }
 
 std::size_t Engine::runFrames(std::size_t frames) {

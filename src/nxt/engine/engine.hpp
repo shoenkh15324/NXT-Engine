@@ -83,6 +83,56 @@ struct ResourceSnapshot {
 };
 
 /**
+ * @brief 벤치마크 한 번의 결과이다 (3-D2).
+ *
+ * 로그와 JSON 리포트가 같은 값을 쓰도록 runBenchmark()가 돌려준다. 값은 모두
+ * 읽기 전용 관측치이다.
+ */
+struct BenchmarkResult {
+    /// @brief 창이 닫혀 예정 프레임보다 일찍 끝났는지 여부이다.
+    bool windowClosed{false};
+
+    /// @brief 적용한 워밍업 프레임 수이다.
+    std::size_t warmupFrames{0};
+
+    /// @brief 프레임 지표 요약이다.
+    FrameSummary summary{};
+
+    /// @brief 로딩·업로드 누적 총계이다.
+    AssetLoader::AssetTotals assetTotals{};
+
+    /// @brief 실행 중 최대 CPU 바이트(메시+텍스처)이다.
+    std::uint64_t peakCpuBytes{0};
+
+    /// @brief 실행 중 최대 GPU 바이트(메시+텍스처)이다.
+    std::uint64_t peakGpuBytes{0};
+
+    /// @brief 실행 중 최대 메시 수이다.
+    std::size_t peakMeshes{0};
+
+    /// @brief 실행 중 최대 텍스처 수이다.
+    std::size_t peakTextures{0};
+
+    /// @brief 실행 중 최대 예약 텍스처 슬롯 수이다.
+    std::size_t peakReservedTextures{0};
+
+    /// @brief 실행 중 최대 논리 씬 물체 수이다.
+    std::size_t peakSceneObjects{0};
+
+    /// @brief 실행 중 최대 렌더 월드 물체 수이다.
+    std::size_t peakWorldObjects{0};
+
+    /// @brief 측정 구간 벽시계 시간(초)이다.
+    double wallSeconds{0.0};
+
+    /// @brief 측정 구간 fps이다.
+    double fps{0.0};
+
+    /// @brief cpu p50의 역수이다.
+    double fpsUpper{0.0};
+};
+
+/**
  * @brief 측정 스위치 묶음이다. (3-D0-1).
  *
  * CLI·벤치마크 로그·엔진이 같은 정의를 쓰기 위한 단일 출처이다.
@@ -244,8 +294,9 @@ public:
      *
      * @note 메인 스레드에서만 부른다. run()과 함께 부르지 않는다.
      */
-    void runBenchmark(std::size_t warmupFrames, std::size_t frames,
-                      const std::function<void(std::size_t)>& onMeasuredFrame = {});
+    [[nodiscard]]
+    BenchmarkResult runBenchmark(std::size_t warmupFrames, std::size_t frames,
+                                 const std::function<void(std::size_t)>& onMeasuredFrame = {});
 
     /**
      * @brief 제시된 프레임을 정해진 수만큼 진행한다 (2-C5).

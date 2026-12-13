@@ -4,6 +4,7 @@ add_executable(nxt_sandbox_tests
     main.cpp
     options_test.cpp
     ${PROJECT_SOURCE_DIR}/apps/sandbox/options.cpp
+    ${PROJECT_SOURCE_DIR}/apps/sandbox/benchmark_report.cpp
 )
 
 target_include_directories(nxt_sandbox_tests PRIVATE ${PROJECT_SOURCE_DIR}/apps/sandbox)

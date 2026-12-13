@@ -345,6 +345,15 @@ bool parseArguments(int argc, char* argv[], Options& options) {
              options.captureJsonPath = values[0];
              return true;
          }},
+        {"--report-json", 1,
+         [](Options& options, const std::vector<std::string_view>& values) {
+             if (values[0].empty()) {
+                 std::fprintf(stderr, "--report-json requires a non-empty path\n");
+                 return false;
+             }
+             options.reportPath = values[0];
+             return true;
+         }},
         {"--log-level", 1,
          [](Options& options, const std::vector<std::string_view>& values) {
              const std::string_view text = values[0];
@@ -572,6 +581,12 @@ bool parseArguments(int argc, char* argv[], Options& options) {
     }
     if (absoluteCamera && options.objectsSpecified) {
         std::fprintf(stderr, "--camera-eye/--camera-target/--camera-up require --mesh or the default demo scene\n");
+        return false;
+    }
+
+    // 3-D2: 전체 리포트는 벤치마크 실행에서만 쓴다.
+    if (!options.reportPath.empty() && !options.benchmark) {
+        std::fprintf(stderr, "--report-json requires --benchmark\n");
         return false;
     }
 
