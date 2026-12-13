@@ -138,6 +138,17 @@ bool buildDemoWorld(engine::Engine& engine, assets::AssetOwnership ownership) {
     return true;
 }
 
+std::vector<std::string> demoContentPaths() {
+    std::vector<std::string> paths;
+    for (const DemoPlacement& placement : kDemoPlacements) {
+        paths.emplace_back(placement.meshPath);
+        if (placement.texturePath != nullptr) {
+            paths.emplace_back(placement.texturePath);
+        }
+    }
+    return paths;
+}
+
 void buildBenchmarkWorld(engine::Engine& engine, std::uint32_t objectCount) {
     const auto columns = static_cast<std::uint32_t>(std::ceil(std::sqrt(static_cast<float>(objectCount))));
     const float spacing = 2.5f / static_cast<float>(columns);

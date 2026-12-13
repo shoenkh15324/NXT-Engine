@@ -385,6 +385,14 @@ std::size_t Engine::runFrames(std::size_t frames) {
     return presented;
 }
 
+void Engine::requestCaptureAt(std::size_t presentedFrame) noexcept {
+    captureAtFrame_ = presentedFrame;
+}
+
+std::optional<CapturedFrame> Engine::takeCapturedFrame() {
+    return frameLoop_->takeCapturedFrame();
+}
+
 ResourceSnapshot Engine::resourceSnapshot() const noexcept {
     const assets::AssetManagerStats cpu = assetLoader_->assetStats();
     const renderer::MeshRegistryStats meshes = renderer_->meshStats();
@@ -640,6 +648,11 @@ Engine::PumpResult Engine::pumpFrame() {
         }
     }
 
+    // 3-D0-2: 예약한 제시 프레임에 프레임 루프가 캡처를 기록하게 한다.
+    if (captureAtFrame_.has_value() && (*captureAtFrame_ == presentedFrames_)) {
+        frameLoop_->requestCapture();
+    }
+
     // acquire/present가 out-of-date를 돌려주는 경우. 루프는 스스로 고치지 않고
     // 여기서 recreate를 부른다 (frame.md §6).
     if (frameLoop_->frame() == FrameLoop::Status::OutOfDate) {
@@ -652,6 +665,7 @@ Engine::PumpResult Engine::pumpFrame() {
         return PumpResult::Skipped;
     }
 
+    ++presentedFrames_;
     return PumpResult::Presented;
 }
 

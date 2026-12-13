@@ -38,6 +38,7 @@ FrameLoop::~FrameLoop() {
     // 같은 대기가 필요하다 (VUID-vkDestroySwapchainKHR-swapchain-01282).
     waitAllFences();
     device_.waitIdle();
+    destroyCaptureBuffer();
     deletion_->flush();
     destroyFrames();
     destroyDepthTarget();
@@ -94,6 +95,36 @@ FrameLoop::Status FrameLoop::frame() {
                                                                 .depthFormat = kDepthFormat,
                                                                 .extent = swapchain_.extent(),
                                                                 .frameIndex = frameIndex});
+    }
+
+    // 3-D0-2: 캡처 요청이 있으면 제시 전에 색상을 스테이징으로 복사한다. 복사도
+    // 같은 제출 안에 있어 present semaphore가 복사까지 기다린다.
+    if (captureRequested_) {
+        captureRequested_ = false;
+        ensureCaptureBuffer(swapchain_.extent());
+        if (captureBuffer_.buffer.valid()) {
+            const rhi::Image image = swapchain_.image(imageIndex);
+            encoder.imageBarrier(image, rhi::ImageBarrier{
+                                            .oldLayout = rhi::ImageLayout::PresentSrc,
+                                            .newLayout = rhi::ImageLayout::TransferSrcOptimal,
+                                            .sourceStage = rhi::PipelineStage::ColorAttachmentOutput,
+                                            .sourceAccess = rhi::Access::ColorAttachmentWrite,
+                                            .destinationStage = rhi::PipelineStage::Transfer,
+                                            .destinationAccess = rhi::Access::TransferRead,
+                                        });
+            encoder.copyImageToBuffer(image, rhi::BufferImageCopy{.imageExtent = swapchain_.extent()},
+                                      captureBuffer_.buffer);
+            encoder.imageBarrier(image, rhi::ImageBarrier{.oldLayout = rhi::ImageLayout::TransferSrcOptimal,
+                                                          .newLayout = rhi::ImageLayout::PresentSrc,
+                                                          .sourceStage = rhi::PipelineStage::Transfer,
+                                                          .sourceAccess = rhi::Access::TransferRead,
+                                                          .destinationStage = rhi::PipelineStage::BottomOfPipe,
+                                                          .destinationAccess = rhi::Access::None});
+            captureReady_ = true;
+            captureLane_ = frameIndex;
+            captureExtent_ = swapchain_.extent();
+            captureFormat_ = swapchain_.format();
+        }
     }
 
     if (timestamps.pool.valid()) {
@@ -336,6 +367,46 @@ void FrameLoop::storePendingSample(std::uint32_t frameIndex, core::time::Timesta
     std::copy(segments.begin(), segments.end(), pending.sample.segments.begin());
 
     pending.valid = true;
+}
+
+void FrameLoop::ensureCaptureBuffer(rhi::Extent2D extent) {
+    const std::uint64_t bytes = static_cast<std::uint64_t>(extent.width) * extent.height * 4u;
+    if (captureBuffer_.buffer.valid() && (captureBufferBytes_ >= bytes)) {
+        return;
+    }
+
+    destroyCaptureBuffer();
+    captureBuffer_ = rhi::createBuffer(device_, rhi::BufferDesc{.size = bytes,
+                                                                .usage = rhi::BufferUsage::TransferDst,
+                                                                .memoryProperty = rhi::MemoryProperty::HostVisible |
+                                                                                  rhi::MemoryProperty::HostCoherent});
+    captureBufferBytes_ = bytes;
+}
+
+void FrameLoop::destroyCaptureBuffer() noexcept {
+    if (captureBuffer_.buffer.valid()) {
+        rhi::destroyBuffer(device_, captureBuffer_);
+        captureBuffer_ = {};
+    }
+    captureBufferBytes_ = 0;
+}
+
+std::optional<CapturedFrame> FrameLoop::takeCapturedFrame() {
+    if (!captureReady_ || !captureBuffer_.buffer.valid()) {
+        return std::nullopt;
+    }
+
+    rhi::waitFence(device_, fences_[captureLane_]);
+    const std::size_t bytes = static_cast<std::size_t>(captureExtent_.width) * captureExtent_.height * 4u;
+    void* mapped = rhi::mapMemory(device_, captureBuffer_.memory, 0, bytes);
+
+    CapturedFrame frame;
+    frame.extent = captureExtent_;
+    frame.format = captureFormat_;
+    frame.pixels.assign(static_cast<const std::byte*>(mapped), static_cast<const std::byte*>(mapped) + bytes);
+    rhi::unmapMemory(device_, captureBuffer_.memory);
+    captureReady_ = false;
+    return frame;
 }
 
 } // namespace nxt::engine

@@ -1,3 +1,4 @@
+#include "capture.hpp"
 #include "logging.hpp"
 #include "options.hpp"
 #include "scene.hpp"
@@ -199,6 +200,26 @@ int main(int argc, char* argv[]) {
         return 1;
     }
 
+    // 3-D0-2: 캡처 예약은 제시 프레임 번호로 한다.
+    if (options.captureFrame.has_value()) {
+        engineInstance->requestCaptureAt(*options.captureFrame);
+    }
+
+    std::vector<std::filesystem::path> fixtureFiles;
+    if (!options.meshPaths.empty()) {
+        for (const std::string& mesh : options.meshPaths) {
+            fixtureFiles.push_back(options.contentRoot / mesh);
+        }
+        for (const std::string& texture : options.texturePaths) {
+            fixtureFiles.push_back(options.contentRoot / texture);
+        }
+    } else if (!options.objectsSpecified) {
+        for (const std::string& entry : nxt::sandbox::demoContentPaths()) {
+            fixtureFiles.push_back(options.contentRoot / entry);
+        }
+    }
+    const std::uint64_t fixtureHash = nxt::sandbox::hashFiles(fixtureFiles);
+
     // --transition-at은 switchScene()이 실제로 자원을 해제해야 비용을 잴 수 있다.
     // 전환 벤치마크에서만 씬 소유로 요청하고, 그 외 실행은 기존 App 소유를 유지한다.
     const nxt::assets::AssetOwnership sceneOwnership =
@@ -270,6 +291,27 @@ int main(int argc, char* argv[]) {
                      nxt::sandbox::presentModeName(options.presentMode), options.features.profiler ? "on" : "off");
     }
 
+    const auto finishCapture = [&]() {
+        if (!options.captureFrame.has_value() && options.capturePath.empty() && options.captureJsonPath.empty() &&
+            !options.frameHash) {
+            return;
+        }
+        const auto captured = engineInstance->takeCapturedFrame();
+        if (!captured) {
+            // 3-D0에서는 로그로만 보고한다. non-zero 종료는 3-D2이다.
+            NXT_LOG_ERROR(Engine, None, "frame capture missing: frame={}", options.captureFrame.value_or(0));
+            return;
+        }
+        NXT_LOG_INFO(Engine, None, "frame capture: hash={:016x} size={}x{}", nxt::sandbox::hashCapturedFrame(*captured),
+                     captured->extent.width, captured->extent.height);
+        if (!options.capturePath.empty()) {
+            (void)nxt::sandbox::writeCapturedFramePpm(*captured, options.capturePath);
+        }
+        if (!options.captureJsonPath.empty()) {
+            (void)nxt::sandbox::writeCaptureInfoJson(options.captureJsonPath, options.features, fixtureHash, *captured);
+        }
+    };
+
     // 창이 닫힐 때까지 이벤트 · 프레임 · 리사이즈 · fps 로그를 엔진이 처리한다.
     // 벤치마크 모드는 정해진 프레임만 돌고 스스로 종료한다.
     if (options.benchmark) {
@@ -315,6 +357,7 @@ int main(int argc, char* argv[]) {
         }
 
         engineInstance->runBenchmark(options.benchmarkWarmup, options.benchmarkFrames, onMeasuredFrame);
+        finishCapture();
 
         if (cameraMotionCalls > 0) {
             const double averageUs =
@@ -323,6 +366,7 @@ int main(int argc, char* argv[]) {
         }
     } else {
         engineInstance->run();
+        finishCapture();
     }
 
     return 0;

@@ -52,6 +52,9 @@ public:
     rhi::ImageView imageView(std::uint32_t imageIndex) const override;
 
     [[nodiscard]]
+    rhi::Image image(std::uint32_t imageIndex) const override;
+
+    [[nodiscard]]
     rhi::Format format() const noexcept override;
 
     [[nodiscard]]
@@ -104,6 +107,9 @@ private:
 
     /// @brief 이미지마다 하나씩 있는 view. swapchain보다 먼저 파괴한다.
     std::vector<vk::ImageView> imageViews_{};
+
+    /// @brief swapchain 이미지들. view와 같은 순서로 들고 다닌다.
+    std::vector<vk::Image> images_{};
 
     /// @brief color attachment로 쓸 픽셀 형식이다.
     rhi::Format format_{rhi::Format::Undefined};

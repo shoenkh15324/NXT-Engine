@@ -47,6 +47,20 @@ struct FrameTarget {
 };
 
 /**
+ * @brief 한 프레임의 색상 캡처이다 (3-D0-2). 4바이트 픽셀이다.
+ */
+struct CapturedFrame {
+    /// @brief 캡처 크기이다.
+    rhi::Extent2D extent{};
+
+    /// @brief 스왑체인 픽셀 형식이다.
+    rhi::Format format = rhi::Format::Undefined;
+
+    /// @brief 행 우선 픽셀 바이트이다. 크기는 width * height * 4 이다.
+    std::vector<std::byte> pixels;
+};
+
+/**
  * @brief 한 프레임에 그릴 내용을 기록하는 함수다.
  *
  * A6 시점에는 renderer가 없으므로 함수로 받는다. 0-C에서 renderer::Renderer가 생기면
@@ -214,6 +228,19 @@ public:
     [[nodiscard]]
     bool profilerEnabled() const noexcept;
 
+    /// @brief 다음 'frame()' 제출에서 색상을 스테이징 버퍼로 복사한다.
+    void requestCapture() noexcept {
+        captureRequested_ = true;
+    }
+
+    /**
+     * @brief 캡처를 바이트로 꺼낸다. 준비 전이면 nullopt이다.
+     *
+     * @note 캡처 레인의 fence를 기다린 뒤 매핑하므로 안전하다.
+     */
+    [[nodiscard]]
+    std::optional<CapturedFrame> takeCapturedFrame();
+
 private:
     FrameLoop(const rhi::Device& device, rhi::Swapchain& swapchain, RecordFunction record);
 
@@ -251,6 +278,12 @@ private:
      */
     void storePendingSample(std::uint32_t frameIndex, core::time::Timestamp frameStart, core::time::Timestamp submitted,
                             std::uint64_t fenceWaitNs, std::uint32_t drawCalls) noexcept;
+
+    /// @brief 캡처용 스테이징 버퍼를 extent에 맞게 보장한다.
+    void ensureCaptureBuffer(rhi::Extent2D extent);
+
+    /// @brief 캡처 스테이징 버퍼를 파괴한다.
+    void destroyCaptureBuffer() noexcept;
 
     /// @brief 한 프레임에 찍는 timestamp 수이다. start와 end 둘이다.
     static constexpr std::uint32_t kTimestampsPerFrame = 2;
@@ -320,6 +353,27 @@ private:
 
     /// @brief frame()에서 한 번이라도 제출했는지 여부이다.
     bool hasSubmitted_{false};
+
+    /// @brief 다음 프레임에서 캡처할지 여부이다.
+    bool captureRequested_{false};
+
+    /// @brief 스테이징 버퍼에 캡처가 있는지 여부이다.
+    bool captureReady_{false};
+
+    /// @brief 캡처를 쓴 레인이다. fence 대기용이다.
+    std::uint32_t captureLane_{0};
+
+    /// @brief 캡처 크기이다.
+    rhi::Extent2D captureExtent_{};
+
+    /// @brief 캡처 형식이다.
+    rhi::Format captureFormat_ = rhi::Format::Undefined;
+
+    /// @brief 캡처 스테이징 버퍼이다.
+    rhi::BufferAllocation captureBuffer_{};
+
+    /// @brief 캡처 스테이징 버퍼의 현재 바이트 수이다.
+    std::uint64_t captureBufferBytes_{0};
 };
 
 } // namespace nxt::engine
