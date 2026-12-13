@@ -270,6 +270,34 @@ bool parseArguments(int argc, char* argv[], Options& options) {
          }},
         {"--benchmark", 0, flagOpt(&Options::benchmark)},
         {"--stress", 0, flagOpt(&Options::stress)},
+        {"--frame-hash", 0, flagOpt(&Options::frameHash)},
+        {"--capture-frame", 1,
+         [](Options& options, const std::vector<std::string_view>& values) {
+             std::uint32_t parsed = 0;
+             if (!parseNonNegativeCount(values[0], "--capture-frame", parsed)) {
+                 return false;
+             }
+             options.captureFrame = parsed;
+             return true;
+         }},
+        {"--capture", 1,
+         [](Options& options, const std::vector<std::string_view>& values) {
+             if (values[0].empty()) {
+                 std::fprintf(stderr, "--capture requires a non-empty path\n");
+                 return false;
+             }
+             options.capturePath = values[0];
+             return true;
+         }},
+        {"--capture-json", 1,
+         [](Options& options, const std::vector<std::string_view>& values) {
+             if (values[0].empty()) {
+                 std::fprintf(stderr, "--capture-json requires a non-empty path\n");
+                 return false;
+             }
+             options.captureJsonPath = values[0];
+             return true;
+         }},
         {"--log-level", 1,
          [](Options& options, const std::vector<std::string_view>& values) {
              const std::string_view text = values[0];
@@ -459,6 +487,13 @@ bool parseArguments(int argc, char* argv[], Options& options) {
     // 회귀 월드는 SceneObject::transform으로 clip 좌표를 만들므로 대상이 아니다.
     if (options.objectsSpecified && options.transformSpecified) {
         std::fprintf(stderr, "--transform requires --mesh or the default demo scene\n");
+        return false;
+    }
+
+    // 3-D0-2: 캡처 프레임은 벤치마크 구간 안에 있어야 한다.
+    if (options.captureFrame.has_value() && options.benchmark &&
+        (*options.captureFrame >= options.benchmarkWarmup + options.benchmarkFrames)) {
+        std::fprintf(stderr, "--capture-frame must be less than warmup+frames\n");
         return false;
     }
 

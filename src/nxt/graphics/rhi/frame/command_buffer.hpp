@@ -397,6 +397,18 @@ public:
     virtual void copyBufferToImage(const Buffer& source, const Image& destination, const BufferImageCopy& region) = 0;
 
     /**
+     * @brief image의 한 밉을 buffer로 복사한다 (3-D0-2 캡처).
+     *
+     * render pass 밖에서만 기록한다. 원본 image는 미리
+     * ImageLayout::TransferSrcOptimal로 전이해야 한다.
+     *
+     * @param[in] source         원본 image. ImageUsage::TransferSrc여야 한다.
+     * @param[in] region         복사 구간.
+     * @param[in] destination    대상 buffer. BufferUsage::TransferDst여야 한다.
+     */
+    virtual void copyImageToBuffer(const Image& source, const BufferImageCopy& region, const Buffer& destination) = 0;
+
+    /**
      * @brief image의 한 밉 범위에 실행·메모리 의존성을 만든다.
      *
      * render pass 밖에서만 기록한다. 업로드 복사, 밉 blit, 셰이더 읽기 사이의

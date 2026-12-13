@@ -110,6 +110,15 @@ public:
     virtual ImageView imageView(std::uint32_t imageIndex) const = 0;
 
     /**
+     * @brief 지정한 이미지의 핸들을 반환한다. 프레임 캡처의 복사 원본이다
+     *
+     * @param[in] imageIndex 0 이상 iamgeCount() 미만의 인덱스.
+     * @return 그 이미지의 핸들. 소유권은 swapchain에 있다.
+     */
+    [[nodiscard]]
+    virtual Image image(std::uint32_t imageIndex) const = 0;
+
+    /**
      * @brief 이미지의 픽셀 형식을 반환한다.
      *
      * 렌더 패스의 color attachment 형식은 이 값과 같아야 한다.

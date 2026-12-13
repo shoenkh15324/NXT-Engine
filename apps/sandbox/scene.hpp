@@ -1,7 +1,7 @@
 #pragma once
 
-#include <cstdint>
 #include <cstddef>
+#include <cstdint>
 #include <filesystem>
 #include <nxt/assets/types/asset_type.hpp>
 #include <string>
@@ -15,6 +15,10 @@ namespace nxt::sandbox {
 
 /// @brief 기본 데모 씬이 요청하는 메시 수이다. 벤치마크 헤더가 쓴다.
 inline constexpr std::size_t kDemoMeshCount = 3;
+
+/// @brief 기본 데모 씬이 읽는 파일 목록이다.
+[[nodiscard]]
+std::vector<std::string> demoContentPaths();
 
 /**
  * @brief 기본 실행에서 보여 주는 Phase 2 데모 씬을 만든다.
@@ -30,8 +34,7 @@ inline constexpr std::size_t kDemoMeshCount = 3;
  * @return 모든 요청이 수락되면 true.
  */
 [[nodiscard]]
-bool buildDemoWorld(engine::Engine& engine,
-                    assets::AssetOwnership ownership = assets::AssetOwnership::App);
+bool buildDemoWorld(engine::Engine& engine, assets::AssetOwnership ownership = assets::AssetOwnership::App);
 
 /**
  * @brief 고정된 그리드에 단위 삼각형 오브젝트 N개를 만든다.

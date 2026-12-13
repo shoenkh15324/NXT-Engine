@@ -191,6 +191,10 @@ enum class PipelineStage : std::uint8_t {
     VertexInput,
     /// @brief 프래그먼트 셰이더가 텍스처를 읽는 단계이다.
     FragmentShader,
+    /// @brief 색상 부착물 출력(color attachment write) 단계이다.
+    ColorAttachmentOutput,
+    /// @brief 모든 단계 이후이다. Present 전이의 도착 단계로 쓴다.
+    BottomOfPipe,
 };
 
 /// @brief buffer barrier에서 맞출 접근 종류이다.
@@ -207,6 +211,8 @@ enum class Access : std::uint8_t {
     IndexRead,
     /// @brief 셰이더가 텍스처를 읽는다.
     ShaderRead,
+    /// @brief 색상 부착물 쓰기이다.
+    ColorAttachmentWrite,
 };
 
 /**
@@ -322,6 +328,9 @@ enum class ImageLayout : std::uint8_t {
 
     /// @brief 셰이더가 텍스처로 읽는다.
     ShaderReadOnlyOptimal,
+
+    /// @brief 제시 대기 상태이다. render pass의 final layout이다.
+    PresentSrc,
 };
 
 /**

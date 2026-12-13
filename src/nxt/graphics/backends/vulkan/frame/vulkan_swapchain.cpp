@@ -213,7 +213,17 @@ bool VulkanSwapchain::createSwapchain(vk::SwapchainKHR oldSwapchain) {
     createInfo.imageColorSpace = chosenFormat.surfaceFormat.colorSpace;
     createInfo.imageExtent = vk::Extent2D{extent.width, extent.height};
     createInfo.imageArrayLayers = 1;
-    createInfo.imageUsage = vk::ImageUsageFlagBits::eColorAttachment;
+
+    // 캡처(3-D0-2)는 제시 전에 이미지를 스테이징 버퍼로 복사한다. surface가
+    // TransferSrc를 지원하지 않으면 캡처만 막고 제시 경로는 그대로 둔다.
+    vk::ImageUsageFlags imageUsage = vk::ImageUsageFlagBits::eColorAttachment;
+    if (capabilities.supportedUsageFlags & vk::ImageUsageFlagBits::eTransferSrc) {
+        imageUsage |= vk::ImageUsageFlagBits::eTransferSrc;
+    } else {
+        NXT_LOG_WARN(Graphics, Vulkan, "swapchain image does not support transfer src; frame capture unavailable");
+    }
+    createInfo.imageUsage = imageUsage;
+
     // queue family를 하나만 쓰므로 exclusive로 충분하다 (rhi.md §8).
     createInfo.imageSharingMode = vk::SharingMode::eExclusive;
     createInfo.preTransform = capabilities.currentTransform;
@@ -234,6 +244,7 @@ bool VulkanSwapchain::createSwapchain(vk::SwapchainKHR oldSwapchain) {
 
     const auto images = device_.device().getSwapchainImagesKHR(swapchain_);
     VK_CHECK(images.result);
+    images_ = images.value;
 
     imageViews_.reserve(images.value.size());
     for (const vk::Image image : images.value) {
@@ -309,6 +320,11 @@ bool VulkanSwapchain::present(std::uint32_t imageIndex, const rhi::Semaphore& wa
 rhi::ImageView VulkanSwapchain::imageView(std::uint32_t imageIndex) const {
     NXT_ASSERT_MSG(imageIndex < imageViews_.size(), "swapchain 이미지 인덱스가 범위를 벗어났다.");
     return fromVkHandle<rhi::ImageViewTag>(imageViews_[imageIndex]);
+}
+
+rhi::Image VulkanSwapchain::image(std::uint32_t imageIndex) const {
+    NXT_ASSERT_MSG(imageIndex < images_.size(), "swapchain 이미지 인덱스가 범위를 벗어났다.");
+    return fromVkHandle<rhi::ImageTag>(images_[imageIndex]);
 }
 
 rhi::Format VulkanSwapchain::format() const noexcept {

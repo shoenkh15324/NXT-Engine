@@ -79,3 +79,20 @@ TEST_CASE("sandbox invalid combinations are rejected (3-D0-1)") {
     // --camera off에서는 카메라 이동을 거부한다.
     CHECK_FALSE(parse(storage, {"sandbox", "--camera", "off", "--camera-move", "1", "0", "0"}, options));
 }
+
+TEST_CASE("sandbox capture flags are parsed (3-D0-2)") {
+    std::vector<std::string> storage;
+    nxt::sandbox::Options options;
+    REQUIRE(parse(storage, {"sandbox", "--benchmark", "--capture-frame", "359", "--capture", "out.ppm", "--frame-hash"},
+                  options));
+    REQUIRE(options.captureFrame.has_value());
+    CHECK(*options.captureFrame == 359);
+    CHECK(options.capturePath == "out.ppm");
+    CHECK(options.frameHash);
+}
+
+TEST_CASE("sandbox capture frame must be inside benchmark range (3-D0-2)") {
+    std::vector<std::string> storage;
+    nxt::sandbox::Options options;
+    CHECK_FALSE(parse(storage, {"sandbox", "--benchmark", "--capture-frame", "660"}, options));
+}

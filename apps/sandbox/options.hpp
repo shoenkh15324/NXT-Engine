@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <nxt/core/diagnostics/log.hpp>
@@ -32,6 +33,18 @@ struct Options {
 
     /// @brief 측정 스위치 묶음이다 (3-D0-1). CLI·로그·엔진이 그대로 쓴다.
     engine::RenderFeatures features{};
+
+    /// @brief --capture-frame으로 준 캡처 제시 프레임 번호이다
+    std::optional<std::size_t> captureFrame{};
+
+    /// @brief --capture로 준 PPM 출력 경로이다.
+    std::filesystem::path capturePath{};
+
+    /// @brief --capture-json으로 준 캡처 정보 JSON 경로이다.
+    std::filesystem::path captureJsonPath{};
+
+    /// @brief --frame-hash로 준 해시만 출력할지 여부이다.
+    bool frameHash = false;
 
     /// @brief --objects를 명시했는지 여부이다. false면 Phase 2 데모 씬을 만든다.
     bool objectsSpecified = false;

@@ -258,6 +258,21 @@ public:
     std::size_t runFrames(std::size_t frames);
 
     /**
+     * @brief 제시 프ㅔ임 번호(0부터 셈)에 캡처를 예약한다 (3-D0-2).
+     *
+     * @param[in] presentedFrame 제시 완료로 센 프레임 번호. run() 시작부터 센다.
+     */
+    void requestCaptureAt(std::size_t presentedFrame) noexcept;
+
+    /**
+     * @brief 예약한 캡처를 꺼낸다. 아직 오지 않았으면 nullopt이다 (3-D0-2).
+     *
+     * @note run()/runBenchmark()가 끝난 뒤, Engine을 파괴하기 전에 부른다.
+     */
+    [[nodiscard]]
+    std::optional<CapturedFrame> takeCapturedFrame();
+
+    /**
      * @brief CPU·GPU 생존 자원과 씬 물체 수를 한 번에 읽는다.
      *
      * 씬 전환·종료 뒤 기준선 복귀를 확인하는 진단용이다 (2-C5).
@@ -568,6 +583,12 @@ private:
     /// 0은 AsyncAssetLoader에서 "씬에 묶이지 않은 공유 자산"을 뜻하므로 실제
     /// 씬 세대는 1부터 센다 (2-C5).
     uint32_t sceneGeneration_{1};
+
+    /// @brief 제시 완료로 센 프레임 수이다 (3-D0-2 캡처 번호용).
+    std::size_t presentedFrames_{0};
+
+    /// @brief 캡처할 제시 프레임 번호이다.
+    std::optional<std::size_t> captureAtFrame_{};
 };
 
 } // namespace nxt::engine

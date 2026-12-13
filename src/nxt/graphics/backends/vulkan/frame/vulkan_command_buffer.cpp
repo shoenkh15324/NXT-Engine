@@ -314,6 +314,31 @@ public:
                                          toVulkan(rhi::ImageLayout::TransferDstOptimal), 1, &copy);
     }
 
+    void copyImageToBuffer(const rhi::Image& source, const rhi::BufferImageCopy& region,
+                           const rhi::Buffer& destination) override {
+        NXT_ASSERT_MSG(!passActive_, "render pass 안에서 image-to-buffer copy를 기록하려 했다.");
+        NXT_ASSERT_MSG(source.valid(), "유효하지 않은 source image에서 캡처하려 했다.");
+        NXT_ASSERT_MSG(destination.valid(), "유효하지 않은 destination buffer로 캡처하려 했다.");
+        NXT_ASSERT_MSG((region.bufferOffset % 4) == 0, "image-to-buffer copy의 offset은 4바이트 배수여야 한다.");
+        NXT_ASSERT_MSG((region.imageExtent.width > 0) && (region.imageExtent.height > 0),
+                       "image-to-buffer copy의 크기가 0이다.");
+
+        vk::BufferImageCopy copy{};
+        copy.bufferOffset = region.bufferOffset;
+        copy.bufferRowLength = region.bufferRowLength;
+        copy.bufferImageHeight = region.bufferImageHeight;
+        copy.imageSubresource.aspectMask = vk::ImageAspectFlagBits::eColor;
+        copy.imageSubresource.mipLevel = region.mipLevel;
+        copy.imageSubresource.baseArrayLayer = 0;
+        copy.imageSubresource.layerCount = 1;
+        copy.imageOffset = vk::Offset3D{static_cast<std::int32_t>(region.imageOffset.x),
+                                        static_cast<std::int32_t>(region.imageOffset.y), 0};
+        copy.imageExtent = vk::Extent3D{region.imageExtent.width, region.imageExtent.height, 1};
+
+        commandBuffer_.copyImageToBuffer(toVkHandle<vk::Image>(source), toVulkan(rhi::ImageLayout::TransferSrcOptimal),
+                                         toVkHandle<vk::Buffer>(destination), 1, &copy);
+    }
+
     void imageBarrier(const rhi::Image& image, const rhi::ImageBarrier& barrier) override {
         NXT_ASSERT_MSG(!passActive_, "render pass 안에서 image barrier를 기록하려 했다.");
         NXT_ASSERT_MSG(image.valid(), "유효하지 않은 image에 barrier를 기록하려 했다.");
