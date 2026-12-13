@@ -62,6 +62,8 @@ jobs:
       - uses: actions/checkout@v4
       # msvc 프리셋은 개발자 셸(cl이 PATH에 있음)을 전제하므로 dev-cmd로 환경을 맞춘다.
       - uses: ilammy/msvc-dev-cmd@v1
+      - name: Install Vulkan SDK
+        run: choco install -y vulkan-sdk --no-progress
       - name: Configure (MSVC)
         run: cmake --preset msvc
       - name: Build
@@ -115,7 +117,7 @@ jobs:
           cmake --build build/cov -j
           ctest --test-dir build/cov -L default --output-on-failure
       - name: Report
-        run: gcovr build/cov --root . --xml-pretty -o coverage.xml
+        run: ~/.local/bin/gcovr build/cov --root . --xml-pretty -o coverage.xml
       - uses: actions/upload-artifact@v4
         with:
           name: coverage-xml
