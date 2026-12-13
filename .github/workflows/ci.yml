@@ -1,0 +1,122 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build libvulkan-dev glslang-tools \
+            libwayland-dev wayland-protocols libxkbcommon-dev
+      - name: Configure (GCC Debug)
+        run: cmake --preset gcc
+      - name: Build
+        run: cmake --build build/gcc -j
+      - name: Test
+        run: ctest --preset gcc -L default --output-on-failure
+
+  linux-asan:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build libvulkan-dev glslang-tools \
+            libwayland-dev wayland-protocols libxkbcommon-dev
+      - name: Configure (ASan/UBSan)
+        run: cmake --preset gcc-asan
+      - name: Build
+        run: cmake --build build/gcc-asan -j
+      - name: Test
+        run: ctest --preset gcc-asan -L default --output-on-failure
+
+  linux-tsan:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build libvulkan-dev glslang-tools \
+            libwayland-dev wayland-protocols libxkbcommon-dev
+      - name: Configure (ThreadSanitizer)
+        run: cmake --preset gcc-tsan
+      - name: Build
+        run: cmake --build build/gcc-tsan -j
+      # default 라벨은 setarch 없이 돈다 (프리셋 설명 참조). stress 라벨의
+      # TSan 실행은 setarch -R이 필요해 로컬에서만 한다.
+      - name: Test
+        run: ctest --preset gcc-tsan -L default --output-on-failure
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      # msvc 프리셋은 개발자 셸(cl이 PATH에 있음)을 전제하므로 CI에서는
+      # Visual Studio 생성기를 직접 쓴다.
+      - name: Configure (MSVC)
+        run: cmake -S . -B build/msvc-ci -G "Visual Studio 17 2022" -A x64 -DNXT_BUILD_TESTS=ON
+      - name: Build
+        run: cmake --build build/msvc-ci --config Debug -j
+      - name: Test
+        run: ctest --test-dir build/msvc-ci -C Debug -L default --output-on-failure
+
+  format:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Install clang-format
+        run: sudo apt-get update && sudo apt-get install -y clang-format
+      # 전수 검사는 기존 파일 16개의 누적 위반 때문에 아직 켜지 않는다.
+      # 변경 구간만 검사하고, 전수 정리는 별도 커밋으로 나눈다 (3-D0-3 부채).
+      - name: Check formatting (changed files)
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            BASE="${{ github.event.pull_request.base.sha }}"
+          else
+            BASE="${{ github.event.before }}"
+          fi
+          if [ "$BASE" = "0000000000000000000000000000000000000000" ] || [ -z "$BASE" ]; then
+            echo "no base revision; skipping"
+            exit 0
+          fi
+          FILES=$(git diff --name-only --diff-filter=ACM "$BASE" "${{ github.sha }}" -- '*.cpp' '*.hpp' '*.h')
+          if [ -n "$FILES" ]; then
+            echo "$FILES" | xargs clang-format --dry-run --Werror
+          else
+            echo "no C++ files changed"
+          fi
+
+  coverage:
+    runs-on: ubuntu-24.04
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build libvulkan-dev glslang-tools \
+            libwayland-dev wayland-protocols libxkbcommon-dev
+          pipx install gcovr
+      - name: Configure (coverage)
+        run: cmake -S . -B build/cov -G Ninja -DCMAKE_BUILD_TYPE=Debug -DNXT_BUILD_TESTS=ON -DCMAKE_CXX_FLAGS=--coverage -DCMAKE_C_FLAGS=--coverage -DCMAKE_EXE_LINKER_FLAGS=--coverage
+      - name: Build and test
+        run: |
+          cmake --build build/cov -j
+          ctest --test-dir build/cov -L default --output-on-failure
+      - name: Report
+        run: gcovr build/cov --root . --xml-pretty -o coverage.xml
+      - uses: actions/upload-artifact@v4
+        with:
+          name: coverage-xml
+          path: coverage.xml

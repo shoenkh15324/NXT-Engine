@@ -57,6 +57,22 @@ if(NXT_SANITIZE_THREAD)
     add_link_options(-fsanitize=thread)
 endif()
 
+# 메모리 오류 검증은 AddressSanitizer + UndefinedBehaviorSanitizer로 한다.
+# MSVC에는 GCC 방식 플래그가 없고 TSan과는 동시에 켤 수 없으므로 WSL/Linux에서만 켠다.
+option(NXT_SANITIZE_ADDRESS "Build with AddressSanitizer + UndefinedBehaviorSanitizer (GCC/Clang only)" OFF)
+
+if(NXT_SANITIZE_ADDRESS)
+    if(MSVC)
+        message(FATAL_ERROR "AddressSanitizer is not available with MSVC. Use the gcc-asan preset in WSL.")
+    endif()
+    if(NXT_SANITIZE_THREAD)
+        message(FATAL_ERROR "AddressSanitizer and ThreadSanitizer cannot be combined.")
+    endif()
+
+    add_compile_options(-fsanitize=address,undefined -fno-omit-frame-pointer -g)
+    add_link_options(-fsanitize=address,undefined)
+endif()
+
 # ============================================================
 # External dependencies
 # ============================================================
