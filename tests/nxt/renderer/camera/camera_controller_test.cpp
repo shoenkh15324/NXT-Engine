@@ -109,8 +109,7 @@ TEST_CASE("큰 마우스 입력도 pitch 89도에서 멈추고 Roll은 고정된
     renderer::Camera camera = makeCamera();
     renderer::CameraController controller{camera};
 
-    CHECK(controller.update(renderer::CameraInput{.lookDeltaY = -100000.0f}, 0.0f) ==
-          renderer::CameraError::None);
+    CHECK(controller.update(renderer::CameraInput{.lookDeltaY = -100000.0f}, 0.0f) == renderer::CameraError::None);
 
     const math::Vec3 forward = math::normalized(camera.target - camera.eye);
     CHECK(forward.y == doctest::Approx(std::sin(renderer::kMaxPitchRadians)).epsilon(1e-3f));
@@ -164,8 +163,7 @@ TEST_CASE("속도 조정은 배율을 바꾸고 이동 거리에 반영된다.")
     renderer::Camera camera = makeCamera();
     renderer::CameraController controller{camera, 2.0f};
 
-    CHECK(controller.update(renderer::CameraInput{.speedAdjustDelta = 2.0f}, 0.0f) ==
-          renderer::CameraError::None);
+    CHECK(controller.update(renderer::CameraInput{.speedAdjustDelta = 2.0f}, 0.0f) == renderer::CameraError::None);
     checkSameFloat(controller.speedMultiplier(), 1.5625f);
 
     CHECK(controller.update(renderer::CameraInput{.forward = true}, 1.0f) == renderer::CameraError::None);
@@ -177,14 +175,12 @@ TEST_CASE("속도 배율은 상한과 하한에서 멈춘다.") {
     renderer::CameraController controller{camera, 2.0f};
 
     for (int i = 0; i < 100; ++i) {
-        CHECK(controller.update(renderer::CameraInput{.speedAdjustDelta = 1.0f}, 0.0f) ==
-              renderer::CameraError::None);
+        CHECK(controller.update(renderer::CameraInput{.speedAdjustDelta = 1.0f}, 0.0f) == renderer::CameraError::None);
     }
     checkSameFloat(controller.speedMultiplier(), renderer::CameraController::kMaxSpeedMultiplier);
 
     for (int i = 0; i < 200; ++i) {
-        CHECK(controller.update(renderer::CameraInput{.speedAdjustDelta = -1.0f}, 0.0f) ==
-              renderer::CameraError::None);
+        CHECK(controller.update(renderer::CameraInput{.speedAdjustDelta = -1.0f}, 0.0f) == renderer::CameraError::None);
     }
     checkSameFloat(controller.speedMultiplier(), renderer::CameraController::kMinSpeedMultiplier);
 }

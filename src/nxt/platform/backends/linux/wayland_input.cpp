@@ -277,10 +277,8 @@ void WaylandCallbacks::pointerEnter(void* data, wl_pointer*, std::uint32_t, wl_s
     self->lastPointerX_ = static_cast<float>(wl_fixed_to_double(surfaceX));
     self->lastPointerY_ = static_cast<float>(wl_fixed_to_double(surfaceY));
     if ((self->logicalWidth_ > 0) && (self->logicalHeight_ > 0)) {
-        self->input_.mouseNdcX =
-            (2.0f * self->lastPointerX_ / static_cast<float>(self->logicalWidth_)) - 1.0f;
-        self->input_.mouseNdcY =
-            1.0f - (2.0f * self->lastPointerY_ / static_cast<float>(self->logicalHeight_));
+        self->input_.mouseNdcX = (2.0f * self->lastPointerX_ / static_cast<float>(self->logicalWidth_)) - 1.0f;
+        self->input_.mouseNdcY = 1.0f - (2.0f * self->lastPointerY_ / static_cast<float>(self->logicalHeight_));
     }
     NXT_LOG_INFO(Platform, Window, "pointer entered surface");
 }
@@ -308,7 +306,8 @@ void WaylandCallbacks::pointerMotion(void* data, wl_pointer*, std::uint32_t, wl_
     // 캡처 상태이거나 우클릭/중클릭 드래그 중일 때만 절대 이동 차이를 델타로 쓴다.
     // 캡처를 해제해도 relativePointer_ 객체는 남아 있으므로 captured_까지 함께 봐야 한다.
     const bool relativeActive = self->captured_ && (self->relativePointer_ != nullptr);
-    const bool dragActive = self->input_.down(input::MouseButton::Right) || self->input_.down(input::MouseButton::Middle);
+    const bool dragActive =
+        self->input_.down(input::MouseButton::Right) || self->input_.down(input::MouseButton::Middle);
     if ((!relativeActive) && self->pointerInside_ && (self->captured_ || dragActive)) {
         self->input_.mouseDeltaX += x - self->lastPointerX_;
         self->input_.mouseDeltaY += y - self->lastPointerY_;

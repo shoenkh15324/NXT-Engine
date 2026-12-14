@@ -294,8 +294,8 @@ void Win32Window::pollEvents() {
         input_.mouseNdcY = 1.0f - (2.0f * static_cast<float>(rawY) / height);
     };
 
-    const auto handleInput =
-        [this, hwnd, &updateKey, &setMouseButton, &updateMouseNdc, &logicalPointOf](const MSG& message) {
+    const auto handleInput = [this, hwnd, &updateKey, &setMouseButton, &updateMouseNdc,
+                              &logicalPointOf](const MSG& message) {
         switch (message.message) {
             case WM_KEYDOWN:
                 updateKey(message.wParam, true);
