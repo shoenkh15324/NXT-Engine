@@ -65,3 +65,31 @@ TEST_CASE("회전 변환은 상자의 모든 꼭짓점을 감싸는 보수적 AA
     CHECK(world.min.z == doctest::Approx(-3.0f).epsilon(1e-5f));
     CHECK(world.max.z == doctest::Approx(-3.0f).epsilon(1e-5f));
 }
+
+TEST_CASE("광선은 AABB 정면을 맞히고 진입 거리를 반환한다") {
+    const nxt::math::Aabb bounds = box(-0.5f, -0.5f, -0.5f, 0.5f, 0.5f, 0.5f);
+
+    const auto hit = nxt::math::rayIntersect(bounds, {0.0f, 0.0f, -2.0f}, {0.0f, 0.0f, 1.0f});
+    REQUIRE(hit.has_value());
+    CHECK(*hit == doctest::Approx(1.5f).epsilon(1e-5f));
+
+    // 거리 1 이내의 상자도 실제 진입 거리를 반환한다 (nearest 초기화 회귀 방지).
+    const auto closeHit = nxt::math::rayIntersect(bounds, {0.0f, 0.0f, -1.0f}, {0.0f, 0.0f, 1.0f});
+    REQUIRE(closeHit.has_value());
+    CHECK(*closeHit == doctest::Approx(0.5f).epsilon(1e-5f));
+}
+
+TEST_CASE("광선이 빗나가거나 상자가 뒤에 있으면 교차하지 않는다") {
+    const nxt::math::Aabb bounds = box(-0.5f, -0.5f, -0.5f, 0.5f, 0.5f, 0.5f);
+
+    CHECK_FALSE(nxt::math::rayIntersect(bounds, {2.0f, 0.0f, -2.0f}, {0.0f, 0.0f, 1.0f}).has_value());
+    CHECK_FALSE(nxt::math::rayIntersect(bounds, {0.0f, 0.0f, -2.0f}, {0.0f, 0.0f, -1.0f}).has_value());
+}
+
+TEST_CASE("광선 원점이 AABB 안에 있으면 진입 거리는 0이다") {
+    const nxt::math::Aabb bounds = box(-0.5f, -0.5f, -0.5f, 0.5f, 0.5f, 0.5f);
+
+    const auto hit = nxt::math::rayIntersect(bounds, {0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 1.0f});
+    REQUIRE(hit.has_value());
+    CHECK(*hit == doctest::Approx(0.0f).epsilon(1e-5f));
+}

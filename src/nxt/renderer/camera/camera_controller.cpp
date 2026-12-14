@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <cmath>
 #include <nxt/math/vec3.hpp>
 #include <nxt/renderer/camera/camera_controller.hpp>
@@ -18,11 +19,15 @@ float nonNegativeOr(float value, float fallback) noexcept {
 } // namespace
 
 CameraController::CameraController(Camera& camera, float moveSpeed, float lookSensitivity,
-                                   float zoomSensitivity) noexcept
+                                   float panSensitivity) noexcept
     : camera_{camera},
       moveSpeed_{nonNegativeOr(moveSpeed, kDefaultMoveSpeed)},
       lookSensitivity_{nonNegativeOr(lookSensitivity, kDefaultLookSensitivity)},
-      zoomSensitivity_{nonNegativeOr(zoomSensitivity, kDefaultZoomSensitivity)} {}
+      panSensitivity_{nonNegativeOr(panSensitivity, kDefaultPanSensitivity)} {}
+
+float CameraController::speedMultiplier() const noexcept {
+    return speedMultiplier_;
+}
 
 CameraError CameraController::update(const CameraInput& input, float deltaSeconds) noexcept {
     CameraError firstError = CameraError::None;
@@ -33,33 +38,68 @@ CameraError CameraController::update(const CameraInput& input, float deltaSecond
     };
 
     // 1. 회전. 마우스를 오른쪽/위로 움직이면 그쪽을 본다.
-    if ((input.lookDeltaX != 0.0f) || (input.lookDeltaY != 0.0f)) {
+    //    pitch ±89° 제한과 Roll 고정은 Camera::rotate()가 보장한다.
+    const bool lookActive = (input.lookDeltaX != 0.0f) || (input.lookDeltaY != 0.0f);
+    if (lookActive) {
         record(camera_.rotate(-input.lookDeltaX * lookSensitivity_, -input.lookDeltaY * lookSensitivity_));
     }
 
-    // 2. 이동. 회전이 끝난 시선의 수평 성분과 그 오른쪽 축을 쓴다.
-    const float moveDelta = (std::isfinite(deltaSeconds) && (deltaSeconds > 0.0f)) ? deltaSeconds : 0.0f;
-    const float forwardAmount = (input.forward ? 1.0f : 0.0f) - (input.backward ? 1.0f : 0.0f);
-    const float rightAmount = (input.right ? 1.0f : 0.0f) - (input.left ? 1.0f : 0.0f);
-    if ((moveDelta > 0.0f) && ((forwardAmount != 0.0f) || (rightAmount != 0.0f))) {
-        const math::Vec3 forward = camera_.target - camera_.eye;
-        const math::Vec3 flatForward{forward.x, 0.0f, forward.z};
-        const float flatLengthSquared = math::lengthSquared(flatForward);
-        if (flatLengthSquared > kMinDirectionLengthSquared) {
-            const math::Vec3 unitForward = flatForward / std::sqrt(flatLengthSquared);
-            const math::Vec3 unitRight = math::cross(unitForward, math::Vec3{0.0f, 1.0f, 0.0f});
-            const math::Vec3 direction = (unitForward * forwardAmount) + (unitRight * rightAmount);
-            const float directionLengthSquared = math::lengthSquared(direction);
-            if (directionLengthSquared > kMinDirectionLengthSquared) {
-                const float distance = moveSpeed_ * moveDelta / std::sqrt(directionLengthSquared);
-                record(camera_.move(direction * distance));
-            }
+    // 회전 뒤 시선으로 평행 이동 축을 만든다. forward는 피치를 포함한 실제 시선,
+    // right는 forward와 up의 외적, trueUp은 화면 위쪽 축이다.
+    const math::Vec3 viewOffset = camera_.target - camera_.eye;
+    const float viewLengthSquared = math::lengthSquared(viewOffset);
+    const float upLengthSquared = math::lengthSquared(camera_.up);
+    bool basisOk = (viewLengthSquared > kMinDirectionLengthSquared) && (upLengthSquared > kMinDirectionLengthSquared);
+
+    math::Vec3 forward{};
+    math::Vec3 right{};
+    math::Vec3 trueUp{};
+    if (basisOk) {
+        forward = viewOffset / std::sqrt(viewLengthSquared);
+        const math::Vec3 upUnit = camera_.up / std::sqrt(upLengthSquared);
+        const math::Vec3 rightRaw = math::cross(forward, upUnit);
+        const float rightLengthSquared = math::lengthSquared(rightRaw);
+        if (rightLengthSquared > kMinDirectionLengthSquared) {
+            right = rightRaw / std::sqrt(rightLengthSquared);
+            trueUp = math::cross(right, forward);
+        } else {
+            basisOk = false;
         }
     }
 
-    // 3. 줌. 휠을 위로 굴리면 FOV를 줄여 확대한다.
-    if (input.zoomDelta != 0.0f) {
-        record(camera_.zoom(-input.zoomDelta * zoomSensitivity_));
+    const float effectiveSpeed = moveSpeed_ * speedMultiplier_;
+
+    // 2. 팬. 회전이 있는 프레임에는 적용하지 않는다(우클릭 우선).
+    //    부호는 화면을 잡고 끄는 방식이다. 오른쪽으로 끌면 카메라가 왼쪽으로
+    //    가서 월드 이미지가 마우스를 따라 오른쪽으로 붙고, 아래로 끌면 위로 간다.
+    if (basisOk && !lookActive && ((input.panDeltaX != 0.0f) || (input.panDeltaY != 0.0f))) {
+        const float viewDistance = std::sqrt(viewLengthSquared);
+        const float perPixel = viewDistance * panSensitivity_;
+        const math::Vec3 panOffset = ((right * (-input.panDeltaX)) + (trueUp * input.panDeltaY)) * perPixel;
+        record(camera_.move(panOffset));
+    }
+
+    // 3. 속도 조정 또는 돌리. 속도 조정이 있으면 돌리는 그 프레임에 적용하지 않는다.
+    if (std::isfinite(input.speedAdjustDelta) && (input.speedAdjustDelta != 0.0f)) {
+        const float factor = std::pow(kSpeedAdjustmentFactor, input.speedAdjustDelta);
+        if (std::isfinite(factor) && (factor > 0.0f)) {
+            speedMultiplier_ = std::clamp(speedMultiplier_ * factor, kMinSpeedMultiplier, kMaxSpeedMultiplier);
+        }
+    } else if (basisOk && std::isfinite(input.dollyDelta) && (input.dollyDelta != 0.0f)) {
+        record(camera_.move(forward * (input.dollyDelta * effectiveSpeed * kWheelMoveSeconds)));
+    }
+
+    // 4. WASD 이동. 실제 시선 방향과 그 오른쪽 축을 쓴다.
+    const float moveDelta = (std::isfinite(deltaSeconds) && (deltaSeconds > 0.0f)) ? deltaSeconds : 0.0f;
+    const float forwardAmount = (input.forward ? 1.0f : 0.0f) - (input.backward ? 1.0f : 0.0f);
+    const float rightAmount = (input.right ? 1.0f : 0.0f) - (input.left ? 1.0f : 0.0f);
+    if (basisOk && (moveDelta > 0.0f) && ((forwardAmount != 0.0f) || (rightAmount != 0.0f))) {
+        const math::Vec3 direction = (forward * forwardAmount) + (right * rightAmount);
+        const float directionLengthSquared = math::lengthSquared(direction);
+        if (directionLengthSquared > kMinDirectionLengthSquared) {
+            const float distance = effectiveSpeed * moveDelta / std::sqrt(directionLengthSquared);
+            record(camera_.move(direction * distance));
+        }
     }
 
     return firstError;

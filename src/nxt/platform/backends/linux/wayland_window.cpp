@@ -336,11 +336,12 @@ void WaylandWindow::pollEvents() {
         return;
     }
 
-    // 누적량과 엣지는 프레임마다 새로 센다. keyDown은 눌린 동안 유지된다.
+    // 누적량과 엣지는 프레임마다 새로 센다. keyDown/mouseButtonDown은 눌린 동안 유지된다.
     input_.mouseDeltaX = 0.0f;
     input_.mouseDeltaY = 0.0f;
     input_.wheelDelta = 0.0f;
     input_.keyPressed.fill(false);
+    input_.mouseButtonPressed.fill(false);
 
     if (decor_ != nullptr) {
         // libdecor가 소켓을 읽고 자기 큐(private queue)를 디스패치한다. timeout 0이라

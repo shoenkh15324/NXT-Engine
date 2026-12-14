@@ -330,6 +330,15 @@ public:
     const Scene& scene() const noexcept;
 
     /**
+     * @brief 좌클릭 피킹으로 선택된 월드 오브젝트 인덱스를 반환한다.
+     *
+     * 인덱스는 renderer::World::objects() 기준이다. 선택이 없으면 std::nullopt다.
+     * 씬을 언로드하면 함께 지워진다. 하이라이트 표시는 후속 GUI 단계에서 붙인다.
+     */
+    [[nodiscard]]
+    std::optional<std::size_t> selectedObject() const noexcept;
+
+    /**
      * @brief 현재 논리 씬을 언로드하고 씬 전용 CPU 자산을 해제한다.
      *
      * unload 순서는 다음과 같다:
@@ -588,6 +597,9 @@ private:
 
     /// @brief 3-A5 입력 컨트롤러이다. camera_를 참조하므로 camera_ 뒤에 선언한다.
     std::optional<renderer::CameraController> cameraController_;
+
+    /// @brief 좌클릭 피킹으로 선택된 월드 오브젝트 인덱스. 씬 언로드 때 지운다.
+    std::optional<std::size_t> selectedObject_{};
 
     /// @brief 입력 dt를 재는 타이머이다. 입력을 적용할 때마다 비운다.
     core::time::Timer inputTimer_;

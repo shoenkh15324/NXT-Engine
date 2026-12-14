@@ -40,6 +40,11 @@ constexpr std::uint32_t kEvdevKeyS = 31;
 constexpr std::uint32_t kEvdevKeyD = 32;
 constexpr std::uint32_t kEvdevKeyC = 46;
 
+/// @brief wl_pointer.button의 Linux 입력 코드(BTN_LEFT/RIGHT/MIDDLE)이다.
+constexpr std::uint32_t kBtnLeft = 272;
+constexpr std::uint32_t kBtnRight = 273;
+constexpr std::uint32_t kBtnMiddle = 274;
+
 } // namespace
 
 input::InputState WaylandWindow::inputState() const noexcept {
@@ -51,6 +56,11 @@ bool WaylandWindow::isCursorCaptured() const noexcept {
 }
 
 void WaylandWindow::setCursorCaptured(bool captured) {
+    // 해제 요청 자체가 버튼 해제 경로다. 이미 해제 상태여도 무해하다.
+    if (!captured) {
+        input_.clearMouseButtons();
+    }
+
     if (captured == captured_) {
         return;
     }
@@ -167,6 +177,7 @@ void WaylandWindow::applyKeyState(std::uint32_t rawKey, bool down) noexcept {
 void WaylandWindow::clearKeys() noexcept {
     input_.keyDown.fill(false);
     input_.keyPressed.fill(false);
+    input_.clearMouseButtons();
 }
 
 void WaylandWindow::releasePointerLock() noexcept {
@@ -212,6 +223,7 @@ void WaylandCallbacks::seatCapabilities(void* data, wl_seat* seat, std::uint32_t
         self->releasePointerLock();
         self->input_.mouseDeltaX = 0.0f;
         self->input_.mouseDeltaY = 0.0f;
+        self->input_.clearMouseButtons();
         if (self->relativePointer_ != nullptr) {
             zwp_relative_pointer_v1_destroy(self->relativePointer_);
             self->relativePointer_ = nullptr;
@@ -264,12 +276,21 @@ void WaylandCallbacks::pointerEnter(void* data, wl_pointer*, std::uint32_t, wl_s
     self->pointerInside_ = true;
     self->lastPointerX_ = static_cast<float>(wl_fixed_to_double(surfaceX));
     self->lastPointerY_ = static_cast<float>(wl_fixed_to_double(surfaceY));
+    if ((self->logicalWidth_ > 0) && (self->logicalHeight_ > 0)) {
+        self->input_.mouseNdcX =
+            (2.0f * self->lastPointerX_ / static_cast<float>(self->logicalWidth_)) - 1.0f;
+        self->input_.mouseNdcY =
+            1.0f - (2.0f * self->lastPointerY_ / static_cast<float>(self->logicalHeight_));
+    }
     NXT_LOG_INFO(Platform, Window, "pointer entered surface");
 }
 
 void WaylandCallbacks::pointerLeave(void* data, wl_pointer*, std::uint32_t, wl_surface*) {
     auto* self = static_cast<WaylandWindow*>(data);
     self->pointerInside_ = false;
+    // 창 밖으로 나갔으므로 눌린 버튼을 남기지 않는다. 누른 채 나갔다 돌아오면
+    // 다시 눌러야 한다.
+    self->input_.clearMouseButtons();
     NXT_LOG_INFO(Platform, Window, "pointer left surface");
 }
 
@@ -278,11 +299,17 @@ void WaylandCallbacks::pointerMotion(void* data, wl_pointer*, std::uint32_t, wl_
     const float x = static_cast<float>(wl_fixed_to_double(surfaceX));
     const float y = static_cast<float>(wl_fixed_to_double(surfaceY));
 
-    // 캡처 중이고 relative pointer가 있으면 그쪽이 회전을 채운다. 그 외에는 포인터가
-    // 창 위에 있는 동안의 절대 이동 차이를 회전 입력으로 쓴다. 캡처를 해제해도
-    // relativePointer_ 객체는 남아 있으므로 captured_까지 함께 봐야 한다.
+    if ((self->logicalWidth_ > 0) && (self->logicalHeight_ > 0)) {
+        self->input_.mouseNdcX = (2.0f * x / static_cast<float>(self->logicalWidth_)) - 1.0f;
+        self->input_.mouseNdcY = 1.0f - (2.0f * y / static_cast<float>(self->logicalHeight_));
+    }
+
+    // 캡처 중이고 relative pointer가 있으면 그쪽이 회전을 채운다. 그 외에는
+    // 캡처 상태이거나 우클릭/중클릭 드래그 중일 때만 절대 이동 차이를 델타로 쓴다.
+    // 캡처를 해제해도 relativePointer_ 객체는 남아 있으므로 captured_까지 함께 봐야 한다.
     const bool relativeActive = self->captured_ && (self->relativePointer_ != nullptr);
-    if ((!relativeActive) && self->pointerInside_) {
+    const bool dragActive = self->input_.down(input::MouseButton::Right) || self->input_.down(input::MouseButton::Middle);
+    if ((!relativeActive) && self->pointerInside_ && (self->captured_ || dragActive)) {
         self->input_.mouseDeltaX += x - self->lastPointerX_;
         self->input_.mouseDeltaY += y - self->lastPointerY_;
     }
@@ -290,7 +317,32 @@ void WaylandCallbacks::pointerMotion(void* data, wl_pointer*, std::uint32_t, wl_
     self->lastPointerY_ = y;
 }
 
-void WaylandCallbacks::pointerButton(void*, wl_pointer*, std::uint32_t, std::uint32_t, std::uint32_t, std::uint32_t) {}
+void WaylandCallbacks::pointerButton(void* data, wl_pointer*, std::uint32_t, std::uint32_t, std::uint32_t button,
+                                     std::uint32_t state) {
+    auto* self = static_cast<WaylandWindow*>(data);
+
+    input::MouseButton mouseButton{};
+    switch (button) {
+        case kBtnLeft:
+            mouseButton = input::MouseButton::Left;
+            break;
+        case kBtnRight:
+            mouseButton = input::MouseButton::Right;
+            break;
+        case kBtnMiddle:
+            mouseButton = input::MouseButton::Middle;
+            break;
+        default:
+            return;
+    }
+
+    const bool downNow = (state == WL_POINTER_BUTTON_STATE_PRESSED);
+    const bool wasDown = self->input_.down(mouseButton);
+    self->input_.setMouseButtonDown(mouseButton, downNow);
+    if (wasDown != downNow) {
+        NXT_LOG_INFO(Platform, Window, "mouse button {}: button={}", downNow ? "down" : "up", button);
+    }
+}
 
 void WaylandCallbacks::pointerAxis(void* data, wl_pointer*, std::uint32_t, std::uint32_t axis, wl_fixed_t value) {
     if (axis != WL_POINTER_AXIS_VERTICAL_SCROLL) {

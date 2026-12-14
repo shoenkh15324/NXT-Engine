@@ -1,8 +1,13 @@
 #pragma once
 
+#include <algorithm>
+#include <cmath>
+#include <limits>
 #include <nxt/math/frustum.hpp>
 #include <nxt/math/mat4.hpp>
 #include <nxt/math/vec3.hpp>
+#include <optional>
+#include <utility>
 
 namespace nxt::math {
 
@@ -103,6 +108,49 @@ constexpr bool intersects(const Aabb& bounds, const Frustum& frustum) noexcept {
     }
 
     return true;
+}
+
+/**
+ * @brief 광선과 AABB의 교차 진입 거리를 반환한다.
+ *
+ * slab 방식으로 축별로 구간을 좁혀간다. @p direction은 0벡터가 아니어야 하며
+ * 정규화돼 있지 않아도 된다. 반환값은 @p direction의 매개변수 단위 거리이고,
+ * 광선 원점이 상자 안에 있으면 0을 반환한다.
+ *
+ * @param[in] bounds 같은 공간의 축 정렬 경계 상자.
+ * @param[in] origin 광선 원점.
+ * @param[in] direction 광선 방향.
+ * @return 교차하면 진입 거리, 빗나가거나 상자가 뒤에 있으면 std::nullopt.
+ */
+[[nodiscard]]
+inline std::optional<float> rayIntersect(const Aabb& bounds, const Vec3& origin, const Vec3& direction) noexcept {
+    const float origins[3]{origin.x, origin.y, origin.z};
+    const float directions[3]{direction.x, direction.y, direction.z};
+    const float minimums[3]{bounds.min.x, bounds.min.y, bounds.min.z};
+    const float maximums[3]{bounds.max.x, bounds.max.y, bounds.max.z};
+
+    float nearest = 0.0f;
+    float farthest = std::numeric_limits<float>::infinity();
+    for (int axis = 0; axis < 3; ++axis) {
+        if (std::abs(directions[axis]) < 1e-12f) {
+            if ((origins[axis] < minimums[axis]) || (origins[axis] > maximums[axis])) {
+                return std::nullopt;
+            }
+            continue;
+        }
+        const float inverse = 1.0f / directions[axis];
+        float entry = (minimums[axis] - origins[axis]) * inverse;
+        float exit = (maximums[axis] - origins[axis]) * inverse;
+        if (entry > exit) {
+            std::swap(entry, exit);
+        }
+        nearest = std::max(nearest, entry);
+        farthest = std::min(farthest, exit);
+        if (farthest < nearest) {
+            return std::nullopt;
+        }
+    }
+    return nearest;
 }
 
 } // namespace nxt::math

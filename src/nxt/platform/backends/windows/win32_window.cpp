@@ -202,6 +202,7 @@ void Win32Window::pollEvents() {
     input_.mouseDeltaY = 0.0f;
     input_.wheelDelta = 0.0f;
     input_.keyPressed.fill(false);
+    input_.mouseButtonPressed.fill(false);
 
     // 포커스를 잃으면 키보드 메시지가 오지 않는다. 눌린 키와 캡처를 함께 푼다.
     if (::GetForegroundWindow() != hwnd) {
@@ -246,7 +247,55 @@ void Win32Window::pollEvents() {
         }
     };
 
-    const auto handleInput = [this, hwnd, &updateKey](const MSG& message) {
+    const auto anyMouseButtonDown = [this] {
+        for (bool buttonDown : input_.mouseButtonDown) {
+            if (buttonDown) {
+                return true;
+            }
+        }
+        return false;
+    };
+
+    const auto setMouseButton = [this, hwnd, &anyMouseButtonDown](input::MouseButton button, bool down) {
+        const bool wasDown = input_.down(button);
+        input_.setMouseButtonDown(button, down);
+        if (wasDown != down) {
+            NXT_LOG_INFO(Platform, Win32, "mouse button {}: {}", down ? "down" : "up", static_cast<int>(button));
+        }
+
+        if (down) {
+            // 커서 캡처 중이 아닐 때는 창 밖에서 떼어도 WM_*BUTTONUP을 받도록
+            // 이 창에 캡처를 건다. 마지막 버튼을 떼면 아래쪽에서 해제한다.
+            if (!captured_) {
+                ::SetCapture(hwnd);
+            }
+            return;
+        }
+        if (!captured_ && !anyMouseButtonDown()) {
+            ::ReleaseCapture();
+        }
+    };
+
+    const auto logicalPointOf = [hwnd](LPARAM lParam, float& pointX, float& pointY) {
+        const UINT dpi = ::GetDpiForWindow(hwnd);
+        const float scale = (dpi > 0) ? static_cast<float>(dpi) / 96.0f : 1.0f;
+        pointX = static_cast<float>(GET_X_LPARAM(lParam)) / scale;
+        pointY = static_cast<float>(GET_Y_LPARAM(lParam)) / scale;
+    };
+
+    const auto updateMouseNdc = [this, hwnd](int rawX, int rawY) {
+        const RECT client = clientRectOf(hwnd);
+        const float width = static_cast<float>(client.right - client.left);
+        const float height = static_cast<float>(client.bottom - client.top);
+        if ((width <= 0.0f) || (height <= 0.0f)) {
+            return;
+        }
+        input_.mouseNdcX = (2.0f * static_cast<float>(rawX) / width) - 1.0f;
+        input_.mouseNdcY = 1.0f - (2.0f * static_cast<float>(rawY) / height);
+    };
+
+    const auto handleInput =
+        [this, hwnd, &updateKey, &setMouseButton, &updateMouseNdc, &logicalPointOf](const MSG& message) {
         switch (message.message) {
             case WM_KEYDOWN:
                 updateKey(message.wParam, true);
@@ -255,32 +304,93 @@ void Win32Window::pollEvents() {
                 updateKey(message.wParam, false);
                 break;
             case WM_MOUSEMOVE: {
-                if (!captured_) {
+                const int rawX = GET_X_LPARAM(message.lParam);
+                const int rawY = GET_Y_LPARAM(message.lParam);
+                updateMouseNdc(rawX, rawY);
+
+                if (captured_) {
+                    const RECT client = clientRectOf(hwnd);
+                    const int centerX = (client.right - client.left) / 2;
+                    const int centerY = (client.bottom - client.top) / 2;
+
+                    // DPI 배율을 나눠 논리 픽셀 감도로 맞춘다. Wayland의 표면 좌표도
+                    // 논리 좌표이므로 두 플랫폼의 감도가 같아진다.
+                    const UINT dpi = ::GetDpiForWindow(hwnd);
+                    const float scale = (dpi > 0) ? static_cast<float>(dpi) / 96.0f : 1.0f;
+                    input_.mouseDeltaX += static_cast<float>(rawX - centerX) / scale;
+                    input_.mouseDeltaY += static_cast<float>(rawY - centerY) / scale;
+
+                    if ((rawX != centerX) || (rawY != centerY)) {
+                        POINT target{centerX, centerY};
+                        ::ClientToScreen(hwnd, &target);
+                        ::SetCursorPos(target.x, target.y);
+                    }
                     break;
                 }
 
-                const RECT client = clientRectOf(hwnd);
-                const int centerX = (client.right - client.left) / 2;
-                const int centerY = (client.bottom - client.top) / 2;
-                const int x = GET_X_LPARAM(message.lParam);
-                const int y = GET_Y_LPARAM(message.lParam);
-
-                // DPI 배율을 나눠 논리 픽셀 감도로 맞춘다. Wayland의 표면 좌표도
-                // 논리 좌표이므로 두 플랫폼의 감도가 같아진다.
-                const UINT dpi = ::GetDpiForWindow(hwnd);
-                const float scale = (dpi > 0) ? static_cast<float>(dpi) / 96.0f : 1.0f;
-                input_.mouseDeltaX += static_cast<float>(x - centerX) / scale;
-                input_.mouseDeltaY += static_cast<float>(y - centerY) / scale;
-
-                if ((x != centerX) || (y != centerY)) {
-                    POINT target{centerX, centerY};
-                    ::ClientToScreen(hwnd, &target);
-                    ::SetCursorPos(target.x, target.y);
+                // 캡처가 아니면 우클릭/중클릭 드래그 동안만 델타를 쌓는다.
+                if (input_.down(input::MouseButton::Right) || input_.down(input::MouseButton::Middle)) {
+                    float pointX = 0.0f;
+                    float pointY = 0.0f;
+                    logicalPointOf(message.lParam, pointX, pointY);
+                    if (dragPositionValid_) {
+                        input_.mouseDeltaX += pointX - lastDragX_;
+                        input_.mouseDeltaY += pointY - lastDragY_;
+                    }
+                    lastDragX_ = pointX;
+                    lastDragY_ = pointY;
+                    dragPositionValid_ = true;
                 }
                 break;
             }
             case WM_MOUSEWHEEL:
                 input_.wheelDelta += static_cast<float>(GET_WHEEL_DELTA_WPARAM(message.wParam)) / 120.0f;
+                break;
+            case WM_LBUTTONDOWN:
+                updateMouseNdc(GET_X_LPARAM(message.lParam), GET_Y_LPARAM(message.lParam));
+                setMouseButton(input::MouseButton::Left, true);
+                break;
+            case WM_LBUTTONUP:
+                setMouseButton(input::MouseButton::Left, false);
+                break;
+            case WM_RBUTTONDOWN: {
+                updateMouseNdc(GET_X_LPARAM(message.lParam), GET_Y_LPARAM(message.lParam));
+                float pointX = 0.0f;
+                float pointY = 0.0f;
+                logicalPointOf(message.lParam, pointX, pointY);
+                lastDragX_ = pointX;
+                lastDragY_ = pointY;
+                dragPositionValid_ = true;
+                setMouseButton(input::MouseButton::Right, true);
+                break;
+            }
+            case WM_RBUTTONUP:
+                setMouseButton(input::MouseButton::Right, false);
+                if (!input_.down(input::MouseButton::Right) && !input_.down(input::MouseButton::Middle)) {
+                    dragPositionValid_ = false;
+                }
+                break;
+            case WM_MBUTTONDOWN: {
+                updateMouseNdc(GET_X_LPARAM(message.lParam), GET_Y_LPARAM(message.lParam));
+                float pointX = 0.0f;
+                float pointY = 0.0f;
+                logicalPointOf(message.lParam, pointX, pointY);
+                lastDragX_ = pointX;
+                lastDragY_ = pointY;
+                dragPositionValid_ = true;
+                setMouseButton(input::MouseButton::Middle, true);
+                break;
+            }
+            case WM_MBUTTONUP:
+                setMouseButton(input::MouseButton::Middle, false);
+                if (!input_.down(input::MouseButton::Right) && !input_.down(input::MouseButton::Middle)) {
+                    dragPositionValid_ = false;
+                }
+                break;
+            case WM_CAPTURECHANGED:
+                // OS가 캡처를 거둬 버튼 놓기 메시지가 오지 않을 수 있다.
+                input_.clearMouseButtons();
+                dragPositionValid_ = false;
                 break;
             default:
                 break;
@@ -310,6 +420,10 @@ bool Win32Window::isCursorCaptured() const noexcept {
 }
 
 void Win32Window::setCursorCaptured(bool captured) {
+    // 해제 요청 자체가 버튼 해제 경로다. 이미 해제 상태여도 무해하다.
+    if (!captured) {
+        input_.clearMouseButtons();
+    }
     if (captured == captured_) {
         return;
     }
@@ -354,6 +468,8 @@ void Win32Window::setCursorCaptured(bool captured) {
 void Win32Window::clearKeys() noexcept {
     input_.keyDown.fill(false);
     input_.keyPressed.fill(false);
+    input_.clearMouseButtons();
+    dragPositionValid_ = false;
 }
 
 } // namespace nxt::platform::win32

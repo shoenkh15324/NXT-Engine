@@ -74,6 +74,11 @@ private:
 
     input::InputState input_{};
     bool captured_{false};
+
+    // 캡처 없이 우클릭/중클릭 드래그 중 델타를 구하기 위한 이전 논리 위치이다.
+    float lastDragX_{0.0f};
+    float lastDragY_{0.0f};
+    bool dragPositionValid_{false};
 };
 
 } // namespace nxt::platform::win32
