@@ -33,15 +33,18 @@ NXT Engine은 현재 Vulkan만 지원하지만, 향후 DirectX, Metal 등을 추
 | CommandBuffer | GPU 명령 기록 | `VkCommandBuffer` |
 | Pipeline | 그래픽스 파이프라인 상태 | `VkPipeline` |
 | Sampler | 텍스처를 읽는 필터·주소 규칙 | `VkSampler` |
-| DescriptorSetLayout | set 하나의 binding 모양 | `VkDescriptorSetLayout` |
+| DescriptorSetLayout | set에 무엇이 몇 번으로 들어가는지 정한 규칙 | `VkDescriptorSetLayout` |
 | DescriptorPool | descriptor set 발급·회수 | `VkDescriptorPool` |
-| DescriptorSet | 셰이더가 읽는 binding 묶음 | `VkDescriptorSet` |
+| DescriptorSet | 규칙대로 실제 자원이 꽂힌 묶음 | `VkDescriptorSet` |
 
 ---
 
 ## 3. Sampler와 descriptor (2-B3)
 
 2-B3은 base color 텍스처 하나를 셰이더에 연결하기 위한 최소 경로만 추가했습니다.
+
+쉽게 말하면 descriptor는 셰이더가 "이 텍스처를 써라"라고 찾을 수 있게 미리 적어 두는 주소록입니다.
+layout은 주소록의 양식(몇 번에 무엇을 넣을지)이고, set은 양식에 맞게 실제로 채운 한 벌입니다.
 
 | RHI API | 역할 |
 |---|---|
@@ -60,8 +63,7 @@ NXT Engine은 현재 Vulkan만 지원하지만, 향후 DirectX, Metal 등을 추
 - pipeline layout이 set layout을 참조하므로 pipeline을 set layout보다 먼저 해제합니다.
 - 텍스처를 해제할 때 set을 pool로 돌려준 뒤 image view·image를 해제합니다.
 
-Vulkan 백엔드는 `VulkanDevice`에 pipeline별 `VkPipelineLayout`을 기억해 두고
-`bindDescriptorSet()`에서 해당 layout으로 `vkCmdBindDescriptorSets`를 호출합니다.
+Vulkan 백엔드는 `VulkanDevice`에 pipeline별 `VkPipelineLayout`을 기억해 두고 `bindDescriptorSet()`에서 해당 layout으로 `vkCmdBindDescriptorSets`를 호출합니다.
 
 ---
 
@@ -73,7 +75,7 @@ Vulkan 백엔드는 `VulkanDevice`에 pipeline별 `VkPipelineLayout`을 기억�
 |---|---|
 | `resource/` | 버퍼, 이미지, 셰이더, 파이프라인, sampler, descriptor 생성 |
 | `frame/` | 명령 버퍼, 스와프체인, 프레임 자원 |
-| `backend/` | Vulkan 인스턴스, 디바이스 초기화 |
+| `core/` | Vulkan 인스턴스, 디바이스 초기화 |
 
 ---
 

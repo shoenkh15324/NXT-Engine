@@ -15,11 +15,11 @@ flowchart TD
     B2 --> B2a["StdThreadSource 생성"]
     B2 --> B2b["Scheduler(worker 수, 큐 용량) 생성"]
     B2 --> B2c["Instance → Surface → Device → Swapchain 생성"]
-    B2 --> B2d["Renderer(device, scheduler, ...) 생성 → sampler·descriptor layout/pool → TrianglePass → 1x1 흰색 텍스처"]
+    B2 --> B2d["Renderer(device, scheduler, ...) 생성 → sampler·descriptor layout/pool → ScenePass(셰이더 검증·파이프라인 캐시) → 1x1 흰색 텍스처"]
     B2 --> B2e["Scheduler::start(threadSource) - worker 스레드 시작"]
     B2 --> B2e1["AsyncAssetLoader 생성·start() - 로딩 전용 worker 시작"]
     B2 --> B2f["FrameLoop 생성 및 record 람다 등록"]
-    A --> C["buildWorld() → WorldObject들의 변환·경계·색상 저장"]
+    A --> C["씬 구성: addObject(메시 없음) 또는 requestMesh(glTF) → 변환·경계·색상 저장"]
     A --> D["Engine::run()"]
     D --> D1["pumpFrame() 반복"]
     A --> E["Engine 소멸 및 자원 해제"]
@@ -43,7 +43,7 @@ sequenceDiagram
     participant Window
     participant RHI
     participant Renderer
-    participant Pass as TrianglePass
+    participant Pass as ScenePass
     participant FrameRunner as FrameLoop
     participant Jobs as Scheduler
     Main->>Main: loadSpirv(vertex, fragment)
@@ -63,14 +63,14 @@ sequenceDiagram
     Renderer->>RHI: createDescriptorPool(256 sets)
     Renderer->>RHI: createSampler(base color)
     Renderer->>Pass: 멤버 pass_ 생성 (set layout 전달)
-    Pass->>Pass: 파이프라인 생성 및 createUnitTriangle()
+    Pass->>Pass: 셰이더 계약 검증, 파이프라인 캐시 생성 및 단위 삼각형 폴백 버퍼 생성
     Renderer->>Renderer: createWhiteTexture() - 1x1 binding filler
     Engine->>Jobs: scheduler_.start(threadSource_)  ← worker 스레드 시작
     Engine->>FrameRunner: FrameLoop::create(device, swapchain, record 람다)
     FrameRunner->>FrameRunner: createDepthTarget()
     FrameRunner->>FrameRunner: createFrames()
     Engine-->>Main: Engine
-    Main->>Main: buildWorld(engine.world(), objectCount)
+    Main->>Main: buildDemoWorld / buildMeshWorld / buildBenchmarkWorld(engine)
     Main->>Engine: run()
 ```
 
@@ -93,5 +93,6 @@ sequenceDiagram
 
 ## 4. 참고 사항
 
-- `record` 람다는 등록할 때 실행되지 않습니다. `FrameLoop::frame()`이 나중에 호출합니다.
+- `record` 람다는 등록할 때 실행되지 않습니다.
+  `FrameLoop::frame()`이 나중에 호출합니다.
 - 캡처한 Renderer·World·DrawList 포인터는 객체를 복사하지 않으므로, 참조 대상은 프레임 루프보다 오래 살아야 합니다.

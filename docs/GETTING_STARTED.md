@@ -107,7 +107,8 @@ ctest --preset gcc -R '^core::mpsc_queue::'
 ctest --preset gcc -R '^core::'
 ```
 
-각 `doctest`의 `TEST_CASE`는 별도의 CTest 테스트로 등록됩니다. 이름 형식은 `<스위트>::<모듈>::<테스트 케이스>`이므로, 정규식으로 스위트와 소스 파일 그룹을 선택할 수 있습니다.
+각 `doctest`의 `TEST_CASE`는 별도의 CTest 테스트로 등록됩니다.
+이름 형식은 `<스위트>::<모듈>::<테스트 케이스>`이므로, 정규식으로 스위트와 소스 파일 그룹을 선택할 수 있습니다.
 
 ### 4. 샌드박스 실행
 
@@ -221,10 +222,9 @@ Options:
   --benchmark --warmup 120 --frames 60 --log-level info
 ```
 
-Debug 빌드는 검증 레이어를 자동으로 켭니다. `gpu texture ready ... set=0x...`가
-텍스처마다 서로 다른 값으로 나오고 `Validation Error`가 없으면 정상입니다.
-`--texture`는 `--mesh`와 같은 인덱스로 짝지어지며, `--mesh`보다 개수가 적으면
-남는 메시는 `baseColorFactor` 단색으로 그립니다.
+Debug 빌드는 검증 레이어를 자동으로 켭니다.
+`gpu texture ready ... set=0x...`가 텍스처마다 서로 다른 값으로 나오고 `Validation Error`가 없으면 정상입니다.
+`--texture`는 `--mesh`와 같은 인덱스로 짝지어지며, `--mesh`보다 개수가 적으면 남는 메시는 `baseColorFactor` 단색으로 그립니다.
 
 ### 카메라 입력 예시 (3-A5)
 
@@ -236,10 +236,10 @@ Debug 빌드는 검증 레이어를 자동으로 켭니다. `gpu texture ready .
 ./build/gcc/apps/sandbox/sandbox --camera-speed 5 --camera-sensitivity 0.005
 ```
 
-> `--objects` 월드는 Phase 1 clip 공간 회귀 월드라 카메라 이동이 화면에 반영되지
-> 않습니다. 카메라 입력 확인은 인자 없는 기본 데모나 `--mesh`를 쓰세요.
-> `C`로 커서를 캡처/해제하고, `Esc`로 즉시 해제합니다. 캡처 중이 아닐 때는 마우스
-> 회전이 적용되지 않습니다.
+> `--objects` 월드는 Phase 1 clip 공간 회귀 월드라 카메라 이동이 화면에 반영되지 않습니다.
+> 카메라 입력 확인은 인자 없는 기본 데모나 `--mesh`를 쓰세요.
+> `C`로 커서를 캡처/해제하고, `Esc`로 즉시 해제합니다.
+> 캡처 중이 아닐 때는 마우스 회전이 적용되지 않습니다.
 
 ### 출력 이해하기
 
@@ -271,13 +271,15 @@ cpu : record p50=2.10 p95=2.45ms cull p50=0.39 p95=0.51ms submit p50=0.04 p95=0.
 ```
 
 `wall`은 워밍업을 뺀 측정 구간이고, `fps`는 그 구간의 실제 프레임률입니다.
-`fps*`는 `1000 / cpu p50` 상한입니다. 설정 비교는 `tools/win32/measure-benchmark.ps1`이 로그를 파싱해 표로 만듭니다.
+`fps*`는 `1000 / cpu p50` 상한입니다.
+설정 비교는 `tools/win32/measure-benchmark.ps1`이 로그를 파싱해 표로 만듭니다.
 
 ---
 
 ## ThreadSanitizer로 실행하기 (Linux/WSL2)
 
-TSan은 데이터 레이스를 탐지합니다. WSL2에서는 ASLR을 비활성화해야 합니다.
+TSan은 데이터 레이스를 탐지합니다.
+WSL2에서는 ASLR을 비활성화해야 합니다.
 
 ### 래퍼 스크립트 사용 (권장)
 
@@ -310,7 +312,8 @@ ctest --preset gcc-tsan -L stress
 
 ## 컴파일러 캐시 (선택 사항)
 
-ccache/sccache는 컴파일 결과를 캐시해 재빌드 속도를 높입니다. CMake 모듈이 자동으로 감지하므로 별도 설정 없이 설치만 하면 동작합니다.
+ccache/sccache는 컴파일 결과를 캐시해 재빌드 속도를 높입니다.
+CMake 모듈이 자동으로 감지하므로 별도 설정 없이 설치만 하면 동작합니다.
 
 ### 설치
 
@@ -353,7 +356,7 @@ cmake --preset gcc -DNXT_COMPILER_CACHE_PROGRAM=/usr/bin/ccache
 - 빌드 병렬도(`jobs`)
 - 툴체인 파일, 추가 캐시 변수
 
-> ⚠️ **절대 커밋하지 마세요.** `.gitignore`에 포함돼 있습니다.
+> ** `.gitignore`에 포함돼 있습니다.
 
 ### 예시: Linux 12코어 + ccache 고정
 
@@ -428,7 +431,8 @@ cmake --build --preset gcc-debug-local
 
 **설정 (`.vscode/settings.json`):**
 
-`.vscode/`는 머신 로컬(git 무시 대상이므로), 각 머신에서 아래 두 `cmake.ctest.*` 줄이 필요합니다. `testSuiteDelimiter`가 없으면 CMake Tools가 모든 CTest 항목을 평평한 목록으로 보여줍니다(모든 OS 공통).
+`.vscode/`는 머신 로컬(git 무시 대상이므로), 각 머신에서 아래 두 `cmake.ctest.*` 줄이 필요합니다.
+`testSuiteDelimiter`가 없으면 CMake Tools가 모든 CTest 항목을 평평한 목록으로 보여줍니다(모든 OS 공통).
 
 ```json
 {
@@ -442,9 +446,11 @@ cmake --build --preset gcc-debug-local
 GCC 프리셋(Linux/WSL)에는 `build/gcc`를 `build/msvc` 대신 사용합니다.
 delimiter는 정규 표현식이며, `::`는 이스케이프 불필요하지만 `.`는 `\\.`로 이스케이프 필요합니다.
 
-`cmake.ctest.testSuiteDelimiter`는 VS Code Testing 뷰가 CTest 이름을 `::`로 그룹화하게 합니다. 따라서 `core::mpsc_queue::MpscQueue는 ...` 같은 이름이 `core` → `mpsc_queue` → 테스트 케이스 트리로 보입니다.
+`cmake.ctest.testSuiteDelimiter`는 VS Code Testing 뷰가 CTest 이름을 `::`로 그룹화하게 합니다.
+따라서 `core::mpsc_queue::MpscQueue는 ...` 같은 이름이 `core` → `mpsc_queue` → 테스트 케이스 트리로 보입니다.
 
-테스트 이름은 `tests/nxt/cmake/DiscoverTestsBySource.cmake`에서 생성됩니다. Windows에서는 디스커버리 단계가 테스트 실행 파일의 UTF-8 출력을 파일(`OUTPUT_FILE` + `file(READ ... ENCODING UTF-8)`)로 읽어야 하며, `OUTPUT_VARIABLE`로 읽으면 시스템 코드 페이지(CP949)로 디코딩돼 한글 테스트 이름이 깨집니다.
+테스트 이름은 `tests/nxt/cmake/DiscoverTestsBySource.cmake`에서 생성됩니다.
+Windows에서는 디스커버리 단계가 테스트 실행 파일의 UTF-8 출력을 파일(`OUTPUT_FILE` + `file(READ ... ENCODING UTF-8)`)로 읽어야 하며, `OUTPUT_VARIABLE`로 읽으면 시스템 코드 페이지(CP949)로 디코딩돼 한글 테스트 이름이 깨집니다.
 
 **작업 (`.vscode/tasks.json`):**
 
@@ -530,7 +536,7 @@ NXT-Engine/
 
 ### Vulkan: "No suitable GPU found"
 
-**원인:** Vulkan 1.3 호환 GPU/드라이버가 없음.
+3 호환 GPU/드라이버가 없음.
 
 **해결:**
 

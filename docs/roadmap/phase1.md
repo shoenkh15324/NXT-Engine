@@ -1,8 +1,6 @@
 # Phase 1 — 10만 삼각형
 
-> **목표**: 10만 오브젝트 씬에서 **무엇이 느린지 숫자로 답하고**, 그 위에서 CPU 런타임과
-> 이벤트 경로를 검증한다.
->
+> **목표**: 10만 오브젝트 씬에서 **무엇이 느린지 숫자로 답하고**, 그 위에서 CPU 런타임과 이벤트 경로를 검증한다.
 > 최종 산출물은 빠른 렌더러가 아니라 **병목 판단 절차와 기준선**이다.
 
 ---
@@ -21,9 +19,9 @@
 측정      CPU 병목?     병렬화     이득 있음?     이벤트     재현 가능?
 ```
 
-게이트를 통과하지 못하면 다음 마일스톤으로 넘어가지 않는다. 각 게이트의 판정은
-문서로 남긴다. 1-D까지 완료했고, 판정과 Phase 2 기준선은
-[phase1-baseline.md](../benchmarks/phase1-baseline.md) §8 ~ §9에 있다.
+게이트를 통과하지 못하면 다음 마일스톤으로 넘어가지 않는다.
+각 게이트의 판정은 문서로 남긴다.
+1-D까지 완료했고, 판정과 Phase 2 기준선은 [phase1-baseline.md](../benchmarks/phase1-baseline.md) §8 ~ §9에 있다.
 
 ---
 
@@ -51,10 +49,11 @@
 | `throughput`                 | objects/sec                      |
 | `worker util`                | busy / (workers × frame)         |
 
-- 판정은 fps가 아니라 `cpu frame`과 `gpu frame`으로 한다. FIFO에서는 프레임 간격이
-  주사율에 묶인다.
+- 판정은 fps가 아니라 `cpu frame`과 `gpu frame`으로 한다.
+  FIFO에서는 프레임 간격이 주사율에 묶인다.
 - 워밍업 60프레임은 측정에서 제외한다.
-- Debug 숫자는 성능이 아니다. 판정은 Release 또는 RelWithDebInfo에서만 한다.
+- Debug 숫자는 성능이 아니다.
+  판정은 Release 또는 RelWithDebInfo에서만 한다.
 
 ---
 
@@ -64,11 +63,15 @@
 
 **제약**
 
-- 단위 삼각형 하나와 오브젝트별 변환·색만 쓴다. push constant로 전달한다.
-- 오브젝트당 draw call 하나를 유지한다. 이 Phase가 재는 대상은 CPU 기록·제출 경로다.
+- 단위 삼각형 하나와 오브젝트별 변환·색만 쓴다.
+  push constant로 전달한다.
+- 오브젝트당 draw call 하나를 유지한다.
+  이 Phase가 재는 대상은 CPU 기록·제출 경로다.
 - 배치는 고정 시드 그리드로 하고, 일부는 프러스텀 밖에 둔다.
-- 카메라는 고정한다. 컬링 외의 변수를 늘리지 않는다.
-- `renderer/world`만 쓴다. `engine/scene`은 건드리지 않는다.
+- 카메라는 고정한다.
+  컬링 외의 변수를 늘리지 않는다.
+- `renderer/world`만 쓴다.
+  `engine/scene`은 건드리지 않는다.
 
 **순서**: 1-A3 → 1-A4 → 1-A5 → 1-A6
 
@@ -109,7 +112,8 @@
   - 컬링은 메인 스레드에서 한 번 돈다.
   - `sandbox --culling on|off`로 전환한다.
   - 전체 오브젝트 수와 visible draw 수를 함께 로그로 남긴다.
-- **완료 조건:** `--culling off`면 `draws=N`, `on`이면 `draws=M`이고 두 수가 함께 찍힌다. Draw 순서는 월드 순서와 같다.
+- **완료 조건:** `--culling off`면 `draws=N`, `on`이면 `draws=M`이고 두 수가 함께 찍힌다.
+  Draw 순서는 월드 순서와 같다.
 
 ### 1-A5 — 워밍업 제외와 중앙값 · p95 (완료)
 
@@ -131,18 +135,23 @@
   - 게이트 A를 판정한다.
 - **완료 조건:** 기준선 표와 게이트 A 판정이 문서에 남는다.
 - **결과:** [phase1-baseline.md](../benchmarks/phase1-baseline.md) — immediate 7회 × 2설정.
-  fence p50 = 0, cpu 3.845 / 2.890ms, gpu 1.040 / 0.680ms. **CPU-bound → 1-B 전체.**
+  680ms.
+  **
 
 **게이트 A — 1-B의 범위를 정한다**
 
-- `cpu frame`이 `gpu frame`보다 크고 fps를 제한한다 → CPU-bound. 1-B 전체를 진행한다.
-- `gpu frame`이 `cpu frame` 이상이거나 `fence wait`가 크다 → GPU-bound. 1-B는 인프라
-  (1-B1~1-B7, 1-B9)만 하고 1-B8은 생략한다. 배칭·인스턴싱은 Phase 3 후보로 기록한다.
-- 둘 다 16.67ms 미만이고 fps도 충분하다 → 병목이 없다. 오브젝트 수를 올린 스윕으로 어느
-  쪽이 먼저 포화되는지 확인한 뒤 판정한다. 16.67ms는 판정식이 아니라 목표 예산 플래그다.
-- 실행마다 편차가 크다 → 1-A5로 돌아간다. 이 숫자는 기준선이 아니다.
-- 주사율 고정(FIFO)에서는 `cpu frame`이 vsync 대기를 포함한다. 판정은 주사율을 풀고
-  (immediate) 잰 값으로 한다.
+- `cpu frame`이 `gpu frame`보다 크고 fps를 제한한다 → CPU-bound.
+  1-B 전체를 진행한다.
+- `gpu frame`이 `cpu frame` 이상이거나 `fence wait`가 크다 → GPU-bound.
+  1-B는 인프라 (1-B1~1-B7, 1-B9)만 하고 1-B8은 생략한다.
+  배칭·인스턴싱은 Phase 3 후보로 기록한다.
+- 67ms 미만이고 fps도 충분하다 → 병목이 없다.
+  오브젝트 수를 올린 스윕으로 어느 쪽이 먼저 포화되는지 확인한 뒤 판정한다.
+  67ms는 판정식이 아니라 목표 예산 플래그다.
+- 실행마다 편차가 크다 → 1-A5로 돌아간다.
+  이 숫자는 기준선이 아니다.
+- 주사율 고정(FIFO)에서는 `cpu frame`이 vsync 대기를 포함한다.
+  판정은 주사율을 풀고 (immediate) 잰 값으로 한다.
 
 ---
 
@@ -153,10 +162,14 @@ Phase 2의 비동기 로딩도 이 런타임을 전제로 한다.
 
 **제약**
 
-- `thread_source` 인터페이스와 `std_thread_source` 구현을 둔다. 테스트는 fake source를 쓴다.
-- worker 수는 `std::thread::hardware_concurrency()`다. 0이면 1로 보정한다.
-- 작업 큐는 worker별 SPSC다. **잡 제출은 메인 스레드만** 한다.
-- `JobCounter`는 호출자가 소유한다. `wait()`가 끝나기 전에 파괴하지 않는다.
+- `thread_source` 인터페이스와 `std_thread_source` 구현을 둔다.
+  테스트는 fake source를 쓴다.
+- worker 수는 `std::thread::hardware_concurrency()`다.
+  0이면 1로 보정한다.
+- 작업 큐는 worker별 SPSC다.
+  **잡 제출은 메인 스레드만** 한다.
+- `JobCounter`는 호출자가 소유한다.
+  `wait()`가 끝나기 전에 파괴하지 않는다.
 - `wait_idle()`은 호출 이전에 제출된 모든 잡이 끝나야 반환한다.
 - 병렬 컬링은 청크별 DrawList를 만든 뒤 **청크 순서대로** 합친다.
 - work stealing과 `parallel_invoke`는 만들지 않는다.
@@ -178,7 +191,8 @@ Phase 2의 비동기 로딩도 이 런타임을 전제로 한다.
 - **작업 내용:**
   - `jobs/job.hpp`에 실행 함수와 카운터 포인터를 둔다.
   - `jobs/job_counter.hpp/.cpp`에 atomic 카운터와 `wait()`를 둔다.
-  - 소유권 계약을 주석과 assert로 고정한다. (`job_handle.hpp` 스텁은 1-B1에서 삭제됐다.)
+  - 소유권 계약을 주석과 assert로 고정한다.
+    )
 - **완료 조건:** N개 완료 후 `wait()`가 반환하고, 대기 전 파괴를 assert가 막는다.
 
 ### 1-B3 — worker별 SPSC 큐 (완료)
@@ -231,17 +245,19 @@ Phase 2의 비동기 로딩도 이 런타임을 전제로 한다.
 - **작업 내용:**
   - 청크별로 DrawList를 만들고 청크 순서대로 합친다.
   - `Renderer`가 `Scheduler`를 통해 컬링을 병렬화한다.
-- **완료 조건:** draw 순서와 수가 1-A4와 같고 `cull` 시간이 줄어든다. 게이트 A가 CPU-bound일 때만 수행한다.
+- **완료 조건:** draw 순서와 수가 1-A4와 같고 `cull` 시간이 줄어든다.
+  게이트 A가 CPU-bound일 때만 수행한다.
 
 ### 1-B9 — 동시성 검증 (완료)
 
 - **목표:** 동시성 계약을 반복 실행으로 검증한다.
 - **작업 내용:**
   - 스트레스 100회, fake source 결정적 실행, 불변식 assert를 둔다.
-  - 가능한 환경에서 TSan을 돌린다. MSVC에는 TSan이 없으므로 WSL/Linux 경로를 먼저 정한다.
-- **완료 조건:** 스트레스 실패 0. TSan 경로가 없으면 대체 검증과 한계를 기록한다.
-- **결과:** [phase1-concurrency.md](../benchmarks/phase1-concurrency.md) — GCC 13.3 TSan
-  (`gcc-tsan` preset + `setarch -R`)으로 스트레스 100회와 전체 테스트 통과.
+  - 가능한 환경에서 TSan을 돌린다.
+    MSVC에는 TSan이 없으므로 WSL/Linux 경로를 먼저 정한다.
+- **완료 조건:** 스트레스 실패 0.
+  TSan 경로가 없으면 대체 검증과 한계를 기록한다.
+- 3 TSan (`gcc-tsan` preset + `setarch -R`)으로 스트레스 100회와 전체 테스트 통과.
   `nxt_core_tests` 130/130, `nxt_renderer_tests` 5/5, TSan 데이터 레이스 보고 0건.
   MSVC에는 TSan이 없어 Windows는 스트레스까지만 검증했다.
 
@@ -249,8 +265,10 @@ Phase 2의 비동기 로딩도 이 런타임을 전제로 한다.
 
 - 병렬 컬링으로 `cpu frame`이 줄었다 → 1-C로 진행한다.
 - 1-B8을 생략한 경우 → 1-B9의 인프라 검증이 통과하면 1-C로 진행한다.
-- 줄지 않았거나 느려졌다 → 원인을 기록한다. 1-C는 진행하되 런타임 추가 최적화는 하지 않는다.
-- 스트레스 또는 TSan 실패 → 1-C 금지. 1-B를 먼저 고친다.
+- 줄지 않았거나 느려졌다 → 원인을 기록한다.
+  1-C는 진행하되 런타임 추가 최적화는 하지 않는다.
+- 스트레스 또는 TSan 실패 → 1-C 금지.
+  1-B를 먼저 고친다.
 - worker util이 낮다 → work stealing은 Phase 2 후보로 기록한다.
 
 ---
@@ -262,10 +280,16 @@ Phase 2의 비동기 로딩 완료 통지가 이 경로를 쓴다.
 
 **제약**
 
-- `EventTypeId`는 `std::uint32_t`다. RTTI와 전역 타입 레지스트리는 쓰지 않는다.
-- payload는 64B 이하 POD다. 큰 데이터는 핸들로 보낸다. `Event`는 trivially copyable이다.
-- 큐 계약은 MPSC다. 첫 구현은 mutex로 둔다. lock-free는 측정 후에만 검토한다.
-- 소비자는 메인 스레드 하나다. `wait_idle()` 직후 프레임 경계에서 비운다.
+- `EventTypeId`는 `std::uint32_t`다.
+  RTTI와 전역 타입 레지스트리는 쓰지 않는다.
+- payload는 64B 이하 POD다.
+  큰 데이터는 핸들로 보낸다.
+  `Event`는 trivially copyable이다.
+- 큐 계약은 MPSC다.
+  첫 구현은 mutex로 둔다.
+  lock-free는 측정 후에만 검토한다.
+- 소비자는 메인 스레드 하나다.
+  `wait_idle()` 직후 프레임 경계에서 비운다.
 - 같은 생산자가 넣은 이벤트의 순서만 보장한다.
 
 **순서**: 1-C1 → 1-C2 → 1-C3 → 1-C4 → 1-C5
@@ -311,26 +335,32 @@ Phase 2의 비동기 로딩 완료 통지가 이 경로를 쓴다.
   - `Profiler`의 런타임 토글 경로를 연결한다.
   - 같은 워크로드에서 ON/OFF를 비교한다.
   - 1-D 리포트에 넣을 필드를 확정한다.
-- **완료 조건:** ON/OFF 오버헤드 수치가 기록된다. 기본값 정책은 게이트 C에서 정한다.
-- **결과:** [phase1-profiler-overhead.md](../benchmarks/phase1-profiler-overhead.md) — cpu p50 -0.3%, p95 -4.5% (측정 노이즈 수준). 기본값 ON으로 판정.
+- **완료 조건:** ON/OFF 오버헤드 수치가 기록된다.
+  기본값 정책은 게이트 C에서 정한다.
+- 5% (측정 노이즈 수준).
+  기본값 ON으로 판정.
 
 **게이트 C — Phase 2로 넘어갈 조건**
 
 - 유실·중복 0, 스트레스와 TSan 통과 → 1-D로 진행한다.
 - 디스패치가 프레임 예산을 잡아먹는다 → 핸들러를 가볍게 하거나 전용 소비자를 검토한다.
-- 큐 경합이 병목이다 → lock-free 교체는 Phase 2 후보로 기록한다. 이 Phase에서는 하지 않는다.
+- 큐 경합이 병목이다 → lock-free 교체는 Phase 2 후보로 기록한다.
+  이 Phase에서는 하지 않는다.
 - profiler 오버헤드가 크다 → 기본 OFF, 벤치마크에서만 ON으로 정한다.
 
 ---
 
 ## 7. 1-D — 벤치마크
 
-**목표**: 같은 입력에서 같은 결론이 나오게 만든다. Phase 2가 이 표를 기준선으로 쓴다.
+**목표**: 같은 입력에서 같은 결론이 나오게 만든다.
+Phase 2가 이 표를 기준선으로 쓴다.
 
 **제약**
 
-- 빌드는 Release 또는 RelWithDebInfo를 쓴다. Debug는 검증용이다.
-- present는 기본 FIFO다. 벤치마크에서만 상한을 해제할 수 있다.
+- 빌드는 Release 또는 RelWithDebInfo를 쓴다.
+  Debug는 검증용이다.
+- present는 기본 FIFO다.
+  벤치마크에서만 상한을 해제할 수 있다.
 - 입력 배치는 고정 시드다.
 - 환경(CPU/GPU/빌드)과 설정을 결과와 함께 기록한다.
 - 통계는 1-A5의 중앙값 · p95를 쓰고, 리포트 항목은 3장의 지표 표를 따른다.
@@ -345,8 +375,7 @@ Phase 2의 비동기 로딩 완료 통지가 이 경로를 쓴다.
   - 잘못된 값을 거부한다.
   - 적용된 설정을 리포트 헤더에 그대로 찍는다.
 - **완료 조건:** 옵션 조합이 헤더에 그대로 나오고, 잘못된 값은 실행을 거부한다.
-- **결과:** `--frames` · `--warmup`을 추가하고, `benchmark: settings` 줄에 objects ·
-  frames · warmup · 실제 worker 수 · culling · profiler · present · build를 남긴다.
+- **결과:** `--frames` · `--warmup`을 추가하고, `benchmark: settings` 줄에 objects · frames · warmup · 실제 worker 수 · culling · profiler · present · build를 남긴다.
   `--frames 0`, `--warmup -1`, `--benchmark` 없는 `--frames`는 exit 1로 거부한다.
 
 ### 1-D2 — 벤치마크 실행 모드 (완료)
@@ -357,22 +386,20 @@ Phase 2의 비동기 로딩 완료 통지가 이 경로를 쓴다.
   - 측정이 끝나면 자동으로 종료한다.
   - 종료 시 중앙값 · p95 리포트를 한 번 출력한다.
 - **완료 조건:** `--benchmark` 실행이 스스로 종료하고 리포트를 하나 남긴다.
-- **결과:** `Engine::runBenchmark(warmup, frames)`가 제시된 프레임만 세어 실행하고
-  `benchmark: result` · `cpu` · `segments`를 한 번 남긴다. `FrameLoop::flushStats()`가
-  마지막 레인 표본까지 통계에 넣는다.
+- **결과:** `Engine::runBenchmark(warmup, frames)`가 제시된 프레임만 세어 실행하고 `benchmark: result` · `cpu` · `segments`를 한 번 남긴다.
+  `FrameLoop::flushStats()`가 마지막 레인 표본까지 통계에 넣는다.
 
 ### 1-D3 — 설정 비교 (완료)
 
 - **목표:** 설정 간 차이를 같은 형식으로 비교한다.
 - **작업 내용:**
-  - worker 수를 1..N으로 스윕한다.
+  - N으로 스윕한다.
   - 컬링 on/off, profiler on/off를 비교한다.
   - 각 설정을 3회 실행하고 편차를 기록한다.
 - **완료 조건:** 설정별 중앙값 · p95 · 편차가 한 표에 나온다.
-- **결과:** [phase1-baseline.md](../benchmarks/phase1-baseline.md) §8.3 ~ §8.4.
-  `tools\win32\measure-benchmark.ps1`이 워커 1..16 스윕과 culling/profiler 비교를
-  수행한다. cull 0.648 → 0.314ms(1 → 16 worker), culling cpu p50 -33.6%,
-  profiler 오버헤드는 노이즈.
+- 4.
+  16 스윕과 culling/profiler 비교를 수행한다.
+  6%, profiler 오버헤드는 노이즈.
 
 ### 1-D4 — 기준선 기록과 Phase 2 인계 (완료)
 
@@ -382,8 +409,7 @@ Phase 2의 비동기 로딩 완료 통지가 이 경로를 쓴다.
   - 게이트 A · B · C의 판정을 기록한다.
   - Phase 2가 비교할 항목과 인계 사항을 적는다.
 - **완료 조건:** Phase 2가 비교할 기준선 표와 판정 기록이 문서에 있다.
-- **결과:** [phase1-baseline.md](../benchmarks/phase1-baseline.md) §8 ~ §9에 기준선 표,
-  게이트 판정, Phase 2 인계 사항, 완료 정의 확인을 기록했다.
+- **결과:** [phase1-baseline.md](../benchmarks/phase1-baseline.md) §8 ~ §9에 기준선 표, 게이트 판정, Phase 2 인계 사항, 완료 정의 확인을 기록했다.
 
 **Phase 1 완료 정의**
 
@@ -392,7 +418,8 @@ Phase 2의 비동기 로딩 완료 통지가 이 경로를 쓴다.
 - [x] 병렬 컬링의 전/후가 같은 조건에서 비교된다.
 - [x] `Event → Queue → Dispatcher → Handler`가 유실·중복 없이 닫힌다.
 - [x] 가능한 환경의 TSan과 반복 스트레스가 통과한다.
-- [x] GPU 검증 레이어 VUID/ERROR가 0건이다. (Debug, 검증 레이어 ON)
+- [x] GPU 검증 레이어 VUID/ERROR가 0건이다.
+  (Debug, 검증 레이어 ON)
 - [x] profiler ON/OFF 오버헤드가 기록된다.
 - [x] Phase 2가 쓸 기준선 표가 문서에 있다.
 

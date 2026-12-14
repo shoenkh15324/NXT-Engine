@@ -1,13 +1,11 @@
 # Phase 5 — GPU 구동 렌더링과 고급 기법
 
-> **목표**: 다중 패스·재질·그림자를 갖춘 경로를 **GPU 구동 경로**로 바꾸고,
-> 바인드리스·간접 드로우·비동기 컴퓨트·환경 광원·후처리를 얹어 고급 렌더링 경로의
-> 정확성과 비용을 측정한다.
->
-> 최종 산출물은 "완전한 AAA 렌더러"가 아니라 **GPU 구동 제출의 정확성,
-> 바인드리스 한계, 비동기 업로드/컴퓨트의 동기화, IBL 품질·비용, 후처리 기준선**이다.
+> **목표**: 다중 패스·재질·그림자를 갖춘 경로를 **GPU 구동 경로**로 바꾸고, 바인드리스·간접 드로우·비동기 컴퓨트·환경 광원·후처리를 얹어 고급 렌더링 경로의 정확성과 비용을 측정한다.
+> 최종 산출물은 "완전한 AAA 렌더러"가 아니라 **GPU 구동 제출의 정확성, 바인드리스 한계, 비동기 업로드/컴퓨트의 동기화, IBL 품질·비용, 후처리 기준선**이다.
 
-**상태**: 계획 초안. [phase4.md](phase4.md) 완료 후 착수한다. 아래 항목은 완료된 기능을 뜻하지 않는다.
+**상태**: 계획 초안.
+[phase4.md](phase4.md) 완료 후 착수한다.
+아래 항목은 완료된 기능을 뜻하지 않는다.
 
 ---
 
@@ -32,12 +30,10 @@ Phase 4 인계 → 5-A → [게이트 A] → 5-B → [게이트 B] → 5-C → [
 
 - Phase 4의 패스 그래프·재질·그림자·인스턴싱 계약이 닫혀 있어야 한다.
 - Phase 4 기준선(per-object vs instanced, 그림자 해상도·bias)을 같은 빌드·환경에서 다시 잴 수 있어야 한다.
-- `src/nxt/renderer/graph/render_graph.hpp`, `material/material.hpp`,
-  `passes/render_pass.hpp`가 Phase 4에서 계약대로 구현되어 있어야 한다.
-- Phase 5는 Phase 4의 transient 자원·배리어·descriptor 수명을 전제로 하므로,
-  Phase 4가 끝나지 않았다면 5-A만 먼저 만들지 않는다.
-- 5-A0의 기능 탐지·폴백 계약이 먼저다. bindless·간접·전용 큐를 지원하지 않는
-  환경에서도 기존 경로로 실행·측정할 수 있어야 한다.
+- `src/nxt/renderer/graph/render_graph.hpp`, `material/material.hpp`, `passes/render_pass.hpp`가 Phase 4에서 계약대로 구현되어 있어야 한다.
+- Phase 5는 Phase 4의 transient 자원·배리어·descriptor 수명을 전제로 하므로, Phase 4가 끝나지 않았다면 5-A만 먼저 만들지 않는다.
+- 5-A0의 기능 탐지·폴백 계약이 먼저다.
+  bindless·간접·전용 큐를 지원하지 않는 환경에서도 기존 경로로 실행·측정할 수 있어야 한다.
 
 ---
 
@@ -79,10 +75,14 @@ graphics/backends/vulkan        bindless descriptor · indirect · transfer/comp
 
 ### GPU 구동과 비동기
 
-- bindless는 descriptor set을 오브젝트마다 binding하지 않고, 셰이더에서 descriptor index로 직접 참조한다. Phase 5에서는 텍스처 배열·재질 배열을 bindless 힙에 올린다.
-- 간접 드로우는 CPU가 draw 인수를 직접 기록하지 않고, GPU가 작성한 indirect buffer에서 읽는다. 뷰 프러스텀 컬링을 GPU에서 수행하는 경로도 후보지만, Phase 5에서는 CPU culling 결과를 indirect 버퍼에 쓰는 수준부터 시작한다.
-- 비동기 컴퓨트는 업로드·데노이즈·후처리 일부를 그래픽스 큐와 분리된 compute 큐에서 수행한다. 그래픽스와 compute 간의 배리어·세마포어 동기화를 명시한다.
-- 전용 transfer queue는 staging 업로드를 그래픽스 제출과 분리한다. 첫 구현은 graphics queue를 재사용하고, 업로드 병목이 측정되면 transfer queue를 추가한다.
+- bindless는 descriptor set을 오브젝트마다 binding하지 않고, 셰이더에서 descriptor index로 직접 참조한다.
+  Phase 5에서는 텍스처 배열·재질 배열을 bindless 힙에 올린다.
+- 간접 드로우는 CPU가 draw 인수를 직접 기록하지 않고, GPU가 작성한 indirect buffer에서 읽는다.
+  뷰 프러스텀 컬링을 GPU에서 수행하는 경로도 후보지만, Phase 5에서는 CPU culling 결과를 indirect 버퍼에 쓰는 수준부터 시작한다.
+- 비동기 컴퓨트는 업로드·데노이즈·후처리 일부를 그래픽스 큐와 분리된 compute 큐에서 수행한다.
+  그래픽스와 compute 간의 배리어·세마포어 동기화를 명시한다.
+- 전용 transfer queue는 staging 업로드를 그래픽스 제출과 분리한다.
+  첫 구현은 graphics queue를 재사용하고, 업로드 병목이 측정되면 transfer queue를 추가한다.
 
 ---
 
@@ -111,63 +111,68 @@ graphics/backends/vulkan        bindless descriptor · indirect · transfer/comp
 - GPU 구동 비교는 CPU culling → indirect 기록 경로와 per-object 경로를 같은 조건에서 잰다.
 - 비동기 큐는 그래픽스 프레임을 막지 않아야 하며, `queue wait`와 프레임 p95를 함께 기록한다.
 - IBL·후처리는 on/off와 해상도를 바꿔 비교하고, 화면 출력 품질 차이를 리포트한다.
-- 성능 판정은 Release/RelWithDebInfo에서 한다. Debug + 검증 레이어는 정확성 검증에 쓴다.
+- 성능 판정은 Release/RelWithDebInfo에서 한다.
+  Debug + 검증 레이어는 정확성 검증에 쓴다.
 - 해상도, present 방식, 환경 맵 해상도, 후처리 설정, 큐 구성, CPU/GPU/드라이버/컴파일러를 결과와 함께 기록한다.
 
 ---
 
 ## 4. 5-A — 바인드리스와 다중 드로우
 
-**목표**: 수천 개의 재질·텍스처를 descriptor set 교체 없이 바인드리스 힙으로 참고하고,
-다중 드로우/간접 버퍼로 draw 호출 overhead를 줄인다.
+**목표**: 수천 개의 재질·텍스처를 descriptor set 교체 없이 바인드리스 힙으로 참고하고, 다중 드로우/간접 버퍼로 draw 호출 overhead를 줄인다.
 
 **제약**
 
-- 첫 구현은 **텍스처 배열 + 재질 배열을 bindless 힙에 올리는 수준**이다. 전체 자원을 bindless로 옮기는 것은 측정 후 결정한다.
-- 배열 packing은 업로드가 끝난 `TextureHandle`을 대상으로 한다. 파일 읽기·디코딩을
-  메인 스레드로 되돌리지 않고, 2-B의 비동기 완료 경로를 유지한다.
+- 첫 구현은 **텍스처 배열 + 재질 배열을 bindless 힙에 올리는 수준**이다.
+  전체 자원을 bindless로 옮기는 것은 측정 후 결정한다.
+- 배열 packing은 업로드가 끝난 `TextureHandle`을 대상으로 한다.
+  파일 읽기·디코딩을 메인 스레드로 되돌리지 않고, 2-B의 비동기 완료 경로를 유지한다.
 - bindless 힙은 프레임 간 재사용하고, in-flight 프레임에서 쓰는 힙 영역을 덮어쓰지 않는다.
-- descriptor 인덱스는 재질·텍스처 핸들과 1:1로 매핑한다. 핸들 해제 시 인덱스를 재사용할지 영구히 비울지 정책을 정한다.
-- 다중 드로우는 `drawMulti` 또는 개별 draw를 묶는 경로다. 간접 버퍼는 4-B에서 별도로 다룬다.
+- descriptor 인덱스는 재질·텍스처 핸들과 1:1로 매핑한다.
+  핸들 해제 시 인덱스를 재사용할지 영구히 비울지 정책을 정한다.
+- 다중 드로우는 `drawMulti` 또는 개별 draw를 묶는 경로다.
+  간접 버퍼는 4-B에서 별도로 다룬다.
 - 기존 per-object descriptor binding 경로를 유지하고, `--bindless on|off`로 같은 빌드에서 비교한다.
 
 **순서**: 5-A0 → 5-A1 → 5-A2 → 5-A3 → 5-A4
 
 ### 5-A0 — 기능 탐지와 폴백 계약
 
-- **목표:** bindless·간접 드로우·전용 큐 같은 선택 기능을 장치가 지원하는지
-  시작 시 판정하고, 미지원 환경에서도 같은 빌드가 기존 경로로 동작하게 한다.
-- **작업 내용:** instance/device 기능 비트와 한계(`maxPerStageDescriptor*`,
-  `descriptorIndexing`, `drawIndirect`, timestamp, 큐 패밀리·전용 transfer/compute
-  큐)를 조회하는 `DeviceFeatures`를 만든다. 지원 표와 미지원 시 폴백 경로를 정하고,
-  시작 로그·벤치마크 리포트에 판정 결과를 남긴다. WSLg/dzn처럼 제약이 큰 환경의
-  지원 범위를 문서로 고정한다. `--feature-report` 또는 동등한 출력으로 같은 정보를
-  기계 판독 가능하게 남긴다.
-- **완료 조건:** 지원/미지원 환경 모두에서 실행되고, 미지원 기능은 명시적 폴백으로
-  내려가며, 기능 판정이 로그·리포트·문서에서 같은 값을 가리킨다.
+- **목표:** bindless·간접 드로우·전용 큐 같은 선택 기능을 장치가 지원하는지 시작 시 판정하고, 미지원 환경에서도 같은 빌드가 기존 경로로 동작하게 한다.
+- **작업 내용:** instance/device 기능 비트와 한계(`maxPerStageDescriptor*`, `descriptorIndexing`, `drawIndirect`, timestamp, 큐 패밀리·전용 transfer/compute 큐)를 조회하는 `DeviceFeatures`를 만든다.
+  지원 표와 미지원 시 폴백 경로를 정하고, 시작 로그·벤치마크 리포트에 판정 결과를 남긴다.
+  WSLg/dzn처럼 제약이 큰 환경의 지원 범위를 문서로 고정한다.
+  `--feature-report` 또는 동등한 출력으로 같은 정보를 기계 판독 가능하게 남긴다.
+- **완료 조건:** 지원/미지원 환경 모두에서 실행되고, 미지원 기능은 명시적 폴백으로 내려가며, 기능 판정이 로그·리포트·문서에서 같은 값을 가리킨다.
 
 ### 5-A1 — 바인드리스 계약
 
 - **목표:** bindless 힙의 생명주기와 인덱스 할당 규칙을 고정한다.
-- **작업 내용:** `BindlessHeap`(또는 동등한 추상화)을 두고, 텍스처·재질 descriptor를 힙 슬롯에 할당한다. 힙 풀·인덱스 재사용 정책·상한을 정한다. `MAX_BINDLESS_DESCRIPTORS` 같은 상한을 두고 초과 시 오류로 거부한다.
+- **작업 내용:** `BindlessHeap`(또는 동등한 추상화)을 두고, 텍스처·재질 descriptor를 힙 슬롯에 할당한다.
+  힙 풀·인덱스 재사용 정책·상한을 정한다.
+  `MAX_BINDLESS_DESCRIPTORS` 같은 상한을 두고 초과 시 오류로 거부한다.
 - **완료 조건:** 힙 할당·해제가 결정적이고, 같은 순서로 할당하면 같은 인덱스를 받으며, 상한 초과가 명시적 오류다.
 
 ### 5-A2 — 재질·텍스처 배열
 
 - **목표:** 재질별 개별 descriptor set을 배열 텍스처·배열 버퍼로 통합한다.
-- **작업 내용:** base color 텍스처를 2D 배열로 packing하고, 재질 스칼라(metallic·roughness·base color factor)를 uniform/SSBO 배열로 올린다. 노멀 없는 메시·텍스처 누락은 대체 값으로 처리한다.
+- **작업 내용:** base color 텍스처를 2D 배열로 packing하고, 재질 스칼라(metallic·roughness·base color factor)를 uniform/SSBO 배열로 올린다.
+  노멀 없는 메시·텍스처 누락은 대체 값으로 처리한다.
 - **완료 조건:** 서로 다른 재질·텍스처가 bindless 인덱스로 올바르게 샘플링되고, 텍스처 누락은 대체 색으로 끝나며, 검증 오류가 0이다.
 
 ### 5-A3 — 다중 드로우 경로
 
 - **목표:** draw 호출을 묶어 CPU 제출 비용을 줄인다.
-- **작업 내용:** `Renderer`에 다중 드로우 경로를 추가하고, 컬링 결과에서 draw 인수 배열을 만든다. 기존 per-object draw 경로와 출력이 같게 유지한다. draw 수·버텍스 수·인스턴스 수를 센다.
+- **작업 내용:** `Renderer`에 다중 드로우 경로를 추가하고, 컬링 결과에서 draw 인수 배열을 만든다.
+  기존 per-object draw 경로와 출력이 같게 유지한다.
+  draw 수·버텍스 수·인스턴스 수를 센다.
 - **완료 조건:** draw 수 감소와 `cpu submit` 감소가 측정되고, per-object 경로와 출력이 허용 오차 안에서 일치한다.
 
 ### 5-A4 — 바인드리스 측정
 
 - **목표:** bindless on/off와 재질 수를 바꿔 비용을 분리한다.
-- **작업 내용:** 재질 1개·8개·64개, bindless on/off를 같은 카메라·콘텐츠에서 비교한다. `descriptor binds`, `cpu record`, `cpu submit`, `gpu frame`, `memory`를 기록한다.
+- **작업 내용:** 재질 1개·8개·64개, bindless on/off를 같은 카메라·콘텐츠에서 비교한다.
+  `descriptor binds`, `cpu record`, `cpu submit`, `gpu frame`, `memory`를 기록한다.
 - **완료 조건:** 재질 수에 따른 비용 표가 있고, bindless가 `descriptor binds`를 줄이며, 프레임 중 힙 재할당이 0이다.
 
 **게이트 A — 간접 드로우를 넣을 것인가**
@@ -181,14 +186,16 @@ graphics/backends/vulkan        bindless descriptor · indirect · transfer/comp
 
 ## 5. 5-B — 간접·GPU 구동 렌더링
 
-**목표**: CPU가 draw 인수를 직접 내보내는 경로를 간접 버퍼로 바꾸고,
-GPU가 draw 인수를 작성·소비하는 경로의 정확성과 비용을 측정한다.
+**목표**: CPU가 draw 인수를 직접 내보내는 경로를 간접 버퍼로 바꾸고, GPU가 draw 인수를 작성·소비하는 경로의 정확성과 비용을 측정한다.
 
 **제약**
 
-- 첫 구현은 **CPU culling → indirect buffer 작성 → 간접 드로우** 경로다. GPU 측 culling(visible 계산)은 후보로 남긴다.
-- 간접 버퍼는 프레임 슬롯·인스턴스 수·인덱스 범위를 가진다. in-flight 프레임에서 쓰는 버퍼 영역을 덮어쓰지 않는다.
-- draw 인수는 정점 수·인스턴스 수·첫 정점·첫 인스턴스를 포함한다. 인덱스 드로우 경로는 인덱스 버퍼 오프셋도 추가한다.
+- 첫 구현은 **CPU culling → indirect buffer 작성 → 간접 드로우** 경로다.
+  GPU 측 culling(visible 계산)은 후보로 남긴다.
+- 간접 버퍼는 프레임 슬롯·인스턴스 수·인덱스 범위를 가진다.
+  in-flight 프레임에서 쓰는 버퍼 영역을 덮어쓰지 않는다.
+- draw 인수는 정점 수·인스턴스 수·첫 정점·첫 인스턴스를 포함한다.
+  인덱스 드로우 경로는 인덱스 버퍼 오프셋도 추가한다.
 - 기존 per-object 경로를 유지하고, `--indirect on|off`로 같은 빌드에서 비교한다.
 - 간접 드로우 버퍼 생성·매핑·언매핑 비용을 `cpu record`와 분리해 잔다.
 
@@ -197,25 +204,31 @@ GPU가 draw 인수를 작성·소비하는 경로의 정확성과 비용을 측�
 ### 5-B1 — 간접 버퍼 계약
 
 - **목표:** 간접 버퍼의 생명주기와 draw 인수 형식을 고정한다.
-- **작업 내용:** `IndirectBuffer`(또는 동등한 추상화)를 두고, draw 인수 배열을 관리한다. 프레임 슬롯 수·최대 draw 수·인덱스 드로우 지원을 정한다.
+- **작업 내용:** `IndirectBuffer`(또는 동등한 추상화)를 두고, draw 인수 배열을 관리한다.
+  프레임 슬롯 수·최대 draw 수·인덱스 드로우 지원을 정한다.
 - **완료 조건:** 간접 버퍼 할당·기록·제출이 결정적이고, 상한 초과가 명시적 오류다.
 
 ### 5-B2 — CPU culling → 간접 기록
 
 - **목표:** 컬링 결과를 간접 버퍼에 쓰고, 간접 드로우로 그린다.
-- **작업 내용:** `Renderer`가 컬링 결과에서 간접 draw 인수를 생성하고 버퍼에 기록한다. `DrawIndirect` 파이프라인 경로를 추가한다. draw 순서는 월드 순서를 유지한다.
+- **작업 내용:** `Renderer`가 컬링 결과에서 간접 draw 인수를 생성하고 버퍼에 기록한다.
+  `DrawIndirect` 파이프라인 경로를 추가한다.
+  draw 순서는 월드 순서를 유지한다.
 - **완료 조건:** 간접 드로우의 visible 집합이 per-object 경로와 같고, draw 수가 일치하며, 검증 오류가 0이다.
 
 ### 5-B3 — GPU draw 인수 작성(후보)
 
-- **목표:** GPU가 직접 draw 인수를 작성하는 경로를 측정한다. (선택 사항, 측정 뒤 결정)
-- **작업 내용:** GPU culling 결과(visible 마스크)를 간접 버퍼에 쓰는 컴퓨트 셰이더를 추가한다. 4-C의 비동기 컴퓨트와 연계한다.
+- **목표:** GPU가 직접 draw 인수를 작성하는 경로를 측정한다.
+  (선택 사항, 측정 뒤 결정)
+- **작업 내용:** GPU culling 결과(visible 마스크)를 간접 버퍼에 쓰는 컴퓨트 셰이더를 추가한다.
+  4-C의 비동기 컴퓨트와 연계한다.
 - **완료 조건:** GPU 작성 경로가 CPU 작성 경로와 같은 visible 집합을 내며, 검증 오류가 0이다.
 
 ### 5-B4 — 간접 드로우 측정
 
 - **목표:** per-object와 간접 드로우를 같은 조건으로 비교한다.
-- **작업 내용:** `--indirect on|off`, draw 수 스윕을 잰다. `indirect draws`, `cpu record`, `cpu submit`, `gpu frame`, `instances / draw`를 기록한다.
+- **작업 내용:** `--indirect on|off`, draw 수 스윕을 잰다.
+  `indirect draws`, `cpu record`, `cpu submit`, `gpu frame`, `instances / draw`를 기록한다.
 - **완료 조건:** 비교 표와 기본값이 정해지고, 간접 드로우가 `cpu submit`을 줄이며, 출력 차이가 허용 오차 안이다.
 
 **게이트 B — 비동기 컴퓨트를 넣을 것인가**
@@ -229,14 +242,15 @@ GPU가 draw 인수를 작성·소비하는 경로의 정확성과 비용을 측�
 
 ## 6. 5-C — 비동기 컴퓨트와 전용 큐
 
-**목표**: 업로드·컴퓨트 작업을 그래픽스 큐와 분리된 compute/transfer 큐에서 수행하고,
-큐 간 동기화 비용과 프레임 영향을 측정한다.
+**목표**: 업로드·컴퓨트 작업을 그래픽스 큐와 분리된 compute/transfer 큐에서 수행하고, 큐 간 동기화 비용과 프레임 영향을 측정한다.
 
 **제약**
 
-- 첫 구현은 **그래픽스 큐 + 전용 transfer/compute 큐** 두 개다. async compute의 범위는 업로드·데노이즈·후처리 일부로 한정한다.
+- 첫 구현은 **그래픽스 큐 + 전용 transfer/compute 큐** 두 개다.
+  async compute의 범위는 업로드·데노이즈·후처리 일부로 한정한다.
 - 큐 간 배리어·세마포어 동기화를 명시하고, 그래픽스 제출이 compute 완료를 기다리는 지점을 문서화한다.
-- 전용 transfer queue는 staging 업로드를 그래픽스 제출과 분리한다. 첫 구현은 graphics queue를 재사용하고, 업로드 병목이 측정되면 transfer queue를 추가한다.
+- 전용 transfer queue는 staging 업로드를 그래픽스 제출과 분리한다.
+  첫 구현은 graphics queue를 재사용하고, 업로드 병목이 측정되면 transfer queue를 추가한다.
 - 비동기 컴퓨트 패스는 그래픽스 패스와 겹치지 않는 작업(예: 후처리 일부, 업로드)을 맡는다.
 - `--async-compute on|off`, `--transfer-queue on|off`로 같은 빌드에서 비교한다.
 
@@ -245,25 +259,30 @@ GPU가 draw 인수를 작성·소비하는 경로의 정확성과 비용을 측�
 ### 5-C1 — 큐 계약
 
 - **목표:** 그래픽스·compute·transfer 큐의 역할과 동기화 지점을 고정한다.
-- **작업 내용:** RHI에 큐 생성·제출·대기 API를 추가한다. 큐 패밀리·큐 인덱스·세마포어·펜스 연동을 정한다.
+- **작업 내용:** RHI에 큐 생성·제출·대기 API를 추가한다.
+  큐 패밀리·큐 인덱스·세마포어·펜스 연동을 정한다.
 - **완료 조건:** 큐 생성·제출이 결정적이고, 그래픽스·compute 동기화가 검증 레이어에서 오류 없이 통과한다.
 
 ### 5-C2 — 비동기 업로드
 
 - **목표:** staging 업로드를 전용 큐에서 수행하고, 그래픽스 프레임과 분리한다.
-- **작업 내용:** 업로드 요청을 compute/transfer 큐에 제출하고, 그래픽스 draw가 해당 자원을 사용하기 전에 완료를 기다린다. 업로드 중인 staging을 그래픽스가 덮어쓰지 않는다.
-- **완료 조건:** 업로드 중에도 그래픽스 프레임이 계속되고, `upload CPU/GPU`, `queue wait`를 기록한다. 검증 오류 0.
+- **작업 내용:** 업로드 요청을 compute/transfer 큐에 제출하고, 그래픽스 draw가 해당 자원을 사용하기 전에 완료를 기다린다.
+  업로드 중인 staging을 그래픽스가 덮어쓰지 않는다.
+- **완료 조건:** 업로드 중에도 그래픽스 프레임이 계속되고, `upload CPU/GPU`, `queue wait`를 기록한다.
+  검증 오류 0.
 
 ### 5-C3 — 비동기 컴퓨트
 
 - **목표:** 후처리·데노이즈·업스케일 일부를 compute 큐에서 수행한다.
 - **작업 내용:** compute 패스를 패스 그래프에 추가하고, 그래픽스 main 패스와의 배리어를 정한다.
-- **완료 조건:** compute 패스가 그래픽스 패스와 순서가 맞고, `compute ms`, `queue wait`를 기록한다. 검증 오류 0.
+- **완료 조건:** compute 패스가 그래픽스 패스와 순서가 맞고, `compute ms`, `queue wait`를 기록한다.
+  검증 오류 0.
 
 ### 5-C4 — 비동기 측정
 
 - **목표:** 큐 구성·업로드 크기·컴퓨트 작업을 바꿔 비용을 분리한다.
-- **작업 내용:** `--async-compute on|off`, `--transfer-queue on|off`, 업로드 바이트 스윕을 잰다. `queue wait`, `cpu record`, `cpu submit`, `gpu frame`, `memory`를 기록한다.
+- **작업 내용:** `--async-compute on|off`, `--transfer-queue on|off`, 업로드 바이트 스윕을 잰다.
+  `queue wait`, `cpu record`, `cpu submit`, `gpu frame`, `memory`를 기록한다.
 - **완료 조건:** 큐 구성별 비교 표가 있고, 그래픽스 프레임이 compute/transfer로 block되지 않으며, 300프레임 뒤 메모리 증가가 없다.
 
 **게이트 C — IBL·환경 맵을 넣을 것인가**
@@ -277,18 +296,20 @@ GPU가 draw 인수를 작성·소비하는 경로의 정확성과 비용을 측�
 
 ## 7. 5-D — IBL·환경 맵·후처리
 
-**목표**: 환경 광원(큐브맵 irradiance·pre-filtered·BRDF LUT)과 화면 후처리(bloom·tonemap·FXAA·TAA)를
-패스 그래프에 넣고, 품질·비용을 측정한다.
+**목표**: 환경 광원(큐브맵 irradiance·pre-filtered·BRDF LUT)과 화면 후처리(bloom·tonemap·FXAA·TAA)를 패스 그래프에 넣고, 품질·비용을 측정한다.
 
 **제약**
 
-- 환경 광원은 정적 큐브맵 하나에서 시작한다. 동적 환경 맵·파라락스 수정은 후보로 남긴다.
-- 4-A5의 절차적 스카이박스는 환경 맵이 없을 때 fallback으로 유지한다. IBL이 준비되면
-  pre-filtered environment map을 배경으로 쓰고, `--skybox procedural|cubemap|off`로 비교한다.
+- 환경 광원은 정적 큐브맵 하나에서 시작한다.
+  동적 환경 맵·파라락스 수정은 후보로 남긴다.
+- 4-A5의 절차적 스카이박스는 환경 맵이 없을 때 fallback으로 유지한다.
+  IBL이 준비되면 pre-filtered environment map을 배경으로 쓰고, `--skybox procedural|cubemap|off`로 비교한다.
 - IBL 패스는 irradiance map(낮은 해상도)·pre-filtered environment map(밉 체인)·BRDF LUT(2D LUT)를 만든다.
 - 후처리는 bloom·tonemap부터 시작하고, FXAA·TAA는 후보로 남긴다.
-- 후처리 패스는 패스 그래프의 transient 자원·배리어를 따른다. present 직전에 tonemap을 적용한다.
-- HDR 버퍼·톤매핑·exposure를 추가한다. 색 공간(linear → 출력 형식)은 한 번만 변환한다.
+- 후처리 패스는 패스 그래프의 transient 자원·배리어를 따른다.
+  present 직전에 tonemap을 적용한다.
+- HDR 버퍼·톤매핑·exposure를 추가한다.
+  색 공간(linear → 출력 형식)은 한 번만 변환한다.
 - `--ibl on|off`, `--postprocess on|off`, 환경 맵 해상도 스윕으로 같은 빌드에서 비교한다.
 
 **순서**: 5-D1 → 5-D2 → 5-D3 → 5-D4 → 5-D5
@@ -296,38 +317,39 @@ GPU가 draw 인수를 작성·소비하는 경로의 정확성과 비용을 측�
 ### 5-D1 — 환경 광원 계약
 
 - **목표:** IBL 큐브맵·BRDF LUT의 생명주기와 샘플링 방식을 고정한다.
-- **작업 내용:** `IBLProbe`(또는 동등한 추상화)를 두고, irradiance map·pre-filtered map·BRDF LUT를 만든다. 해상도·밉 수·샘플 수를 정한다.
+- **작업 내용:** `IBLProbe`(또는 동등한 추상화)를 두고, irradiance map·pre-filtered map·BRDF LUT를 만든다.
+  해상도·밉 수·샘플 수를 정한다.
 - **완료 조건:** 환경 맵이 재질의 base color/reflection과 배경 스카이박스에 반영되고, 검증 오류가 0이다.
 
 ### 5-D2 — IBL 패스
 
 - **목표:** irradiance·pre-filtered·BRDF 패스를 패스 그래프에 추가한다.
-- **작업 내용:** 그래프에 IBL 패스를 넣고, main 패스에서 sampled로 읽는다. transient/persistent 배치를 정하고, 그래프 배리어로 순서를 보장한다.
+- **작업 내용:** 그래프에 IBL 패스를 넣고, main 패스에서 sampled로 읽는다.
+  transient/persistent 배치를 정하고, 그래프 배리어로 순서를 보장한다.
 - **완료 조건:** IBL on/off 출력이 구분되고, 패스 순서·배리어가 검증 레이어에서 오류 없이 통과한다.
 
 ### 5-D3 — 후처리 패스
 
 - **목표:** bloom·tonemap을 패스로 추가하고, present 전에 적용한다.
-- **작업 내용:** HDR render target·톤매핑·예posure를 추가한다. bloom은 밝은 영역 추출·블러·합성으로 구현한다.
+- **작업 내용:** HDR render target·톤매핑·예posure를 추가한다.
+  bloom은 밝은 영역 추출·블러·합성으로 구현한다.
 - **완료 조건:** 후처리 on/off 출력이 구분되고, tonemap이 출력 형식 범위를 벗어나지 않으며, 검증 오류가 0이다.
 
 ### 5-D4 — IBL·후처리 측정
 
 - **목표:** IBL·후처리 on/off와 해상도를 바꿔 비용과 품질을 분리한다.
-- **작업 내용:** `--ibl on|off`, `--postprocess on|off`, 환경 맵 해상도 스윕을 잰다. `ibl gpu`, `postprocess gpu`, `gpu frame`, `memory`, 시각적 차이를 기록한다.
+- **작업 내용:** `--ibl on|off`, `--postprocess on|off`, 환경 맵 해상도 스윕을 잰다.
+  `ibl gpu`, `postprocess gpu`, `gpu frame`, `memory`, 시각적 차이를 기록한다.
 - **완료 조건:** 비교 표와 기본값이 정해지고, 기본 설정이 프레임 예산 안에 있다.
 
 ### 5-D5 — 유지보수 게이트
 
-- **목표:** Phase 5에서 늘어난 bindless·간접·비동기·후처리 경로의 부채를 닫고
-  Phase 6으로 넘긴다.
-- **작업 내용:** ASan/UBSan과 TSan stress를 그래픽스/컴퓨트 큐 동기화 경로에
-  적용한다. 300프레임 수명 stress에서 bindless 힙·간접 버퍼·환경 맵·후처리
-  자원이 기준 상태로 돌아오는지 확인한다. 기능 탐지 표와 실제 실행 경로가
-  일치하는지 재확인하고, 파일·함수 크기·모듈 경계·벤치마크 회귀 임계값을
-  점검한다. 남은 항목을 부채 등록부에 넣는다.
-- **완료 조건:** sanitizer 오류 0, 수명 stress 통과, 프레임 중 힙·버퍼 재할당 0,
-  기준선 대비 p50/p95 회귀가 임계값 이내, 부채 등록부 갱신.
+- **목표:** Phase 5에서 늘어난 bindless·간접·비동기·후처리 경로의 부채를 닫고 Phase 6으로 넘긴다.
+- **작업 내용:** ASan/UBSan과 TSan stress를 그래픽스/컴퓨트 큐 동기화 경로에 적용한다.
+  300프레임 수명 stress에서 bindless 힙·간접 버퍼·환경 맵·후처리 자원이 기준 상태로 돌아오는지 확인한다.
+  기능 탐지 표와 실제 실행 경로가 일치하는지 재확인하고, 파일·함수 크기·모듈 경계·벤치마크 회귀 임계값을 점검한다.
+  남은 항목을 부채 등록부에 넣는다.
+- **완료 조건:** sanitizer 오류 0, 수명 stress 통과, 프레임 중 힙·버퍼 재할당 0, 기준선 대비 p50/p95 회귀가 임계값 이내, 부채 등록부 갱신.
 
 **Phase 5 완료 정의**
 
@@ -400,9 +422,7 @@ GPU가 draw 인수를 작성·소비하는 경로의 정확성과 비용을 측�
 
 > 이 섹션은 "현재 phase 4까지의 렌더링 파이프라인을 바탕으로, 이 엔진을 어디까지 확장할 수 있는지"를 정리한 참조 문서다.
 > 확정된 계획이 아니며, 모든 방향을 동시에 추진하라는 의미도 아니다.
-> **블랙홀 시뮬레이션, 유체 시뮬레이션, 천체 시뮬레이션은 모두 과학 시각화의 하위 영역이다.**
-> 프로젝트의 최종 목표를 "과학적 현상을 시각적으로 시뮬레이션하고 분석할 수 있는 엔진"으로 잡되,
-> 한 번에 여러 분야를 다 넣으려 하면 볼륨이 너무 커져 중구난방이 된다.
+> ** 프로젝트의 최종 목표를 "과학적 현상을 시각적으로 시뮬레이션하고 분석할 수 있는 엔진"으로 잡되, 한 번에 여러 분야를 다 넣으려 하면 볼륨이 너무 커져 중구난방이 된다.
 > 아래를 참고해 phase 5에서 집중할 과학 시각화 서브 도메인 하나를 고르는 데 쓰기 바란다.
 
 ### 11.1 과학 시각화 서브 도메인
@@ -420,7 +440,8 @@ GPU가 draw 인수를 작성·소비하는 경로의 정확성과 비용을 측�
 단, 다음과 같은 공통 확장이 선행돼야 phase 5에서 과학 시각화를 시작할 수 있다:
 
 1. **Compute 파이프라인** — N-body 중력, 유체 솔버, 입자 업데이트 모두 GPU 컴퓨트가 필요하다.
-2. **볼류메트릭 렌더링** — 유체, 블랙홀, 의료 데이터는 표면이 아니라 부피를 그린다. 레이 마칭·볼류메트릭 텍스처가 필수다.
+2. **볼류메트릭 렌더링** — 유체, 블랙홀, 의료 데이터는 표면이 아니라 부피를 그린다.
+   레이 마칭·볼류메트릭 텍스처가 필수다.
 3. **고정밀 수학 및 좌표 시스템** — 천문 단위 거리에서는 float32 정밀도가 붕괴되므로 floating origin, 고정밀 부동소수점(double), 지오데식 적분이 필요하다.
 4. **과학 데이터 파이프라인** — CSV·FITS·HDF5·DICOM 등 과학 포맷 읽기, 전송 함수(tf) 매핑, 색상 맵(colormap) 적용이 필요하다.
 
@@ -458,4 +479,5 @@ GPU가 draw 인수를 작성·소비하는 경로의 정확성과 비용을 측�
 | ECS / 씬 그래프 | 낮음 | 최소 씬 모델로 충분, 전체 ECS는 게임 전용에 가까움 |
 | 오디오 | 낮음 | 순수 과학 시각화 앱에는 보조적 |
 
-이 문서는 phase 4의 끝에서 프로젝트의 가능한 지평을 보여주기 위한 것이다. 어느 서브 도메인을 선택하더라도 **측정 → 최적화 → 게이트**라는 phase 1~4의 원칙은 그대로 적용된다.
+이 문서는 phase 4의 끝에서 프로젝트의 가능한 지평을 보여주기 위한 것이다.
+어느 서브 도메인을 선택하더라도 **측정 → 최적화 → 게이트**라는 phase 1~4의 원칙은 그대로 적용된다.

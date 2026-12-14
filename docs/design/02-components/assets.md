@@ -2,14 +2,14 @@
 
 애셋 로딩은 glTF 파일을 읽어 CPU 메시·이미지로 파싱하고, GPU에 올릴 준비를 하는 모듈입니다.
 
-이 문서는 AssetManager, AsyncAssetLoader, glTF 로더의 책임을 설명합니다. 2-A(메시 로딩),
-2-A7(오류·종료 검증), 2-B(비동기 텍스처 디코딩)의 핵심 영역입니다.
+이 문서는 AssetManager, AsyncAssetLoader, glTF 로더의 책임을 설명합니다.
+2-A(메시 로딩), 2-A7(오류·종료 검증), 2-B(비동기 텍스처 디코딩)의 핵심 영역입니다.
 
 ---
 
 ## 1. 애셋 로딩이 필요한 이유
 
-3D 메시(.gltf, .glb 파일)를 읽어 화면에 그리려면 다음 과정이 필요합니다.
+glb 파일)를 읽어 화면에 그리려면 다음 과정이 필요합니다.
 
 ```mermaid
 flowchart LR
@@ -22,7 +22,8 @@ flowchart LR
     class A,B,C,D,E step
 ```
 
-이 중에서 **파일 읽기와 파싱은 시간이 오래 걸릴 수 있습니다.** 이것을 메인 스레드에서 하면 프레임이 멈춥니다. 그래서 2-A6에서 비동기 로딩을 도입했고, 2-A7에서 오류와 종료를 검증했습니다.
+** 이것을 메인 스레드에서 하면 프레임이 멈춥니다.
+그래서 2-A6에서 비동기 로딩을 도입했고, 2-A7에서 오류와 종료를 검증했습니다.
 
 ---
 
@@ -85,8 +86,8 @@ stateDiagram-v2
 
 ## 4. AsyncAssetLoader — 메시·텍스처 비동기 로딩
 
-AsyncAssetLoader는 메시 파일 읽기·파싱과 텍스처 파일 읽기·디코딩을 **별도 worker 스레드**에서
-수행합니다. 메시와 텍스처는 각각 독립된 in-flight 카운터를 써서 한쪽이 다른 쪽을 굶기지 않습니다.
+AsyncAssetLoader는 메시 파일 읽기·파싱과 텍스처 파일 읽기·디코딩을 **별도 worker 스레드**에서 수행합니다.
+메시와 텍스처는 각각 독립된 in-flight 카운터를 써서 한쪽이 다른 쪽을 굶기지 않습니다.
 
 ```mermaid
 sequenceDiagram
@@ -111,10 +112,9 @@ sequenceDiagram
 
 ### 텍스처 요청과 예약 핸들
 
-`Engine::requestTexture()`는 `Renderer::reserveTexture()`로 GPU 핸들 슬롯을 먼저 예약하고
-`AsyncAssetLoader::requestTexture()`에 디코딩을 맡깁니다. 디코딩이 끝나면
-`Engine::pumpAssets()`가 `Renderer::fillTexture()`로 같은 슬롯을 채웁니다. 실패하면
-예약 슬롯을 파괴하고 `WorldObject`의 핸들은 stale이 되어 1x1 흰색 fallback을 유지합니다.
+`Engine::requestTexture()`는 `Renderer::reserveTexture()`로 GPU 핸들 슬롯을 먼저 예약하고 `AsyncAssetLoader::requestTexture()`에 디코딩을 맡깁니다.
+디코딩이 끝나면 `Engine::pumpAssets()`가 `Renderer::fillTexture()`로 같은 슬롯을 채웁니다.
+실패하면 예약 슬롯을 파괴하고 `WorldObject`의 핸들은 stale이 되어 1x1 흰색 fallback을 유지합니다.
 
 ---
 
@@ -129,11 +129,11 @@ glTF 파일을 읽고 CpuMesh로 변환합니다.
 ### 지원하는 기능
 - 위치(POSITION), UV0(TEXCOORD_0) 정점 속성
 - 인덱스 버퍼(인덱스 draw) 및 비인덱스 draw
-- 외부 버퍼(.bin 파일 참조)
+- bin 파일 참조)
 
-`baseColorTexture` 참조는 메시 파싱을 실패시키지 않습니다. 메시에는 이미지 참조만
-남기고, 별도 비동기 텍스처 요청이 `gltf_texture`와 `image_decoder`를 통해 PNG/JPEG를
-RGBA8로 디코딩합니다. 상세 계약은 [texture-contract.md](../../assets/texture-contract.md)에 있습니다.
+`baseColorTexture` 참조는 메시 파싱을 실패시키지 않습니다.
+메시에는 이미지 참조만 남기고, 별도 비동기 텍스처 요청이 `gltf_texture`와 `image_decoder`를 통해 PNG/JPEG를 RGBA8로 디코딩합니다.
+상세 계약은 [texture-contract.md](../../assets/texture-contract.md)에 있습니다.
 
 ### 오류 분류 (GltfError)
 
@@ -168,8 +168,7 @@ RGBA8로 디코딩합니다. 상세 계약은 [texture-contract.md](../../assets
 
 | 파일 | 역할 |
 |---|---|
-| `src/nxt/assets/loading/asset_manager.hpp` | AssetManager 선언 |
-| `src/nxt/assets/asset_manager.cpp` | AssetManager 구현 |
+| `src/nxt/assets/loading/asset_manager.hpp` | AssetManager 선언·구현 (헤더 전용) |
 | `src/nxt/assets/loading/async_asset_loader.hpp` | AsyncAssetLoader 선언 |
 | `src/nxt/assets/loading/async_asset_loader.cpp` | AsyncAssetLoader 구현 (메시·텍스처) |
 | `src/nxt/assets/gltf/gltf_loader.hpp` | glTF 로더 선언 |
