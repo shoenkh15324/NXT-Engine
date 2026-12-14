@@ -9,7 +9,7 @@
 #include <nxt/renderer/frame_context.hpp>
 #include <nxt/renderer/mesh/mesh_registry.hpp>
 #include <nxt/renderer/mesh/mesh_upload.hpp>
-#include <nxt/renderer/passes/triangle_pass.hpp>
+#include <nxt/renderer/passes/scene_pass.hpp>
 #include <nxt/renderer/texture/texture_registry.hpp>
 #include <nxt/renderer/texture/texture_sampler.hpp>
 #include <nxt/renderer/texture/texture_upload.hpp>
@@ -30,9 +30,9 @@ namespace jobs = ::nxt::core::jobs;
  * acquire · submit · present · 동기화는 모른다 — 그 순서는 engine의 프레임 루프가
  * 정하고, renderer는 "무엇을"만 정한다.
  *
- * Phase 1 1-A1은 World의 오브젝트를 삼각형 패스 하나로 그린다. Renderer는 World를
+ * Phase 1 1-A1은 World의 오브젝트를 씬 패스 하나로 그린다. Renderer는 World를
  * 소유하지 않고 매 프레임 참조로 받는다. 셰이더 · 파이프라인 · 정점 버퍼 같은
- * 삼각형에 대한 지식은 TrianglePass가 소유한다.
+ * 씬 그리기에 대한 지식은 ScenePass가 소유한다.
  *
  * 1-B8은 컬링을 cull()로 분리해 Scheduler의 worker에 나눠 맡긴다. 기록은 여전히
  * 한 스레드가 한다.
@@ -95,7 +95,7 @@ public:
      * @brief 이번 프레임의 visible 목록을 기록한다.
      *
      * 프레임 임시 상태에서 render pass 기술자를 만들고, context.drawList의
-     * 오브젝트를 삼각형 패스에 넘긴다. 목록이 비어 있어도 clear는 한다 —
+     * 오브젝트를 씬 패스에 넘긴다. 목록이 비어 있어도 clear는 한다 —
      * swapchain 이미지의 내용은 acquire할 때마다 보장되지 않는다 (frame.md §4).
      *
      * @param[in,out] encoder 기록 중인 command buffer의 창구.
@@ -153,7 +153,7 @@ public:
      * @brief GPU 텍스처를 채우지 않고 핸들 슬롯만 예약한다.
      *
      * 비동기 텍스처 로딩에서 요청 즉시 WorldObject에 넣을 핸들이 필요하다.
-     * 예약된 핸들은 find()에서 nullptr이므로, 채워지기 전까지 TrianglePass가
+     * 예약된 핸들은 find()에서 nullptr이므로, 채워지기 전까지 ScenePass가
      * 1x1 흰색 fallback으로 그린다.
      *
      * @return 예약된 핸들. 슬롯이 고갈되면 무효 핸들.
@@ -242,7 +242,7 @@ private:
     rhi::Sampler baseColorSampler_;
 
     /// @brief 메시를 그리는 패스이다. 셰이더 · 파이프라인 · 정점 버퍼를 소유한다.
-    TrianglePass pass_;
+    ScenePass pass_;
 
     /// @brief 마지막으로 기록한 오브젝트 수이다. 같은 수를 매 프레임 로그하지 않으려고 둔다.
     mutable std::size_t recordedObjectCount_ = 0;

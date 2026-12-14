@@ -35,7 +35,7 @@ struct TextureRegistryStats {
  *
  * 비동기 텍스처 로딩을 위해 reserve()로 핸들만 먼저 발급하고, worker 디코딩이
  * 끝난 뒤 fill()로 실제 GpuTexture를 채운다. 예약 상태에서는 find()가 nullptr을
- * 돌려주므로 TrianglePass가 1x1 흰색 fallback으로 그린다.
+ * 돌려주므로 ScenePass가 1x1 흰색 fallback으로 그린다.
  *
  * @note Thread safety: thread-safe하지 않다. 렌더 스레드 하나에서만 쓴다.
  * @note 파괴는 GPU 사용이 끝난 뒤 device.waitIdle() 다음에 한다.

@@ -6,7 +6,7 @@
 > 최종 산출물은 "PBR 렌더러"가 아니라 **패스 의존성과 프레임 자원 수명의 계약,
 > 재질 데이터의 경계, 재현 가능한 다중 패스 기준선**이다.
 
-**상태**: 계획 초안. [phase3.md](phase3.md) 완료 후 착수한다. 아래 항목은 완료된 기능을 뜻하지 않는다.
+**상태**: 계획 초안. Phase 3 핵심(3-A~3-D)과 3-E1은 완료됐고, 남은 3-E2(회귀·문서)는 병렬로 진행한다. 아래 항목은 완료된 기능을 뜻하지 않는다.
 
 ---
 
@@ -33,16 +33,19 @@ Phase 3 인계 → 4-A → [게이트 A] → 4-B → [게이트 B] → 4-C → [
   3D 카메라·원근 투영·월드 변환·깊이 테스트가 검증되어야 한다.
 - Phase 3 기준선을 같은 빌드·환경에서 다시 잴 수 있어야 한다.
   기존 10만 삼각형 모드는 회귀 비교용으로 유지한다.
-- 3-E(창 조작 UX 1차)는 4-A와 **병렬로 진행할 수 있다.** 입력·카메라 경로만
-  바꾸므로 렌더 그래프 계약과 독립이다. 다만 4-A5의 스카이박스·그리드 토글 키는
-  3-E의 입력 확장을 전제로 한다.
+- 남은 3-E2(조작 회귀와 문서)는 4-A와 **병렬로 진행할 수 있다.** 입력·카메라 경로만
+  바꾸므로 렌더 그래프 계약과 독립이다. 4-A5의 스카이박스·그리드 토글은 CLI
+  플래그로 구현하므로 별도 입력 확장을 전제로 하지 않는다.
 - `src/nxt/renderer/graph/render_graph.hpp`와 `material/material.hpp`는 아직 없다.
-  이 Phase에서 계약부터 신설하고 CMake에 등록한다. `passes/render_pass.hpp`는 기존
-  인터페이스를 이 Phase의 패스 계약으로 확장한다.
+  이 Phase에서 계약부터 신설하고 CMake에 등록한다. `passes/render_pass.hpp`는
+  플레이스홀더 주석뿐이므로 이 Phase에서 패스 계약을 신규 정의한다.
 - `engine/scene`의 scene graph · component 체계는 이 Phase의 전제가 아니다.
   Phase 2의 SceneProxy와 정적 씬으로 시작한다.
-- Phase 3가 끝나지 않았다면 4-A만 먼저 만들지 않는다. 그래프는 실제 재질·그림자 패스를
-  얹을 때 계약이 드러나므로, 최소 콘텐츠 경로가 먼저 있어야 한다.
+- baseline 부채 중 깊이 캡처 없음은 4-A4 offscreen 경로에서 재검토하고, 전수
+  clang-format 위반 16파일은 착수 시점에 별도 정리 커밋으로 처리할지 확정한다.
+- Phase 3 핵심 계약(3-A~3-D)과 3-E1은 완료됐으므로 착수할 수 있다. 다만 그래프
+  계약은 실제 재질·그림자 패스를 얹을 때 드러나므로, 게이트 A(2-pass 증명) 전에는
+  재질 단계로 진행하지 않는다.
 
 ---
 
@@ -72,7 +75,7 @@ renderer/world                  GPU Mesh·Texture·Material
    ↓
 renderer/graph                  패스 선언·의존성·transient 자원
    ↓
-renderer/passes                 shadow · main · copy 기록
+renderer/passes                 shadow · scene · copy 기록
    ↓
 graphics/backends/vulkan        이미지·버퍼·배리어·제출
    ↓
@@ -145,28 +148,38 @@ graphics/backends/vulkan        이미지·버퍼·배리어·제출
 - 한 그래픽 큐, 한 스레드 기록. async compute·전용 transfer queue는 만들지 않는다.
 - 배리어는 선언된 usage 전이에서만 만든다. 자동 추적 범위를 넘는 마법을 넣지 않는다.
 - 메모리 aliasing은 하지 않는다. transient는 풀에서 재사용만 한다.
-- 기존 `TrianglePass`를 첫 패스 노드로 옮겨 **동작 동일성**을 먼저 증명한다.
+- 기존 메인 패스 경로를 범용 `ScenePass`로 이관해 첫 패스 노드로 올리고 **동작 동일성**을 먼저 증명한다.
 
 **순서**: 4-A0 → 4-A1 → 4-A2 → 4-A3 → 4-A4 → 4-A5
 
 ### 4-A0 — 렌더 경로 정리
 
 - **목표:** 그래프를 얹기 전에 현재 단일 패스 경로의 경계·캐시·수명을 정리한다.
-- **작업 내용:** `FrameContext`·`RenderPass` 계약을 정하고 `TrianglePass`를 그 계약으로
-  분해한다. 파이프라인 캐시와 리소스 레지스트리의 중복 등록을 제거하고, 셰이더
-  리플렉션으로 uniform·binding layout 불일치를 시작 시 명시적 오류로 만든다.
-  Phase 4-A4가 쓸 RHI copy/blit 최소 경로를 준비한다. 300프레임 수명 stress와
+- **작업 내용:** `FrameContext`·`RenderPass` 계약을 정한다. 현재 사실상 메인 씬 패스인 `TrianglePass`는 이름과 책임이 Phase 1에
+  머물러 있으므로, 범용 `ScenePass`로 이관하고 은퇴시킨다. 파이프라인 생성·캐시,
+  메시 없는 오브젝트용 단위 삼각형 폴백, 오브젝트별 바인딩과 드로우 기록을
+  분리 지점 기준으로 옮기되, clip 공간 10만 삼각형 회귀 경로는 유지한다.
+  새 패스의 인터페이스는 4-A1 계약이 확정된 뒤 그 계약에 맞춰 적용한다.
+  파이프라인 생성 경로를 먼저 점검한다. 현재 Vulkan 파이프라인 캐시는
+  쓰지 않으며 renderer 차원의 상태키 캐시도 없으므로, 중복 생성·중복 등록이
+  실제로 있는지 측정으로 확인하고 있을 때만 제거한다. 셰이더 리플렉션 도입
+  수단(SPIR-V 직접 파싱 범위인지 외부 라이브러리인지)은 외부 의존성 정책을
+  따라 확정하고, uniform·binding layout 불일치를 시작 시 명시적 오류로 만든다.
+  4-A4의 이송 경로는 기존 `blitImage` 재사용을 우선 검토한다. 300프레임 수명 stress와
   ASan/UBSan을 이 경로에 먼저 적용한다.
 - **완료 조건:** 기존 삼각형·메시 씬의 출력과 draw 수가 이전과 같고, 프레임 중
   파이프라인 생성·중복 리소스 등록이 0이며, layout 불일치가 조용히 지나가지 않는다.
-  300프레임 뒤 자원 수·바이트가 기준 상태로 돌아온다.
+  `TrianglePass`는 남아 있지 않고 그 책임은 `ScenePass`가 맡으며, clip 공간
+  10만 삼각형 회귀 경로도 유지된다. 300프레임 뒤 자원 수·바이트가 기준 상태로
+  돌아온다.
 
 ### 4-A1 — 패스·자원 계약
 
 - **목표:** 그래프에 무엇을 선언하고, 어떤 입력을 거부할지 고정한다.
 - **작업 내용:** `RenderGraph`에 패스 서술과 자원 서술을 둔다.
   컴파일은 의존성 위상 정렬, 순환·누락 생산자·중복 쓰기 거부, 같은 의존성의 선언 순서
-  유지까지 맡는다. persistent import와 transient create API를 구분한다.
+  유지까지 맡는다. 4-A0에서 이관한 `ScenePass`는 이 계약에 맞춰 첫 패스
+  노드로 노출한다. persistent import와 transient create API를 구분한다.
 - **완료 조건:** 순환·누락·중복 쓰기가 명시적 오류로 거부되고,
   같은 선언은 항상 같은 순서로 컴파일된다. 순서를 검증하는 단위 테스트가 있다.
 
@@ -196,7 +209,7 @@ graphics/backends/vulkan        이미지·버퍼·배리어·제출
 - **목표:** 두 패스가 자원을 통해 연결되는 경로를 실제로 만든다.
 - **작업 내용:** 씬 color를 transient offscreen 이미지에 그리고, fullscreen copy 패스로
   swapchain에 옮긴다. 셰이딩은 바꾸지 않아 그래프만의 차이를 본다.
-  RHI에 아직 image copy 경로가 없으므로 최소 copy(또는 blit) 명령을 이 단계에서 추가한다.
+  이송은 4-A0에서 확인한 기존 `blitImage` 재사용을 우선하고, 대상 형식·layout에서 쓸 수 없으면 최소 image copy 명령을 추가한다.
   copy 패스는 color 패스 뒤에만 실행되고, transient 이미지는 다음 프레임에 남지 않는다.
 - **완료 조건:** 2-pass 출력이 직접 그린 경로와 3-D0-2의 프레임 비교 도구(허용
   오차)로 일치하고, 검증 레이어 오류가 0이며, 패스 순서가 로그와 일치한다.
@@ -210,7 +223,7 @@ graphics/backends/vulkan        이미지·버퍼·배리어·제출
   fullscreen triangle과 inverse view-projection으로 배경을 그리고, depth write는
   끄고 불투명 지오메트리 뒤에 둔다. 큐브맵·HDR 환경 맵·IBL은 5-D에서 얹는다.
   그리드는 셰이더 기반 평면 그리드로 시작한다. minor/major 선, 거리 페이드,
-  X/Y/Z 축 색, 원점 마커를 지원하고 `--grid-scale`로 1m·10m 단위를 바꾼다.
+  지면(X/Z) 축 색, 원점 마커를 지원하고 `--grid-scale`로 1m·10m 단위를 바꾼다.
   기준면·축·스케일 라벨은 7-B0의 단위 규약과 맞춘다. `--skybox on|off`,
   `--grid on|off`, `--env <dark|neutral|scientific>`으로 같은 빌드에서 비교한다.
   스카이박스·그리드는 패스 그래프의 패스로 넣고, 프레임 중 파이프라인·자원을
@@ -222,7 +235,8 @@ graphics/backends/vulkan        이미지·버퍼·배리어·제출
 **게이트 A — 재질을 얹을 것인가**
 
 - 순서가 결정적이고, 순환·누락·중복 쓰기가 거부되며, 검증 오류 0, 2-pass 출력 일치,
-  스카이박스·그리드 on/off 화면 구분, transient 메모리 상한 유지 → 4-B로 진행한다.
+  transient 메모리 상한 유지 → 4-B로 진행한다. 스카이박스·그리드는 그래프 계약과
+  독립이므로 게이트 A를 막지 않으며, 완료 여부는 Phase 4 완료 정의에서 판정한다.
 - `graph compile`이 프레임 예산을 잡아먹는다 → 선언 시그니처 캐시 또는 정적 그래프
   1회 컴파일을 검토한다. 측정 전 캐시를 넣지 않는다.
 - 배리어 누락·검증 오류 → 4-A2를 먼저 고친다. 재질을 얹어 증상을 숨기지 않는다.
@@ -237,12 +251,13 @@ descriptor가 폭발하지 않게 한다.
 
 **제약**
 
-- 방향광 하나, 고정 카메라. 점광·스팟·환경광(IBL)은 넣지 않는다.
+- 방향광 하나. 카메라는 Phase 3의 이동식 카메라를 그대로 쓴다. 점광·스팟·환경광(IBL)은 넣지 않는다.
 - 재질은 base color · metallic · roughness · base color texture로 시작한다.
   normal map · emissive · transparency는 이 단계에서 넣지 않는다.
 - 정점 노멀을 입력으로 요구한다. 없는 메시는 flat normal로 대체하고 그 사실을 로그로 남긴다.
-- base color texture는 sRGB로 읽어 linear로 변환한다. 조명 계산은 linear에서 하고,
-  출력 형식의 색 공간을 확인해 한 번만 변환한다.
+- base color texture는 sRGB로 읽어 linear에서 계산한다. 현재 스왑체인은 sRGB
+  형식을 우선 선택하므로, 출력 변환을 하드웨어가 맡는지 셰이더 명시 변환이
+  필요한지를 4-B1에서 확정한다.
 - 재질 base color 텍스처는 2-B의 비동기 요청 경로를 그대로 쓴다. 메인 스레드에서 파일을
   읽거나 디코딩하지 않고, GPU 준비 전에는 예약 핸들의 fallback으로 그린다.
 - 재질 descriptor는 재질 단위로 둔다. bindless·descriptor indexing은 쓰지 않는다.
@@ -258,8 +273,10 @@ descriptor가 폭발하지 않게 한다.
 - **작업 내용:** `MaterialDesc`(이름, base color factor, metallic, roughness, texture 핸들)와
   세대가 있는 `MaterialHandle`을 둔다. assets/engine은 CPU 서술을 소유하고,
   renderer는 GPU descriptor·uniform을 소유한다.
-  메시 로더에 NORMAL을 추가하고, 없는 경우 flat normal 대체 규칙을 정한다.
-  색 공간과 factor의 단위를 문서화한다.
+  메시 로더에 NORMAL을 추가해 `CpuVertex`와 CPU→GPU 정점 레이아웃을 넓히고,
+  없는 경우 CPU 메시 생성 시점에 flat normal로 대체해 넣는다. `SceneObject`에서
+  `SceneProxy`로 넘어가는 변환 경로(addObject·메시 게시)에 재질 핸들을 실어
+  나른다. 색 공간과 factor의 단위를 문서화한다.
 - **완료 조건:** 같은 메시에 서로 다른 두 재질을 적용하면 결과가 다르고,
   텍스처 누락은 대체 색으로 끝나며, 무효 핸들은 거부된다.
   노멀 fixture에서 방향이 기대값과 일치한다.
@@ -277,7 +294,7 @@ descriptor가 폭발하지 않게 한다.
 ### 4-B3 — 방향광과 셰이딩
 
 - **목표:** 방향광 하나로 표면의 밝기와 재질 차이를 표현한다.
-- **작업 내용:** 광원 방향·색·세기를 프레임 uniform으로 넘긴다.
+- **작업 내용:** 방향광 서술(방향·색·세기)은 engine/scene이 소유하고 프레임 uniform으로 넘긴다.
   Lambert diffuse와 최소 GGX specular를 쓰고, ambient는 상수 하나로 둔다.
   정점 노멀을 정규화해 사용하고, normal map은 쓰지 않는다.
   샌드박스에 `--lighting on|off`를 두어 조명 비용과 출력 차이를 비교한다.
@@ -311,8 +328,8 @@ descriptor가 폭발하지 않게 한다.
 **제약**
 
 - 방향광 하나, 그림자 맵 하나. CSM·점광·스팟 그림자는 넣지 않는다.
-- 광원 투영은 씬 AABB를 덮는 직교 투영으로 시작한다. 텍셀 스냅으로 고정 카메라에서
-  흔들림을 줄인다.
+- 광원 투영은 씬 AABB를 덮는 직교 투영으로 시작한다. 텍셀 스냅으로 카메라가
+  움직여도 그림자 흔들림을 줄인다.
 - 그림자 맵 해상도는 2048에서 시작하고 CLI로 1024/2048/4096을 비교할 수 있게 한다.
 - 깊이 전용 패스다. 색 부착물을 만들지 않는다. 형식은 [issues/0001](../issues/0001-dzn-d32-sfloat-depth-clear.md)의
   dzn 제약을 확인해 정하고, WSLg/dzn에서도 검증한다.
@@ -330,13 +347,13 @@ descriptor가 폭발하지 않게 한다.
   near/far를 계산한다. 광원 행렬을 텍셀 크기에 맞춰 스냅한다.
   샌드박스에 `--shadow on|off`와 `--shadow-size`를 둔다.
 - **완료 조건:** 그림자 패스가 깊이를 기록하고, 광원 행렬이 씬 전체를 덮으며,
-  고정 카메라에서 그림자가 흔들리지 않고, 검증 오류가 0이다.
+  카메라가 움직여도 그림자가 흔들리지 않고, 검증 오류가 0이다.
 
 ### 4-C2 — 샘플링과 바이어스
 
 - **목표:** acne와 peter-panning을 허용 범위 안으로 줄인다.
 - **작업 내용:** 비교 샘플러와 PCF를 연결하고, slope-scaled depth bias와 normal offset을
-  적용한다. 바닥·상자·얇은 판·비스듬한 광원 fixture를 만든다.
+  적용한다. 바닥·상자·얇은 판·비스듬한 광원 fixture는 절차적 박스·평면 콘텐츠로 만든다(기존 glTF 데모만으로는 검증할 수 없다).
   샌드박스에 `--shadow-pcf on|off`를 두어 PCF 비용을 비교한다.
   bias 값을 상수로 고정하고 리포트에 남긴다.
 - **완료 조건:** fixture에서 acne와 peter-panning이 허용 범위 안이고,
@@ -399,7 +416,9 @@ Phase 5의 최적화 후보를 정한다.
 ### 4-D2 — 인스턴스 데이터 업로드
 
 - **목표:** 10만 인스턴스를 매 프레임 끊김 없이 넘긴다.
-- **작업 내용:** 인스턴스 버퍼를 만들고 staging 또는 persistent mapped ring으로 갱신한다.
+- **작업 내용:** 기준 콘텐츠는 World 공간에서 같은 메시를 대량 배치하는 모드로 둔다
+  (clip 공간 10만 삼각형 모드와 분리해 잰다). 인스턴스 버퍼를 만들고 staging 또는
+  persistent mapped ring으로 갱신한다.
   프레임 슬롯과 제출 완료의 관계를 정해 in-flight 데이터를 덮어쓰지 않는다.
   프레임마다 새 버퍼를 할당하지 않는다.
 - **완료 조건:** 10만 인스턴스가 소수 버퍼에 들어가고, 검증 오류·CPU 대기가 없으며,

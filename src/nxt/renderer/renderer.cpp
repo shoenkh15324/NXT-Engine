@@ -105,12 +105,9 @@ std::uint32_t Renderer::record(rhi::CommandEncoder& encoder, const FrameContext&
         recordedVisibleCount_ = visibleCount;
     }
 
-    // MVP는 Projection × View × Model 순서다. 프레임 공통인 Projection × View를
-    // 한 번만 곱하고, draw마다 모델 행렬을 곱해 push constant로 넘긴다.
-    const math::Mat4 viewProjection = context.projection * context.view;
-
-    pass_.record(encoder, makeRenderPassDesc(context, kClearColor), context.drawList, viewProjection, meshes_,
-                 textures_, whiteTexture_);
+    // MVP는 Projection × View × Model 순서다. ScenePass가 프레임 공통인
+    // Projection × View를 한 번 곱하고, draw마다 모델 행렬을 곱한다.
+    pass_.record(encoder, makeRenderPassDesc(context, kClearColor), context, meshes_, textures_, whiteTexture_);
 
     return static_cast<std::uint32_t>(visibleCount);
 }
