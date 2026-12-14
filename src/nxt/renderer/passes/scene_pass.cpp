@@ -296,4 +296,17 @@ void ScenePass::record(rhi::CommandEncoder& encoder, const rhi::RenderPassDesc& 
     encoder.endRenderPass();
 }
 
+std::size_t ScenePass::declare(RenderGraph& graph, ResourceRef colorAttachment, ResourceRef depthAttachment) const {
+    return graph.addPass(PassDesc{
+        .name = "scene",
+        .reads = {},
+        .writes =
+            {
+                ResourceAccess{.resource = colorAttachment, .usage = ResourceUsage::ColorAttachment},
+                ResourceAccess{.resource = depthAttachment, .usage = ResourceUsage::DepthWrite},
+            },
+        .callback = std::nullopt,
+    });
+}
+
 } // namespace nxt::renderer

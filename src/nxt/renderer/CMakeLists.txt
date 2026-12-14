@@ -16,6 +16,7 @@ add_library(nxt_renderer STATIC
     mesh/mesh_registry.cpp
     texture/texture_upload.cpp
     texture/texture_registry.cpp
+    graph/render_graph.cpp
 )
 
 target_sources(nxt_renderer
@@ -42,6 +43,7 @@ target_sources(nxt_renderer
             passes/scene_pass.hpp
             passes/object_push_constants.hpp
             passes/scene_shader_contract.hpp
+            graph/render_graph.hpp
 )
 
 target_include_directories(nxt_renderer PUBLIC "${PROJECT_SOURCE_DIR}/src")

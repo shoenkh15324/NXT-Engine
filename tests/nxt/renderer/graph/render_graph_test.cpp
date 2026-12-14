@@ -1,0 +1,185 @@
+#include <doctest/doctest.h>
+#include <nxt/renderer/graph/render_graph.hpp>
+
+namespace {
+
+using nxt::renderer::CompileResult;
+using nxt::renderer::GraphError;
+using nxt::renderer::PassDesc;
+using nxt::renderer::RenderGraph;
+using nxt::renderer::ResourceAccess;
+using nxt::renderer::ResourceDesc;
+using nxt::renderer::ResourceRef;
+using nxt::renderer::ResourceUsage;
+
+namespace rhi = ::nxt::graphics::rhi;
+
+[[nodiscard]]
+ResourceRef importColor(RenderGraph& graph, const char* name) {
+    const auto resource = graph.importResource(name, rhi::ImageView{}, rhi::Format::R32G32B32Sfloat);
+    REQUIRE(resource.has_value());
+    return *resource;
+}
+
+[[nodiscard]]
+ResourceRef createTransient(RenderGraph& graph, const char* name) {
+    const auto resource = graph.createResource(ResourceDesc{
+        .name = name,
+        .format = rhi::Format::R32G32B32Sfloat,
+        .extent = {.width = 64, .height = 64},
+        .mipLevels = 1,
+    });
+    REQUIRE(resource.has_value());
+    return *resource;
+}
+
+[[nodiscard]]
+std::size_t addPass(RenderGraph& graph, const char* name, std::vector<ResourceAccess> reads,
+                    std::vector<ResourceAccess> writes) {
+    return graph.addPass(PassDesc{.name = name, .reads = std::move(reads), .writes = std::move(writes)});
+}
+
+} // namespace
+
+TEST_CASE("소비자를 먼저 선언해도 생산자를 먼저 컴파일한다") {
+    RenderGraph graph;
+    const ResourceRef buffer = createTransient(graph, "buffer");
+
+    const std::size_t consumer = addPass(graph, "consumer", {{buffer, ResourceUsage::Sampled}}, {});
+    const std::size_t producer = addPass(graph, "producer", {}, {{buffer, ResourceUsage::StorageWrite}});
+
+    const CompileResult result = graph.compile();
+    REQUIRE(result.ok());
+    REQUIRE(result.passOrder.size() == 2);
+    CHECK(result.passOrder[0] == producer);
+    CHECK(result.passOrder[1] == consumer);
+}
+
+TEST_CASE("독립 패스는 선언 순서를 유지하고 컴파일은 결정적이다") {
+    RenderGraph graph;
+    const ResourceRef color = importColor(graph, "color");
+
+    (void)addPass(graph, "first", {}, {{color, ResourceUsage::ColorAttachment}});
+    const ResourceRef buffer = createTransient(graph, "buffer");
+    (void)addPass(graph, "second", {}, {{buffer, ResourceUsage::StorageWrite}});
+    (void)addPass(graph, "third", {{buffer, ResourceUsage::Sampled}}, {});
+
+    const CompileResult first = graph.compile();
+    REQUIRE(first.ok());
+    // first와 second는 의존성이 없어 선언 순서대로, third는 second 뒤에 온다.
+    REQUIRE(first.passOrder.size() == 3);
+    CHECK(first.passOrder[0] == 0);
+    CHECK(first.passOrder[1] == 1);
+    CHECK(first.passOrder[2] == 2);
+
+    const CompileResult second = graph.compile();
+    REQUIRE(second.ok());
+    CHECK(second.passOrder == first.passOrder);
+}
+
+TEST_CASE("다이아몬드 의존성은 간선을 지키며 선언 순서로 동률을 깬다") {
+    RenderGraph graph;
+    const ResourceRef r1 = createTransient(graph, "r1");
+    const ResourceRef r2 = createTransient(graph, "r2");
+    const ResourceRef r3 = createTransient(graph, "r3");
+
+    // 선언 순서: D(0), C(1), B(2), A(3). A→B→D, A→C→D 의존성이다.
+    (void)addPass(graph, "D", {{r2, ResourceUsage::Sampled}, {r3, ResourceUsage::Sampled}}, {});
+    (void)addPass(graph, "C", {{r1, ResourceUsage::Sampled}}, {{r3, ResourceUsage::StorageWrite}});
+    (void)addPass(graph, "B", {{r1, ResourceUsage::Sampled}}, {{r2, ResourceUsage::StorageWrite}});
+    (void)addPass(graph, "A", {}, {{r1, ResourceUsage::StorageWrite}});
+
+    const CompileResult result = graph.compile();
+    REQUIRE(result.ok());
+    REQUIRE(result.passOrder.size() == 4);
+    CHECK(result.passOrder[0] == 3); // A
+    CHECK(result.passOrder[1] == 1); // C (B보다 선언이 앞)
+    CHECK(result.passOrder[2] == 2); // B
+    CHECK(result.passOrder[3] == 0); // D
+}
+
+TEST_CASE("순환 의존성은 거부된다") {
+    RenderGraph graph;
+    const ResourceRef r1 = createTransient(graph, "r1");
+    const ResourceRef r2 = createTransient(graph, "r2");
+
+    (void)addPass(graph, "A", {{r2, ResourceUsage::Sampled}}, {{r1, ResourceUsage::StorageWrite}});
+    (void)addPass(graph, "B", {{r1, ResourceUsage::Sampled}}, {{r2, ResourceUsage::StorageWrite}});
+
+    const CompileResult result = graph.compile();
+    CHECK(result.error == GraphError::Cycle);
+    CHECK_FALSE(result.detail.empty());
+}
+
+TEST_CASE("생산자 없는 읽기는 거부되고 가져온 자원은 읽을 수 있다") {
+    RenderGraph graph;
+    const ResourceRef transient = createTransient(graph, "transient");
+    const ResourceRef imported = importColor(graph, "imported");
+
+    (void)addPass(graph, "reader", {{transient, ResourceUsage::Sampled}}, {});
+
+    const CompileResult missing = graph.compile();
+    CHECK(missing.error == GraphError::MissingProducer);
+
+    RenderGraph importedGraph;
+    const ResourceRef importedOnly = importColor(importedGraph, "imported");
+    (void)addPass(importedGraph, "reader", {{importedOnly, ResourceUsage::Sampled}}, {});
+    CHECK(importedGraph.compile().ok());
+}
+
+TEST_CASE("중복 쓰기는 거부된다") {
+    RenderGraph graph;
+    const ResourceRef color = importColor(graph, "color");
+
+    (void)addPass(graph, "first", {}, {{color, ResourceUsage::ColorAttachment}});
+    (void)addPass(graph, "second", {}, {{color, ResourceUsage::ColorAttachment}});
+
+    CHECK(graph.compile().error == GraphError::DuplicateWrite);
+
+    RenderGraph selfGraph;
+    const ResourceRef own = createTransient(selfGraph, "own");
+    (void)addPass(selfGraph, "self", {}, {{own, ResourceUsage::StorageWrite}, {own, ResourceUsage::StorageWrite}});
+    CHECK(selfGraph.compile().error == GraphError::DuplicateWrite);
+}
+
+TEST_CASE("알 수 없는 자원과 잘못된 usage는 거부된다") {
+    RenderGraph graph;
+    (void)addPass(graph, "unknown", {{ResourceRef{.index = 999}, ResourceUsage::Sampled}}, {});
+    CHECK(graph.compile().error == GraphError::UnknownResource);
+
+    RenderGraph usageGraph;
+    const ResourceRef buffer = createTransient(usageGraph, "buffer");
+    (void)addPass(usageGraph, "badRead", {{buffer, ResourceUsage::ColorAttachment}}, {});
+    CHECK(usageGraph.compile().error == GraphError::InvalidUsage);
+}
+
+TEST_CASE("자원 등록은 잘못된 서술을 거부한다") {
+    RenderGraph graph;
+    CHECK_FALSE(graph.createResource(ResourceDesc{}).has_value());
+
+    const auto created = graph.createResource(ResourceDesc{
+        .name = "buffer",
+        .format = rhi::Format::R32G32B32Sfloat,
+        .extent = {.width = 64, .height = 64},
+    });
+    REQUIRE(created.has_value());
+
+    // 같은 이름은 두 번 등록할 수 없다.
+    CHECK_FALSE(graph
+                    .createResource(ResourceDesc{
+                        .name = "buffer",
+                        .format = rhi::Format::R32G32B32Sfloat,
+                        .extent = {.width = 32, .height = 32},
+                    })
+                    .has_value());
+    CHECK_FALSE(graph.importResource("buffer", rhi::ImageView{}, rhi::Format::R32G32B32Sfloat).has_value());
+}
+
+TEST_CASE("자기 자원을 읽고 쓰는 패스는 순환으로 보지 않는다") {
+    RenderGraph graph;
+    const ResourceRef buffer = createTransient(graph, "buffer");
+
+    (void)addPass(graph, "self", {{buffer, ResourceUsage::StorageRead}}, {{buffer, ResourceUsage::StorageWrite}});
+
+    CHECK(graph.compile().ok());
+}
