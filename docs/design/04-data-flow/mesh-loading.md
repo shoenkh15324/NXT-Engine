@@ -13,44 +13,35 @@ flowchart LR
     subgraph FS["파일 시스템 (platform)"]
         FS1[".gltf / .glb 읽기"]
     end
-    subgraph GLTF["glTF 파싱 (gltf_loader)"]
-        GLTF1["JSON/바이너리 파싱"]
-        GLTF2["CpuMesh 구조체 - 메모리"]
+    subgraph Worker["비동기 로딩 (AsyncAssetLoader)"]
+        W1["worker 스레드에서 glTF 파싱"]
+        W2["CpuMesh 완성 이벤트 게시"]
     end
-    subgraph Uploader["GPU 업로드 (MeshUploader)"]
-        U1["정점·인덱스 배열"]
-        U2["device-local 버퍼 - GPU 메모리"]
+    subgraph Uploader["GPU 업로드 (engine AssetLoader)"]
+        U1["이벤트를 pump()로 소비"]
+        U2["staging → device-local 복사"]
     end
-    subgraph AM["AssetManager (요청 소유권)"]
-        AM1["요청 상태 관리"]
+    subgraph Registry["메시 등록 (renderer/MeshRegistry)"]
+        Reg1["GpuMesh + 핸들 보관"]
     end
-    subgraph Registry["MeshRegistry (GPU 핸들)"]
-        Reg1["GPU 핸들 보관"]
+    subgraph Draw["World 게시와 그리기"]
+        D1["SceneProxy를 World에 게시"]
+        D2["ScenePass가 draw"]
     end
 
-    FS1 --> GLTF1
-    GLTF1 --> GLTF2
-    GLTF2 --> U1
-    U1 --> U2
-    U2 --> Reg1
-    AM1 -.->|소유권 추적| FS1
-    AM1 -.->|소유권 추적| GLTF2
-    AM1 -.->|소유권 추적| U2
-
-    FS1 -.->|CPU 해제 unload| AM1
-    Reg1 -.->|World에 게시| AM1
+    FS1 --> W1 --> W2 --> U1 --> U2 --> Reg1 --> D1 --> D2
 
     classDef fs fill:#e1f5fe,stroke:#01579b
-    classDef gltf fill:#e8f5e9,stroke:#1b5e20
-    classDef uploader fill:#fff3e0,stroke:#e65100
-    classDef am fill:#f3e5f5,stroke:#4a148c
+    classDef worker fill:#fff3e0,stroke:#e65100
+    classDef uploader fill:#ffebee,stroke:#b71c1c
     classDef registry fill:#e0f2f1,stroke:#004d40
+    classDef draw fill:#fce4ec,stroke:#880e4f
 
     class FS1 fs
-    class GLTF1,GLTF2 gltf
+    class W1,W2 worker
     class U1,U2 uploader
-    class AM1 am
     class Reg1 registry
+    class D1,D2 draw
 ```
 
 ---
@@ -61,16 +52,16 @@ flowchart LR
 
 - `.gltf` (JSON) 또는 `.glb` (바이너리) 파일을 읽습니다.
 - `contentRoot` 기준 상대 경로로 파일을 찾습니다.
-- 파일 크기 상한(`maxFileBytes`)을 검사합니다. 초과하면 `FileTooLarge` 오류.
+- 파일 크기 상한(`maxFileBytes`)을 검사합니다.
+  초과하면 `FileTooLarge` 오류.
 
 ### 단계 2: glTF 파싱 (assets/gltf_loader)
 
 - JSON을 파싱하거나 GLB 컨테이너를 검사합니다.
 - 정점(POSITION), UV0(TEXCOORD_0) 속성을 추출합니다.
-- 외부 버퍼(.bin 참조)가 있으면 추가로 읽습니다.
+- bin 참조)가 있으면 추가로 읽습니다.
 - 지원하지 않는 기능(TRIANGLE_STRIP, JOINTS_0, base color 외 재질 텍스처 등)은 `Unsupported*` 오류로 반환.
-- `baseColorTexture` 참조는 메시 로딩을 실패시키지 않고, 같은 `AsyncAssetLoader`의
-  `requestTexture()`가 비동기로 이미지를 디코딩한다([texture-loading.md](texture-loading.md)).
+- `baseColorTexture` 참조는 메시 로딩을 실패시키지 않고, 같은 `AsyncAssetLoader`의 `requestTexture()`가 비동기로 이미지를 디코딩한다([texture-loading.md](texture-loading.md)).
 
 ### 단계 3: 비동기 로딩 (assets/AsyncAssetLoader)
 

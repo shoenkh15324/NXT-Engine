@@ -65,7 +65,7 @@ flowchart BT
 |---|---|---|
 | **앱** | `apps/sandbox` | 사용자 인터페이스, 명령행 인자, 메시·텍스처 경로 지정 |
 | **Engine** | `Engine`, `FrameLoop`, `World` | 창, 디바이스, 렌더러 등을 조립하고 프레임 루프를 돌림 |
-| **Renderer** | `Renderer`, `MeshRegistry`, `MeshUploader`, `TextureRegistry`, `TextureUploader`, `TrianglePass` | 월드 객체를 화면에 그림. 컬링, 그리기 명령 기록, sampler·descriptor 소유 |
+| **Renderer** | `Renderer`, `MeshRegistry`, `MeshUploader`, `TextureRegistry`, `TextureUploader`, `ScenePass` | 월드 객체를 화면에 그림. 컬링, 그리기 명령 기록, sampler·descriptor 소유 |
 | **assets** | `AssetManager`, `AsyncAssetLoader`, `gltf_loader`, `gltf_texture`, `image_decoder` | glTF 파일을 읽고 CPU 메시·이미지로 파싱, GPU로 올릴 준비 |
 | **core** | `jobs`, `time`, `diagnostics` | 병렬 작업 스케줄링, 시간 측정, 로깅, assert |
 | **graphics** | `RHI`, Vulkan 백엔드 | Vulkan API 호출, 버퍼·이미지·파이프라인·sampler·descriptor 생성 |
@@ -104,7 +104,7 @@ flowchart LR
         Reg1["GpuMesh + 핸들 보관"]
         Reg2["World에 핸들 전달"]
     end
-    subgraph Draw["그리기 (renderer/Renderer)"]
+    subgraph Draw["그리기 (renderer/ScenePass)"]
         D1["WorldObject 메시 핸들 조회"]
         D2["GPU 버퍼 draw 호출"]
     end
@@ -141,13 +141,13 @@ flowchart LR
     class D1,D2 draw
 ```
 
-이 흐름은 2-A(메시 로딩) 단계에서 구현된 내용입니다. 2-A7은 이 흐름 중 **실패 시 기존 씬 유지**와 **종료 시 모든 자원 소유자 정리**를 검증하는 작업입니다.
+이 흐름은 2-A(메시 로딩) 단계에서 구현된 내용입니다.
+2-A7은 이 흐름 중 **실패 시 기존 씬 유지**와 **종료 시 모든 자원 소유자 정리**를 검증하는 작업입니다.
 
-2-B의 텍스처 경로도 같은 `AsyncAssetLoader`를 씁니다. `--texture` 요청은 GPU 핸들을
-예약한 뒤 worker에서 glTF 이미지를 디코딩하고, `Engine::pumpAssets()`가 예산 안에서
-`TextureUploader` 업로드 → `TextureRegistry::fill()`로 예약 슬롯을 채웁니다. 업로드
-완료 전에는 `TrianglePass`가 1x1 흰색 fallback으로 그립니다. 자세한 흐름은
-[texture-loading.md](../04-data-flow/texture-loading.md)를 참고하세요.
+2-B의 텍스처 경로도 같은 `AsyncAssetLoader`를 씁니다.
+`--texture` 요청은 GPU 핸들을 예약한 뒤 worker에서 glTF 이미지를 디코딩하고, `Engine::pumpAssets()`가 예산 안에서 `TextureUploader` 업로드 → `TextureRegistry::fill()`로 예약 슬롯을 채웁니다.
+업로드 완료 전에는 `ScenePass`가 1x1 흰색 fallback으로 그립니다.
+자세한 흐름은 [texture-loading.md](../04-data-flow/texture-loading.md)를 참고하세요.
 
 ---
 
@@ -160,7 +160,8 @@ NXT Engine은 크게 두 가지 스레드 그룹을 가집니다.
 | **메인 스레드** | 이벤트 처리, 프레임 루프, 메시 요청, World 업데이트 | `Engine::run()`, `pumpFrame()` |
 | **워커 스레드** | 병렬 컬링, 메시 파일 읽기·파싱, 텍스처 디코딩 | `Scheduler`의 worker, `AsyncAssetLoader`의 worker |
 
-메인 스레드가 프레임을 계속 그리는 동안, 워커 스레드가 메시 파일을 읽고 파싱합니다. 그래서 큰 파일을 로드해도 화면이 멈추지 않습니다.
+메인 스레드가 프레임을 계속 그리는 동안, 워커 스레드가 메시 파일을 읽고 파싱합니다.
+그래서 큰 파일을 로드해도 화면이 멈추지 않습니다.
 
 ---
 

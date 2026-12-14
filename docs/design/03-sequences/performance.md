@@ -14,7 +14,7 @@ sequenceDiagram
     participant Stats as FrameStats
     participant Engine
     FrameRunner->>Profiler: beginFrame()
-    FrameRunner->>Profiler: Scope로 record / cull / submit 측정
+    FrameRunner->>Profiler: Scope로 record / cull / camera / submit 측정
     FrameRunner->>Profiler: endFrame()
     FrameRunner->>Pending: storePendingSample(CPU, fence 대기, draw 수, 구간들)
     Note over FrameRunner,Pending: 같은 슬롯을 다시 사용할 때
@@ -43,9 +43,11 @@ sequenceDiagram
 | **p95** | 95번 째 퍼센타일. `ceil(0.95 * m)`번째 값. `m`은 해당 지표의 표본 수. |
 | **draws** | 가장 최근 표본의 draw call 수. |
 
-`record`에는 `cull`이 포함됩니다. 두 구간을 합산하면 중복이므로 주의하세요.
+`record` 안에는 `cull`과 `camera` 구간이 포함됩니다.
+합산하면 중복이므로 주의하세요.
 
-로그의 `n`은 clear 이후 완료 표본 수입니다. 240개를 넘으면 퍼센타일은 최근 240개로 계산합니다.
+로그의 `n`은 clear 이후 완료 표본 수입니다.
+240개를 넘으면 퍼센타일은 최근 240개로 계산합니다.
 GPU 시간이 0인 표본은 GPU 통계에서 제외합니다.
 
 `clear()`는 표본을 비우지만 워밍업 진행 상태는 유지합니다.
@@ -64,13 +66,13 @@ GPU 시간이 0인 표본은 GPU 통계에서 제외합니다.
 
 ## 4. 벤치마크 모드
 
-벤치마크 모드는 다릅니다. `resetStats(warmup)`가 표본과 워밍업 상태를 새로 시작하고,
-종료 직전 `flushStats()`가 남은 fence를 기다려 마지막 표본까지 넣은 뒤 `summary()`를 읽습니다.
+벤치마크 모드는 다릅니다.
+`resetStats(warmup)`가 표본과 워밍업 상태를 새로 시작하고, 종료 직전 `flushStats()`가 남은 fence를 기다려 마지막 표본까지 넣은 뒤 `summary()`를 읽습니다.
 
 ```text
 [benchmark: result] status=ok frames=600 warmup=0 wall=9.741s fps=61.6
 [benchmark: cpu] p50=0.454 p95=0.658ms gpu p50=1.703 p95=1.974ms fence p50=0.084 p95=0.131ms
-[benchmark: segments] record p50=0.214 p95=0.301ms cull p50=0.147 p95=0.210ms submit p50=0.037 p95=0.070ms
+[benchmark: segments] record p50=0.214 p95=0.301ms cull p50=0.147 p95=0.210ms camera p50=0.006 p95=0.009ms submit p50=0.037 p95=0.070ms
 ```
 
 `wall`은 워밍업을 뺀 측정 구간이고, `fps`는 그 구간의 실제 제시 프레임률입니다.

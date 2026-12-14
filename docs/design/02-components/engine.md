@@ -94,7 +94,8 @@ flowchart TD
     class A,B,C,D,E,F,G,H,I,J step
 ```
 
-**중요**: FrameLoop가 먼저 해제되어야 합니다. FrameLoop에 등록된 람다가 Renderer와 World를 참조하므로, Renderer보다 먼저 사라져야 dangling 참조를 방지할 수 있습니다.
+**중요**: FrameLoop가 먼저 해제되어야 합니다.
+FrameLoop에 등록된 람다가 Renderer와 World를 참조하므로, Renderer보다 먼저 사라져야 dangling 참조를 방지할 수 있습니다.
 
 ---
 
@@ -126,10 +127,9 @@ flowchart TD
 
 ## 4.1 텍스처 요청과 처리 (2-B)
 
-2-B의 base color 텍스처는 메시와 같은 비동기 경로입니다. 앱이 첫 프레임 전에
-`requestTexture()`를 호출하면 GPU 핸들 슬롯을 먼저 예약해 즉시 반환하고, 파일 읽기·디코딩은
-로딩 전용 worker가 수행합니다. GPU 업로드는 프레임 경계의 `pumpAssets()`에서
-`uploadBytesPerFrame`·`uploadsPerFrame` 예산 안에서 끝납니다.
+2-B의 base color 텍스처는 메시와 같은 비동기 경로입니다.
+앱이 첫 프레임 전에 `requestTexture()`를 호출하면 GPU 핸들 슬롯을 먼저 예약해 즉시 반환하고, 파일 읽기·디코딩은 로딩 전용 worker가 수행합니다.
+GPU 업로드는 프레임 경계의 `pumpAssets()`에서 `uploadBytesPerFrame`·`uploadsPerFrame` 예산 안에서 끝납니다.
 
 ```mermaid
 flowchart TD
@@ -145,7 +145,7 @@ flowchart TD
     E -->|"no_texture_reference"| I["INFO 로그 + 예약 슬롯 파괴"]
     E -->|"실패"| J["ERROR 로그 + 예약 슬롯 파괴"]
     B1 --> K["WorldObject.texture는 요청 즉시 예약 핸들을 들고 있음"]
-    I --> L["TrianglePass: 1x1 흰색 fallback + baseColorFactor"]
+    I --> L["ScenePass: 1x1 흰색 fallback + baseColorFactor"]
     J --> L
 
     classDef step fill:#e1f5fe,stroke:#01579b
@@ -154,8 +154,8 @@ flowchart TD
     class I,J,L fail
 ```
 
-- `requestTexture()`는 디코딩을 기다리지 않습니다. 반환된 예약 핸들은 `find()`가
-  `nullptr`이므로, 업로드 완료 전까지 `TrianglePass`가 1x1 흰색 fallback으로 그립니다.
+- `requestTexture()`는 디코딩을 기다리지 않습니다.
+  반환된 예약 핸들은 `find()`가 `nullptr`이므로, 업로드 완료 전까지 `ScenePass`가 1x1 흰색 fallback으로 그립니다.
 - `no_texture_reference`는 실패가 아니므로 INFO 로그만 남기고 예약 슬롯을 파괴합니다.
   이후 WorldObject의 핸들은 stale이 되어 단색 경로를 유지합니다.
 - 실제 디코딩·업로드 실패만 ERROR로 남기며, 메시와 기존 씬은 바뀌지 않습니다.
@@ -170,6 +170,16 @@ flowchart TD
 | `src/nxt/engine/engine.hpp` | Engine 클래스 선언 |
 | `src/nxt/engine/engine.cpp` | Engine 구현 |
 | `src/nxt/engine/frame_loop.hpp` | FrameLoop 클래스 선언 |
-| `src/nxt/engine/frame_loop.cpp` | FrameLoop 구현 |
+| `src/nxt/engine/frame_loop.cpp` | FrameLoop 구현 (acquire·submit·present) |
+| `src/nxt/engine/frame_stats.hpp` | FrameStats·FrameSummary 선언 |
+| `src/nxt/engine/frame_stats.cpp` | FrameStats 구현 (p50/p95 집계) |
+| `src/nxt/engine/asset_loader.hpp` | AssetLoader 선언 (에셋 게시·예산) |
+| `src/nxt/engine/asset_loader.cpp` | AssetLoader 구현 (GPU 업로드·World 게시) |
+| `src/nxt/engine/render_features.hpp` | RenderFeatures 설정 선언 |
+| `src/nxt/engine/render_features.cpp` | RenderFeatures 구현 |
+| `src/nxt/engine/scene/scene.hpp` | Scene·SceneObject 선언 |
+| `src/nxt/engine/scene/scene.cpp` | Scene 구현 |
+| `src/nxt/engine/scene/scene_proxy_bridge.hpp` | SceneObject→SceneProxy 변환 선언 |
+| `src/nxt/engine/scene/scene_proxy_bridge.cpp` | 변환 구현 |
 | `src/nxt/renderer/world/world.hpp` | World 클래스 선언 |
 | `src/nxt/renderer/world/world.cpp` | World 구현 |

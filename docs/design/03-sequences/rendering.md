@@ -2,6 +2,10 @@
 
 월드에 있는 객체들을 어떻게 컬링하고 GPU에 그리는지 설명합니다.
 
+핵심 흐름은 둘로 나뉩니다.
+① 컬링: 화면 밖 객체를 먼저 걸러 그릴 목록(DrawList)을 만들고, ② 기록: 그 목록을 순서대로 GPU 명령으로 바꿉니다.
+용어가 먼저 나오면 [용어 사전](../00-glossary.md)에서 확인하세요.
+
 ---
 
 ## 1. 컬링과 그리기 명령
@@ -13,7 +17,7 @@ sequenceDiagram
     participant World
     participant Renderer
     participant Jobs as Scheduler/Worker
-    participant Pass as TrianglePass
+    participant Pass as ScenePass
     participant Encoder as CommandEncoder
     FrameRunner->>Record: record_(encoder, FrameTarget)
     Record->>Renderer: cull(world, frustum, culling, drawList)  ← 병렬 컬링 진입점
@@ -27,7 +31,7 @@ sequenceDiagram
     Jobs->>Renderer: waitIdle()  ← 모든 청크 완료 대기
     Renderer->>Renderer: 청크 순서대로 DrawList에 병합 (월드 순서 보존)
     Record->>Renderer: record(encoder, FrameContext, world)
-    Renderer->>Pass: record(encoder, RenderPassDesc, drawList)
+    Renderer->>Pass: record(encoder, RenderPassDesc, FrameContext)
     Pass->>Encoder: beginRenderPass(target)
     opt 그릴 물체가 있음
         Pass->>Encoder: setPipeline / setViewport / setScissor
@@ -54,18 +58,19 @@ sequenceDiagram
 - 컬링이 꺼져 있으면(`cullingEnabled=false`) 교차 검사 없이 모든 오브젝트를 담습니다.
 - 결과는 순차 `buildDrawList()`와 draw 순서·개수까지 같습니다.
 
-명령 기록과 GPU 실행은 서로 다른 시점입니다. 다음 데이터 흐름은 submit 후 GPU가 실행합니다.
+명령 기록과 GPU 실행은 서로 다른 시점입니다.
+다음 데이터 흐름은 submit 후 GPU가 실행합니다.
 
 ```text
 정점 버퍼 → 위치 속성 location 0 → triangle.vert의 inPosition
 정점 버퍼 → UV 속성 location 1 → triangle.vert의 inTexCoord
 WorldObject.texture → descriptor set 0 binding 0 → triangle.frag의 sampler2D
-WorldObject.transform → pushConstants → object.transform
+WorldObject.model     → pushConstants uMVP (World: 투영×뷰×모델, Clip: 변환 그대로)
 WorldObject.color     → pushConstants → object.color
 texture 유무          → pushConstants params.x → object.params.x
 
 triangle.vert
-  gl_Position   = object.transform * vec4(inPosition, 1.0)
+  gl_Position   = object.uMVP * vec4(inPosition, 1.0)
   fragColor     = object.color.rgb
   fragTexCoord  = inTexCoord
   fragUseTexture = object.params.x   (flat)
@@ -79,16 +84,14 @@ triangle.frag
 색상 이미지에 결과 기록
 ```
 
-descriptor set은 텍스처 업로드가 끝난 직후 한 번만 기록합니다. 비동기 로딩 중에는
-`WorldObject.texture`가 예약 핸들이라 `TextureRegistry::find()`가 `nullptr`이므로
-1x1 흰색 fallback을 묶고 `useTexture = 0`으로 sampling을 생략합니다. 업로드가 끝나면
-다음 프레임부터 실제 set을 묶습니다. 프레임 중에는 `bindDescriptorSet()`으로 이미
-기록된 set만 묶으므로, in-flight 제출과 갱신이 경쟁하지 않습니다.
+descriptor set은 텍스처 업로드가 끝난 직후 한 번만 기록합니다.
+비동기 로딩 중에는 `WorldObject.texture`가 예약 핸들이라 `TextureRegistry::find()`가 `nullptr`이므로 1x1 흰색 fallback을 묶고 `useTexture = 0`으로 sampling을 생략합니다.
+업로드가 끝나면 다음 프레임부터 실제 set을 묶습니다.
+프레임 중에는 `bindDescriptorSet()`으로 이미 기록된 set만 묶으므로, in-flight 제출과 갱신이 경쟁하지 않습니다.
 
-`buildWorld()`는 `translation({x, y, 0.5}) * scale(s)`를 만듭니다.
-이는 원본 정점 배열을 행렬로 바꾸는 과정이 아닙니다. 좌표 `(vx, vy, vz)`에 적용하면
-`(s*vx+x, s*vy+y, s*vz+0.5)`가 되는 별도의 행렬입니다.
-현재 데모는 카메라의 view·projection 행렬 없이 결과를 clip 공간에 직접 출력합니다.
+샌드박스의 `--objects` 모드(`buildBenchmarkWorld()`)는 카메라 행렬 없이 clip 공간에 직접 그립니다.
+오브젝트 변환은 `translation({x, y, 0.5}) * scale(s)` 행렬이고, 정점 `(vx, vy, vz)`에 적용하면 `(s*vx+x, s*vy+y, s*vz+0.5)`가 됩니다.
+그래서 이 모드는 3D 카메라가 아니라 화면 좌표에 바로 찍는 회귀 비교용입니다.
 
 핵심 코드: [`src/nxt/renderer/draw_list.cpp`](../../../src/nxt/renderer/draw_list.cpp), [`src/nxt/renderer/renderer.cpp`](../../../src/nxt/renderer/renderer.cpp), [`shaders/triangle.vert`](../../../shaders/triangle.vert), [`shaders/triangle.frag`](../../../shaders/triangle.frag).
 
@@ -122,8 +125,12 @@ sequenceDiagram
 ```
 
 Swapchain의 색상 이미지는 Swapchain 경로에서 확보하고, 깊이 이미지는 `createDepthTarget()`이 별도로 만듭니다.
-Render Pass 시작의 Vulkan 호출은 GPU 명령을 기록합니다. Clear도 GPU 실행 시 수행됩니다.
+Render Pass 시작의 Vulkan 호출은 GPU 명령을 기록합니다.
+Clear도 GPU 실행 시 수행됩니다.
 이 경로는 같은 슬롯의 이전 제출 완료와 command buffer 초기화 이후에 진입합니다.
+
+이름 주의: 여기서 **Render Pass**는 Vulkan 객체 이름(부착물 형식·clear·layout 규칙)이고, 앞 절의 **패스(ScenePass)** 는 그 안에서 그림을 그리는 엔진 단계입니다.
+비슷한 이름이지만 가리키는 것이 다릅니다.
 
 | 객체 | 역할 |
 |---|---|

@@ -1,13 +1,9 @@
 # dzn이 D32_SFLOAT 깊이 clear에서 디바이스를 잃는 문제
 
-> 발견일: 2026-11-27
->
-> 상태: 엔진은 깊이 형식을 `D32_SFLOAT_S8_UINT`로 바꿔 회피했다. 드라이버 수정 여부는
-> 확인하지 않았다.
->
+> 발견일: 2026-11-27  상태: 엔진은 깊이 형식을 `D32_SFLOAT_S8_UINT`로 바꿔 회피했다.
+> 드라이버 수정 여부는 확인하지 않았다.
 > 영향 범위: WSLg의 기본 Vulkan ICD `dzn`(Mesa Dozen, Vulkan-on-D3D12).
 > Windows의 MSVC 빌드와 lavapipe에는 해당하지 않는다.
->
 > 관련 커밋: `073a44f fix(graphics): clear depth with a format dzn can handle`
 
 ## 1. 증상
@@ -34,8 +30,8 @@ Message    : ErrorDeviceLost
 
 - 프레임이 한 장도 완료되지 않는다(`warmup: 60 frames left`).
 - 시작 후 약 4초에 항상 같은 지점에서 발생한다.
-- `NXT ASSERTION FAILED`는 로직 검사 실패가 아니라 GPU 오류를 치명적으로 처리하는
-  엔진 경로다 (`rhi.md` §7). `VK_CHECK` → `reportVulkanFailure` → `reportAssertFailure`.
+- `NXT ASSERTION FAILED`는 로직 검사 실패가 아니라 GPU 오류를 치명적으로 처리하는 엔진 경로다 (`rhi.md` §7).
+  `VK_CHECK` → `reportVulkanFailure` → `reportAssertFailure`.
 
 ## 2. 환경
 
@@ -54,7 +50,8 @@ Message    : ErrorDeviceLost
 ./build/gcc/apps/sandbox/sandbox --objects 1000 --log-level info
 ```
 
-부하와 무관하다. `--objects 1`, `500`, `1000`, `100000` 모두 같은 시점에 실패한다.
+부하와 무관하다.
+`--objects 1`, `500`, `1000`, `100000` 모두 같은 시점에 실패한다.
 validation layer를 꺼도(`VK_LOADER_LAYERS_DISABLE=VK_LAYER_KHRONOS_validation`) 동일하다.
 
 ## 4. 원인 분석
@@ -68,9 +65,9 @@ validation layer를 꺼도(`VK_LOADER_LAYERS_DISABLE=VK_LAYER_KHRONOS_validation
 [13:58:47] D3D12 device removed (VK_ERROR_DEVICE_LOST)  ← 약 3초 뒤
 ```
 
-`vkQueuePresentKHR`가 아니라 **제출한 GPU 작업이 끝나지 않는다**. gdb로 보면 애플리케이션은
-`present` 안에서 대기 중인데, 이는 제출이 끝나지 않아 WSI가 기다리는 상태다. 그 사이
-디바이스가 제거되고, 다음 프레임의 `waitFence`가 상실을 보고한다.
+`vkQueuePresentKHR`가 아니라 **제출한 GPU 작업이 끝나지 않는다**.
+gdb로 보면 애플리케이션은 `present` 안에서 대기 중인데, 이는 제출이 끝나지 않아 WSI가 기다리는 상태다.
+그 사이 디바이스가 제거되고, 다음 프레임의 `waitFence`가 상실을 보고한다.
 
 ```text
 #0 poll(timeout=-1)
@@ -94,8 +91,8 @@ validation layer를 꺼도(`VK_LOADER_LAYERS_DISABLE=VK_LAYER_KHRONOS_validation
 | 깊이 `D24_UNORM_S8_UINT` + `Clear` | 정상 |
 | 깊이 `D32_SFLOAT_S8_UINT` + `Clear` | 정상 |
 
-즉 **깊이 전용 32비트 float 형식의 render pass clear**만 실패한다. 깊이 부착물이 있어도
-clear하지 않으면(`DontCare`) 정상이고, clear를 해도 스텐실이 붙은 형식이면 정상이다.
+즉 **깊이 전용 32비트 float 형식의 render pass clear**만 실패한다.
+깊이 부착물이 있어도 clear하지 않으면(`DontCare`) 정상이고, clear를 해도 스텐실이 붙은 형식이면 정상이다.
 
 ### 4.3 배제한 것
 
@@ -110,8 +107,8 @@ clear하지 않으면(`DontCare`) 정상이고, clear를 해도 스텐실이 붙
 | 드라이버가 Wayland WSI 자체를 못 함 | 같은 dzn에서 `vkcube-wayland`가 58fps로 정상 표시 |
 | 엔진/플랫폼 공통 경로 | 같은 바이너리가 lavapipe에서 59fps로 정상 |
 
-`VK_FORMAT_D32_SFLOAT` 깊이 부착물의 clear는 Vulkan 명세상 정상 사용이다. 따라서 이는
-dzn의 D3D12 변환 경로 문제로 판단한다.
+`VK_FORMAT_D32_SFLOAT` 깊이 부착물의 clear는 Vulkan 명세상 정상 사용이다.
+따라서 이는 dzn의 D3D12 변환 경로 문제로 판단한다.
 
 ## 5. 회피
 
@@ -122,15 +119,16 @@ dzn의 D3D12 변환 경로 문제로 판단한다.
 static constexpr rhi::Format kDepthFormat = rhi::Format::D32SFloatS8Uint;
 ```
 
-- 32비트 깊이 정밀도는 그대로다. 스텐실 8비트는 아직 쓰지 않는다.
-- 부착물 크기는 픽셀당 8바이트가 되어 1280x720에서 약 7.4MB다(이전 3.7MB).
+- 32비트 깊이 정밀도는 그대로다.
+  스텐실 8비트는 아직 쓰지 않는다.
+- 7MB).
 - `D24_UNORM_S8_UINT`로도 회피되지만 깊이 정밀도가 24비트로 줄어 선택하지 않았다.
-- 렌더 패스·파이프라인·깊이 이미지가 모두 `FrameLoop::kDepthFormat` 하나를 쓰므로
-  변경 지점은 한 곳이다.
+- 렌더 패스·파이프라인·깊이 이미지가 모두 `FrameLoop::kDepthFormat` 하나를 쓰므로 변경 지점은 한 곳이다.
 
 ## 6. 검증
 
-Debug + validation 환경에서 확인했다. 임시 진단 스위치는 모두 제거한 상태다.
+Debug + validation 환경에서 확인했다.
+임시 진단 스위치는 모두 제거한 상태다.
 
 | 실행 | 결과 |
 |---|---|
@@ -142,13 +140,10 @@ Debug + validation 환경에서 확인했다. 임시 진단 스위치는 모두 
 
 ## 7. 후속
 
-- 드라이버 수정은 확인하지 않았다. Mesa에 보고한다면 §4.2의 표가 최소 재현이 된다:
-  색 부착물 하나와 `D32_SFLOAT` 깊이 부착물을 두고 `loadOp = Clear`로 render pass를
-  한 번 제출한 뒤 `vkDeviceWaitIdle`이 반환되는지만 보면 된다.
-- 깊이 전용 `D32_SFLOAT`가 반드시 필요해지면(스텐실 미사용 + 메모리 절감) 이 회피를
-  되돌리기 전에 드라이버 상태를 다시 확인한다.
-- `dzn`의 "not a conformant Vulkan implementation" 경고는 계속 나오지만, 현재 엔진 경로에는
-  영향이 없다.
+- 드라이버 수정은 확인하지 않았다.
+  2의 표가 최소 재현이 된다: 색 부착물 하나와 `D32_SFLOAT` 깊이 부착물을 두고 `loadOp = Clear`로 render pass를 한 번 제출한 뒤 `vkDeviceWaitIdle`이 반환되는지만 보면 된다.
+- 깊이 전용 `D32_SFLOAT`가 반드시 필요해지면(스텐실 미사용 + 메모리 절감) 이 회피를 되돌리기 전에 드라이버 상태를 다시 확인한다.
+- `dzn`의 "not a conformant Vulkan implementation" 경고는 계속 나오지만, 현재 엔진 경로에는 영향이 없다.
 
 ## 8. 참고
 

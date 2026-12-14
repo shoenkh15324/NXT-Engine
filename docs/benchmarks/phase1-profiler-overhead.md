@@ -1,14 +1,12 @@
 # Phase 1 1-C5 Profiler 오버헤드
 
-> 측정일: 2026-12-01
->
-> 이 문서는 [phase1.md](../roadmap/phase1.md) 1-C5의 산출물이다. 같은 워크로드에서
-> Profiler ON/OFF만 바꾼 두 실행을 비교한다.
+> 측정일: 2026-12-01  이 문서는 [phase1.md](../roadmap/phase1.md) 1-C5의 산출물이다.
+> 같은 워크로드에서 Profiler ON/OFF만 바꾼 두 실행을 비교한다.
 
 ## 1. 목적
 
-`NXT_PROFILE_SCOPE`는 계측이 꺼져 있어도 매크로 진입과 atomic load 비용을 낸다. 이
-문서는 **계측을 켰을 때 추가로 드는 비용**을 cpu frame p50 · p95의 차이로 기록한다.
+`NXT_PROFILE_SCOPE`는 계측이 꺼져 있어도 매크로 진입과 atomic load 비용을 낸다.
+이 문서는 **계측을 켰을 때 추가로 드는 비용**을 cpu frame p50 · p95의 차이로 기록한다.
 게이트 C는 이 값으로 기본값을 정한다.
 
 ## 2. 측정 환경
@@ -68,13 +66,13 @@
 
 ### 5.1 측정 결과 분석
 
-Profiler ON/OFF 비교에서 **계측 오버헤드가 측정 노이즈 수준(-0.3% ~ -4.5%)으로 나타났습니다.**
+**
 
-같은 설정 내에서도 런 간 편차가 훨씬 큽니다(Run 3: ON이 53% 느림, Run 4: OFF가 28% 느림). 
-이 런 간 변동(±30~50%)에 비해 ON/OFF 체계적 차이(-0.3%~-4.5%)는 **통계적으로 유의미하지 않습니다**. 
+같은 설정 내에서도 런 간 편차가 훨씬 큽니다(Run 3: ON이 53% 느림, Run 4: OFF가 28% 느림).
+5%)는 **통계적으로 유의미하지 않습니다**.
 시스템 스케줄링, 열적 상태, 백그라운드 작업, CPU 부스트 클럭 변동 등 외부 요인에 의한 자연스러운 변동 범위 내에 있습니다.
 
-**결론: Profiler의 런타임 오버헤드는 무시할 수 있을 정도로 작습니다(측정 불가 수준).**
+**
 
 ### 5.2 설계 상 이유
 
@@ -87,10 +85,10 @@ NXT Engine의 Profiler는 다음과 같은 설계로 오버헤드를 최소화�
 
 ### 5.3 게이트 C 판정 영향
 
-게이트 C(phase1.md §7)의 판정 기준:
-- "profiler 오버헤드가 크다 → 기본 OFF, 벤치마크에서만 ON으로 정한다."
+md §7)의 판정 기준:
+- "
 
-**판정: 오버헤드가 없으므로 Profiler 기본값을 ON으로 설정해도 무방합니다.** 다만, 벤치마크 재현성을 위해 1-D 리포트에는 ON/OFF 양쪽을 모두 기록합니다.
+** 다만, 벤치마크 재현성을 위해 1-D 리포트에는 ON/OFF 양쪽을 모두 기록합니다.
 
 ## 6. 1-D 리포트 필드
 
@@ -104,6 +102,5 @@ NXT Engine의 Profiler는 다음과 같은 설계로 오버헤드를 최소화�
 | 구간   | cull/record/submit p50/p95                          |
 | 비교   | profiler overhead (p50, p95)                        |
 
-구현은 `sandbox --benchmark`가 남기는 `benchmark: settings` · `result` · `cpu` ·
-`segments` 줄이다. 측정 결과와 해석은
-[phase1-baseline.md](phase1-baseline.md) §8에 있다.
+구현은 `sandbox --benchmark`가 남기는 `benchmark: settings` · `result` · `cpu` · `segments` 줄이다.
+측정 결과와 해석은 [phase1-baseline.md](phase1-baseline.md) §8에 있다.

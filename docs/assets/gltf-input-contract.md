@@ -1,18 +1,14 @@
 # glTF 입력 계약 (2-A1)
 
-> [phase2.md](../roadmap/phase2.md) 2-A1의 산출물이다. 2-A3 ~ 2-A7은 이 계약을 바꾸지 않고
-> 구현한다. 계약을 바꿔야 하면 이 문서, fixture, `gltf_contract.hpp`, fixture manifest를
-> 같은 커밋에서 갱신한다.
->
-> - 계약 코드: `src/nxt/assets/gltf/gltf_contract.hpp`
-> - fixture: `tests/fixtures/gltf/`, `tests/nxt/assets/gltf/gltf_fixture_manifest.hpp`
-> - fixture 안내: `tests/fixtures/gltf/README.md`
-> - 계약 검증: `tests/nxt/assets/gltf/gltf_contract_test.cpp`
+> [phase2.md](../roadmap/phase2.md) 2-A1의 산출물이다.
+> 2-A3 ~ 2-A7은 이 계약을 바꾸지 않고 구현한다.
+> 계약을 바꿔야 하면 이 문서, fixture, `gltf_contract.hpp`, fixture manifest를 같은 커밋에서 갱신한다.
+> - 계약 코드: `src/nxt/assets/gltf/gltf_contract.hpp` - fixture: `tests/fixtures/gltf/`, `tests/nxt/assets/gltf/gltf_fixture_manifest.hpp` - fixture 안내: `tests/fixtures/gltf/README.md` - 계약 검증: `tests/nxt/assets/gltf/gltf_contract_test.cpp`
 
 ## 1. 범위
 
-2-A는 파일에서 읽은 **정적 삼각형 메시 하나**를 그리는 경계를 검증한다. 이 문서는 무엇을
-읽고, 무엇을 성공으로 보며, 실패를 어떻게 분류할지 먼저 고정한다.
+2-A는 파일에서 읽은 **정적 삼각형 메시 하나**를 그리는 경계를 검증한다.
+이 문서는 무엇을 읽고, 무엇을 성공으로 보며, 실패를 어떻게 분류할지 먼저 고정한다.
 
 지원 범위는 다음과 같다.
 
@@ -23,10 +19,11 @@
 - `TRIANGLES`(`mode` 4)
 - identity/TRS/matrix 노드 변환, 부모-자식 계층
 - `baseColorFactor` 단색, `alphaMode` OPAQUE, `doubleSided` false
--  - 2-B1부터 `baseColorTexture`(TEXCOORD_0, texCoord 0)를 허용한다. 이미지 디코딩 계약은
-    [texture-contract.md](texture-contract.md)에 있다.
+- - 2-B1부터 `baseColorTexture`(TEXCOORD_0, texCoord 0)를 허용한다.
+  이미지 디코딩 계약은 [texture-contract.md](texture-contract.md)에 있다.
 
-지원 밖 입력은 **요청 전체를 실패**시킨다. 일부 primitive나 속성만 조용히 생략하지 않는다.
+지원 밖 입력은 **요청 전체를 실패**시킨다.
+일부 primitive나 속성만 조용히 생략하지 않는다.
 
 ## 2. 측정 환경
 
@@ -43,7 +40,8 @@
 | fps | 실제 프레임 수 / 측정 경과 시간 |
 | 파일 캐시 | warm / cold를 구분해 기록 |
 
-성능 판정은 Release/RelWithDebInfo에서만 한다. Debug와 검증 레이어는 정확성 검증에 쓴다.
+성능 판정은 Release/RelWithDebInfo에서만 한다.
+Debug와 검증 레이어는 정확성 검증에 쓴다.
 2-A7은 실제 측정 세션의 CPU·GPU·드라이버·컴파일러·파일 캐시·콘텐츠 해시를 함께 기록한다.
 측정 환경이 바뀌면 기준선을 다시 잡는다.
 
@@ -107,11 +105,13 @@
 
 ## 4. 전체 실패 정책
 
-- 어떤 `GltfError`든 요청 전체를 실패시킨다. 부분 메시를 만들지 않는다.
+- 어떤 `GltfError`든 요청 전체를 실패시킨다.
+  부분 메시를 만들지 않는다.
 - 검사 순서를 고정하고, **첫 오류 하나만** 보고한다.
 - 실패한 요청은 기존 씬과 GPU 자원을 바꾸지 않는다.
 - 오류는 요청 핸들, 콘텐츠 상대 경로, 오류 코드, 상세 문자열을 함께 보고한다.
-- 같은 파일을 다시 요청하면 새 요청이다. 이전 실패를 재사용하지 않는다.
+- 같은 파일을 다시 요청하면 새 요청이다.
+  이전 실패를 재사용하지 않는다.
 - 언로드·취소 뒤 도착한 완료는 `stale completion`으로 폐기하고 오류로 세지 않는다.
 
 ## 5. 경로 기준
@@ -120,8 +120,10 @@
 - 절대 경로, `..`, 드라이브 문자, 역슬래시는 거부한다.
 - 외부 URI는 퍼센트 디코딩한 뒤 glTF 파일 디렉터리 기준으로 해석한다.
 - 정규화(canonical) 결과가 `content/` 아래가 아니면 `file_not_found`로 거부한다.
-- `data:` URI는 base64만 허용한다. 그 외 스킴은 `unsupported_uri_scheme`이다.
-- 대소문자는 파일 시스템을 따른다. fixture는 모두 소문자다.
+- `data:` URI는 base64만 허용한다.
+  그 외 스킴은 `unsupported_uri_scheme`이다.
+- 대소문자는 파일 시스템을 따른다.
+  fixture는 모두 소문자다.
 
 ## 6. 오류 분류와 검사 순서
 
@@ -144,8 +146,7 @@
 | 13 | 정점 0 | `empty_mesh` |
 | 14 | base color 이미지 참조(2-B1, 메시 실패 없음) | `GltfImageRef::error` |
 
-7번이 10번보다 먼저이므로, 선언한 정점 수가 상한을 넘는 fixture는 실제 버퍼 범위와
-무관하게 `size_limit_exceeded`로 끝난다.
+7번이 10번보다 먼저이므로, 선언한 정점 수가 상한을 넘는 fixture는 실제 버퍼 범위와 무관하게 `size_limit_exceeded`로 끝난다.
 
 ### 6.2 오류 표
 
@@ -178,12 +179,13 @@
 
 ## 7. fixture 목록·해시·이용 조건
 
-해시는 파일 바이트 전체의 **FNV-1a 64**다. 우발적 변경 감지가 목적이며 보안 용도가 아니다.
-fixture를 수정하면 manifest와 이 표를 같은 커밋에서 갱신한다. 다시 만드는 도구는 저장소가
-강제하지 않는다(`tests/fixtures/gltf/README.md`).
+해시는 파일 바이트 전체의 **FNV-1a 64**다.
+우발적 변경 감지가 목적이며 보안 용도가 아니다.
+fixture를 수정하면 manifest와 이 표를 같은 커밋에서 갱신한다.
+다시 만드는 도구는 저장소가 강제하지 않는다(`tests/fixtures/gltf/README.md`).
 
-fixture는 테스트 전용이며 엔진 콘텐츠(`content/`)가 아니다. 경로는 `tests/` 기준 상대
-경로다.
+fixture는 테스트 전용이며 엔진 콘텐츠(`content/`)가 아니다.
+경로는 `tests/` 기준 상대 경로다.
 
 | 이름 | 경로 (`tests/` 기준) | 역할 | 바이트 | FNV-1a 64 | 기대 결과 | 이용 조건 |
 |---|---|---|---|---|---|---|
@@ -231,6 +233,5 @@ fixture는 테스트 전용이며 엔진 콘텐츠(`content/`)가 아니다. 경
 - 2-A5의 정적 2메시 장면이 §8의 p95·max·업로드 예산을 모두 만족하면 2-B로 진행한다.
 - p95가 예산을 넘으면 2-A6에서 업로드 분할·상한·완료 반영 정책을 먼저 수정한다.
 - 실패 시 기존 씬 유지와 종료 시 소유자 정리는 2-A7에서 검증한다.
-- 2-A3는 정상 fixture 3종의 정점·인덱스·UV·AABB를 기대값으로 고정하고, 오류 fixture는
-  §6.2의 코드와 정확히 일치해야 한다. 특히 `oversized_vertex_count`가
-  `size_limit_exceeded`가 되도록 검사 순서를 지킨다.
+- 2의 코드와 정확히 일치해야 한다.
+  특히 `oversized_vertex_count`가 `size_limit_exceeded`가 되도록 검사 순서를 지킨다.

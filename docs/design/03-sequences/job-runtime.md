@@ -82,10 +82,14 @@ sequenceDiagram
     Renderer->>Renderer: chunk 순서대로 DrawList에 병합
 ```
 
-- **청크 분할**: `parallelForChunkCount(workers, items) = min(items, max(workers,1) × 4)`. 나머지는 앞쪽 청크에 분배.
+- **청크 분할**: `parallelForChunkCount(workers, items) = min(items, max(workers,1) × 4)`.
+  나머지는 앞쪽 청크에 분배.
 - **False Sharing 방지**: `struct alignas(64) DrawListChunk { DrawList list; }` — 인접 청크의 `vector` 헤더가 같은 캐시 라인을 쓰지 않게 함.
-- **슬롯 재사용**: `Renderer::chunkLists_`는 프레임 간 유지. `chunks.resize(chunkCount)`만 늘리고 줄이지 않음. capacity가 누적돼 할당 제거.
-- **순서 보존**: 청크는 월드 순서의 연속 구간. 병합 시 `chunk 0 → chunk 1 → ...` 순서로 합치므로 draw 순서 = 월드 순서.
+- **슬롯 재사용**: `Renderer::chunkLists_`는 프레임 간 유지.
+  `chunks.resize(chunkCount)`만 늘리고 줄이지 않음.
+  capacity가 누적돼 할당 제거.
+- **순서 보존**: 청크는 월드 순서의 연속 구간.
+  병합 시 `chunk 0 → chunk 1 → ...` 순서로 합치므로 draw 순서 = 월드 순서.
 
 ---
 
