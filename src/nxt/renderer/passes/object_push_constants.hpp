@@ -13,7 +13,7 @@ namespace nxt::renderer {
  * std430 배치여야 한다. mat4는 16바이트 정렬 64바이트이므로 uMVP가 offset 0,
  * color가 offset 64, params가 offset 80이고 전체 크기는 96바이트이다.
  *
- * @note 값 타입이다. TrianglePass가 draw마다 하나씩 만들어 기록한다.
+ * @note 값 타입이다. ScenePass가 draw마다 하나씩 만들어 기록한다.
  */
 struct alignas(16) ObjectPushConstants {
     /// @brief 클립 공간 변환이다. World 공간은 Projection x View x Model,

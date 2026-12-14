@@ -5,8 +5,10 @@
 #include <nxt/core/diagnostics/assert.hpp>
 #include <nxt/core/diagnostics/log.hpp>
 #include <nxt/math/mat4.hpp>
+#include <nxt/renderer/mesh/mesh.hpp>
 #include <nxt/renderer/passes/object_push_constants.hpp>
-#include <nxt/renderer/passes/triangle_pass.hpp>
+#include <nxt/renderer/passes/scene_pass.hpp>
+#include <nxt/renderer/passes/scene_shader_contract.hpp>
 #include <span>
 
 namespace nxt::renderer {
@@ -54,17 +56,33 @@ constexpr std::array<MeshVertex, 3> kUnitTriangleVertices{{
 
 } // namespace
 
-TrianglePass::TrianglePass(const rhi::Device& device, rhi::Format colorFormat, rhi::Format depthFormat,
-                           bool depthEnabled, std::span<const std::uint32_t> vertexShader,
-                           std::span<const std::uint32_t> fragmentShader, const rhi::DescriptorSetLayout& textureLayout)
-    : device_{device} {
+ScenePass::ScenePass(const rhi::Device& device, rhi::Format colorFormat, rhi::Format depthFormat, bool depthEnabled,
+                     std::span<const std::uint32_t> vertexShader, std::span<const std::uint32_t> fragmentShader,
+                     const rhi::DescriptorSetLayout& textureLayout)
+    : device_{device},
+      unitKey_{.kind = PipelineKind::UnitTriangle,
+               .colorFormat = colorFormat,
+               .depthFormat = depthFormat,
+               .depthEnabled = depthEnabled},
+      indexedKey_{.kind = PipelineKind::IndexedMesh,
+                  .colorFormat = colorFormat,
+                  .depthFormat = depthFormat,
+                  .depthEnabled = depthEnabled} {
+    // 셰이더 인터페이스가 파이프라인 기술자와 어긋나면 시작 시점에 명시적으로 실패시킨다.
+    if (const auto error = validateSceneVertexShader(vertexShader)) {
+        NXT_LOG_ERROR(Renderer, Passes, "scene vertex shader contract violated: {}", *error);
+        NXT_ASSERT_MSG(false, "scene vertex shader contract violated");
+    }
+    if (const auto error = validateSceneFragmentShader(fragmentShader)) {
+        NXT_LOG_ERROR(Renderer, Passes, "scene fragment shader contract violated: {}", *error);
+        NXT_ASSERT_MSG(false, "scene fragment shader contract violated");
+    }
+
     const rhi::Shader vertex = rhi::createShader(device_, vertexShader);
     const rhi::Shader fragment = rhi::createShader(device_, fragmentShader);
 
-    pipeline_ = createPipeline(vertex, fragment, colorFormat, depthFormat, depthEnabled,
-                               static_cast<std::uint32_t>(sizeof(MeshVertex)), kVertexAttributes, textureLayout);
-    indexedPipeline_ = createPipeline(vertex, fragment, colorFormat, depthFormat, depthEnabled, kCpuVertexStride,
-                                      kIndexedVertexAttributes, textureLayout);
+    (void)getOrCreatePipeline(unitKey_, vertex, fragment, textureLayout);
+    (void)getOrCreatePipeline(indexedKey_, vertex, fragment, textureLayout);
 
     // 파이프라인이 모듈을 다 읽었으므로 바로 해제한다.
     rhi::destroyShader(device_, vertex);
@@ -72,36 +90,68 @@ TrianglePass::TrianglePass(const rhi::Device& device, rhi::Format colorFormat, r
 
     createUnitTriangle();
 
-    NXT_LOG_DEBUG(Renderer, Passes, "triangle pass created: pipeline={:#x} indexedPipeline={:#x} pushConstants={}",
-                  pipeline_.value(), indexedPipeline_.value(), kObjectPushConstantSize);
+    NXT_LOG_DEBUG(Renderer, Passes, "scene pass created: pipelines={} pushConstants={}", pipelines_.size(),
+                  kObjectPushConstantSize);
 }
 
-TrianglePass::~TrianglePass() {
+ScenePass::~ScenePass() {
     destroy();
 }
 
-void TrianglePass::destroy() noexcept {
+void ScenePass::destroy() noexcept {
     // GPU가 아직 이 버퍼를 읽고 있을 수 있다. 호출자가 device.waitIdle()을 마친 뒤에
-    // 부른다는 계약이다 (frame.md §9).
+    // 부른다는 계약이다.
     if (vertexBuffer_.buffer.valid()) {
         rhi::destroyBuffer(device_, vertexBuffer_);
         vertexBuffer_ = {};
     }
-    if (indexedPipeline_.valid()) {
-        rhi::destroyGraphicsPipeline(device_, indexedPipeline_);
-        indexedPipeline_ = {};
+    for (auto& entry : pipelines_) {
+        rhi::GraphicsPipeline& pipeline = entry.second;
+        if (pipeline.valid()) {
+            rhi::destroyGraphicsPipeline(device_, pipeline);
+            pipeline = {};
+        }
     }
-    if (pipeline_.valid()) {
-        rhi::destroyGraphicsPipeline(device_, pipeline_);
-        pipeline_ = {};
-    }
+    pipelines_.clear();
 }
 
-rhi::GraphicsPipeline TrianglePass::createPipeline(const rhi::Shader& vertexShader, const rhi::Shader& fragmentShader,
-                                                   rhi::Format colorFormat, rhi::Format depthFormat, bool depthEnabled,
-                                                   std::uint32_t vertexStride,
-                                                   std::span<const rhi::VertexAttribute> attributes,
-                                                   const rhi::DescriptorSetLayout& textureLayout) const {
+std::size_t ScenePass::pipelineCount() const noexcept {
+    return pipelines_.size();
+}
+
+rhi::GraphicsPipeline ScenePass::getOrCreatePipeline(const PipelineKey& key, const rhi::Shader& vertexShader,
+                                                     const rhi::Shader& fragmentShader,
+                                                     const rhi::DescriptorSetLayout& textureLayout) {
+    const auto cachedIt = pipelines_.find(key);
+    if (cachedIt != pipelines_.end()) {
+        return cachedIt->second;
+    }
+
+    std::uint32_t vertexStride = 0;
+    std::span<const rhi::VertexAttribute> attributes;
+    if (key.kind == PipelineKind::UnitTriangle) {
+        vertexStride = static_cast<std::uint32_t>(sizeof(MeshVertex));
+        attributes = kVertexAttributes;
+    } else {
+        vertexStride = kCpuVertexStride;
+        attributes = kIndexedVertexAttributes;
+    }
+
+    const rhi::GraphicsPipeline pipeline =
+        createPipeline(vertexShader, fragmentShader, key, vertexStride, attributes, textureLayout);
+    pipelines_.emplace(key, pipeline);
+    return pipeline;
+}
+
+const rhi::GraphicsPipeline* ScenePass::findPipeline(const PipelineKey& key) const noexcept {
+    const auto it = pipelines_.find(key);
+    return (it == pipelines_.end()) ? nullptr : &it->second;
+}
+
+rhi::GraphicsPipeline ScenePass::createPipeline(const rhi::Shader& vertexShader, const rhi::Shader& fragmentShader,
+                                                const PipelineKey& key, std::uint32_t vertexStride,
+                                                std::span<const rhi::VertexAttribute> attributes,
+                                                const rhi::DescriptorSetLayout& textureLayout) const {
     const rhi::VertexLayout vertexLayout{
         .binding = kVertexBinding,
         .stride = vertexStride,
@@ -117,12 +167,12 @@ rhi::GraphicsPipeline TrianglePass::createPipeline(const rhi::Shader& vertexShad
         .fragmentShader = fragmentShader,
         .vertexLayout = vertexLayout,
         .rasterizer = {.cullMode = rhi::CullMode::None, .frontFace = rhi::FrontFace::CounterClockwise},
-        .colorFormat = colorFormat,
-        .depthFormat = depthFormat,
+        .colorFormat = key.colorFormat,
+        .depthFormat = key.depthFormat,
         // 3-C2: 깊이 on/off를 같은 빌드에서 비교한다. 끄면 테스트와 쓰기를 함께
         // 끄고 draw 순서가 앞뒤를 정한다. 부착물은 계속 clear되므로 render pass
         // 구성은 바꾸지 않는다.
-        .depth = {.testEnabled = depthEnabled, .writeEnabled = depthEnabled, .compareOp = rhi::CompareOp::Less},
+        .depth = {.testEnabled = key.depthEnabled, .writeEnabled = key.depthEnabled, .compareOp = rhi::CompareOp::Less},
         .pushConstants = {.stage = rhi::ShaderStage::Vertex, .offset = 0, .size = kObjectPushConstantSize},
         .descriptorSetLayouts = setLayouts,
     };
@@ -130,7 +180,7 @@ rhi::GraphicsPipeline TrianglePass::createPipeline(const rhi::Shader& vertexShad
     return rhi::createGraphicsPipeline(device_, desc);
 }
 
-void TrianglePass::createUnitTriangle() {
+void ScenePass::createUnitTriangle() {
     constexpr std::uint64_t kByteSize = sizeof(kUnitTriangleVertices);
 
     vertexBuffer_ = rhi::createBuffer(device_, rhi::BufferDesc{
@@ -145,22 +195,31 @@ void TrianglePass::createUnitTriangle() {
     NXT_LOG_DEBUG(Renderer, Passes, "unit triangle uploaded: vertices={}", kUnitTriangleVertexCount);
 }
 
-void TrianglePass::record(rhi::CommandEncoder& encoder, const rhi::RenderPassDesc& target,
-                          std::span<const WorldObject* const> objects, const math::Mat4& viewProjection,
-                          const MeshRegistry& meshes, const TextureRegistry& textures,
-                          TextureHandle fallbackTexture) const {
+void ScenePass::record(rhi::CommandEncoder& encoder, const rhi::RenderPassDesc& target, const FrameContext& context,
+                       const MeshRegistry& meshes, const TextureRegistry& textures,
+                       TextureHandle fallbackTexture) const {
     encoder.beginRenderPass(target);
 
+    const std::span<const WorldObject* const> objects = context.drawList;
     if (!objects.empty()) {
         encoder.setViewport(target.extent);
         encoder.setScissor(target.extent);
     }
+
+    const rhi::GraphicsPipeline* const unitPipeline = findPipeline(unitKey_);
+    const rhi::GraphicsPipeline* const indexedPipeline = findPipeline(indexedKey_);
+    NXT_ASSERT_MSG(unitPipeline != nullptr, "씬 패스의 단위 삼각형 파이프라인이 없다.");
+    NXT_ASSERT_MSG(indexedPipeline != nullptr, "씬 패스의 메시 파이프라인이 없다.");
 
     // 바인딩을 채우는 1x1 흰색 텍스처이다. 텍스처가 없는 오브젝트는 useTexture=0으로
     // 넘어가므로 이 값은 결과에 쓰이지 않는다.
     const GpuTexture* fallback = textures.find(fallbackTexture);
     NXT_ASSERT_MSG(fallback != nullptr, "텍스처 없는 오브젝트를 위한 fallback 텍스처를 찾지 못했다.");
     const rhi::DescriptorSet fallbackSet = fallback->descriptorSet;
+
+    // MVP는 Projection × View × Model 순서다. 프레임 공통인 Projection × View를
+    // 한 번만 곱하고, draw마다 모델 행렬을 곱해 push constant로 넘긴다.
+    const math::Mat4 viewProjection = context.projection * context.view;
 
     bool unitPipelineBound = false;
     bool meshPipelineBound = false;
@@ -186,7 +245,7 @@ void TrianglePass::record(rhi::CommandEncoder& encoder, const rhi::RenderPassDes
 
         if (entry != nullptr) {
             if (!meshPipelineBound) {
-                encoder.setPipeline(indexedPipeline_);
+                encoder.setPipeline(*indexedPipeline);
                 meshPipelineBound = true;
                 unitPipelineBound = false;
                 boundEntry = nullptr;
@@ -216,7 +275,7 @@ void TrianglePass::record(rhi::CommandEncoder& encoder, const rhi::RenderPassDes
             }
         } else {
             if (!unitPipelineBound) {
-                encoder.setPipeline(pipeline_);
+                encoder.setPipeline(*unitPipeline);
                 encoder.setVertexBuffer(kVertexBinding, vertexBuffer_.buffer);
                 unitPipelineBound = true;
                 meshPipelineBound = false;

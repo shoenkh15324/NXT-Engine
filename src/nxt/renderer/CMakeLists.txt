@@ -10,7 +10,8 @@ add_library(nxt_renderer STATIC
     camera/camera.cpp
     camera/camera_controller.cpp
     world/world.cpp
-    passes/triangle_pass.cpp
+    passes/scene_shader_contract.cpp
+    passes/scene_pass.cpp
     mesh/mesh_upload.cpp
     mesh/mesh_registry.cpp
     texture/texture_upload.cpp
@@ -38,8 +39,9 @@ target_sources(nxt_renderer
             texture/texture_sampler.hpp
             world/scene_proxy.hpp
             world/world.hpp
-            passes/triangle_pass.hpp
+            passes/scene_pass.hpp
             passes/object_push_constants.hpp
+            passes/scene_shader_contract.hpp
 )
 
 target_include_directories(nxt_renderer PUBLIC "${PROJECT_SOURCE_DIR}/src")

@@ -33,7 +33,7 @@ static_assert(std::is_trivially_copyable_v<MeshVertex>, "MeshVertex는 trivially
 /**
  * @brief CPU에 있는 메시의 정점 목록이다.
  *
- * Phase 0은 인덱스 없이 정점만 그린다. GPU 업로드는 triangle_pass가 맡고, 이 구조체는
+ * Phase 0은 인덱스 없이 정점만 그린다. GPU 업로드는 ScenePass가 맡고, 이 구조체는
  * GPU를 모른다 — 정점이 어디서 왔는지(하드코딩·파일)도 모른다.
  *
  * @note vertices를 소유한다. Renderer가 Mesh를 값으로 보관하므로 복사하면 정점 목록도
