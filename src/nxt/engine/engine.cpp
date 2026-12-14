@@ -1,5 +1,4 @@
 #include <algorithm>
-#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstddef>
@@ -59,18 +58,86 @@ std::size_t resolveWorkerCount(std::size_t requested) noexcept {
     return (requested == 0) ? jobs::defaultWorkerCount() : requested;
 }
 
-/// @brief Window의 입력 상태를 renderer 입력으로 번역한다.
+/// @brief Window의 입력 상태를 Free Fly 카메라 입력으로 번역한다.
+///
+/// 마우스 델타의 소유자는 버튼 조합으로 정한다. 캡처 중이거나 우클릭을
+/// 누르고 있으면 회전이 델타를 가져가고, 우클릭 없이 중클릭만 누른 경우에만
+/// 팬이 가져간다. 휠도 여기서 나눈다. 우클릭 중 휠은 속도 조정으로,
+/// 그 외는 돌리 이동으로 들어간다.
 [[nodiscard]]
-renderer::CameraInput makeCameraInput(const platform::input::InputState& state) noexcept {
+renderer::CameraInput makeCameraInput(const platform::input::InputState& state, bool captured) noexcept {
+    const bool rightDown = state.down(platform::input::MouseButton::Right);
+    const bool middleDown = state.down(platform::input::MouseButton::Middle);
+    const bool lookActive = captured || rightDown;
+    const bool panActive = !lookActive && middleDown;
+
     return renderer::CameraInput{
         .forward = state.down(platform::input::Key::W),
         .backward = state.down(platform::input::Key::S),
         .left = state.down(platform::input::Key::A),
         .right = state.down(platform::input::Key::D),
-        .lookDeltaX = state.mouseDeltaX,
-        .lookDeltaY = state.mouseDeltaY,
-        .zoomDelta = state.wheelDelta,
+        .lookDeltaX = lookActive ? state.mouseDeltaX : 0.0f,
+        .lookDeltaY = lookActive ? state.mouseDeltaY : 0.0f,
+        .panDeltaX = panActive ? state.mouseDeltaX : 0.0f,
+        .panDeltaY = panActive ? state.mouseDeltaY : 0.0f,
+        .dollyDelta = rightDown ? 0.0f : state.wheelDelta,
+        .speedAdjustDelta = rightDown ? state.wheelDelta : 0.0f,
     };
+}
+
+/// @brief 마우스 NDC 위치에서 월드 공간 선택 광선 방향을 만든다.
+[[nodiscard]]
+math::Vec3 pickDirection(const renderer::Camera& camera, float ndcX, float ndcY) noexcept {
+    const math::Vec3 offset = camera.target - camera.eye;
+    const float offsetLengthSquared = math::lengthSquared(offset);
+    const float upLengthSquared = math::lengthSquared(camera.up);
+    if ((offsetLengthSquared <= renderer::kMinViewDistanceSquared) ||
+        (upLengthSquared <= renderer::kMinUpOrthogonalitySquared)) {
+        return {};
+    }
+
+    const math::Vec3 forward = math::normalized(offset);
+    const math::Vec3 upUnit = math::normalized(camera.up);
+    const math::Vec3 rightRaw = math::cross(forward, upUnit);
+    if (math::lengthSquared(rightRaw) <= renderer::kMinUpOrthogonalitySquared) {
+        return {};
+    }
+    const math::Vec3 right = math::normalized(rightRaw);
+    const math::Vec3 trueUp = math::cross(right, forward);
+    const float tanHalfFov = std::tan(camera.fovYRadians * 0.5f);
+    const math::Vec3 direction =
+        forward + (right * (ndcX * tanHalfFov * camera.aspect)) + (trueUp * (ndcY * tanHalfFov));
+    return math::normalized(direction);
+}
+
+/// @brief 선택 광선이 맞는 월드 오브젝트 중 가장 가까운 것을 찾는다.
+struct PickHit {
+    std::size_t index{0};
+    float distance{0.0f};
+};
+
+[[nodiscard]]
+std::optional<PickHit> pickObject(const renderer::World& world, const math::Vec3& origin,
+                                  const math::Vec3& direction) noexcept {
+    if (math::lengthSquared(direction) == 0.0f) {
+        return std::nullopt;
+    }
+
+    std::optional<PickHit> best;
+    const std::span<const renderer::SceneProxy> objects = world.objects();
+    for (std::size_t index = 0; index < objects.size(); ++index) {
+        if (objects[index].space != renderer::ObjectSpace::World) {
+            continue;
+        }
+        const std::optional<float> hit = math::rayIntersect(objects[index].bounds, origin, direction);
+        if (!hit.has_value()) {
+            continue;
+        }
+        if (!best.has_value() || (*hit < best->distance)) {
+            best = PickHit{.index = index, .distance = *hit};
+        }
+    }
+    return best;
 }
 
 /// @brief RenderFeatures에 따라 투영 행렬을 만든다 (3-B4, 3-D3).
@@ -181,8 +248,10 @@ Engine::Engine(const EngineDesc& desc, std::unique_ptr<platform::window::Window>
     // 캐시된 행렬을 쓰므로 입력을 받아도 화면에 반영되지 않는다.
     if (desc.features.cameraControl && desc.features.cameraEnabled) {
         cameraController_.emplace(camera_, desc.cameraMoveSpeed, desc.cameraLookSensitivity,
-                                  renderer::CameraController::kDefaultZoomSensitivity);
-        NXT_LOG_INFO(Engine, None, "camera input: enabled (speed={} units/s, sensitivity={} rad/px)",
+                                  renderer::CameraController::kDefaultPanSensitivity);
+        NXT_LOG_INFO(Engine, None,
+                     "camera input: free-fly enabled (speed={} units/s, sensitivity={} rad/px, "
+                     "RMB drag look, MMB drag pan, wheel dolly, RMB+wheel speed)",
                      desc.cameraMoveSpeed, desc.cameraLookSensitivity);
     } else if (desc.features.cameraControl) {
         NXT_LOG_WARN(Engine, None, "camera input ignored: cameraEnabled is false");
@@ -307,6 +376,10 @@ const Scene& Engine::scene() const noexcept {
     return scene_;
 }
 
+std::optional<std::size_t> Engine::selectedObject() const noexcept {
+    return selectedObject_;
+}
+
 void Engine::addObject(SceneObject object) {
     if (object.mesh.valid()) {
         NXT_LOG_ERROR(Engine, Scene, "scene object rejected: use requestMesh() when a CPU mesh handle is set");
@@ -352,6 +425,7 @@ assets::TextureHandle Engine::requestTexture(std::string path, assets::AssetOwne
 std::size_t Engine::unloadScene() noexcept {
     // 1. World에서 모든 SceneProxy 제거 (draw 대상에서 제외).
     world_.clear();
+    selectedObject_.reset();
 
     // 2. Scene이 소유한 CPU 자산 핸들을 복사한 뒤 Scene을 비운다.
     //    span을 그대로 두고 clear()하면 Scene의 vector 저장소를 가리키는
@@ -447,7 +521,7 @@ Engine::PumpResult Engine::pumpFrame() {
 
         const platform::input::InputState state = window_->inputState();
 
-        // C는 캡처 토글, Esc는 해제다.
+        // C는 캡처 토글, Esc는 해제다. 캡처 중에는 기존 상대 포인터 룩을 쓴다.
         if (state.pressed(platform::input::Key::C)) {
             window_->setCursorCaptured(!window_->isCursorCaptured());
             NXT_LOG_INFO(Engine, None, "camera capture toggled: {}", window_->isCursorCaptured());
@@ -457,12 +531,27 @@ Engine::PumpResult Engine::pumpFrame() {
             NXT_LOG_INFO(Engine, None, "camera capture released via Escape");
         }
 
-        renderer::CameraInput cameraInput = makeCameraInput(state);
+        // 좌클릭은 선택 전용이다. 누른 위치의 NDC로 광선을 만들고 가장 가까운
+        // 월드 오브젝트를 고른다. 빈 곳을 누르면 선택을 지운다.
+        if (state.pressed(platform::input::MouseButton::Left)) {
+            const math::Vec3 direction = pickDirection(camera_, state.mouseNdcX, state.mouseNdcY);
+            const std::optional<PickHit> hit = pickObject(world_, camera_.eye, direction);
+            if (hit.has_value()) {
+                selectedObject_ = hit->index;
+                NXT_LOG_INFO(Engine, None, "object selected: index={} distance={}", hit->index, hit->distance);
+            } else {
+                selectedObject_.reset();
+                NXT_LOG_INFO(Engine, None, "object selection cleared");
+            }
+        }
 
-        // 마우스 회전은 플랫폼이 이미 게이트한다(포인터가 창 위에 있거나 캡처 중일 때만
-        // 델타를 채운다). 여기서 캡처 여부로 다시 0으로 만들지 않는다.
+        renderer::CameraInput cameraInput = makeCameraInput(state, window_->isCursorCaptured());
 
+        const float speedMultiplierBefore = cameraController_->speedMultiplier();
         const renderer::CameraError error = cameraController_->update(cameraInput, deltaSeconds);
+        if (cameraController_->speedMultiplier() != speedMultiplierBefore) {
+            NXT_LOG_INFO(Engine, None, "camera speed multiplier: {}x", cameraController_->speedMultiplier());
+        }
         if (error != renderer::CameraError::None) {
             NXT_LOG_DEBUG(Engine, None, "camera input rejected: error={}", static_cast<int>(error));
         }
