@@ -1,0 +1,186 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <functional>
+#include <nxt/graphics/rhi/rhi.hpp>
+#include <nxt/renderer/frame_context.hpp>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace nxt::renderer {
+
+namespace rhi = ::nxt::graphics::rhi;
+
+/**
+ * @brief 자원에 대한 접근 방식을 나타내는 usage이다.
+ *
+ * 읽기 쪽(Sampled, DepthRead, StorageRead, TransferSrc)과 쓰기 쪽
+ * (ColorAttachment, DepthWrite, StorageWrite, TransferDst)으로 나뉜다.
+ * 패스 선언에서 읽기 목록에 쓰기 usage를 넣거나 반대면 컴파일이 거부한다.
+ */
+enum class ResourceUsage : std::uint8_t {
+    ColorAttachment,
+    DepthRead,
+    DepthWrite,
+    Sampled,
+    TransferSrc,
+    TransferDst,
+    StorageRead,
+    StorageWrite,
+};
+
+/// @brief usage가 읽기 쪽인지 반환한다.
+[[nodiscard]]
+bool isReadUsage(ResourceUsage usage) noexcept;
+
+/**
+ * @brief 그래프에 등록된 자원을 가리키는 참조이다.
+ *
+ * 등록 순서를 인덱스로 돌고 있다. 유효하지 않으면 compile()이 거부한다.
+ */
+struct ResourceRef {
+    static constexpr std::size_t kInvalidIndex = static_cast<std::size_t>(-1);
+
+    std::size_t index{kInvalidIndex};
+
+    [[nodiscard]]
+    constexpr bool valid() const noexcept {
+        return index != kInvalidIndex;
+    }
+};
+
+/**
+ * @brief transient 자원의 서술이다.
+ *
+ * 실제 할당은 하지 않으며 4-A2의 프레임 로컬 풀이 이 서술을 키로 쓴다.
+ */
+struct ResourceDesc {
+    std::string name;
+    rhi::Format format{rhi::Format::Undefined};
+    rhi::Extent2D extent{};
+    std::uint32_t mipLevels{1};
+};
+
+/// @brief 패스가 자원에 접근하는 방식 하나이다.
+struct ResourceAccess {
+    ResourceRef resource{};
+    ResourceUsage usage{ResourceUsage::Sampled};
+};
+
+/**
+ * @brief 패스 실행 콜백이다.
+ *
+ * 그래프 실행(4-A3)이 패스를 순서대로 호출한다. 콜백은 begin/end를 포함해
+ * 패스 기록을 스스로 책임진다. 4-A1에서는 선언만 해도 되므로 비워 둘 수 있다.
+ */
+using PassCallback = std::function<void(rhi::CommandEncoder& encoder, const FrameContext& context)>;
+
+/// @brief 패스 하나에 대한 선언이다.
+struct PassDesc {
+    std::string name;
+    std::vector<ResourceAccess> reads;
+    std::vector<ResourceAccess> writes;
+    /// @brief 실행 콜백이다. 4-A1에서는 비어 있어도 된다.
+    std::optional<PassCallback> callback;
+};
+
+/// @brief 컴파일이 거부하는 원인이다.
+enum class GraphError : std::uint8_t {
+    None = 0,
+    UnknownResource, ///< 등록되지 않은 자원을 참조했다.
+    InvalidUsage,    ///< 읽기·쓰기 목록에 맞지 않는 usage를 썼다.
+    DuplicateWrite,  ///< 같은 자원을 두 번 쓴다.
+    MissingProducer, ///< 가져오지 않은 자원을 읽기만 하고 쓴 패스가 없다.
+    Cycle,           ///< 의존성 순환이 있다.
+};
+
+/**
+ * @brief 컴파일 결과이다.
+ *
+ * 성공하면 passOrder에 패스 인덱스가 실행 순서대로 들어간다.
+ * 실패하면 error와 함께 사람이 읽을 수 있는 detail을 남긴다.
+ */
+struct CompileResult {
+    GraphError error{GraphError::None};
+    std::string detail;
+    std::vector<std::size_t> passOrder;
+
+    [[nodiscard]]
+    bool ok() const noexcept {
+        return error == GraphError::None;
+    }
+};
+
+/**
+ * @brief 패스·자원 선언을 받아 실행 순서를 확정하는 렌더 그래프이다.
+ *
+ * 선언과 실행은 분리한다. 이 클래스는 선언을 쌓고 compile()으로 검증·정렬만
+ * 하며, 실제 기록은 4-A3의 실행 단계가 맡는다. transient 자원의 실제 할당과
+ * 배리어는 4-A2에서 이 서술 위에 얹는다.
+ *
+ * @note thread-safe하지 않다. 선언과 컴파일은 한 스레드에서 한다.
+ */
+class RenderGraph {
+public:
+    /**
+     * @brief 그래프 밖에서 만든 자원을 가져온다(persistent).
+     *
+     * @param[in] name   자원 이름. 비어 있으면 거부한다.
+     * @param[in] view   가져올 이미지 뷰. 4-A1에서는 유효성을 검사하지 않는다.
+     * @param[in] format 이미지 형식. Undefined면 거부한다.
+     * @return 등록된 참조. 이름이 비었거나 중복이거나 형식이 없으면 std::nullopt이다.
+     */
+    [[nodiscard]]
+    std::optional<ResourceRef> importResource(std::string name, rhi::ImageView view, rhi::Format format);
+
+    /**
+     * @brief 그래프가 만들 transient 자원을 선언한다.
+     *
+     * @return 등록된 참조. 이름이 비었거나 중복이거나, 형식이 Undefined이거나,
+     *         크기가 0이거나, 밉 수가 0이면 std::nullopt이다.
+     */
+    [[nodiscard]]
+    std::optional<ResourceRef> createResource(ResourceDesc desc);
+
+    /**
+     * @brief 패스 선언을 목록 끝에 더하고 그 인덱스를 반환한다.
+     *
+     * 선언 단계에서는 검증하지 않는다. 참조·usage·중복 검증은 compile()이 한다.
+     */
+    [[nodiscard]]
+    std::size_t addPass(PassDesc desc);
+
+    /**
+     * @brief 선언을 검증하고 패스 순서를 확정한다.
+     *
+     * 의존성은 "읽는 패스 ← 쓴 패스" 방향으로 만들고, 준비된 패스 중에서는
+     * 선언 순서가 가장 작은 것을 먼저 꺼낸다. 같은 선언은 항상 같은 순서를 낸다.
+     */
+    [[nodiscard]]
+    CompileResult compile() const;
+
+    /// @brief 선언된 패스 수를 반환한다.
+    [[nodiscard]]
+    std::size_t passCount() const noexcept;
+
+    /// @brief 등록된 자원 수를 반환한다.
+    [[nodiscard]]
+    std::size_t resourceCount() const noexcept;
+
+private:
+    struct ResourceRecord {
+        ResourceDesc desc;
+        bool imported{false};
+        std::optional<rhi::ImageView> view;
+    };
+
+    [[nodiscard]]
+    bool hasResourceName(const std::string& name) const noexcept;
+
+    std::vector<ResourceRecord> resources_;
+    std::vector<PassDesc> passes_;
+};
+
+} // namespace nxt::renderer

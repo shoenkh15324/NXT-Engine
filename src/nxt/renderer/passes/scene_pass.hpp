@@ -6,6 +6,7 @@
 #include <nxt/graphics/rhi/rhi.hpp>
 #include <nxt/math/mat4.hpp>
 #include <nxt/renderer/frame_context.hpp>
+#include <nxt/renderer/graph/render_graph.hpp>
 #include <nxt/renderer/mesh/mesh_registry.hpp>
 #include <nxt/renderer/texture/texture_registry.hpp>
 #include <nxt/renderer/world/world.hpp>
@@ -80,6 +81,18 @@ public:
      */
     void record(rhi::CommandEncoder& encoder, const rhi::RenderPassDesc& target, const FrameContext& context,
                 const MeshRegistry& meshes, const TextureRegistry& textures, TextureHandle fallbackTexture) const;
+
+    /**
+     * @brief 이 패스를 그래프 노드로 선언한다.
+     *
+     * 색·깊이 부착물에 대한 쓰기만 선언한다. 텍스처 descriptor는 렌더러가
+     * 소유하는 persistent 자원이므로 그래프 접근 선언에 넣지 않는다.
+     * 실행 콜백 연결은 4-A3에서 한다.
+     *
+     * @return 선언된 패스 인덱스이다.
+     */
+    [[nodiscard]]
+    std::size_t declare(RenderGraph& graph, ResourceRef colorAttachment, ResourceRef depthAttachment) const;
 
     /// @brief 만들어 둔 파이프라인 수를 반환한다. 생성자 뒤에는 종류 수와 같다.
     [[nodiscard]]
