@@ -100,6 +100,9 @@ public:
     [[nodiscard]]
     float speedMultiplier() const noexcept;
 
+    /// @brief 속도 배율을 1.0으로 되돌린다 (4-A5 R 키).
+    void resetSpeedMultiplier() noexcept;
+
 private:
     Camera& camera_;
     float moveSpeed_;

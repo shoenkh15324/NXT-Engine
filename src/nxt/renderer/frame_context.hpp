@@ -17,6 +17,37 @@ namespace rhi = ::nxt::graphics::rhi;
 
 struct SceneProxy;
 
+/// @brief 환경 프리셋이다 (4-A5). F3 키가 순환한다.
+enum class EnvironmentPreset : std::uint8_t {
+    Dark,
+    Neutral,
+    Scientific,
+};
+
+/// @brief 프리셋을 로그·JSON에 쓸 이름으로 바꾼다.
+[[nodiscard]]
+const char* environmentPresetName(EnvironmentPreset preset) noexcept;
+
+/**
+ * @brief 이번 프레임의 기본 환경 상태이다 (4-A5).
+ *
+ * 시작값은 RenderFeatures에서 오고, 실행 중 F1/F2/F3 전환은 Engine이 갱신해
+ * 매 프레임 이 값으로 넘긴다. gridScale은 시작 설정(--grid-scale)만으로 정해진다.
+ */
+struct EnvironmentSettings {
+    /// @brief 절차적 하늘을 그릴지 여부이다.
+    bool skybox = true;
+
+    /// @brief 기준면 그리드를 그릴지 여부이다.
+    bool grid = true;
+
+    /// @brief 하늘·그리드 색 프리셋이다.
+    EnvironmentPreset preset = EnvironmentPreset::Dark;
+
+    /// @brief minor 칸 한 변의 길이(미터)이다. major 칸은 이 값의 10배다.
+    float gridScale = 1.0f;
+};
+
 /**
  * @brief 한 프레임 동안만 사는 렌더러 쪽 임시 상태이다.
  *
@@ -49,6 +80,9 @@ struct FrameContext {
     /// @brief 이번 프레임의 깊이 부착물이다. 프레임 루프가 만든 깊이 view이다.
     rhi::ImageView depth;
 
+    /// @brief depth view가 가리키는 실제 이미지이다. 그리드 패스의 깊이 배리어 대상이다.
+    rhi::Image depthImage;
+
     /// @brief depth의 픽셀 형식이다. 파이프라인을 만들 때 쓴 값과 같아야 한다.
     rhi::Format depthFormat = rhi::Format::Undefined;
 
@@ -64,6 +98,9 @@ struct FrameContext {
 
     /// @brief 이번 프레임의 뷰 -> clip 변환이다. World 공간 오브젝트에만 적용한다.
     math::Mat4 projection{};
+
+    /// @brief 이번 프레임의 기본 환경 상태이다 (4-A5).
+    EnvironmentSettings environment{};
 
     /**
      * @brief 이번 프레임에 그릴 visible 오브젝트 목록이다.

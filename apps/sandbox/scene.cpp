@@ -47,17 +47,17 @@ struct DemoPlacement {
 constexpr DemoPlacement kDemoPlacements[] = {
     {"texture/uv_quad.gltf",
      "texture/uv_quad.gltf",
-     {-1.7f, 0.0f, -2.5f},
+     {-1.7f, 0.45f, -2.5f},
      {-0.15f, 0.35f, 0.10f},
      0.60f,
      {1.0f, 1.0f, 1.0f}},
     {"texture/uv_quad_jpeg.gltf",
      "texture/uv_quad_jpeg.gltf",
-     {0.0f, 0.0f, -3.8f},
+     {0.0f, 0.56f, -3.8f},
      {0.10f, -0.30f, -0.12f},
      0.75f,
      {1.0f, 1.0f, 1.0f}},
-    {"texture/uv_quad.gltf", nullptr, {1.7f, 0.0f, -5.1f}, {0.20f, 0.45f, 0.15f}, 0.90f, {0.35f, 0.85f, 1.0f}},
+    {"texture/uv_quad.gltf", nullptr, {1.7f, 0.68f, -5.1f}, {0.20f, 0.45f, 0.15f}, 0.90f, {0.35f, 0.85f, 1.0f}},
 };
 
 /**
@@ -69,12 +69,12 @@ constexpr DemoPlacement kDemoPlacements[] = {
 [[nodiscard]]
 math::Vec3 meshPosition(std::size_t index) noexcept {
     if (index == 0) {
-        return {-0.5f, 0.0f, -2.0f};
+        return {-0.5f, 0.75f, -2.0f};
     }
     if (index == 1) {
-        return {0.2f, 0.0f, -3.5f};
+        return {0.2f, 0.75f, -3.5f};
     }
-    return {20.0f + static_cast<float>(index), 0.0f, -2.0f};
+    return {20.0f + static_cast<float>(index), 0.75f, -2.0f};
 }
 
 /// @brief 메시 인덱스별 색이다.

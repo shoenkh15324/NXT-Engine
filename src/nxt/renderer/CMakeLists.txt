@@ -12,6 +12,7 @@ add_library(nxt_renderer STATIC
     world/world.cpp
     passes/scene_shader_contract.cpp
     passes/scene_pass.cpp
+    passes/environment_pass.cpp
     passes/copy_pass.cpp
     mesh/mesh_upload.cpp
     mesh/mesh_registry.cpp
@@ -43,6 +44,7 @@ target_sources(nxt_renderer
             world/scene_proxy.hpp
             world/world.hpp
             passes/scene_pass.hpp
+            passes/environment_pass.hpp
             passes/copy_pass.hpp
             passes/object_push_constants.hpp
             passes/scene_shader_contract.hpp

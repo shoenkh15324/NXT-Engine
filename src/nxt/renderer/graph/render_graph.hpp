@@ -273,16 +273,16 @@ private:
     /// @brief 참조·usage·중복 쓰기를 검사하고 자원별 생산자 표를 채운다.
     /// @return 실패하면 그 결과를, 성공하면 std::nullopt를 반환한다.
     [[nodiscard]]
-    std::optional<CompileResult> validateAccesses(std::vector<std::optional<std::size_t>>& producer) const;
+    std::optional<CompileResult> validateAccesses(std::vector<std::vector<std::size_t>>& writers) const;
 
     /// @brief 가져오지 않은 자원을 읽기만 하고 쓴 패스가 없는지 검사한다.
     [[nodiscard]]
     std::optional<CompileResult> validateProducers(
-        const std::vector<std::optional<std::size_t>>& producer) const;
+        const std::vector<std::vector<std::size_t>>& writers) const;
 
     /// @brief 생산자 표로 위상 정렬한다. 성공하면 order에 실행 순서를 채운다.
     [[nodiscard]]
-    std::optional<CompileResult> sortPasses(const std::vector<std::optional<std::size_t>>& producer,
+    std::optional<CompileResult> sortPasses(const std::vector<std::vector<std::size_t>>& writers,
                                             std::vector<std::size_t>& order) const;
 
     /// @brief 실행 순서에서 자원별 첫·마지막 사용 패스를 센다.

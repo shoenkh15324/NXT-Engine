@@ -152,6 +152,15 @@ void recordImageBarrier(rhi::CommandEncoder& encoder, rhi::Image image, const Ba
     barrier.baseMipLevel = 0;
     barrier.mipLevelCount = (mipLevels == 0) ? 1 : mipLevels;
 
+    // 깊이를 건드리는 전이는 깊이 측면으로 기록한다. 색 측면으로 걸면
+    // 깊이 형식 이미지에서 검증 오류가 난다.
+    const auto isDepthUsage = [](ResourceUsage usage) noexcept {
+        return (usage == ResourceUsage::DepthRead) || (usage == ResourceUsage::DepthWrite);
+    };
+    if (isDepthUsage(step.to) || (step.from.has_value() && isDepthUsage(*step.from))) {
+        barrier.aspect = rhi::ImageAspect::Depth;
+    }
+
     encoder.imageBarrier(image, barrier);
 }
 

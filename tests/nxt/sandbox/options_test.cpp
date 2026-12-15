@@ -30,18 +30,26 @@ TEST_CASE("sandbox options default to the product features (3-D0-1)") {
     CHECK_FALSE(options.features.cameraControl);
     CHECK(options.features.profiler);
     CHECK_FALSE(options.features.multipass);
+    CHECK(options.features.skybox);
+    CHECK(options.features.grid);
+    CHECK(options.features.gridScale == doctest::Approx(1.0f));
 }
 
 TEST_CASE("sandbox feature switches share one definition (3-D0-1)") {
     std::vector<std::string> storage;
     nxt::sandbox::Options options;
     REQUIRE(parse(storage,
-                  {"sandbox", "--culling", "off", "--transform", "off", "--depth", "off", "--multipass", "on"},
+                  {"sandbox", "--culling", "off", "--transform", "off", "--depth", "off", "--multipass", "on",
+                   "--skybox", "off", "--grid", "off", "--env", "scientific", "--grid-scale", "10"},
                   options));
     CHECK_FALSE(options.features.culling);
     CHECK_FALSE(options.features.transformEnabled);
     CHECK_FALSE(options.features.depthEnabled);
     CHECK(options.features.multipass);
+    CHECK_FALSE(options.features.skybox);
+    CHECK_FALSE(options.features.grid);
+    CHECK(options.features.environmentPreset == nxt::renderer::EnvironmentPreset::Scientific);
+    CHECK(options.features.gridScale == doctest::Approx(10.0f));
     CHECK(options.transformSpecified);
 }
 
@@ -68,6 +76,8 @@ TEST_CASE("sandbox unknown and invalid arguments are rejected (3-D0-1)") {
     CHECK_FALSE(parse(storage, {"sandbox", "--objects", "0"}, options));
     CHECK_FALSE(parse(storage, {"sandbox", "--objects"}, options));
     CHECK_FALSE(parse(storage, {"sandbox", "--fov", "-10"}, options));
+    CHECK_FALSE(parse(storage, {"sandbox", "--env", "foo"}, options));
+    CHECK_FALSE(parse(storage, {"sandbox", "--grid-scale", "0"}, options));
 }
 
 TEST_CASE("sandbox invalid combinations are rejected (3-D0-1)") {

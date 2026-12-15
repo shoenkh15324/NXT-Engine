@@ -39,6 +39,9 @@ struct FrameTarget {
     /// @brief 이번 프레임의 깊이 부착물이다. 프레임 루프가 만든 깊이 이미지의 view이다.
     rhi::ImageView depth;
 
+    /// @brief depth view가 가리키는 실제 깊이 이미지이다. 그리드 패스의 깊이 배리어 대상이다.
+    rhi::Image depthImage;
+
     /// @brief depth의 픽셀 형식이다. 깊이 이미지를 만들 때 쓴 형식이다.
     rhi::Format depthFormat = rhi::Format::Undefined;
 

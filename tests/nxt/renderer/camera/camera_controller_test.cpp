@@ -170,6 +170,17 @@ TEST_CASE("속도 조정은 배율을 바꾸고 이동 거리에 반영된다.")
     checkSameFloat(camera.eye.z, 4.0f - 2.0f * 1.5625f);
 }
 
+TEST_CASE("속도 배율 리셋은 1.0으로 되돌린다 (4-A5 R 키).") {
+    renderer::Camera camera = makeCamera();
+    renderer::CameraController controller{camera, 2.0f};
+
+    CHECK(controller.update(renderer::CameraInput{.speedAdjustDelta = 2.0f}, 0.0f) == renderer::CameraError::None);
+    checkSameFloat(controller.speedMultiplier(), 1.5625f);
+
+    controller.resetSpeedMultiplier();
+    checkSameFloat(controller.speedMultiplier(), 1.0f);
+}
+
 TEST_CASE("속도 배율은 상한과 하한에서 멈춘다.") {
     renderer::Camera camera = makeCamera();
     renderer::CameraController controller{camera, 2.0f};

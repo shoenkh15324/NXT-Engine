@@ -208,7 +208,8 @@ Engine::Engine(const EngineDesc& desc, std::unique_ptr<platform::window::Window>
     }
     renderer_ = std::make_unique<renderer::Renderer>(
         *device_, scheduler_, swapchain_->format(), FrameLoop::kDepthFormat, desc.features.depthEnabled,
-        desc.features.multipass && multipassSupported, desc.vertexShader, desc.fragmentShader);
+        desc.features.multipass && multipassSupported, desc.vertexShader, desc.fragmentShader, desc.skyVertexShader,
+        desc.skyFragmentShader, desc.gridVertexShader, desc.gridFragmentShader);
 
     // 애셋 로더는 renderer_·world_·scene_ 참조가 필요하다.
     // 3-C4: 배치 변환 on/off는 에셋 로더가 만드는 World 경계와 모델 행렬에 함께
@@ -245,6 +246,10 @@ Engine::Engine(const EngineDesc& desc, std::unique_ptr<platform::window::Window>
     // 3-B3: 생성 시점에도 실제 swapchain extent로 aspect를 맞춘다. --camera off는
     // 이 값을 캐시하므로 창이 16:9가 아니어도 화면 비율과 투영이 어긋나지 않는다.
     updateCameraAspect();
+    skyboxEnabled_ = desc.features.skybox;
+    gridEnabled_ = desc.features.grid;
+    environmentPreset_ = desc.features.environmentPreset;
+    gridScale_ = desc.features.gridScale;
     const RenderFeatures features = desc.features;
     const math::Mat4 cachedView = camera_.view();
     const math::Mat4 cachedProjection = makeProjection(camera_, features);
@@ -264,10 +269,16 @@ Engine::Engine(const EngineDesc& desc, std::unique_ptr<platform::window::Window>
         NXT_LOG_WARN(Engine, None, "camera input ignored: cameraEnabled is false");
     }
 
+    bool* skyboxEnabled = &skyboxEnabled_;
+    bool* gridEnabled = &gridEnabled_;
+    renderer::EnvironmentPreset* environmentPreset = &environmentPreset_;
+    float* gridScale = &gridScale_;
+
     frameLoop_ = FrameLoop::create(
         *device_, *swapchain_,
         [sceneRenderer, sceneWorld, sceneDrawList, sceneCamera, culling, cameraEnabled, features, cachedView,
-         cachedProjection, cachedFrustum](rhi::CommandEncoder& encoder, const FrameTarget& target) {
+         cachedProjection, cachedFrustum, skyboxEnabled, gridEnabled, environmentPreset,
+         gridScale](rhi::CommandEncoder& encoder, const FrameTarget& target) {
             math::Mat4 view = cachedView;
             math::Mat4 projection = cachedProjection;
             math::Frustum cameraFrustum = cachedFrustum;
@@ -298,11 +309,13 @@ Engine::Engine(const EngineDesc& desc, std::unique_ptr<platform::window::Window>
                                              .colorImage = target.colorImage,
                                              .colorFormat = target.colorFormat,
                                              .depth = target.depth,
+                                             .depthImage = target.depthImage,
                                              .depthFormat = target.depthFormat,
                                              .extent = target.extent,
                                              .frameIndex = target.frameIndex,
                                              .view = view,
                                              .projection = projection,
+                                             .environment = {*skyboxEnabled, *gridEnabled, *environmentPreset, *gridScale},
                                              .drawList = sceneDrawList->objects(),
                                          },
                                          *sceneWorld);
@@ -481,6 +494,42 @@ uint32_t Engine::switchScene() noexcept {
     return sceneGeneration_;
 }
 
+void Engine::handleEnvironmentKeys(const platform::input::InputState& state) noexcept {
+    // 시작 자세는 첫 프레임에 한 번 찍는다. CLI로 정한 위치(--camera-eye 등) 포함이다.
+    if (!initialCamera_.has_value()) {
+        initialCamera_ = camera_.parameters();
+    }
+
+    if (state.pressed(platform::input::Key::F1)) {
+        gridEnabled_ = !gridEnabled_;
+        NXT_LOG_INFO(Engine, None, "environment: grid={}", gridEnabled_ ? "on" : "off");
+    }
+    if (state.pressed(platform::input::Key::F2)) {
+        skyboxEnabled_ = !skyboxEnabled_;
+        NXT_LOG_INFO(Engine, None, "environment: skybox={}", skyboxEnabled_ ? "on" : "off");
+    }
+    if (state.pressed(platform::input::Key::F3)) {
+        const auto next = static_cast<int>(environmentPreset_) + 1;
+        environmentPreset_ = static_cast<renderer::EnvironmentPreset>(next % 3);
+        NXT_LOG_INFO(Engine, None, "environment: env={}", renderer::environmentPresetName(environmentPreset_));
+    }
+    if (state.pressed(platform::input::Key::Home)) {
+        camera_.eye = {0.0f, 3.0f, 10.0f};
+        camera_.target = {0.0f, 0.0f, 0.0f};
+        camera_.up = {0.0f, 1.0f, 0.0f};
+        NXT_LOG_INFO(Engine, None, "camera framed (Home)");
+    }
+    if (state.pressed(platform::input::Key::R) && initialCamera_.has_value()) {
+        camera_.eye = initialCamera_->eye;
+        camera_.target = initialCamera_->target;
+        camera_.up = initialCamera_->up;
+        if (cameraController_) {
+            cameraController_->resetSpeedMultiplier();
+        }
+        NXT_LOG_INFO(Engine, None, "camera reset (R): speed=1.0x");
+    }
+}
+
 Engine::PumpResult Engine::pumpFrame() {
     window_->pollEvents();
     if (!window_->isOpen()) {
@@ -520,6 +569,11 @@ Engine::PumpResult Engine::pumpFrame() {
         }
     }
 
+    // 4-A5: 환경 단축키는 카메라 컨트롤러 유무와 무관하게 처리한다. WASD·마우스
+    // 입력(CameraController)과 분리된 자리다.
+    const platform::input::InputState inputState = window_->inputState();
+    handleEnvironmentKeys(inputState);
+
     // 3-A5: 렌더 직전에 입력을 반영한다. FrameLoop 람다가 이 카메라로 view와
     // projection을 계산하므로 같은 프레임에 반영된다.
     if (cameraController_) {
@@ -527,7 +581,7 @@ Engine::PumpResult Engine::pumpFrame() {
             std::min(static_cast<float>(inputTimer_.elapsedMs()) / 1000.0f, kMaxInputDeltaSeconds);
         inputTimer_.reset();
 
-        const platform::input::InputState state = window_->inputState();
+        const platform::input::InputState& state = inputState;
 
         // C는 캡처 토글, Esc는 해제다. 캡처 중에는 기존 상대 포인터 룩을 쓴다.
         if (state.pressed(platform::input::Key::C)) {

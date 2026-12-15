@@ -242,6 +242,21 @@ void Win32Window::pollEvents() {
             case VK_ESCAPE:
                 setKey(input::Key::Escape, down);
                 break;
+            case VK_F1:
+                setKey(input::Key::F1, down);
+                break;
+            case VK_F2:
+                setKey(input::Key::F2, down);
+                break;
+            case VK_F3:
+                setKey(input::Key::F3, down);
+                break;
+            case VK_HOME:
+                setKey(input::Key::Home, down);
+                break;
+            case 'R':
+                setKey(input::Key::R, down);
+                break;
             default:
                 break;
         }

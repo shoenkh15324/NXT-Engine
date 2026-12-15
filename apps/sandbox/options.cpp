@@ -1,4 +1,5 @@
 #include "options.hpp"
+#include <nxt/renderer/frame_context.hpp>
 
 #include <charconv>
 #include <cmath>
@@ -283,6 +284,32 @@ bool parseArguments(int argc, char* argv[], Options& options) {
          }},
         {"--profiler", 1, featureOnOff("--profiler", &engine::RenderFeatures::profiler)},
         {"--multipass", 1, featureOnOff("--multipass", &engine::RenderFeatures::multipass)},
+        {"--skybox", 1, featureOnOff("--skybox", &engine::RenderFeatures::skybox)},
+        {"--grid", 1, featureOnOff("--grid", &engine::RenderFeatures::grid)},
+        {"--env", 1,
+         [](Options& options, const std::vector<std::string_view>& values) {
+             const std::string_view text = values[0];
+             if (text == "dark") {
+                 options.features.environmentPreset = renderer::EnvironmentPreset::Dark;
+             } else if (text == "neutral") {
+                 options.features.environmentPreset = renderer::EnvironmentPreset::Neutral;
+             } else if (text == "scientific") {
+                 options.features.environmentPreset = renderer::EnvironmentPreset::Scientific;
+             } else {
+                 std::fprintf(stderr, "invalid --env: %.*s\n", static_cast<int>(text.size()), text.data());
+                 return false;
+             }
+             return true;
+         }},
+        {"--grid-scale", 1,
+         [](Options& options, const std::vector<std::string_view>& values) {
+             float parsed = 0.0f;
+             if (!parsePositiveFloat(values[0], "--grid-scale", parsed)) {
+                 return false;
+             }
+             options.features.gridScale = parsed;
+             return true;
+         }},
         {"--transform", 1,
          [](Options& options, const std::vector<std::string_view>& values) {
              if (!parseOnOff(values[0], "--transform", options.features.transformEnabled)) {

@@ -129,14 +129,19 @@ TEST_CASE("생산자 없는 읽기는 거부되고 가져온 자원은 읽을 �
     CHECK(importedGraph.compile().ok());
 }
 
-TEST_CASE("중복 쓰기는 거부된다") {
+TEST_CASE("중복 쓰기는 거부되고 색 부착물 순차 쓰기는 허용된다") {
     RenderGraph graph;
     const ResourceRef color = importColor(graph, "color");
 
-    (void)addPass(graph, "first", {}, {{color, ResourceUsage::ColorAttachment}});
-    (void)addPass(graph, "second", {}, {{color, ResourceUsage::ColorAttachment}});
+    const std::size_t first = addPass(graph, "first", {}, {{color, ResourceUsage::ColorAttachment}});
+    const std::size_t second = addPass(graph, "second", {}, {{color, ResourceUsage::ColorAttachment}});
 
-    CHECK(graph.compile().error == GraphError::DuplicateWrite);
+    // 색 부착물끼리는 선언 순서대로 이어지는 것으로 허용한다 (4-A5).
+    const CompileResult sequential = graph.compile();
+    REQUIRE(sequential.ok());
+    REQUIRE(sequential.passOrder.size() == 2);
+    CHECK(sequential.passOrder[0] == first);
+    CHECK(sequential.passOrder[1] == second);
 
     RenderGraph selfGraph;
     const ResourceRef own = createTransient(selfGraph, "own");
@@ -231,6 +236,51 @@ TEST_CASE("같은 usage로 연속해서 읽으면 배리어가 없다") {
     REQUIRE(result.passPlans.size() == 2);
     CHECK(result.passPlans[0].barriers.empty());
     CHECK(result.passPlans[1].barriers.empty());
+}
+
+TEST_CASE("환경 패스처럼 색을 이어 쓰고 그리드는 깊이를 읽는다") {
+    RenderGraph graph;
+    const ResourceRef color = importColor(graph, "color");
+    const ResourceRef depth =
+        graph.importResource("depth", rhi::ImageView{}, rhi::Format::R32G32B32Sfloat, ResourceUsage::DepthWrite).value();
+
+    const std::size_t sky = addPass(graph, "sky", {}, {{color, ResourceUsage::ColorAttachment}});
+    const std::size_t scene =
+        addPass(graph, "scene", {}, {{color, ResourceUsage::ColorAttachment}, {depth, ResourceUsage::DepthWrite}});
+    const std::size_t grid =
+        addPass(graph, "grid", {{depth, ResourceUsage::DepthRead}}, {{color, ResourceUsage::ColorAttachment}});
+
+    const CompileResult result = graph.compile();
+    REQUIRE(result.ok());
+    REQUIRE(result.passOrder.size() == 3);
+    CHECK(result.passOrder[0] == sky);
+    CHECK(result.passOrder[1] == scene);
+    CHECK(result.passOrder[2] == grid);
+
+    REQUIRE(result.passPlans.size() == 3);
+    CHECK(result.passPlans[2].passIndex == grid);
+    bool foundDepthBarrier = false;
+    for (const BarrierStep& step : result.passPlans[2].barriers) {
+        if ((step.resource.index == depth.index) && (step.from == std::optional<ResourceUsage>{ResourceUsage::DepthWrite}) &&
+            (step.to == ResourceUsage::DepthRead)) {
+            foundDepthBarrier = true;
+        }
+    }
+    CHECK(foundDepthBarrier);
+}
+
+TEST_CASE("첨부가 아닌 자원의 중복 쓰기와 혼합 쓰기는 거부된다") {
+    RenderGraph graph;
+    const ResourceRef buffer = createTransient(graph, "buffer");
+    (void)addPass(graph, "first", {}, {{buffer, ResourceUsage::StorageWrite}});
+    (void)addPass(graph, "second", {}, {{buffer, ResourceUsage::StorageWrite}});
+    CHECK(graph.compile().error == GraphError::DuplicateWrite);
+
+    RenderGraph mixedGraph;
+    const ResourceRef color = importColor(mixedGraph, "color");
+    (void)addPass(mixedGraph, "first", {}, {{color, ResourceUsage::ColorAttachment}});
+    (void)addPass(mixedGraph, "second", {}, {{color, ResourceUsage::StorageWrite}});
+    CHECK(mixedGraph.compile().error == GraphError::DuplicateWrite);
 }
 
 TEST_CASE("다중 패스는 offscreen을 거쳐 swapchain을 present 상태로 돌려준다") {

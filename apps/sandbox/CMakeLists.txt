@@ -25,6 +25,10 @@ target_link_libraries(sandbox PRIVATE
 nxt_add_shaders(NXT_TRIANGLE_SPV
     ../../shaders/triangle.vert
     ../../shaders/triangle.frag
+    ../../shaders/sky.vert
+    ../../shaders/sky.frag
+    ../../shaders/grid.vert
+    ../../shaders/grid.frag
 )
 
 # 생성된 .spv를 타깃 소스로 등록한다.
@@ -35,11 +39,21 @@ target_sources(sandbox PRIVATE ${NXT_TRIANGLE_SPV})
 # 실행 파일 옆 shaders/ 디렉토리로 복사한다.
 # 작업 디렉토리가 아니라 실행 파일 위치를 기준으로 하므로
 # Visual Studio에서 실행해도 경로가 맞는다.
-add_custom_command(TARGET sandbox POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:sandbox>/shaders"
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${NXT_TRIANGLE_SPV} "$<TARGET_FILE_DIR:sandbox>/shaders"
+# POST_BUILD는 링크할 때만 돌므로 셰이더만 바뀌면 낡은 복사본이 남는다.
+# 복사본을 빌드 출력으로 선언해 SPIR-V가 바뀔 때마다 다시 복사한다.
+set(NXT_SHADER_COPIES "")
+foreach(NXT_SPV IN LISTS NXT_TRIANGLE_SPV)
+    get_filename_component(NXT_SHADER_NAME "${NXT_SPV}" NAME)
+    list(APPEND NXT_SHADER_COPIES "${CMAKE_CURRENT_BINARY_DIR}/shaders/${NXT_SHADER_NAME}")
+endforeach()
+add_custom_command(
+    OUTPUT ${NXT_SHADER_COPIES}
+    COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/shaders"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${NXT_TRIANGLE_SPV} "${CMAKE_CURRENT_BINARY_DIR}/shaders"
+    DEPENDS ${NXT_TRIANGLE_SPV}
     COMMAND_EXPAND_LISTS
 )
+target_sources(sandbox PRIVATE ${NXT_SHADER_COPIES})
 
 # 시작 배너에 표시할 빌드 정보를 컴파일 시점에 상수로 넘긴다.
 if(WIN32)

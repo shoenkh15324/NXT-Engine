@@ -38,7 +38,9 @@ constexpr std::array<std::byte, 4> kWhitePixel{std::byte{0xFF}, std::byte{0xFF},
 
 Renderer::Renderer(const rhi::Device& device, jobs::Scheduler& scheduler, rhi::Format colorFormat,
                    rhi::Format depthFormat, bool depthEnabled, bool multipassEnabled,
-                   std::span<const std::uint32_t> vertexShader, std::span<const std::uint32_t> fragmentShader)
+                   std::span<const std::uint32_t> vertexShader, std::span<const std::uint32_t> fragmentShader,
+                   std::span<const std::uint32_t> skyVertexShader, std::span<const std::uint32_t> skyFragmentShader,
+                   std::span<const std::uint32_t> gridVertexShader, std::span<const std::uint32_t> gridFragmentShader)
     : scheduler_(scheduler),
       textureSetLayout_(
           rhi::createDescriptorSetLayout(device, rhi::DescriptorSetLayoutDesc{.bindings = kTextureBindings})),
@@ -47,6 +49,8 @@ Renderer::Renderer(const rhi::Device& device, jobs::Scheduler& scheduler, rhi::F
                                           .combinedImageSamplers = kTextureDescriptorCapacity})),
       baseColorSampler_(rhi::createSampler(device, baseColorSamplerDesc())),
       pass_(device, colorFormat, depthFormat, depthEnabled, vertexShader, fragmentShader, textureSetLayout_),
+      envPass_(device, colorFormat, depthFormat, skyVertexShader, skyFragmentShader, gridVertexShader,
+               gridFragmentShader),
       device_(device),
       multipass_(multipassEnabled),
       transientPool_{
@@ -141,6 +145,8 @@ std::uint32_t Renderer::record(rhi::CommandEncoder& encoder, const FrameContext&
     // 경로로 남는다 — 스위치는 만들 때 지원 여부로 이미 걸렀으므로 여기서의
     // 검사는 컨텍스트가 이미지를 싣지 않는 호출자를 위한 것이다.
     const bool useMultipass = multipass_ && context.colorImage.valid();
+    const bool skyOn = context.environment.skybox;
+    const bool gridOn = context.environment.grid;
 
     GraphStats stats{};
     RenderGraph graph;
@@ -148,57 +154,89 @@ std::uint32_t Renderer::record(rhi::CommandEncoder& encoder, const FrameContext&
     compiled.error = GraphError::UnknownResource;
     compiled.detail = "graph resources were not imported";
     ResourceRef swapchainColor{};
+    ResourceRef depthResource{};
 
     {
         NXT_PROFILE_SCOPE("graph");
 
+        // 4-A5 패스 순서: sky → scene → grid → copy. 스카이는 비우고, 씬은
+        // 스카이 결과를 이어받아(Load) 그리고, 그리드는 씬 깊이를 검사해 덮는다.
+        std::optional<ResourceRef> color;
+        std::optional<ResourceRef> offscreen;
         if (useMultipass) {
-            // 4-A4: 씬 색을 transient offscreen에 그리고 카피 패스로 swapchain에
-            // 옮긴다. swapchain 색은 present 대기에서 시작해 present 대기로
-            // 돌아오고, transient 색은 이 프레임 안에서만 살아 다음 프레임에 남지 않는다.
-            const auto color = graph.importResource("color", context.color, context.colorFormat,
-                                                    ResourceUsage::Present, ResourceUsage::Present);
-            const auto depth =
-                graph.importResource("depth", context.depth, context.depthFormat, ResourceUsage::DepthWrite);
-            const auto offscreen = graph.createResource(
-                ResourceDesc{.name = "sceneColor",
-                             .format = context.colorFormat,
-                             .extent = context.extent,
-                             .mipLevels = 1});
-            if (color.has_value() && depth.has_value() && offscreen.has_value()) {
-                swapchainColor = *color;
-                const ResourceRef offscreenColor = *offscreen;
-                (void)pass_.declare(graph, offscreenColor, *depth,
-                                    [this, offscreenColor](rhi::CommandEncoder& encoder,
-                                                           const FrameContext& frameContext,
-                                                           const PassResources& resources) {
-                                        rhi::RenderPassDesc target = makeRenderPassDesc(frameContext, kClearColor);
-                                        target.color = resources.view(offscreenColor);
-                                        target.colorFinalLayout = rhi::ImageLayout::ColorAttachmentOptimal;
-                                        pass_.record(encoder, target, frameContext, meshes_, textures_, whiteTexture_);
-                                    });
-                (void)copyPass_.declare(graph, offscreenColor, *color,
-                                        [this, offscreenColor](rhi::CommandEncoder& encoder,
-                                                               const FrameContext& frameContext,
-                                                               const PassResources& resources) {
-                                            copyPass_.record(encoder, resources.image(offscreenColor),
+            color = graph.importResource("color", context.color, context.colorFormat,
+                                         ResourceUsage::Present, ResourceUsage::Present);
+            offscreen = graph.createResource(ResourceDesc{.name = "sceneColor",
+                                                          .format = context.colorFormat,
+                                                          .extent = context.extent,
+                                                          .mipLevels = 1});
+        } else {
+            color = graph.importResource("color", context.color, context.colorFormat);
+        }
+        const auto depth =
+            graph.importResource("depth", context.depth, context.depthFormat, ResourceUsage::DepthWrite);
+
+        if (color.has_value() && depth.has_value() && (!useMultipass || offscreen.has_value())) {
+            swapchainColor = *color;
+            depthResource = *depth;
+            const ResourceRef sceneTarget = useMultipass ? *offscreen : *color;
+
+            if (skyOn) {
+                (void)envPass_.declareSky(graph, sceneTarget,
+                                          [this, sceneTarget](rhi::CommandEncoder& encoder,
+                                                              const FrameContext& frameContext,
+                                                              const PassResources& resources) {
+                                              rhi::RenderPassDesc target = makeRenderPassDesc(frameContext, kClearColor);
+                                              target.color = resources.view(sceneTarget);
+                                              target.colorLoadOp = rhi::AttachmentLoadOp::Clear;
+                                              target.depthLoadOp = rhi::AttachmentLoadOp::DontCare;
+                                              target.colorFinalLayout = rhi::ImageLayout::ColorAttachmentOptimal;
+                                              envPass_.recordSky(encoder, target, frameContext);
+                                          });
+            }
+
+            const rhi::ImageLayout sceneFinalLayout =
+                (gridOn || useMultipass) ? rhi::ImageLayout::ColorAttachmentOptimal : rhi::ImageLayout::PresentSrc;
+            (void)pass_.declare(graph, sceneTarget, *depth,
+                                [this, sceneTarget, skyOn, gridOn, sceneFinalLayout](rhi::CommandEncoder& encoder,
+                                                                             const FrameContext& frameContext,
+                                                                             const PassResources& resources) {
+                                    rhi::RenderPassDesc target = makeRenderPassDesc(frameContext, kClearColor);
+                                    target.color = resources.view(sceneTarget);
+                                    if (skyOn) {
+                                        target.colorLoadOp = rhi::AttachmentLoadOp::Load;
+                                    }
+                                    target.colorFinalLayout = sceneFinalLayout;
+                                    target.storeDepth = gridOn;
+                                    pass_.record(encoder, target, frameContext, meshes_, textures_, whiteTexture_);
+                                });
+
+            if (gridOn) {
+                (void)envPass_.declareGrid(graph, sceneTarget, *depth,
+                                           [this, sceneTarget, useMultipass](rhi::CommandEncoder& encoder,
+                                                                             const FrameContext& frameContext,
+                                                                             const PassResources& resources) {
+                                               rhi::RenderPassDesc target = makeRenderPassDesc(frameContext, kClearColor);
+                                               target.color = resources.view(sceneTarget);
+                                               target.colorLoadOp = rhi::AttachmentLoadOp::Load;
+                                               target.depthLoadOp = rhi::AttachmentLoadOp::Load;
+                                               target.colorFinalLayout = useMultipass
+                                                                           ? rhi::ImageLayout::ColorAttachmentOptimal
+                                                                           : rhi::ImageLayout::PresentSrc;
+                                               envPass_.recordGrid(encoder, target, frameContext);
+                                           });
+            }
+
+            if (useMultipass) {
+                (void)copyPass_.declare(graph, sceneTarget, *color,
+                                        [this, sceneTarget](rhi::CommandEncoder& encoder,
+                                                            const FrameContext& frameContext,
+                                                            const PassResources& resources) {
+                                            copyPass_.record(encoder, resources.image(sceneTarget),
                                                              frameContext.colorImage, frameContext.extent);
                                         });
-                compiled = graph.compile();
             }
-        } else {
-            const auto color = graph.importResource("color", context.color, context.colorFormat);
-            const auto depth =
-                graph.importResource("depth", context.depth, context.depthFormat, ResourceUsage::DepthWrite);
-            if (color.has_value() && depth.has_value()) {
-                (void)pass_.declare(graph, *color, *depth,
-                                    [this](rhi::CommandEncoder& encoder, const FrameContext& frameContext,
-                                           const PassResources&) {
-                                        pass_.record(encoder, makeRenderPassDesc(frameContext, kClearColor),
-                                                     frameContext, meshes_, textures_, whiteTexture_);
-                                    });
-                compiled = graph.compile();
-            }
+            compiled = graph.compile();
         }
 
         stats.passCount = graph.passCount();
@@ -226,8 +264,11 @@ std::uint32_t Renderer::record(rhi::CommandEncoder& encoder, const FrameContext&
 
     if (compiled.ok()) {
         graph.execute(encoder, context, compiled, transientPool_,
-                      [&context, swapchainColor](ResourceRef ref) {
-                          return (ref.index == swapchainColor.index) ? context.colorImage : rhi::Image{};
+                      [&context, swapchainColor, depthResource](ResourceRef ref) {
+                          if (ref.index == swapchainColor.index) {
+                              return context.colorImage;
+                          }
+                          return (ref.index == depthResource.index) ? context.depthImage : rhi::Image{};
                       });
     } else {
         NXT_LOG_ERROR(Renderer, Passes, "render graph compile failed: error={} detail={}",
