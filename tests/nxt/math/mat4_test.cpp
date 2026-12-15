@@ -395,4 +395,20 @@ TEST_SUITE("math::Mat4") {
         CHECK(matrix(2, 3) == doctest::Approx(0.1f / (0.1f - 100.0f)));
         CHECK(matrix(3, 3) == doctest::Approx(1.0f));
     }
+
+    TEST_CASE("inverse는 원래 행렬과 곱해지면 단위 행렬이 된다") {
+        const Mat4 arbitrary = perspective(0.9f, 1.3f, 0.5f, 50.0f) *
+                               lookAt(Vec3{-2.0f, 3.0f, -5.0f}, Vec3{1.0f, 0.0f, 2.0f}, Vec3{0.0f, 1.0f, 0.0f});
+        const Mat4 trs = translation(Vec3{1.0f, 2.0f, 3.0f}) * rotationY(0.7f) * rotationX(-0.4f) *
+                         scale(Vec3{2.0f, 3.0f, 4.0f});
+        for (const Mat4 matrix : {arbitrary, trs}) {
+            const Mat4 product = matrix * inverse(matrix);
+            for (std::uint32_t row = 0; row < 4; ++row) {
+                for (std::uint32_t column = 0; column < 4; ++column) {
+                    CHECK(product(row, column) == doctest::Approx(row == column ? 1.0f : 0.0f).epsilon(0.01));
+                }
+            }
+        }
+        CHECK(inverse(Mat4::identity())(0, 0) == doctest::Approx(1.0f));
+    }
 }
