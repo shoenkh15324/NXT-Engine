@@ -157,7 +157,7 @@ objects100k의 예산 초과는 llvmpipe의 한계이며 기능 회귀가 아닙
 
 | 항목 | 상태 | 다음 단계 |
 |---|---|---|
-| 깊이 캡처 없음 (색상 해시로 대체) | 미구현 | Phase 4 offscreen 경로 |
+| 깊이 캡처 없음 (색상 해시로 대체) | 미구현 (4-A4에서 재검토: offscreen 경로도 색상만 캡처하고 깊이는 가져온 부착물로만 쓴다) | 후속 depth 캡처 단계 |
 | fixture 해시가 참조 .bin 미포함 | 부분 구현 | 콘텐츠 해시 확장 시 |
 | 전수 clang-format 위반 16파일 | 부채 | 별도 포맷 정리 커밋. CI format 잡은 변경 구간만 검사 |
 | GitHub CI 첫 실행 미확인 | 미확인 | PR 생성 시 판정 (windows Vulkan SDK, tsan 디스커버리) |

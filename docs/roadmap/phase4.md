@@ -198,7 +198,7 @@ graphics/backends/vulkan        이미지·버퍼·배리어·제출
   `frame:` 로그는 기존 필드를 유지하고 새 필드를 끝에 덧붙인다.
 - **완료 조건:** 기존 삼각형 씬의 출력과 draw 수가 그래프 이전과 같고, `graph compile` · `pass count` · `barrier count`가 로그에서 읽힌다.
 
-### 4-A4 — 다중 패스 증명
+### 4-A4 — 다중 패스 증명 (완료)
 
 - **목표:** 두 패스가 자원을 통해 연결되는 경로를 실제로 만든다.
 - **작업 내용:** 씬 color를 transient offscreen 이미지에 그리고, fullscreen copy 패스로 swapchain에 옮긴다.

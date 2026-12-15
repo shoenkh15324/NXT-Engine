@@ -1,8 +1,10 @@
 #include <doctest/doctest.h>
 #include <nxt/renderer/graph/render_graph.hpp>
+#include <algorithm>
 
 namespace {
 
+using nxt::renderer::BarrierStep;
 using nxt::renderer::CompileResult;
 using nxt::renderer::GraphError;
 using nxt::renderer::PassDesc;
@@ -229,4 +231,110 @@ TEST_CASE("같은 usage로 연속해서 읽으면 배리어가 없다") {
     REQUIRE(result.passPlans.size() == 2);
     CHECK(result.passPlans[0].barriers.empty());
     CHECK(result.passPlans[1].barriers.empty());
+}
+
+TEST_CASE("다중 패스는 offscreen을 거쳐 swapchain을 present 상태로 돌려준다") {
+    RenderGraph graph;
+    const ResourceRef swapchain =
+        graph.importResource("color", rhi::ImageView{}, rhi::Format::R32G32B32Sfloat, ResourceUsage::Present,
+                             ResourceUsage::Present)
+            .value();
+    const ResourceRef depth =
+        graph.importResource("depth", rhi::ImageView{}, rhi::Format::R32G32B32Sfloat, ResourceUsage::DepthWrite)
+            .value();
+    const ResourceRef offscreen = createTransient(graph, "sceneColor");
+
+    // 카피 패스를 먼저 선언해도 의존성 때문에 씬 패스 뒤에 와야 한다 (4-A4).
+    const std::size_t copy =
+        addPass(graph, "copy", {{offscreen, ResourceUsage::TransferSrc}}, {{swapchain, ResourceUsage::TransferDst}});
+    const std::size_t scene = addPass(graph, "scene", {},
+                                      {{offscreen, ResourceUsage::ColorAttachment},
+                                       {depth, ResourceUsage::DepthWrite}});
+
+    const CompileResult result = graph.compile();
+    REQUIRE(result.ok());
+    REQUIRE(result.passOrder.size() == 2);
+    CHECK(result.passOrder[0] == scene);
+    CHECK(result.passOrder[1] == copy);
+    CHECK(graph.passName(scene) == "scene");
+    CHECK(graph.passName(copy) == "copy");
+    CHECK(graph.passName(9999).empty());
+
+    REQUIRE(result.passPlans.size() == 2);
+    CHECK(result.passPlans[0].passIndex == scene);
+    CHECK(result.passPlans[1].passIndex == copy);
+
+    const auto findBarrier = [](const nxt::renderer::PassBarrierPlan& plan, ResourceRef resource) {
+        for (const BarrierStep& step : plan.barriers) {
+            if (step.resource.index == resource.index) {
+                return &step;
+            }
+        }
+        return static_cast<const BarrierStep*>(nullptr);
+    };
+
+    // 씬 패스 앞에서는 첨부 전이를 렌더 패스 시작이 맡으므로 계획만 남는다.
+    const BarrierStep* offscreenWrite = findBarrier(result.passPlans[0], offscreen);
+    REQUIRE(offscreenWrite != nullptr);
+    CHECK(offscreenWrite->to == ResourceUsage::ColorAttachment);
+
+    // 카피 패스 앞에서는 offscreen이 transfer 읽기로, swapchain이 transfer 쓰기로 넘어간다.
+    const BarrierStep* offscreenRead = findBarrier(result.passPlans[1], offscreen);
+    REQUIRE(offscreenRead != nullptr);
+    CHECK(offscreenRead->from == std::optional<ResourceUsage>{ResourceUsage::ColorAttachment});
+    CHECK(offscreenRead->to == ResourceUsage::TransferSrc);
+    const BarrierStep* swapchainWrite = findBarrier(result.passPlans[1], swapchain);
+    REQUIRE(swapchainWrite != nullptr);
+    CHECK(swapchainWrite->from == std::optional<ResourceUsage>{ResourceUsage::Present});
+    CHECK(swapchainWrite->to == ResourceUsage::TransferDst);
+
+    // 모든 패스 뒤 swapchain 색은 present 대기 상태로 돌아간다.
+    REQUIRE(result.finalBarriers.size() == 1);
+    CHECK(result.finalBarriers[0].resource.index == swapchain.index);
+    CHECK(result.finalBarriers[0].from == std::optional<ResourceUsage>{ResourceUsage::TransferDst});
+    CHECK(result.finalBarriers[0].to == ResourceUsage::Present);
+
+    // transient 색은 씬 패스에서 카피 패스까지만 산다.
+    const auto lifetimeIt = std::find_if(result.lifetimes.begin(), result.lifetimes.end(),
+                                         [offscreen](const nxt::renderer::ResourceLifetime& lifetime) {
+                                             return lifetime.resource.index == offscreen.index;
+                                         });
+    REQUIRE(lifetimeIt != result.lifetimes.end());
+    CHECK(lifetimeIt->transient);
+    CHECK(lifetimeIt->firstPass == scene);
+    CHECK(lifetimeIt->lastPass == copy);
+}
+
+TEST_CASE("Present는 패스 접근으로 거부된다") {
+    RenderGraph readGraph;
+    const ResourceRef readColor =
+        readGraph
+            .importResource("color", rhi::ImageView{}, rhi::Format::R32G32B32Sfloat, ResourceUsage::Present,
+                            ResourceUsage::Present)
+            .value();
+    (void)addPass(readGraph, "badRead", {{readColor, ResourceUsage::Present}}, {});
+    CHECK(readGraph.compile().error == GraphError::InvalidUsage);
+
+    RenderGraph writeGraph;
+    const ResourceRef writeColor =
+        writeGraph
+            .importResource("color", rhi::ImageView{}, rhi::Format::R32G32B32Sfloat, ResourceUsage::Present,
+                            ResourceUsage::Present)
+            .value();
+    (void)addPass(writeGraph, "badWrite", {}, {{writeColor, ResourceUsage::Present}});
+    CHECK(writeGraph.compile().error == GraphError::InvalidUsage);
+}
+
+TEST_CASE("마지막 사용이 종료 상태와 같으면 마무리 배리어가 없다") {
+    RenderGraph graph;
+    const ResourceRef color =
+        graph.importResource("color", rhi::ImageView{}, rhi::Format::R32G32B32Sfloat,
+                             ResourceUsage::ColorAttachment, ResourceUsage::ColorAttachment)
+            .value();
+
+    (void)addPass(graph, "scene", {}, {{color, ResourceUsage::ColorAttachment}});
+
+    const CompileResult result = graph.compile();
+    REQUIRE(result.ok());
+    CHECK(result.finalBarriers.empty());
 }

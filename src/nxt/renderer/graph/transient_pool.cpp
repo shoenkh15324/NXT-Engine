@@ -48,6 +48,13 @@ UsageMapping mappingFor(ResourceUsage usage) noexcept {
             return {.layout = rhi::ImageLayout::General,
                     .stage = rhi::PipelineStage::FragmentShader,
                     .access = rhi::Access::ShaderWrite};
+        case ResourceUsage::Present:
+            // present 대기는 파이프라인 단계가 아니므로 BottomOfPipe로 경계를 삼는다.
+            // acquire semaphore가 이미지를 넘긴 뒤·제시 semaphore가 받아 가기 전이라
+            // 앞뒤 접근을 모두 끝낸 뒤에 layout이 바뀌면 된다.
+            return {.layout = rhi::ImageLayout::PresentSrc,
+                    .stage = rhi::PipelineStage::BottomOfPipe,
+                    .access = rhi::Access::None};
     }
     return {};
 }
@@ -84,6 +91,9 @@ rhi::ImageUsage imageUsageFlags(ResourceUsage usage) noexcept {
         case ResourceUsage::StorageRead:
         case ResourceUsage::StorageWrite:
             return rhi::ImageUsage::Storage;
+        case ResourceUsage::Present:
+            // 패스 접근이 아니라 프레임 경계 상태라 이미지 용도를 만들지 않는다.
+            return rhi::ImageUsage::None;
     }
     return rhi::ImageUsage::None;
 }
@@ -121,6 +131,14 @@ void recordImageBarrier(rhi::CommandEncoder& encoder, rhi::Image image, const Ba
         barrier.oldLayout = source.layout;
         barrier.sourceStage = source.stage;
         barrier.sourceAccess = source.access;
+        if (*step.from == ResourceUsage::Present) {
+            // 프레임 시작의 swapchain 이미지는 아직 한 번도 제시되지 않았을 수 있어
+            // layout이 보장되지 않는다. 이전 내용을 어차피 전부 덮어쓰므로
+            // PresentSrc를 요구하지 않고 Undefined에서 시작하는 전이로 기록한다.
+            barrier.oldLayout = rhi::ImageLayout::Undefined;
+            barrier.sourceStage = rhi::PipelineStage::TopOfPipe;
+            barrier.sourceAccess = rhi::Access::None;
+        }
     } else {
         barrier.oldLayout = rhi::ImageLayout::Undefined;
         barrier.sourceStage = rhi::PipelineStage::TopOfPipe;

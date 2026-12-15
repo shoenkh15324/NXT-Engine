@@ -63,6 +63,9 @@ public:
     [[nodiscard]]
     rhi::Extent2D extent() const noexcept override;
 
+    [[nodiscard]]
+    bool supportsTransferDst() const noexcept override;
+
     void recreate(rhi::Extent2D extent) override;
 
 private:
@@ -116,6 +119,9 @@ private:
 
     /// @brief 현재 이미지의 크기이다.
     rhi::Extent2D extent_{};
+
+    /// @brief surface가 swapchain 이미지의 transfer dst 사용을 지원하는지 여부이다.
+    bool transferDstSupported_{false};
 };
 
 } // namespace nxt::graphics::vulkan

@@ -42,6 +42,13 @@ struct RenderFeatures {
 
     /// @brief CPU 구간 계측(Profiler)을 켤지 여부이다.
     bool profiler = true;
+
+    /**
+     * @brief 씬 색을 transient offscreen에 그리고 카피 패스로 swapchain에 옮기는
+     *        다중 패스 경로를 쓸지 여부이다 (4-A4). 끄면 swapchain에 직접 그린다.
+     *        지원하지 않는 surface에서는 엔진이 끄고 직접 경로를 유지한다.
+     */
+    bool multipass = false;
 };
 
 /**

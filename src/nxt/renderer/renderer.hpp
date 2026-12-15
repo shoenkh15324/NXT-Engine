@@ -10,6 +10,7 @@
 #include <nxt/renderer/graph/transient_pool.hpp>
 #include <nxt/renderer/mesh/mesh_registry.hpp>
 #include <nxt/renderer/mesh/mesh_upload.hpp>
+#include <nxt/renderer/passes/copy_pass.hpp>
 #include <nxt/renderer/passes/scene_pass.hpp>
 #include <nxt/renderer/texture/texture_registry.hpp>
 #include <nxt/renderer/texture/texture_sampler.hpp>
@@ -17,6 +18,7 @@
 #include <nxt/renderer/world/world.hpp>
 #include <optional>
 #include <span>
+#include <string>
 #include <vector>
 
 namespace nxt::renderer {
@@ -64,11 +66,14 @@ public:
      * @param[in] colorFormat    색 부착물의 형식. 보통 swapchain.format()이다.
      * @param[in] depthFormat    깊이 부착물의 형식. FrameLoop::kDepthFormat이다.
      * @param[in] depthEnabled   깊이 테스트·쓰기를 켤지 여부. false면 draw 순서가 앞뒤를 정한다.
+     * @param[in] multipassEnabled 씬 색을 transient offscreen에 그리고 카피 패스로
+     *                           swapchain에 옮기는 다중 패스 경로를 쓸지 여부이다 (4-A4).
+     *                           호출자는 swapchain이 transfer dst를 지원할 때만 켜야 한다.
      * @param[in] vertexShader   버텍스 단계 SPIR-V 워드 배열.
      * @param[in] fragmentShader 프래그먼트 단계 SPIR-V 워드 배열.
      */
     Renderer(const rhi::Device& device, jobs::Scheduler& scheduler, rhi::Format colorFormat, rhi::Format depthFormat,
-             bool depthEnabled, std::span<const std::uint32_t> vertexShader,
+             bool depthEnabled, bool multipassEnabled, std::span<const std::uint32_t> vertexShader,
              std::span<const std::uint32_t> fragmentShader);
 
     /**
@@ -257,11 +262,20 @@ private:
     /// @brief 메시를 그리는 패스이다. 셰이더 · 파이프라인 · 정점 버퍼를 소유한다.
     ScenePass pass_;
 
+    /// @brief offscreen 색을 swapchain 이미지로 옮기는 카피 패스이다 (4-A4). 상태를 소유하지 않는다.
+    CopyPass copyPass_;
+
     /// @brief 마지막으로 기록한 오브젝트 수이다. 같은 수를 매 프레임 로그하지 않으려고 둔다.
     mutable std::size_t recordedObjectCount_ = 0;
 
     /// @brief 마지막으로 기록한 visible 수이다. 같은 수를 매 프레임 로그하지 않으려고 둔다.
     mutable std::size_t recordedVisibleCount_ = 0;
+
+    /// @brief 마지막으로 로그한 그래프 패스 순서이다. 패스 구성이 바뀔 때만 로그한다.
+    mutable std::string lastGraphOrder_{};
+
+    /// @brief 다중 패스 경로를 쓸지 여부이다. 지원하지 않는 surface에서는 만들 때부터 끈다.
+    bool multipass_{false};
 
     /// @brief 버퍼를 만들고 메시를 해제할 디바이스이다. 이 객체보다 오래 산다.
     const rhi::Device& device_;

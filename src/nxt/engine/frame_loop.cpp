@@ -90,6 +90,7 @@ FrameLoop::Status FrameLoop::frame() {
     {
         NXT_PROFILE_SCOPE("record");
         drawCalls = record_(*encoders_[frameIndex], FrameTarget{.color = swapchain_.imageView(imageIndex),
+                                                                .colorImage = swapchain_.image(imageIndex),
                                                                 .colorFormat = swapchain_.format(),
                                                                 .depth = depthView,
                                                                 .depthFormat = kDepthFormat,

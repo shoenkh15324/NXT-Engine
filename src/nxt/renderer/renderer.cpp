@@ -37,8 +37,8 @@ constexpr std::array<std::byte, 4> kWhitePixel{std::byte{0xFF}, std::byte{0xFF},
 } // namespace
 
 Renderer::Renderer(const rhi::Device& device, jobs::Scheduler& scheduler, rhi::Format colorFormat,
-                   rhi::Format depthFormat, bool depthEnabled, std::span<const std::uint32_t> vertexShader,
-                   std::span<const std::uint32_t> fragmentShader)
+                   rhi::Format depthFormat, bool depthEnabled, bool multipassEnabled,
+                   std::span<const std::uint32_t> vertexShader, std::span<const std::uint32_t> fragmentShader)
     : scheduler_(scheduler),
       textureSetLayout_(
           rhi::createDescriptorSetLayout(device, rhi::DescriptorSetLayoutDesc{.bindings = kTextureBindings})),
@@ -48,6 +48,7 @@ Renderer::Renderer(const rhi::Device& device, jobs::Scheduler& scheduler, rhi::F
       baseColorSampler_(rhi::createSampler(device, baseColorSamplerDesc())),
       pass_(device, colorFormat, depthFormat, depthEnabled, vertexShader, fragmentShader, textureSetLayout_),
       device_(device),
+      multipass_(multipassEnabled),
       transientPool_{
           [this](const TransientPoolKey& key) {
               rhi::ImageAllocation allocation =
@@ -136,24 +137,68 @@ std::uint32_t Renderer::record(rhi::CommandEncoder& encoder, const FrameContext&
         recordedVisibleCount_ = visibleCount;
     }
 
+    // 다중 패스 경로는 카피 대상 이미지가 있을 때만 성립한다. 없으면 직접 그리는
+    // 경로로 남는다 — 스위치는 만들 때 지원 여부로 이미 걸렀으므로 여기서의
+    // 검사는 컨텍스트가 이미지를 싣지 않는 호출자를 위한 것이다.
+    const bool useMultipass = multipass_ && context.colorImage.valid();
+
     GraphStats stats{};
     RenderGraph graph;
     CompileResult compiled{};
     compiled.error = GraphError::UnknownResource;
     compiled.detail = "graph resources were not imported";
+    ResourceRef swapchainColor{};
 
     {
         NXT_PROFILE_SCOPE("graph");
 
-        const auto color = graph.importResource("color", context.color, context.colorFormat);
-        const auto depth = graph.importResource("depth", context.depth, context.depthFormat, ResourceUsage::DepthWrite);
-        if (color.has_value() && depth.has_value()) {
-            (void)pass_.declare(graph, *color, *depth,
-                                [this](rhi::CommandEncoder& encoder, const FrameContext& frameContext) {
-                                    pass_.record(encoder, makeRenderPassDesc(frameContext, kClearColor), frameContext,
-                                                 meshes_, textures_, whiteTexture_);
-                                });
-            compiled = graph.compile();
+        if (useMultipass) {
+            // 4-A4: 씬 색을 transient offscreen에 그리고 카피 패스로 swapchain에
+            // 옮긴다. swapchain 색은 present 대기에서 시작해 present 대기로
+            // 돌아오고, transient 색은 이 프레임 안에서만 살아 다음 프레임에 남지 않는다.
+            const auto color = graph.importResource("color", context.color, context.colorFormat,
+                                                    ResourceUsage::Present, ResourceUsage::Present);
+            const auto depth =
+                graph.importResource("depth", context.depth, context.depthFormat, ResourceUsage::DepthWrite);
+            const auto offscreen = graph.createResource(
+                ResourceDesc{.name = "sceneColor",
+                             .format = context.colorFormat,
+                             .extent = context.extent,
+                             .mipLevels = 1});
+            if (color.has_value() && depth.has_value() && offscreen.has_value()) {
+                swapchainColor = *color;
+                const ResourceRef offscreenColor = *offscreen;
+                (void)pass_.declare(graph, offscreenColor, *depth,
+                                    [this, offscreenColor](rhi::CommandEncoder& encoder,
+                                                           const FrameContext& frameContext,
+                                                           const PassResources& resources) {
+                                        rhi::RenderPassDesc target = makeRenderPassDesc(frameContext, kClearColor);
+                                        target.color = resources.view(offscreenColor);
+                                        target.colorFinalLayout = rhi::ImageLayout::ColorAttachmentOptimal;
+                                        pass_.record(encoder, target, frameContext, meshes_, textures_, whiteTexture_);
+                                    });
+                (void)copyPass_.declare(graph, offscreenColor, *color,
+                                        [this, offscreenColor](rhi::CommandEncoder& encoder,
+                                                               const FrameContext& frameContext,
+                                                               const PassResources& resources) {
+                                            copyPass_.record(encoder, resources.image(offscreenColor),
+                                                             frameContext.colorImage, frameContext.extent);
+                                        });
+                compiled = graph.compile();
+            }
+        } else {
+            const auto color = graph.importResource("color", context.color, context.colorFormat);
+            const auto depth =
+                graph.importResource("depth", context.depth, context.depthFormat, ResourceUsage::DepthWrite);
+            if (color.has_value() && depth.has_value()) {
+                (void)pass_.declare(graph, *color, *depth,
+                                    [this](rhi::CommandEncoder& encoder, const FrameContext& frameContext,
+                                           const PassResources&) {
+                                        pass_.record(encoder, makeRenderPassDesc(frameContext, kClearColor),
+                                                     frameContext, meshes_, textures_, whiteTexture_);
+                                    });
+                compiled = graph.compile();
+            }
         }
 
         stats.passCount = graph.passCount();
@@ -161,11 +206,29 @@ std::uint32_t Renderer::record(rhi::CommandEncoder& encoder, const FrameContext&
             for (const PassBarrierPlan& plan : compiled.passPlans) {
                 stats.barrierCount += plan.barriers.size();
             }
+            stats.barrierCount += compiled.finalBarriers.size();
+
+            // 패스 순서가 바뀔 때만 로그로 남긴다. 실행 순서가 선언과 어긋나지
+            // 않았는지 캡처·벤치마크 로그에서 그대로 읽을 수 있도록 한다.
+            std::string order;
+            for (const std::size_t passIndex : compiled.passOrder) {
+                if (!order.empty()) {
+                    order += ",";
+                }
+                order += graph.passName(passIndex);
+            }
+            if (order != lastGraphOrder_) {
+                NXT_LOG_INFO(Renderer, Passes, "graph order: {}", order);
+                lastGraphOrder_ = order;
+            }
         }
     }
 
     if (compiled.ok()) {
-        graph.execute(encoder, context, compiled, transientPool_, [](ResourceRef) { return rhi::Image{}; });
+        graph.execute(encoder, context, compiled, transientPool_,
+                      [&context, swapchainColor](ResourceRef ref) {
+                          return (ref.index == swapchainColor.index) ? context.colorImage : rhi::Image{};
+                      });
     } else {
         NXT_LOG_ERROR(Renderer, Passes, "render graph compile failed: error={} detail={}",
                       static_cast<int>(compiled.error), compiled.detail);

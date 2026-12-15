@@ -28,10 +28,13 @@ namespace {
  * @param[in] device      render pass를 만들 디바이스.
  * @param[in] colorFormat 색 부착물의 형식. view 핸들로는 조회할 수 없어 호출자가 준다.
  * @param[in] depthFormat 깊이 부착물의 형식. 같은 이유로 호출자가 준다.
+ * @param[in] colorFinalLayout 색 부착물의 종료 layout이다. 제시 경로면 PresentSrc이다.
+ * @param[in] depthFinalLayout 깊이 부착물의 종료 layout이다.
  * @return 만들어진 render pass.
  */
 [[nodiscard]]
-vk::RenderPass createRenderPass(vk::Device device, rhi::Format colorFormat, rhi::Format depthFormat) {
+vk::RenderPass createRenderPass(vk::Device device, rhi::Format colorFormat, rhi::Format depthFormat,
+                                rhi::ImageLayout colorFinalLayout, rhi::ImageLayout depthFinalLayout) {
     std::array<vk::AttachmentDescription, 2> attachments{};
 
     attachments[0].format = toVulkan(colorFormat);
@@ -42,9 +45,11 @@ vk::RenderPass createRenderPass(vk::Device device, rhi::Format colorFormat, rhi:
     attachments[0].stencilStoreOp = vk::AttachmentStoreOp::eDontCare;
     // eUndefined는 "이전 내용을 보지 않는다"는 뜻이라 clear와 짝이 맞다.
     attachments[0].initialLayout = vk::ImageLayout::eUndefined;
-    // 이 pass가 마지막이므로 present가 읽을 수 있는 layout으로 끝낸다. 그래야
+    // 제시 경로는 present가 읽을 수 있는 layout으로 끝낸다. 그래야
     // vkQueuePresentKHR 앞에 별도 barrier를 넣지 않아도 된다 (frame.md §8).
-    attachments[0].finalLayout = vk::ImageLayout::ePresentSrcKHR;
+    // 4-A4의 offscreen 패스는 다음 카피 패스가 transfer로 읽으므로 호출자가
+    // ColorAttachmentOptimal을 넘겨 그래프의 마지막 usage와 맞춘다.
+    attachments[0].finalLayout = toVulkan(colorFinalLayout);
 
     attachments[1].format = toVulkan(depthFormat);
     attachments[1].samples = vk::SampleCountFlagBits::e1;
@@ -54,7 +59,7 @@ vk::RenderPass createRenderPass(vk::Device device, rhi::Format colorFormat, rhi:
     attachments[1].stencilLoadOp = vk::AttachmentLoadOp::eDontCare;
     attachments[1].stencilStoreOp = vk::AttachmentStoreOp::eDontCare;
     attachments[1].initialLayout = vk::ImageLayout::eUndefined;
-    attachments[1].finalLayout = vk::ImageLayout::eDepthStencilAttachmentOptimal;
+    attachments[1].finalLayout = toVulkan(depthFinalLayout);
 
     vk::AttachmentReference colorReference{};
     colorReference.attachment = 0;
@@ -163,14 +168,19 @@ public:
         // 파괴하게 된다 (VUID-vkEndCommandBuffer-commandBuffer-00059).
         releaseFramebuffer();
 
-        // render pass는 부착물 형식에만 달려 있다. 형식이 그대로면 pass마다 다시
-        // 만들지 않고 재사용한다.
+        // render pass는 부착물 형식과 종료 layout에만 달려 있다. 그대로면 pass마다
+        // 다시 만들지 않고 재사용한다.
         if (!renderPass_ || (renderPassColorFormat_ != desc.colorFormat) ||
-            (renderPassDepthFormat_ != desc.depthFormat)) {
+            (renderPassDepthFormat_ != desc.depthFormat) ||
+            (renderPassColorFinalLayout_ != desc.colorFinalLayout) ||
+            (renderPassDepthFinalLayout_ != desc.depthFinalLayout)) {
             releaseRenderPass();
-            renderPass_ = createRenderPass(device_.device(), desc.colorFormat, desc.depthFormat);
+            renderPass_ = createRenderPass(device_.device(), desc.colorFormat, desc.depthFormat,
+                                           desc.colorFinalLayout, desc.depthFinalLayout);
             renderPassColorFormat_ = desc.colorFormat;
             renderPassDepthFormat_ = desc.depthFormat;
+            renderPassColorFinalLayout_ = desc.colorFinalLayout;
+            renderPassDepthFinalLayout_ = desc.depthFinalLayout;
         }
 
         const vk::ImageView color = toVkHandle<vk::ImageView>(desc.color);
@@ -392,6 +402,32 @@ public:
                                  vk::Filter::eLinear);
     }
 
+    void copyImage(const rhi::ImageCopy& copy) override {
+        NXT_ASSERT_MSG(!passActive_, "render pass 안에서 image copy를 기록하려 했다.");
+        NXT_ASSERT_MSG(copy.source.valid(), "유효하지 않은 source image를 복사하려 했다.");
+        NXT_ASSERT_MSG(copy.destination.valid(), "유효하지 않은 destination image로 복사하려 했다.");
+        NXT_ASSERT_MSG((copy.extent.width > 0) && (copy.extent.height > 0), "image copy 크기가 0이다.");
+
+        vk::ImageCopy region{};
+        region.srcSubresource.aspectMask = vk::ImageAspectFlagBits::eColor;
+        region.srcSubresource.mipLevel = copy.sourceMipLevel;
+        region.srcSubresource.baseArrayLayer = 0;
+        region.srcSubresource.layerCount = 1;
+        region.srcOffset = vk::Offset3D{0, 0, 0};
+
+        region.dstSubresource.aspectMask = vk::ImageAspectFlagBits::eColor;
+        region.dstSubresource.mipLevel = copy.destinationMipLevel;
+        region.dstSubresource.baseArrayLayer = 0;
+        region.dstSubresource.layerCount = 1;
+        region.dstOffset = vk::Offset3D{0, 0, 0};
+
+        region.extent = vk::Extent3D{copy.extent.width, copy.extent.height, 1};
+
+        commandBuffer_.copyImage(toVkHandle<vk::Image>(copy.source), toVulkan(copy.sourceLayout),
+                                 toVkHandle<vk::Image>(copy.destination), toVulkan(copy.destinationLayout), 1,
+                                 &region);
+    }
+
     void setIndexBuffer(const rhi::Buffer& buffer, std::uint64_t offset, rhi::IndexType type) override {
         NXT_ASSERT_MSG(passActive_, "render pass 밖에서 index buffer를 묶으려 했다.");
         NXT_ASSERT_MSG(buffer.valid(), "유효하지 않은 index buffer를 묶으려 했다.");
@@ -462,6 +498,8 @@ private:
             renderPass_ = vk::RenderPass{};
             renderPassColorFormat_ = rhi::Format::Undefined;
             renderPassDepthFormat_ = rhi::Format::Undefined;
+            renderPassColorFinalLayout_ = rhi::ImageLayout::Undefined;
+            renderPassDepthFinalLayout_ = rhi::ImageLayout::Undefined;
         }
     }
 
@@ -482,6 +520,12 @@ private:
 
     /// @brief renderPass_를 만든 깊이 부착물 형식. 다르면 다시 만든다.
     rhi::Format renderPassDepthFormat_{rhi::Format::Undefined};
+
+    /// @brief renderPass_를 만든 색 부착물 종료 layout. 다르면 다시 만든다.
+    rhi::ImageLayout renderPassColorFinalLayout_{rhi::ImageLayout::Undefined};
+
+    /// @brief renderPass_를 만든 깊이 부착물 종료 layout. 다르면 다시 만든다.
+    rhi::ImageLayout renderPassDepthFinalLayout_{rhi::ImageLayout::Undefined};
 
     /// @brief beginRenderPass()와 endRenderPass()가 짝을 이루는지 확인한다.
     bool passActive_ = false;
@@ -570,7 +614,10 @@ void submit(const Device& device, const CommandBuffer& commandBuffer, const Subm
 
     // acquire semaphore는 색 부착물에 쓰기 시작하기 전에만 기다리면 된다. 그래서
     // 기다리는 지점을 ColorAttachmentOutput으로 둔다 (frame.md §8의 hand-off barrier).
-    const vk::PipelineStageFlags waitStage = vk::PipelineStageFlagBits::eColorAttachmentOutput;
+    // 4-A4의 카피 패스는 swapchain 이미지에 transfer로 쓰므로 Transfer 단계도 함께
+    // 기다린다. Transfer를 빼면 acquire보다 blit이 먼저 시작될 수 있다.
+    const vk::PipelineStageFlags waitStage =
+        vk::PipelineStageFlagBits::eColorAttachmentOutput | vk::PipelineStageFlagBits::eTransfer;
 
     vk::SubmitInfo submitInfo{};
     submitInfo.waitSemaphoreCount = 1;

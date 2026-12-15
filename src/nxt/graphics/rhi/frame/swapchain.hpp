@@ -139,6 +139,16 @@ public:
     virtual Extent2D extent() const noexcept = 0;
 
     /**
+     * @brief swapchain 이미지를 transfer dst로 쓸 수 있는지 반환한다 (4-A4).
+     *
+     * surface의 supportedUsageFlags에 TransferDst가 있을 때만 true이다. 다중 패스
+     * 경로는 offscreen 색을 이 이미지로 blit하므로, false면 렌더러가 직접 그리는
+     * 경로를 유지한다.
+     */
+    [[nodiscard]]
+    virtual bool supportsTransferDst() const noexcept = 0;
+
+    /**
      * @brief 창 크기에 맞춰 swapchain과 image view들을 다시 만든다.
      *
      * 창 크기가 바뀌면 swapchain이 무효가 된다. 호출 전에 device.waitIdle()로

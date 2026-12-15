@@ -147,6 +147,35 @@ struct ImageBlit {
 };
 
 /**
+ * @brief image의 한 밉을 같은 크기로 그대로 복사하는 영역이다.
+ *
+ * 필터가 없으므로 크기가 같아야 한다. 4-A4의 fullscreen 카피 패스가 offscreen
+ * 색을 swapchain 이미지로 옮길 때 쓴다.
+ */
+struct ImageCopy {
+    /// @brief 원본 이미지이다.
+    Image source;
+
+    /// @brief 원본 image의 현재 layout이다.
+    ImageLayout sourceLayout = ImageLayout::TransferSrcOptimal;
+
+    /// @brief 원본 밉 단계이다.
+    std::uint32_t sourceMipLevel = 0;
+
+    /// @brief 대상 이미지이다.
+    Image destination;
+
+    /// @brief 대상 image의 현재 layout이다.
+    ImageLayout destinationLayout = ImageLayout::TransferDstOptimal;
+
+    /// @brief 대상 밉 단계이다.
+    std::uint32_t destinationMipLevel = 0;
+
+    /// @brief 복사할 크기이다. 두 이미지에서 같아야 한다.
+    Extent2D extent;
+};
+
+/**
  * @brief attachment를 clear할 때 채우는 색이다.
  *
  * 성분 범위는 [0, 1]이다. Vulkan의 VkClearColorValue와 같은 float 표기다.
@@ -212,6 +241,22 @@ struct RenderPassDesc {
 
     /// @brief 깊이 부착물을 지울 때 채울 값이다. 1.0이 가장 먼 값이다.
     float clearDepth = 1.0f;
+
+    /**
+     * @brief 색 부착물의 render pass 종료 layout이다.
+     *
+     * 기본값 PresentSrc는 이 pass의 결과를 바로 제시하는 경로(단일 패스)를 뜻한다.
+     * 4-A4의 offscreen 패스처럼 결과를 다른 패스가 transfer로 읽어야 하면
+     * ColorAttachmentOptimal을 넘겨 그래프가 선언한 마지막 usage와 layout을 맞춘다.
+     */
+    ImageLayout colorFinalLayout = ImageLayout::PresentSrc;
+
+    /**
+     * @brief 깊이 부착물의 render pass 종료 layout이다.
+     *
+     * 기본값은 깊이 부착물을 계속 깊이 버퍼로 쓰는 경로이다.
+     */
+    ImageLayout depthFinalLayout = ImageLayout::DepthStencilAttachmentOptimal;
 };
 
 /**
@@ -428,6 +473,16 @@ public:
      * @param[in] blit 원본·대상 image, 밉, 크기.
      */
     virtual void blitImage(const ImageBlit& blit) = 0;
+
+    /**
+     * @brief image의 한 밉을 필터 없이 같은 크기로 복사한다.
+     *
+     * render pass 밖에서만 기록한다. 원본과 대상은 미리 각각
+     * TransferSrcOptimal · TransferDstOptimal로 전이해야 한다.
+     *
+     * @param[in] copy 원본·대상 image, 밉, 크기.
+     */
+    virtual void copyImage(const ImageCopy& copy) = 0;
 
     /**
      * @brief 인덱스 버퍼를 묶는다.

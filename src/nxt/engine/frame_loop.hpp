@@ -30,6 +30,9 @@ struct FrameTarget {
     /// @brief 이번 프레임의 색 부착물이다. swapchain 이미지의 view이다.
     rhi::ImageView color;
 
+    /// @brief color view가 가리키는 실제 swapchain 이미지이다. 카피 패스(4-A4)의 blit 대상이다.
+    rhi::Image colorImage;
+
     /// @brief color의 픽셀 형식이다. swapchain.format()이 준 값이다.
     rhi::Format colorFormat = rhi::Format::Undefined;
 
