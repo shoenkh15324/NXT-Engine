@@ -96,16 +96,16 @@ std::size_t RenderGraph::addPass(PassDesc desc) {
 CompileResult RenderGraph::compile() const {
     CompileResult result{};
 
-    std::vector<std::optional<std::size_t>> producer(resources_.size());
-    if (const std::optional<CompileResult> failure = validateAccesses(producer)) {
+    std::vector<std::vector<std::size_t>> writers(resources_.size());
+    if (const std::optional<CompileResult> failure = validateAccesses(writers)) {
         return *failure;
     }
-    if (const std::optional<CompileResult> failure = validateProducers(producer)) {
+    if (const std::optional<CompileResult> failure = validateProducers(writers)) {
         return *failure;
     }
 
     std::vector<std::size_t> order;
-    if (const std::optional<CompileResult> failure = sortPasses(producer, order)) {
+    if (const std::optional<CompileResult> failure = sortPasses(writers, order)) {
         return *failure;
     }
 
@@ -115,11 +115,10 @@ CompileResult RenderGraph::compile() const {
     return result;
 }
 
-std::optional<CompileResult> RenderGraph::validateAccesses(
-    std::vector<std::optional<std::size_t>>& producer) const {
+std::optional<CompileResult> RenderGraph::validateAccesses(std::vector<std::vector<std::size_t>>& writers) const {
     const std::size_t resourceCount = resources_.size();
-    producer.assign(resourceCount, std::nullopt);
-    std::vector<std::uint32_t> writeCount(resourceCount, 0);
+    writers.assign(resourceCount, {});
+    std::vector<std::optional<ResourceUsage>> firstWriteUsage(resourceCount);
 
     const auto fail = [](GraphError error, std::string detail) {
         CompileResult failure{};
@@ -149,6 +148,7 @@ std::optional<CompileResult> RenderGraph::validateAccesses(
             }
         }
 
+        std::set<std::size_t> writtenThisPass;
         for (const ResourceAccess& access : pass.writes) {
             if (!access.resource.valid() || (access.resource.index >= resourceCount)) {
                 return fail(GraphError::UnknownResource, "pass '" + pass.name + "' refers to unknown resource #" +
@@ -165,15 +165,25 @@ std::optional<CompileResult> RenderGraph::validateAccesses(
                                                           "' with read usage " + usageName(access.usage));
             }
             const std::size_t resourceIndex = access.resource.index;
-            if (writeCount[resourceIndex] > 0) {
-                const std::string firstWriter =
-                    producer[resourceIndex].has_value() ? passes_[*producer[resourceIndex]].name : std::string{};
-                return fail(GraphError::DuplicateWrite, "resource '" + resources_[resourceIndex].desc.name +
-                                                            "' is written by both '" + firstWriter + "' and '" +
-                                                            pass.name + "'");
+            if (!writtenThisPass.insert(resourceIndex).second) {
+                return fail(GraphError::DuplicateWrite, "pass '" + pass.name + "' writes resource '" +
+                                                             resources_[resourceIndex].desc.name + "' twice");
             }
-            writeCount[resourceIndex] += 1;
-            producer[resourceIndex] = passIndex;
+            std::vector<std::size_t>& resourceWriters = writers[resourceIndex];
+            if (!resourceWriters.empty()) {
+                // 색 부착물끼리는 선언 순서대로 이어지는 것으로 허용한다 (4-A5).
+                const bool sequentialAttachments = (access.usage == ResourceUsage::ColorAttachment) &&
+                                                   (firstWriteUsage[resourceIndex] == ResourceUsage::ColorAttachment);
+                if (!sequentialAttachments) {
+                    const std::string firstWriter = passes_[resourceWriters.front()].name;
+                    return fail(GraphError::DuplicateWrite, "resource '" + resources_[resourceIndex].desc.name +
+                                                                "' is written by both '" + firstWriter + "' and '" +
+                                                                pass.name + "'");
+                }
+            } else {
+                firstWriteUsage[resourceIndex] = access.usage;
+            }
+            resourceWriters.push_back(passIndex);
         }
     }
 
@@ -181,13 +191,13 @@ std::optional<CompileResult> RenderGraph::validateAccesses(
 }
 
 std::optional<CompileResult> RenderGraph::validateProducers(
-    const std::vector<std::optional<std::size_t>>& producer) const {
+    const std::vector<std::vector<std::size_t>>& writers) const {
     // 가져오지 않은 자원을 읽기만 하고 쓴 패스가 없으면 거부한다.
     for (std::size_t passIndex = 0; passIndex < passes_.size(); ++passIndex) {
         const PassDesc& pass = passes_[passIndex];
         for (const ResourceAccess& access : pass.reads) {
             const std::size_t resourceIndex = access.resource.index;
-            if (!resources_[resourceIndex].imported && !producer[resourceIndex].has_value()) {
+            if (!resources_[resourceIndex].imported && writers[resourceIndex].empty()) {
                 CompileResult failure{};
                 failure.error = GraphError::MissingProducer;
                 failure.detail = "pass '" + pass.name + "' reads resource '" + resources_[resourceIndex].desc.name +
@@ -199,7 +209,7 @@ std::optional<CompileResult> RenderGraph::validateProducers(
     return std::nullopt;
 }
 
-std::optional<CompileResult> RenderGraph::sortPasses(const std::vector<std::optional<std::size_t>>& producer,
+std::optional<CompileResult> RenderGraph::sortPasses(const std::vector<std::vector<std::size_t>>& writers,
                                                      std::vector<std::size_t>& order) const {
     // 생산자 → 소비자 간선을 만들고, 자기 자신에 대한 간선은 빼고 센다.
     std::set<std::pair<std::size_t, std::size_t>> edges;
@@ -207,13 +217,14 @@ std::optional<CompileResult> RenderGraph::sortPasses(const std::vector<std::opti
     std::vector<std::size_t> indegree(passes_.size(), 0);
     for (std::size_t passIndex = 0; passIndex < passes_.size(); ++passIndex) {
         for (const ResourceAccess& access : passes_[passIndex].reads) {
-            const std::optional<std::size_t> producerIndex = producer[access.resource.index];
-            if (!producerIndex.has_value() || (*producerIndex == passIndex)) {
-                continue;
-            }
-            if (edges.emplace(*producerIndex, passIndex).second) {
-                outgoing[*producerIndex].push_back(passIndex);
-                indegree[passIndex] += 1;
+            for (const std::size_t writerIndex : writers[access.resource.index]) {
+                if (writerIndex == passIndex) {
+                    continue;
+                }
+                if (edges.emplace(writerIndex, passIndex).second) {
+                    outgoing[writerIndex].push_back(passIndex);
+                    indegree[passIndex] += 1;
+                }
             }
         }
     }

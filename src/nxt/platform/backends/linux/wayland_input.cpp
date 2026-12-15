@@ -39,6 +39,11 @@ constexpr std::uint32_t kEvdevKeyA = 30;
 constexpr std::uint32_t kEvdevKeyS = 31;
 constexpr std::uint32_t kEvdevKeyD = 32;
 constexpr std::uint32_t kEvdevKeyC = 46;
+constexpr std::uint32_t kEvdevKeyR = 19;
+constexpr std::uint32_t kEvdevKeyF1 = 59;
+constexpr std::uint32_t kEvdevKeyF2 = 60;
+constexpr std::uint32_t kEvdevKeyF3 = 61;
+constexpr std::uint32_t kEvdevKeyHome = 102;
 
 /// @brief wl_pointer.button의 Linux 입력 코드(BTN_LEFT/RIGHT/MIDDLE)이다.
 constexpr std::uint32_t kBtnLeft = 272;
@@ -133,6 +138,26 @@ void WaylandWindow::applyKeyState(std::uint32_t rawKey, bool down) noexcept {
             case kEvdevKeyEscape:
                 out = input::Key::Escape;
                 name = "Escape";
+                return true;
+            case kEvdevKeyF1:
+                out = input::Key::F1;
+                name = "F1";
+                return true;
+            case kEvdevKeyF2:
+                out = input::Key::F2;
+                name = "F2";
+                return true;
+            case kEvdevKeyF3:
+                out = input::Key::F3;
+                name = "F3";
+                return true;
+            case kEvdevKeyHome:
+                out = input::Key::Home;
+                name = "Home";
+                return true;
+            case kEvdevKeyR:
+                out = input::Key::R;
+                name = "R";
                 return true;
             default:
                 return false;

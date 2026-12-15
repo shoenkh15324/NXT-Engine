@@ -155,6 +155,18 @@ struct EngineDesc {
     /// @brief 프래그먼트 단계 SPIR-V 워드 배열이다.
     std::span<const std::uint32_t> fragmentShader;
 
+    /// @brief 스카이 버텍스 단계 SPIR-V 워드 배열이다 (4-A5).
+    std::span<const std::uint32_t> skyVertexShader;
+
+    /// @brief 스카이 프래그먼트 단계 SPIR-V 워드 배열이다 (4-A5).
+    std::span<const std::uint32_t> skyFragmentShader;
+
+    /// @brief 그리드 버텍스 단계 SPIR-V 워드 배열이다 (4-A5).
+    std::span<const std::uint32_t> gridVertexShader;
+
+    /// @brief 그리드 프래그먼트 단계 SPIR-V 워드 배열이다 (4-A5).
+    std::span<const std::uint32_t> gridFragmentShader;
+
     /// @brief 컬링 잡을 실행할 worker 수이다. 0이면 hardware_concurrency()를 쓴다.
     std::size_t workerCount = 0;
 
@@ -520,6 +532,9 @@ private:
     [[nodiscard]]
     PumpResult pumpFrame();
 
+    /// @brief F1/F2/F3/Home/R 단축키를 처리한다 (카메라 이동 입력과 분리, 4-A5).
+    void handleEnvironmentKeys(const platform::input::InputState& state) noexcept;
+
     /**
      * @brief 스왑체인의 현재 extent로 카메라 종횡비를 갱신한다.
      *
@@ -591,6 +606,15 @@ private:
     /// @brief 배치 변환을 적용할지 여부이다 (3-C4). false면 addObject와 메시 게시가
     ///        SceneObject::transform을 무시하고 노드 변환만 쓴다.
     bool transformEnabled_{true};
+
+    /// @brief 4-A5 환경 토글의 실행 중 상태이다. 시작값은 RenderFeatures에서 온다.
+    bool skyboxEnabled_{true};
+    bool gridEnabled_{true};
+    renderer::EnvironmentPreset environmentPreset_{renderer::EnvironmentPreset::Dark};
+    float gridScale_{1.0f};
+
+    /// @brief 첫 pumpFrame에서 찍는 시작 카메라 자세이다. R 키 복귀처다.
+    std::optional<renderer::CameraParameters> initialCamera_{};
 
     /// @brief 2-A5의 고정 카메라이다. 프레임 루프가 참조하므로 먼저 파괴하지 않는다.
     renderer::Camera camera_;

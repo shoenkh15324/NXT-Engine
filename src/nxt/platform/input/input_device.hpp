@@ -23,6 +23,11 @@ enum class Key : std::uint8_t {
     D,
     C,
     Escape,
+    F1,
+    F2,
+    F3,
+    Home,
+    R,
     Count, ///< 배열 크기 계산용. 실제 키가 아니다.
 };
 

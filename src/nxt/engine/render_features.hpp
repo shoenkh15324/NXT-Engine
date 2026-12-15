@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <nxt/renderer/frame_context.hpp>
 #include <string>
 
 namespace nxt::engine {
@@ -49,6 +50,18 @@ struct RenderFeatures {
      *        지원하지 않는 surface에서는 엔진이 끄고 직접 경로를 유지한다.
      */
     bool multipass = false;
+
+    /// @brief 절차적 하늘을 그릴지 여부이다 (4-A5). F2로 실행 중 전환한다.
+    bool skybox = true;
+
+    /// @brief 기준면 그리드를 그릴지 여부이다 (4-A5). F1로 실행 중 전환한다.
+    bool grid = true;
+
+    /// @brief 환경 색상 프리셋이다 (4-A5). F3로 순환한다.
+    renderer::EnvironmentPreset environmentPreset = renderer::EnvironmentPreset::Dark;
+
+    /// @brief 그리드 minor 칸 한 변의 길이(미터)이다 (4-A5, --grid-scale).
+    float gridScale = 1.0f;
 };
 
 /**

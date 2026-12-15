@@ -69,13 +69,18 @@ void applyCameraMotion(nxt::renderer::Camera& camera, nxt::sandbox::CameraMotion
 bool applyCameraOptions(nxt::engine::Engine& engine, const nxt::sandbox::Options& options) {
     const bool anyCamera = options.fovSpecified || options.nearSpecified || options.farSpecified ||
                            options.cameraEyeSpecified || options.cameraTargetSpecified || options.cameraUpSpecified;
+    nxt::renderer::Camera& camera = engine.camera();
     if (!anyCamera) {
+        // 기본 카메라는 시선 높이가 기준면(y=0)과 같아 그리드가 한 줄로 눌린다.
+        // 시작 자세를 평면 위로 올린다 (4-A5). eye를 지정하면 아래에서 덮어쓴다.
+        camera.eye.y = 2.0f;
         return true;
     }
 
-    nxt::renderer::Camera& camera = engine.camera();
     if (options.cameraEyeSpecified) {
         camera.eye = options.cameraEye;
+    } else {
+        camera.eye.y = 2.0f;
     }
     if (options.cameraTargetSpecified) {
         camera.target = options.cameraTarget;
@@ -155,7 +160,12 @@ int main(int argc, char* argv[]) {
     const std::filesystem::path shaderDir{NXT_SHADER_DIR};
     const std::vector<std::uint32_t> vertexShader = nxt::sandbox::loadSpirv(shaderDir / "triangle.vert.spv");
     const std::vector<std::uint32_t> fragmentShader = nxt::sandbox::loadSpirv(shaderDir / "triangle.frag.spv");
-    if (vertexShader.empty() || fragmentShader.empty()) {
+    const std::vector<std::uint32_t> skyVertexShader = nxt::sandbox::loadSpirv(shaderDir / "sky.vert.spv");
+    const std::vector<std::uint32_t> skyFragmentShader = nxt::sandbox::loadSpirv(shaderDir / "sky.frag.spv");
+    const std::vector<std::uint32_t> gridVertexShader = nxt::sandbox::loadSpirv(shaderDir / "grid.vert.spv");
+    const std::vector<std::uint32_t> gridFragmentShader = nxt::sandbox::loadSpirv(shaderDir / "grid.frag.spv");
+    if (vertexShader.empty() || fragmentShader.empty() || skyVertexShader.empty() || skyFragmentShader.empty() ||
+        gridVertexShader.empty() || gridFragmentShader.empty()) {
         NXT_LOG_ERROR(Engine, None, "shader load failed: {}", shaderDir.string());
         return 1;
     }
@@ -180,6 +190,10 @@ int main(int argc, char* argv[]) {
         .window = {.title = "NXT Sandbox"},
         .vertexShader = vertexShader,
         .fragmentShader = fragmentShader,
+        .skyVertexShader = skyVertexShader,
+        .skyFragmentShader = skyFragmentShader,
+        .gridVertexShader = gridVertexShader,
+        .gridFragmentShader = gridFragmentShader,
         .workerCount = options.workerCount,
         .contentRoot = options.contentRoot,
         .loadWorkerCount = options.loadWorkerCount,

@@ -11,6 +11,7 @@
 #include <nxt/renderer/mesh/mesh_registry.hpp>
 #include <nxt/renderer/mesh/mesh_upload.hpp>
 #include <nxt/renderer/passes/copy_pass.hpp>
+#include <nxt/renderer/passes/environment_pass.hpp>
 #include <nxt/renderer/passes/scene_pass.hpp>
 #include <nxt/renderer/texture/texture_registry.hpp>
 #include <nxt/renderer/texture/texture_sampler.hpp>
@@ -71,10 +72,16 @@ public:
      *                           호출자는 swapchain이 transfer dst를 지원할 때만 켜야 한다.
      * @param[in] vertexShader   버텍스 단계 SPIR-V 워드 배열.
      * @param[in] fragmentShader 프래그먼트 단계 SPIR-V 워드 배열.
+     * @param[in] skyVertexShader   스카이 버텍스 단계 SPIR-V 워드 배열.
+     * @param[in] skyFragmentShader 스카이 프래그먼트 단계 SPIR-V 워드 배열.
+     * @param[in] gridVertexShader  그리드 버텍스 단계 SPIR-V 워드 배열.
+     * @param[in] gridFragmentShader 그리드 프래그먼트 단계 SPIR-V 워드 배열.
      */
     Renderer(const rhi::Device& device, jobs::Scheduler& scheduler, rhi::Format colorFormat, rhi::Format depthFormat,
              bool depthEnabled, bool multipassEnabled, std::span<const std::uint32_t> vertexShader,
-             std::span<const std::uint32_t> fragmentShader);
+             std::span<const std::uint32_t> fragmentShader, std::span<const std::uint32_t> skyVertexShader,
+             std::span<const std::uint32_t> skyFragmentShader, std::span<const std::uint32_t> gridVertexShader,
+             std::span<const std::uint32_t> gridFragmentShader);
 
     /**
      * @brief 패스와 정점 버퍼를 해제한다.
@@ -261,6 +268,9 @@ private:
 
     /// @brief 메시를 그리는 패스이다. 셰이더 · 파이프라인 · 정점 버퍼를 소유한다.
     ScenePass pass_;
+
+    /// @brief 하늘과 그리드를 그리는 환경 패스이다 (4-A5). 파이프라인만 소유한다.
+    EnvironmentPass envPass_;
 
     /// @brief offscreen 색을 swapchain 이미지로 옮기는 카피 패스이다 (4-A4). 상태를 소유하지 않는다.
     CopyPass copyPass_;

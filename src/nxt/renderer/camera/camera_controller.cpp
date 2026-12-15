@@ -29,6 +29,10 @@ float CameraController::speedMultiplier() const noexcept {
     return speedMultiplier_;
 }
 
+void CameraController::resetSpeedMultiplier() noexcept {
+    speedMultiplier_ = 1.0f;
+}
+
 CameraError CameraController::update(const CameraInput& input, float deltaSeconds) noexcept {
     CameraError firstError = CameraError::None;
     const auto record = [&firstError](CameraError error) noexcept {

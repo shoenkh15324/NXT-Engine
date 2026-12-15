@@ -93,6 +93,7 @@ FrameLoop::Status FrameLoop::frame() {
                                                                 .colorImage = swapchain_.image(imageIndex),
                                                                 .colorFormat = swapchain_.format(),
                                                                 .depth = depthView,
+                                                                .depthImage = depthImage_.image,
                                                                 .depthFormat = kDepthFormat,
                                                                 .extent = swapchain_.extent(),
                                                                 .frameIndex = frameIndex});
