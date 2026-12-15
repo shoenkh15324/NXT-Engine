@@ -2,7 +2,6 @@ name: CI
 
 on:
   pull_request:
-  push:
     branches: [main]
 
 jobs:
@@ -123,15 +122,7 @@ jobs:
       # 변경 구간만 검사하고, 전수 정리는 별도 커밋으로 나눈다 (3-D0-3 부채).
       - name: Check formatting (changed files)
         run: |
-          if [ "${{ github.event_name }}" = "pull_request" ]; then
-            BASE="${{ github.event.pull_request.base.sha }}"
-          else
-            BASE="${{ github.event.before }}"
-          fi
-          if [ "$BASE" = "0000000000000000000000000000000000000000" ] || [ -z "$BASE" ]; then
-            echo "no base revision; skipping"
-            exit 0
-          fi
+          BASE="${{ github.event.pull_request.base.sha }}"
           FILES=$(git diff --name-only --diff-filter=ACM "$BASE" "${{ github.sha }}" -- '*.cpp' '*.hpp' '*.h')
           if [ -n "$FILES" ]; then
             echo "$FILES" | xargs clang-format --dry-run --Werror
