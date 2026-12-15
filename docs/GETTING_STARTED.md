@@ -174,12 +174,17 @@ Options:
   --camera-speed X      WASD 이동 속도, 월드 단위/초 (기본: 3, 3-A5)
   --camera-sensitivity X 마우스 회전 감도, 라디안/논리 픽셀 (기본: 0.003, 3-A5)
   --scene KIND         demo | mesh | objects (월드 종류 명시, 실제 선택과 일치해야 함, 3-D1)
-  --camera-eye X Y Z   절대 카메라 위치 (기본: 0 0 4, 3-D1)
+  --camera-eye X Y Z   절대 카메라 위치 (기본: 0 0 4, eye 미지정 시 시작 자세는 기준면 위 y=2, 4-A5)
   --camera-target X Y Z 바라보는 점 (기본: 0 0 0, 3-D1)
   --camera-up X Y Z    위쪽 벡터 (기본: 0 1 0, 3-D1)
   --upload-bytes N     프레임당 GPU 업로드 예산 바이트, 0 = 기본 4MiB (3-D1)
   --report-json PATH   벤치마크 전체 결과 JSON (3-D2, --benchmark 필요)
   --view 2d|3d         정사영(2d) / 원근(3d) 투영 (기본: 3d, 3-D3)
+  --multipass on|off   transient offscreen 경유 다중 패스 (기본: off, 4-A4)
+  --skybox on|off      절차적 하늘 표시 (기본: on, 4-A5)
+  --grid on|off        기준면 그리드 표시 (기본: on, 4-A5)
+  --env PRESET         환경 프리셋 dark|neutral|scientific (기본: dark, 4-A5)
+  --grid-scale X       그리드 minor 칸 크기, 미터 (기본: 1, 4-A5)
 ```
 
 `--frames`와 `--warmup`은 `--benchmark`와 함께 쓸 때만 유효합니다.
@@ -240,6 +245,8 @@ Debug 빌드는 검증 레이어를 자동으로 켭니다.
 > 카메라 입력 확인은 인자 없는 기본 데모나 `--mesh`를 쓰세요.
 > `C`로 커서를 캡처/해제하고, `Esc`로 즉시 해제합니다.
 > 캡처 중이 아닐 때는 마우스 회전이 적용되지 않습니다.
+> 환경 단축키는 카메라 입력과 분리돼 있습니다 (4-A5): `F1` 그리드 토글, `F2` 스카이박스 토글,
+> `F3` 프리셋 순환(dark→neutral→scientific), `Home` 전체 프레이밍, `R` 시작 자세와 속도 배율 1.0 복귀.
 
 ### 출력 이해하기
 
