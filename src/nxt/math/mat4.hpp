@@ -250,6 +250,68 @@ inline Mat4 orthographic(float halfHeight, float aspect, float nearPlane, float 
 }
 
 /**
+ * @brief 행렬의 역행렬을 반환한다.
+ *
+ * 가우스-조르단 소거로 계산한다. 피벗 원소가 0인 특이 행렬이면 단위 행렬을 반환한다.
+ */
+[[nodiscard]]
+constexpr Mat4 inverse(const Mat4& m) noexcept {
+    float a[4][8];
+    for (std::uint32_t row = 0; row < 4; ++row) {
+        for (std::uint32_t column = 0; column < 4; ++column) {
+            a[row][column] = m(row, column);
+            a[row][column + 4] = (row == column) ? 1.0f : 0.0f;
+        }
+    }
+
+    for (std::uint32_t column = 0; column < 4; ++column) {
+        std::uint32_t pivotRow = column;
+        float pivotAbs = a[column][column] < 0.0f ? -a[column][column] : a[column][column];
+        for (std::uint32_t row = column + 1; row < 4; ++row) {
+            const float value = a[row][column] < 0.0f ? -a[row][column] : a[row][column];
+            if (value > pivotAbs) {
+                pivotAbs = value;
+                pivotRow = row;
+            }
+        }
+        if (pivotAbs == 0.0f) {
+            return Mat4::identity();
+        }
+        if (pivotRow != column) {
+            for (std::uint32_t k = 0; k < 8; ++k) {
+                const float tmp = a[column][k];
+                a[column][k] = a[pivotRow][k];
+                a[pivotRow][k] = tmp;
+            }
+        }
+        const float pivot = a[column][column];
+        for (std::uint32_t k = 0; k < 8; ++k) {
+            a[column][k] /= pivot;
+        }
+        for (std::uint32_t row = 0; row < 4; ++row) {
+            if (row == column) {
+                continue;
+            }
+            const float factor = a[row][column];
+            if (factor == 0.0f) {
+                continue;
+            }
+            for (std::uint32_t k = 0; k < 8; ++k) {
+                a[row][k] -= factor * a[column][k];
+            }
+        }
+    }
+
+    Mat4 result;
+    for (std::uint32_t row = 0; row < 4; ++row) {
+        for (std::uint32_t column = 0; column < 4; ++column) {
+            result(row, column) = a[row][column + 4];
+        }
+    }
+    return result;
+}
+
+/**
  * @brief 오른손 좌표계 뷰 행렬을 만든다.
  *
  * eye에서 target을 바라본다. up은 시선과 평행하지 않아야 한다.
