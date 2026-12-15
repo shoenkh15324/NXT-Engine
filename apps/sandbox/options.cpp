@@ -1,4 +1,5 @@
 #include "options.hpp"
+#include "cli/argument_parser.hpp"
 #include <nxt/renderer/frame_context.hpp>
 
 #include <charconv>
@@ -11,164 +12,21 @@
 
 namespace nxt::sandbox {
 
-namespace {
-
-/**
- * @brief "1 이상의 십진수" 인자를 읽는다.
- *
- * from_chars는 부호를 받아들이므로 "-1"이 아주 큰 값으로 감싸인다. 빈 문자열과
- * '-'로 시작하는 값을 함께 걸러 1 이상의 십진수만 통과시킨다.
- *
- * @param[in]  text   읽을 문자열.
- * @param[in]  option 옵션 이름. 오류 메시지에 쓴다.
- * @param[out] value  읽은 값.
- * @return 유효하면 true.
- */
-bool parsePositiveCount(std::string_view text, const char* option, std::uint32_t& value) {
-    std::uint32_t parsed = 0;
-    const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), parsed);
-
-    const bool invalid = text.empty() || (text.front() == '-') || (error != std::errc{}) ||
-                         (end != text.data() + text.size()) || (parsed == 0);
-    if (invalid) {
-        std::fprintf(stderr, "invalid %s: %.*s\n", option, static_cast<int>(text.size()), text.data());
-        return false;
-    }
-
-    value = parsed;
-    return true;
-}
-
-/**
- * @brief "0 이상의 십진수" 인자를 읽는다.
- *
- * `--warmup 0`은 유효하다 — 워밍업 없이 바로 측정하는 설정이다. 그 외 규칙은
- * parsePositiveCount()와 같다.
- *
- * @param[in]  text   읽을 문자열.
- * @param[in]  option 옵션 이름. 오류 메시지에 쓴다.
- * @param[out] value  읽은 값.
- * @return 유효하면 true.
- */
-bool parseNonNegativeCount(std::string_view text, const char* option, std::uint32_t& value) {
-    std::uint32_t parsed = 0;
-    const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), parsed);
-
-    const bool invalid =
-        text.empty() || (text.front() == '-') || (error != std::errc{}) || (end != text.data() + text.size());
-    if (invalid) {
-        std::fprintf(stderr, "invalid %s: %.*s\n", option, static_cast<int>(text.size()), text.data());
-        return false;
-    }
-
-    value = parsed;
-    return true;
-}
-
-/**
- * @brief 부호 없는 64비트 십진수 인자를 읽는다.
- *
- * 업로드 예산처럼 32비트보다 클 수 있는 값에 쓴다.
- */
-bool parseUnsigned64(std::string_view text, const char* option, std::uint64_t& value) {
-    std::uint64_t parsed = 0;
-    const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), parsed);
-
-    const bool invalid =
-        text.empty() || (text.front() == '-') || (error != std::errc{}) || (end != text.data() + text.size());
-    if (invalid) {
-        std::fprintf(stderr, "invalid %s: %.*s\n", option, static_cast<int>(text.size()), text.data());
-        return false;
-    }
-
-    value = parsed;
-    return true;
-}
-
-/**
- * @brief on|off 인자를 읽는다.
- *
- * @param[in]  text   읽을 문자열.
- * @param[in]  option 옵션 이름. 오류 메시지에 쓴다.
- * @param[out] value  읽은 값.
- * @return 유효하면 true.
- */
-bool parseOnOff(std::string_view text, const char* option, bool& value) {
-    if (text == "on") {
-        value = true;
-        return true;
-    }
-    if (text == "off") {
-        value = false;
-        return true;
-    }
-
-    std::fprintf(stderr, "invalid %s: %.*s\n", option, static_cast<int>(text.size()), text.data());
-    return false;
-}
-
-/**
- * @brief 부호 있는 실수 인자를 읽는다.
- *
- * 카메라 이동처럼 음수·소수 성분이 필요한 옵션에 쓴다. 빈 문자열, 남는 문자,
- * nan·inf는 거부한다.
- *
- * @param[in]  text   읽을 문자열.
- * @param[in]  option 옵션 이름. 오류 메시지에 쓴다.
- * @param[out] value  읽은 값.
- * @return 유효하면 true.
- */
-bool parseFloat(std::string_view text, const char* option, float& value) {
-    float parsed = 0.0f;
-    const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), parsed);
-
-    const bool invalid = (error != std::errc{}) || (end != text.data() + text.size()) || !std::isfinite(parsed);
-    if (invalid) {
-        std::fprintf(stderr, "invalid %s: %.*s\n", option, static_cast<int>(text.size()), text.data());
-        return false;
-    }
-
-    value = parsed;
-    return true;
-}
-
-/**
- * @brief 0보다 큰 유한 실수 인자를 읽는다.
- *
- * 속도·감도처럼 0이나 음수가 의미 없는 옵션에 쓴다.
- */
-bool parsePositiveFloat(std::string_view text, const char* option, float& value) {
-    float parsed = 0.0f;
-    const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), parsed);
-
-    const bool invalid =
-        (error != std::errc{}) || (end != text.data() + text.size()) || !std::isfinite(parsed) || !(parsed > 0.0f);
-    if (invalid) {
-        std::fprintf(stderr, "invalid %s: %.*s\n", option, static_cast<int>(text.size()), text.data());
-        return false;
-    }
-
-    value = parsed;
-    return true;
-}
-
-} // namespace
+namespace cli = ::nxt::app::cli;
 
 bool parseArguments(int argc, char* argv[], Options& options) {
     // 3-D0-1: 옵션 표가 파싱 규칙의 단일 출처이다. 각 행이 값의 개수와 변환을
     // 들고 있고, 본문은 표를 순서대로 적용하기만 한다. 조합 검사는 표 뒤에 둔다.
-    using Handler = std::function<bool(Options&, const std::vector<std::string_view>&)>;
-
     const auto featureOnOff = [](const char* name, bool engine::RenderFeatures::*field) {
         return [name, field](Options& options, const std::vector<std::string_view>& values) {
-            return parseOnOff(values[0], name, options.features.*field);
+            return cli::parseOnOff(values[0], name, options.features.*field);
         };
     };
 
     const auto countOpt = [](const char* name, std::uint32_t Options::*field, bool Options::*specified) {
         return [name, field, specified](Options& options, const std::vector<std::string_view>& values) {
             std::uint32_t parsed = 0;
-            if (!parsePositiveCount(values[0], name, parsed)) {
+            if (!cli::parsePositiveCount(values[0], name, parsed)) {
                 return false;
             }
             options.*field = parsed;
@@ -182,7 +40,7 @@ bool parseArguments(int argc, char* argv[], Options& options) {
     const auto nonNegOpt = [](const char* name, std::uint32_t Options::*field, bool Options::*specified) {
         return [name, field, specified](Options& options, const std::vector<std::string_view>& values) {
             std::uint32_t parsed = 0;
-            if (!parseNonNegativeCount(values[0], name, parsed)) {
+            if (!cli::parseNonNegativeCount(values[0], name, parsed)) {
                 return false;
             }
             options.*field = parsed;
@@ -196,7 +54,7 @@ bool parseArguments(int argc, char* argv[], Options& options) {
     const auto floatOpt = [](const char* name, float Options::*field, bool Options::*specified) {
         return [name, field, specified](Options& options, const std::vector<std::string_view>& values) {
             float parsed = 0.0f;
-            if (!parsePositiveFloat(values[0], name, parsed)) {
+            if (!cli::parsePositiveFloat(values[0], name, parsed)) {
                 return false;
             }
             options.*field = parsed;
@@ -210,8 +68,8 @@ bool parseArguments(int argc, char* argv[], Options& options) {
     const auto vec3Opt = [](const char* name, math::Vec3 Options::*field, bool Options::*specified) {
         return [name, field, specified](Options& options, const std::vector<std::string_view>& values) {
             math::Vec3 value;
-            if (!parseFloat(values[0], name, value.x) || !parseFloat(values[1], name, value.y) ||
-                !parseFloat(values[2], name, value.z)) {
+            if (!cli::parseFloat(values[0], name, value.x) || !cli::parseFloat(values[1], name, value.y) ||
+                !cli::parseFloat(values[2], name, value.z)) {
                 return false;
             }
             options.*field = value;
@@ -227,20 +85,14 @@ bool parseArguments(int argc, char* argv[], Options& options) {
         };
     };
 
-    struct Spec {
-        const char* name;
-        int arity;
-        Handler apply;
-    };
-
-    const Spec kSpecs[] = {
+    const std::vector<cli::ArgumentSpec<Options>> kSpecs{
         {"--objects", 1, countOpt("--objects", &Options::objectCount, &Options::objectsSpecified)},
         {"--workers", 1, countOpt("--workers", &Options::workerCount, nullptr)},
         {"--load-workers", 1, countOpt("--load-workers", &Options::loadWorkerCount, nullptr)},
         {"--upload-bytes", 1,
          [](Options& options, const std::vector<std::string_view>& values) {
              std::uint64_t parsed = 0;
-             if (!parseUnsigned64(values[0], "--upload-bytes", parsed)) {
+             if (!cli::parseUnsigned64(values[0], "--upload-bytes", parsed)) {
                  return false;
              }
              options.uploadBytesPerFrame = parsed;
@@ -304,7 +156,7 @@ bool parseArguments(int argc, char* argv[], Options& options) {
         {"--grid-scale", 1,
          [](Options& options, const std::vector<std::string_view>& values) {
              float parsed = 0.0f;
-             if (!parsePositiveFloat(values[0], "--grid-scale", parsed)) {
+             if (!cli::parsePositiveFloat(values[0], "--grid-scale", parsed)) {
                  return false;
              }
              options.features.gridScale = parsed;
@@ -312,7 +164,7 @@ bool parseArguments(int argc, char* argv[], Options& options) {
          }},
         {"--transform", 1,
          [](Options& options, const std::vector<std::string_view>& values) {
-             if (!parseOnOff(values[0], "--transform", options.features.transformEnabled)) {
+             if (!cli::parseOnOff(values[0], "--transform", options.features.transformEnabled)) {
                  return false;
              }
              options.transformSpecified = true;
@@ -330,7 +182,7 @@ bool parseArguments(int argc, char* argv[], Options& options) {
         {"--fov", 1,
          [](Options& options, const std::vector<std::string_view>& values) {
              float degrees = 0.0f;
-             if (!parsePositiveFloat(values[0], "--fov", degrees)) {
+             if (!cli::parsePositiveFloat(values[0], "--fov", degrees)) {
                  return false;
              }
              options.fovYRadians = degrees * (renderer::kPiRadians / 180.0f);
@@ -362,7 +214,7 @@ bool parseArguments(int argc, char* argv[], Options& options) {
         {"--capture-frame", 1,
          [](Options& options, const std::vector<std::string_view>& values) {
              std::uint32_t parsed = 0;
-             if (!parseNonNegativeCount(values[0], "--capture-frame", parsed)) {
+             if (!cli::parseNonNegativeCount(values[0], "--capture-frame", parsed)) {
                  return false;
              }
              options.captureFrame = parsed;
@@ -458,31 +310,8 @@ bool parseArguments(int argc, char* argv[], Options& options) {
          }},
     };
 
-    for (int index = 1; index < argc; ++index) {
-        const std::string_view argument{argv[index]};
-        const Spec* found = nullptr;
-        for (const Spec& spec : kSpecs) {
-            if (argument == spec.name) {
-                found = &spec;
-                break;
-            }
-        }
-        if (found == nullptr) {
-            std::fprintf(stderr, "unknown argument: %.*s\n", static_cast<int>(argument.size()), argument.data());
-            return false;
-        }
-        if ((index + found->arity) >= argc) {
-            std::fprintf(stderr, "%s requires a value\n", found->name);
-            return false;
-        }
-        std::vector<std::string_view> values;
-        for (int offset = 1; offset <= found->arity; ++offset) {
-            values.emplace_back(argv[index + offset]);
-        }
-        index += found->arity;
-        if (!found->apply(options, values)) {
-            return false;
-        }
+    if (!cli::parseArgumentsWithSpecs(argc, argv, options, kSpecs)) {
+        return false;
     }
 
     // --frames/--warmup은 벤치마크 모드에서만 의미가 있다. 일반 실행에서 조용히

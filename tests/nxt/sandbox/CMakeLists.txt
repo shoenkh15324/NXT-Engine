@@ -12,6 +12,7 @@ target_include_directories(nxt_sandbox_tests PRIVATE ${PROJECT_SOURCE_DIR}/apps/
 target_link_libraries(nxt_sandbox_tests PRIVATE
     nxt_core
     nxt_engine
+    nxt_app_common
     doctest::doctest
 )
 

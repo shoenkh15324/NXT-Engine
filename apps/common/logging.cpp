@@ -2,7 +2,7 @@
 
 #include <cstdio>
 
-namespace nxt::sandbox {
+namespace nxt::app {
 
 /**
  * @brief 시작 배너를 표준 출력에 직접 쓴다.
@@ -27,4 +27,4 @@ void printBanner() {
     std::puts("============================================================");
 }
 
-} // namespace nxt::sandbox
+} // namespace nxt::app

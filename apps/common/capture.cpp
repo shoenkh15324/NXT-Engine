@@ -5,7 +5,7 @@
 #include <fstream>
 #include <nxt/graphics/rhi/common/enums.hpp>
 
-namespace nxt::sandbox {
+namespace nxt::app {
 
 namespace {
 
@@ -105,4 +105,4 @@ bool writeCaptureInfoJson(const std::filesystem::path& path, const engine::Rende
     return output.good();
 }
 
-} // namespace nxt::sandbox
+} // namespace nxt::app

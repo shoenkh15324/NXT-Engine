@@ -4,7 +4,7 @@
 #include <filesystem>
 #include <vector>
 
-namespace nxt::sandbox {
+namespace nxt::app {
 
 /**
  * @brief SPIR-V 파일을 32비트 워드 배열로 읽는다.
@@ -18,4 +18,4 @@ namespace nxt::sandbox {
 [[nodiscard]]
 std::vector<std::uint32_t> loadSpirv(const std::filesystem::path& path);
 
-} // namespace nxt::sandbox
+} // namespace nxt::app

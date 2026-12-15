@@ -6,7 +6,7 @@
 #include <nxt/engine/frame_loop.hpp>
 #include <span>
 
-namespace nxt::sandbox {
+namespace nxt::app {
 
 /**
  * @brief 캡처 프레임의 FNV-1a 64 해시이다 (3-D0-2).
@@ -55,4 +55,4 @@ bool writeCapturedFramePpm(const engine::CapturedFrame& frame, const std::filesy
 bool writeCaptureInfoJson(const std::filesystem::path& path, const engine::RenderFeatures& features,
                           std::uint64_t fixtureHash, const engine::CapturedFrame& frame);
 
-} // namespace nxt::sandbox
+} // namespace nxt::app
