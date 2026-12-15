@@ -60,7 +60,7 @@ target_link_libraries(nxt_renderer
     PUBLIC nxt_graphics
 )
 
-# material·graph는 Phase 5에서 구현과 함께 신설한다.
+# material은 4-B에서 구현과 함께 신설한다.
 
 if(MSVC)
     target_compile_options(nxt_renderer PRIVATE /W4)

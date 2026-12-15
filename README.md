@@ -244,6 +244,11 @@ Options:
   --benchmark          Fixed frames, one report, auto exit
   --frames N           Benchmark frames to measure (default: 600)
   --warmup N           Frames to discard before measuring (default: 60)
+  --multipass on|off   Transient offscreen multipass path (default: off)
+  --skybox on|off      Procedural sky (default: on)
+  --grid on|off        Reference grid (default: on)
+  --env PRESET         dark | neutral | scientific (default: dark)
+  --grid-scale X       Grid minor cell size in meters (default: 1)
 ```
 
 ### Example: Baseline Measurement
