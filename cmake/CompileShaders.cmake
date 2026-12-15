@@ -48,3 +48,22 @@ function(nxt_add_shaders out_var)
     endforeach()
     set(${out_var} "${outputs}" PARENT_SCOPE)
 endfunction()
+
+# 생성된 .spv를 대상 실행 파일 옆 shaders/ 디렉토리로 복사한다.
+# 복사본을 빌드 출력으로 선언하므로 셰이더만 바뀌어도 다시 복사된다.
+#   nxt_deploy_shaders(sandbox ${NXT_SPV})
+function(nxt_deploy_shaders target_name)
+    set(copies "")
+    foreach(spv IN LISTS ARGN)
+        get_filename_component(shader_name "${spv}" NAME)
+        list(APPEND copies "${CMAKE_CURRENT_BINARY_DIR}/shaders/${shader_name}")
+    endforeach()
+    add_custom_command(
+        OUTPUT ${copies}
+        COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/shaders"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different ${ARGN} "${CMAKE_CURRENT_BINARY_DIR}/shaders"
+        DEPENDS ${ARGN}
+        COMMAND_EXPAND_LISTS
+    )
+    target_sources(${target_name} PRIVATE ${copies})
+endfunction()

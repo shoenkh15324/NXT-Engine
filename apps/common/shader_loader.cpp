@@ -3,7 +3,7 @@
 #include <fstream>
 #include <nxt/core/diagnostics/log.hpp>
 
-namespace nxt::sandbox {
+namespace nxt::app {
 
 std::vector<std::uint32_t> loadSpirv(const std::filesystem::path& path) {
     std::ifstream file{path, std::ios::binary | std::ios::ate};
@@ -30,4 +30,4 @@ std::vector<std::uint32_t> loadSpirv(const std::filesystem::path& path) {
     return words;
 }
 
-} // namespace nxt::sandbox
+} // namespace nxt::app

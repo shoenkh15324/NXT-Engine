@@ -124,11 +124,11 @@ int main(int argc, char* argv[]) {
         return 1;
     }
 
-    nxt::sandbox::printBanner();
+    nxt::app::printBanner();
 
     // 터미널과 파일에 동시에 기록한다. 둘 다 같은 레코드를 받는다.
-    nxt::sandbox::ConsoleLogSink consoleSink;
-    nxt::sandbox::FileLogSink fileSink(nxt::sandbox::FileLogSink::defaultPath());
+    nxt::app::ConsoleLogSink consoleSink;
+    nxt::app::FileLogSink fileSink(nxt::app::FileLogSink::defaultPath());
 
     nxt::core::log::LogSink* sinks[] = {&consoleSink, &fileSink};
     nxt::core::log::LogManager manager(sinks);
@@ -158,12 +158,12 @@ int main(int argc, char* argv[]) {
     // CMake가 실행 디렉터리 옆 shaders/로 복사한 SPIR-V를 읽는다. GPU 객체를 만들기
     // 전에 읽으므로, 실패하면 자원을 정리하지 않고 바로 끝낼 수 있다.
     const std::filesystem::path shaderDir{NXT_SHADER_DIR};
-    const std::vector<std::uint32_t> vertexShader = nxt::sandbox::loadSpirv(shaderDir / "triangle.vert.spv");
-    const std::vector<std::uint32_t> fragmentShader = nxt::sandbox::loadSpirv(shaderDir / "triangle.frag.spv");
-    const std::vector<std::uint32_t> skyVertexShader = nxt::sandbox::loadSpirv(shaderDir / "sky.vert.spv");
-    const std::vector<std::uint32_t> skyFragmentShader = nxt::sandbox::loadSpirv(shaderDir / "sky.frag.spv");
-    const std::vector<std::uint32_t> gridVertexShader = nxt::sandbox::loadSpirv(shaderDir / "grid.vert.spv");
-    const std::vector<std::uint32_t> gridFragmentShader = nxt::sandbox::loadSpirv(shaderDir / "grid.frag.spv");
+    const std::vector<std::uint32_t> vertexShader = nxt::app::loadSpirv(shaderDir / "triangle.vert.spv");
+    const std::vector<std::uint32_t> fragmentShader = nxt::app::loadSpirv(shaderDir / "triangle.frag.spv");
+    const std::vector<std::uint32_t> skyVertexShader = nxt::app::loadSpirv(shaderDir / "sky.vert.spv");
+    const std::vector<std::uint32_t> skyFragmentShader = nxt::app::loadSpirv(shaderDir / "sky.frag.spv");
+    const std::vector<std::uint32_t> gridVertexShader = nxt::app::loadSpirv(shaderDir / "grid.vert.spv");
+    const std::vector<std::uint32_t> gridFragmentShader = nxt::app::loadSpirv(shaderDir / "grid.frag.spv");
     if (vertexShader.empty() || fragmentShader.empty() || skyVertexShader.empty() || skyFragmentShader.empty() ||
         gridVertexShader.empty() || gridFragmentShader.empty()) {
         NXT_LOG_ERROR(Engine, None, "shader load failed: {}", shaderDir.string());
@@ -250,7 +250,7 @@ int main(int argc, char* argv[]) {
             fixtureFiles.push_back(options.contentRoot / entry);
         }
     }
-    const std::uint64_t fixtureHash = nxt::sandbox::hashFiles(fixtureFiles);
+    const std::uint64_t fixtureHash = nxt::app::hashFiles(fixtureFiles);
     NXT_LOG_INFO(Engine, None, "fixture hash: {:016x} files={}", fixtureHash, fixtureFiles.size());
 
     // --transition-at은 switchScene()이 실제로 자원을 해제해야 비용을 잴 수 있다.
@@ -337,14 +337,14 @@ int main(int argc, char* argv[]) {
             NXT_LOG_ERROR(Engine, None, "frame capture missing: frame={}", options.captureFrame.value_or(0));
             return {};
         }
-        const std::string frameHash = std::format("{:016x}", nxt::sandbox::hashCapturedFrame(*captured));
+        const std::string frameHash = std::format("{:016x}", nxt::app::hashCapturedFrame(*captured));
         NXT_LOG_INFO(Engine, None, "frame capture: hash={} size={}x{}", frameHash, captured->extent.width,
                      captured->extent.height);
         if (!options.capturePath.empty()) {
-            (void)nxt::sandbox::writeCapturedFramePpm(*captured, options.capturePath);
+            (void)nxt::app::writeCapturedFramePpm(*captured, options.capturePath);
         }
         if (!options.captureJsonPath.empty()) {
-            (void)nxt::sandbox::writeCaptureInfoJson(options.captureJsonPath, options.features, fixtureHash, *captured);
+            (void)nxt::app::writeCaptureInfoJson(options.captureJsonPath, options.features, fixtureHash, *captured);
         }
         return frameHash;
     };
