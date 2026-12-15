@@ -10,6 +10,7 @@
 #include <nxt/renderer/passes/scene_pass.hpp>
 #include <nxt/renderer/passes/scene_shader_contract.hpp>
 #include <span>
+#include <utility>
 
 namespace nxt::renderer {
 
@@ -296,7 +297,8 @@ void ScenePass::record(rhi::CommandEncoder& encoder, const rhi::RenderPassDesc& 
     encoder.endRenderPass();
 }
 
-std::size_t ScenePass::declare(RenderGraph& graph, ResourceRef colorAttachment, ResourceRef depthAttachment) const {
+std::size_t ScenePass::declare(RenderGraph& graph, ResourceRef colorAttachment, ResourceRef depthAttachment,
+                               PassCallback callback) const {
     return graph.addPass(PassDesc{
         .name = "scene",
         .reads = {},
@@ -305,7 +307,7 @@ std::size_t ScenePass::declare(RenderGraph& graph, ResourceRef colorAttachment, 
                 ResourceAccess{.resource = colorAttachment, .usage = ResourceUsage::ColorAttachment},
                 ResourceAccess{.resource = depthAttachment, .usage = ResourceUsage::DepthWrite},
             },
-        .callback = std::nullopt,
+        .callback = std::move(callback),
     });
 }
 

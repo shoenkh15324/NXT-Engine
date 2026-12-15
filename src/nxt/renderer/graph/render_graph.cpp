@@ -1,6 +1,9 @@
 #include <cstdint>
 #include <map>
+#include <nxt/core/diagnostics/assert.hpp>
+#include <nxt/core/diagnostics/log.hpp>
 #include <nxt/renderer/graph/render_graph.hpp>
+#include <nxt/renderer/graph/transient_pool.hpp>
 #include <set>
 #include <string>
 #include <utility>
@@ -69,7 +72,7 @@ std::optional<ResourceRef> RenderGraph::importResource(std::string name, rhi::Im
 
 std::optional<ResourceRef> RenderGraph::createResource(ResourceDesc desc) {
     if (desc.name.empty() || (desc.format == rhi::Format::Undefined) || (desc.extent.width == 0) ||
-        (desc.extent.width == 0) || (desc.mipLevels == 0) || hasResourceName(desc.name)) {
+        (desc.extent.height == 0) || (desc.mipLevels == 0) || hasResourceName(desc.name)) {
         return std::nullopt;
     }
 
@@ -88,16 +91,37 @@ std::size_t RenderGraph::addPass(PassDesc desc) {
 CompileResult RenderGraph::compile() const {
     CompileResult result{};
 
-    const auto fail = [&result](GraphError error, std::string detail) {
-        result.error = error;
-        result.detail = std::move(detail);
-        result.passOrder.clear();
-        return result;
-    };
+    std::vector<std::optional<std::size_t>> producer(resources_.size());
+    if (const std::optional<CompileResult> failure = validateAccesses(producer)) {
+        return *failure;
+    }
+    if (const std::optional<CompileResult> failure = validateProducers(producer)) {
+        return *failure;
+    }
 
+    std::vector<std::size_t> order;
+    if (const std::optional<CompileResult> failure = sortPasses(producer, order)) {
+        return *failure;
+    }
+
+    result.lifetimes = buildLifetimes(order);
+    result.passPlans = buildBarrierPlans(order);
+    result.passOrder = std::move(order);
+    return result;
+}
+
+std::optional<CompileResult> RenderGraph::validateAccesses(
+    std::vector<std::optional<std::size_t>>& producer) const {
     const std::size_t resourceCount = resources_.size();
-    std::vector<std::optional<std::size_t>> producer(resourceCount);
+    producer.assign(resourceCount, std::nullopt);
     std::vector<std::uint32_t> writeCount(resourceCount, 0);
+
+    const auto fail = [](GraphError error, std::string detail) {
+        CompileResult failure{};
+        failure.error = error;
+        failure.detail = std::move(detail);
+        return failure;
+    };
 
     // 참조·usage·중복 쓰기를 선언 순서대로 검사한다.
     for (std::size_t passIndex = 0; passIndex < passes_.size(); ++passIndex) {
@@ -138,19 +162,30 @@ CompileResult RenderGraph::compile() const {
         }
     }
 
+    return std::nullopt;
+}
+
+std::optional<CompileResult> RenderGraph::validateProducers(
+    const std::vector<std::optional<std::size_t>>& producer) const {
     // 가져오지 않은 자원을 읽기만 하고 쓴 패스가 없으면 거부한다.
     for (std::size_t passIndex = 0; passIndex < passes_.size(); ++passIndex) {
         const PassDesc& pass = passes_[passIndex];
         for (const ResourceAccess& access : pass.reads) {
             const std::size_t resourceIndex = access.resource.index;
             if (!resources_[resourceIndex].imported && !producer[resourceIndex].has_value()) {
-                return fail(GraphError::MissingProducer, "pass '" + pass.name + "' reads resource '" +
-                                                             resources_[resourceIndex].desc.name +
-                                                             "' but no pass writes it and it was not imported");
+                CompileResult failure{};
+                failure.error = GraphError::MissingProducer;
+                failure.detail = "pass '" + pass.name + "' reads resource '" + resources_[resourceIndex].desc.name +
+                                 "' but no pass writes it and it was not imported";
+                return failure;
             }
         }
     }
+    return std::nullopt;
+}
 
+std::optional<CompileResult> RenderGraph::sortPasses(const std::vector<std::optional<std::size_t>>& producer,
+                                                     std::vector<std::size_t>& order) const {
     // 생산자 → 소비자 간선을 만들고, 자기 자신에 대한 간선은 빼고 센다.
     std::set<std::pair<std::size_t, std::size_t>> edges;
     std::vector<std::vector<std::size_t>> outgoing(passes_.size());
@@ -176,7 +211,7 @@ CompileResult RenderGraph::compile() const {
         }
     }
 
-    std::vector<std::size_t> order;
+    order.clear();
     order.reserve(passes_.size());
     while (!ready.empty()) {
         const std::size_t next = *ready.begin();
@@ -191,18 +226,25 @@ CompileResult RenderGraph::compile() const {
     }
 
     if (order.size() != passes_.size()) {
-        std::string detail = "dependency cycle involving:";
+        CompileResult failure{};
+        failure.error = GraphError::Cycle;
+        failure.detail = "dependency cycle involving:";
         for (std::size_t passIndex = 0; passIndex < passes_.size(); ++passIndex) {
             if (indegree[passIndex] > 0) {
-                detail += " '" + passes_[passIndex].name + "'";
+                failure.detail += " '" + passes_[passIndex].name + "'";
             }
         }
-        return fail(GraphError::Cycle, detail);
+        return failure;
     }
 
-    // 자원별 첫·마지막 사용 패스를 실행 순서 기준으로 센다.
+    return std::nullopt;
+}
+
+std::vector<ResourceLifetime> RenderGraph::buildLifetimes(const std::vector<std::size_t>& order) const {
+    const std::size_t resourceCount = resources_.size();
     std::vector<std::optional<std::size_t>> firstPassByResource(resourceCount);
     std::vector<std::optional<std::size_t>> lastPassByResource(resourceCount);
+
     for (const std::size_t passIndex : order) {
         const PassDesc& pass = passes_[passIndex];
         const auto touch = [&firstPassByResource, &lastPassByResource, passIndex](const ResourceAccess& access) {
@@ -219,9 +261,11 @@ CompileResult RenderGraph::compile() const {
             touch(access);
         }
     }
+
+    std::vector<ResourceLifetime> lifetimes;
     for (std::size_t resourceIndex = 0; resourceIndex < resourceCount; ++resourceIndex) {
         if (firstPassByResource[resourceIndex].has_value()) {
-            result.lifetimes.push_back(ResourceLifetime{
+            lifetimes.push_back(ResourceLifetime{
                 .resource = ResourceRef{.index = resourceIndex},
                 .firstPass = *firstPassByResource[resourceIndex],
                 .lastPass = *lastPassByResource[resourceIndex],
@@ -229,12 +273,16 @@ CompileResult RenderGraph::compile() const {
             });
         }
     }
+    return lifetimes;
+}
 
-    // 패스별 마지막 usage를 추적해 배리어를 만든다.
+std::vector<PassBarrierPlan> RenderGraph::buildBarrierPlans(const std::vector<std::size_t>& order) const {
     struct LastAccess {
         ResourceUsage usage{ResourceUsage::Sampled};
         bool wasWrite{false};
     };
+
+    const std::size_t resourceCount = resources_.size();
     std::vector<std::optional<LastAccess>> lastByResource(resourceCount);
     for (std::size_t resourceIndex = 0; resourceIndex < resourceCount; ++resourceIndex) {
         const ResourceRecord& record = resources_[resourceIndex];
@@ -246,6 +294,8 @@ CompileResult RenderGraph::compile() const {
         }
     }
 
+    std::vector<PassBarrierPlan> plans;
+    plans.reserve(order.size());
     for (const std::size_t passIndex : order) {
         const PassDesc& pass = passes_[passIndex];
         PassBarrierPlan plan{};
@@ -278,11 +328,9 @@ CompileResult RenderGraph::compile() const {
             lastByResource[resourceIndex] = destination;
         }
 
-        result.passPlans.push_back(std::move(plan));
+        plans.push_back(std::move(plan));
     }
-
-    result.passOrder = std::move(order);
-    return result;
+    return plans;
 }
 
 std::size_t RenderGraph::passCount() const noexcept {
@@ -291,6 +339,79 @@ std::size_t RenderGraph::passCount() const noexcept {
 
 std::size_t RenderGraph::resourceCount() const noexcept {
     return resources_.size();
+}
+
+void RenderGraph::execute(rhi::CommandEncoder& encoder, const FrameContext& context, const CompileResult& compiled,
+                          TransientPool& pool, const std::function<rhi::Image(ResourceRef)>& resolveImage) const {
+    NXT_ASSERT_MSG(compiled.ok(), "그래프 실행에는 성공한 컴파일 결과가 필요하다.");
+    if (!compiled.ok()) {
+        return;
+    }
+
+    // transient 자원은 실행 시작에 한 번에 꺼낸다. 수명 안에서는 돌려주지 않는다.
+    std::map<std::size_t, TransientAllocation*> acquired;
+    for (const ResourceLifetime& lifetime : compiled.lifetimes) {
+        if (!lifetime.transient) {
+            continue;
+        }
+        const ResourceRecord& record = resources_[lifetime.resource.index];
+
+        std::vector<ResourceUsage> usages;
+        for (const PassDesc& pass : passes_) {
+            for (const ResourceAccess& access : pass.reads) {
+                if (access.resource.index == lifetime.resource.index) {
+                    usages.push_back(access.usage);
+                }
+            }
+            for (const ResourceAccess& access : pass.writes) {
+                if (access.resource.index == lifetime.resource.index) {
+                    usages.push_back(access.usage);
+                }
+            }
+        }
+
+        const TransientPoolKey key{
+            .format = record.desc.format,
+            .extent = record.desc.extent,
+            .mipLevels = record.desc.mipLevels,
+            .usage = imageUsageFlagsFor(usages),
+        };
+        acquired[lifetime.resource.index] = &pool.acquire(key);
+    }
+
+    for (const PassBarrierPlan& plan : compiled.passPlans) {
+        for (const BarrierStep& step : plan.barriers) {
+            // 첨부 사용으로 들어가는 전이는 렌더 패스 시작이 맡는다.
+            if ((step.to == ResourceUsage::ColorAttachment) || (step.to == ResourceUsage::DepthWrite)) {
+                continue;
+            }
+
+            const ResourceRecord& record = resources_[step.resource.index];
+            rhi::Image image{};
+            if (!record.imported) {
+                const auto acquiredIt = acquired.find(step.resource.index);
+                if (acquiredIt != acquired.end()) {
+                    image = acquiredIt->second->allocation.image;
+                }
+            } else {
+                image = resolveImage(step.resource);
+            }
+            NXT_ASSERT_MSG(image.valid(), "배리어를 걸 이미지를 찾지 못했다.");
+            if (image.valid()) {
+                recordImageBarrier(encoder, image, step, record.desc.mipLevels);
+            }
+        }
+
+        const PassDesc& pass = passes_[plan.passIndex];
+        if (!pass.callback.has_value()) {
+            NXT_LOG_ERROR(Renderer, Graph, "graph pass '{}' has no execution callback", pass.name);
+            NXT_ASSERT_MSG(false, "그래프 패스에 실행 콜백이 없다.");
+            continue;
+        }
+        (*pass.callback)(encoder, context);
+    }
+
+    pool.releaseAll();
 }
 
 bool RenderGraph::hasResourceName(const std::string& name) const noexcept {
