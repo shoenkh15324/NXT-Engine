@@ -1,6 +1,8 @@
 #include <doctest/doctest.h>
 #include <nxt/renderer/graph/render_graph.hpp>
 #include <algorithm>
+#include <ostream>
+#include <string_view>
 
 namespace {
 
