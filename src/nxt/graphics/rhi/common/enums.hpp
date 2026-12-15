@@ -193,6 +193,8 @@ enum class PipelineStage : std::uint8_t {
     FragmentShader,
     /// @brief 색상 부착물 출력(color attachment write) 단계이다.
     ColorAttachmentOutput,
+    /// @brief 깊이 테스트·쓰기 단계이다.
+    LateFragmentTests,
     /// @brief 모든 단계 이후이다. Present 전이의 도착 단계로 쓴다.
     BottomOfPipe,
 };
@@ -213,6 +215,12 @@ enum class Access : std::uint8_t {
     ShaderRead,
     /// @brief 색상 부착물 쓰기이다.
     ColorAttachmentWrite,
+    /// @brief 깊이·스텐실 부착물 읽기이다.
+    DepthStencilAttachmentRead,
+    /// @brief 깊이·스텐실 부착물 쓰기이다.
+    DepthStencilAttachmentWrite,
+    /// @brief 셰이더 쓰기이다. 저장 이미지 쓰기에 쓴다.
+    ShaderWrite,
 };
 
 /**
@@ -319,16 +327,18 @@ constexpr ImageUsage& operator|=(ImageUsage& lhs, ImageUsage rhs) noexcept {
 enum class ImageLayout : std::uint8_t {
     /// @brief 아직 layout이 정해지지 않았다. 첫 전이의 oldLayout이다.
     Undefined = 0,
-
     /// @brief 전송 복사의 대상이다.
     TransferDstOptimal,
-
     /// @brief 전송 복사·blit의 원본이다.
     TransferSrcOptimal,
-
     /// @brief 셰이더가 텍스처로 읽는다.
     ShaderReadOnlyOptimal,
-
+    /// @brief 색 부착물로 쓴다.
+    ColorAttachmentOptimal,
+    /// @brief 깊이·스텐실 부착물로 쓴다.
+    DepthStencilAttachmentOptimal,
+    /// @brief 셰이더가 읽고 쓸 수 있는 일반 layout이다. 저장 이미지용이다.
+    General,
     /// @brief 제시 대기 상태이다. render pass의 final layout이다.
     PresentSrc,
 };

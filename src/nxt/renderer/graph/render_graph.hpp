@@ -86,6 +86,35 @@ struct PassDesc {
     std::optional<PassCallback> callback;
 };
 
+/**
+ * @brief 자원이 쓰이는 패스 범위이다.
+ *
+ * firstPass와 lastPass는 선언 인덱스이다. 실행 순서는 passPlans가 정한다.
+ */
+struct ResourceLifetime {
+    ResourceRef resource{};
+    std::size_t firstPass{0};
+    std::size_t lastPass{0};
+    bool transient{false};
+};
+
+/**
+ * @brief 패스 앞에서 자원 하나에 걸 배리어이다.
+ *
+ * from이 없으면 첫 사용이라 Undefined에서 시작한다.
+ */
+struct BarrierStep {
+    ResourceRef resource{};
+    std::optional<ResourceUsage> from;
+    ResourceUsage to{ResourceUsage::Sampled};
+};
+
+/// @brief 패스 하나에 적용할 배리어 계획이다.
+struct PassBarrierPlan {
+    std::size_t passIndex{0};
+    std::vector<BarrierStep> barriers;
+};
+
 /// @brief 컴파일이 거부하는 원인이다.
 enum class GraphError : std::uint8_t {
     None = 0,
@@ -106,6 +135,10 @@ struct CompileResult {
     GraphError error{GraphError::None};
     std::string detail;
     std::vector<std::size_t> passOrder;
+    /// @brief 성공했을 때만 채운다. 자원별 첫·마지막 사용 패스이다.
+    std::vector<ResourceLifetime> lifetimes;
+    /// @brief 성공했을 때만 채운다. 실행 순서대로 패스별 배리어이다.
+    std::vector<PassBarrierPlan> passPlans;
 
     [[nodiscard]]
     bool ok() const noexcept {
@@ -133,7 +166,8 @@ public:
      * @return 등록된 참조. 이름이 비었거나 중복이거나 형식이 없으면 std::nullopt이다.
      */
     [[nodiscard]]
-    std::optional<ResourceRef> importResource(std::string name, rhi::ImageView view, rhi::Format format);
+    std::optional<ResourceRef> importResource(std::string name, rhi::ImageView view, rhi::Format format,
+                                              ResourceUsage initialUsage = ResourceUsage::ColorAttachment);
 
     /**
      * @brief 그래프가 만들 transient 자원을 선언한다.
@@ -174,6 +208,8 @@ private:
         ResourceDesc desc;
         bool imported{false};
         std::optional<rhi::ImageView> view;
+        /// @brief 가져온 자원이 프레임 시작 시점에 있다고 간주하는 usage이다.
+        ResourceUsage initialUsage{ResourceUsage::ColorAttachment};
     };
 
     [[nodiscard]]
