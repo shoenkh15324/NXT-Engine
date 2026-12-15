@@ -1,5 +1,6 @@
 #include <array>
 #include <cstdint>
+#include <map>
 #include <memory>
 #include <nxt/core/diagnostics/assert.hpp>
 #include <nxt/core/diagnostics/log.hpp>
@@ -13,6 +14,49 @@
 namespace nxt::graphics::vulkan {
 
 namespace {
+
+[[nodiscard]]
+vk::AttachmentLoadOp toVkLoadOp(rhi::AttachmentLoadOp loadOp) noexcept {
+    switch (loadOp) {
+        case rhi::AttachmentLoadOp::Clear:
+            return vk::AttachmentLoadOp::eClear;
+        case rhi::AttachmentLoadOp::Load:
+            return vk::AttachmentLoadOp::eLoad;
+        case rhi::AttachmentLoadOp::DontCare:
+            return vk::AttachmentLoadOp::eDontCare;
+    }
+    return vk::AttachmentLoadOp::eClear;
+}
+
+/// @brief render pass 캐시 키이다. 형식·종료 layout·load op에만 달려 있다.
+struct RenderPassKey {
+    rhi::Format colorFormat{rhi::Format::Undefined};
+    rhi::Format depthFormat{rhi::Format::Undefined};
+    rhi::ImageLayout colorFinalLayout{rhi::ImageLayout::Undefined};
+    rhi::ImageLayout depthFinalLayout{rhi::ImageLayout::Undefined};
+    rhi::AttachmentLoadOp colorLoadOp{rhi::AttachmentLoadOp::Clear};
+    rhi::AttachmentLoadOp depthLoadOp{rhi::AttachmentLoadOp::Clear};
+    bool storeDepth{false};
+
+    auto operator<=>(const RenderPassKey&) const = default;
+};
+
+/// @brief framebuffer 캐시 키이다. render pass와 view 조합, 크기에 묶인다.
+struct FramebufferKey {
+    std::uint64_t renderPass{0};
+    std::uint64_t color{0};
+    std::uint64_t depth{0};
+    std::uint32_t width{0};
+    std::uint32_t height{0};
+
+    auto operator<=>(const FramebufferKey&) const = default;
+};
+
+template <typename VkHandle>
+[[nodiscard]]
+std::uint64_t handleValue(VkHandle handle) noexcept {
+    return reinterpret_cast<std::uint64_t>(static_cast<typename VkHandle::CType>(handle));
+}
 
 /**
  * @brief 색 부착물과 깊이 부착물을 가진 render pass를 만든다.
@@ -30,21 +74,26 @@ namespace {
  * @param[in] depthFormat 깊이 부착물의 형식. 같은 이유로 호출자가 준다.
  * @param[in] colorFinalLayout 색 부착물의 종료 layout이다. 제시 경로면 PresentSrc이다.
  * @param[in] depthFinalLayout 깊이 부착물의 종료 layout이다.
+ * @param[in] colorLoadOp 색 부착물의 load op이다.
+ * @param[in] depthLoadOp 깊이 부착물의 load op이다.
  * @return 만들어진 render pass.
  */
 [[nodiscard]]
 vk::RenderPass createRenderPass(vk::Device device, rhi::Format colorFormat, rhi::Format depthFormat,
-                                rhi::ImageLayout colorFinalLayout, rhi::ImageLayout depthFinalLayout) {
+                                rhi::ImageLayout colorFinalLayout, rhi::ImageLayout depthFinalLayout,
+                                rhi::AttachmentLoadOp colorLoadOp, rhi::AttachmentLoadOp depthLoadOp, bool storeDepth) {
     std::array<vk::AttachmentDescription, 2> attachments{};
 
     attachments[0].format = toVulkan(colorFormat);
     attachments[0].samples = vk::SampleCountFlagBits::e1;
-    attachments[0].loadOp = vk::AttachmentLoadOp::eClear;
+    attachments[0].loadOp = toVkLoadOp(colorLoadOp);
     attachments[0].storeOp = vk::AttachmentStoreOp::eStore;
     attachments[0].stencilLoadOp = vk::AttachmentLoadOp::eDontCare;
     attachments[0].stencilStoreOp = vk::AttachmentStoreOp::eDontCare;
-    // eUndefined는 "이전 내용을 보지 않는다"는 뜻이라 clear와 짝이 맞다.
-    attachments[0].initialLayout = vk::ImageLayout::eUndefined;
+    // Load일 때만 이전 패스의 종료 layout을 이어받는다. 나머지는 이전 내용을 버린다.
+    attachments[0].initialLayout =
+        (colorLoadOp == rhi::AttachmentLoadOp::Load ? vk::ImageLayout::eColorAttachmentOptimal
+                                                    : vk::ImageLayout::eUndefined);
     // 제시 경로는 present가 읽을 수 있는 layout으로 끝낸다. 그래야
     // vkQueuePresentKHR 앞에 별도 barrier를 넣지 않아도 된다 (frame.md §8).
     // 4-A4의 offscreen 패스는 다음 카피 패스가 transfer로 읽으므로 호출자가
@@ -53,12 +102,14 @@ vk::RenderPass createRenderPass(vk::Device device, rhi::Format colorFormat, rhi:
 
     attachments[1].format = toVulkan(depthFormat);
     attachments[1].samples = vk::SampleCountFlagBits::e1;
-    attachments[1].loadOp = vk::AttachmentLoadOp::eClear;
+    attachments[1].loadOp = toVkLoadOp(depthLoadOp);
     // 이 pass 밖에서 깊이를 읽지 않는다. 남기지 않아도 다음 프레임이 다시 clear한다.
-    attachments[1].storeOp = vk::AttachmentStoreOp::eDontCare;
+    attachments[1].storeOp = storeDepth ? vk::AttachmentStoreOp::eStore : vk::AttachmentStoreOp::eDontCare;
     attachments[1].stencilLoadOp = vk::AttachmentLoadOp::eDontCare;
     attachments[1].stencilStoreOp = vk::AttachmentStoreOp::eDontCare;
-    attachments[1].initialLayout = vk::ImageLayout::eUndefined;
+    attachments[1].initialLayout =
+        (depthLoadOp == rhi::AttachmentLoadOp::Load ? vk::ImageLayout::eDepthStencilAttachmentOptimal
+                                                    : vk::ImageLayout::eUndefined);
     attachments[1].finalLayout = toVulkan(depthFinalLayout);
 
     vk::AttachmentReference colorReference{};
@@ -75,11 +126,35 @@ vk::RenderPass createRenderPass(vk::Device device, rhi::Format colorFormat, rhi:
     subpass.pColorAttachments = &colorReference;
     subpass.pDepthStencilAttachment = &depthReference;
 
+    // 패스 사이 색/깊이 의존성을 명시한다. 순차 첨부 쓰기(4-A5)의 실행 순서와
+    // 메모리 가시성을 렌더 패스 경계 규칙에만 기대지 않는다.
+    const vk::PipelineStageFlags attachmentStages =
+        vk::PipelineStageFlagBits::eColorAttachmentOutput | vk::PipelineStageFlagBits::eLateFragmentTests;
+    const vk::AccessFlags attachmentAccess = vk::AccessFlagBits::eColorAttachmentRead |
+                                             vk::AccessFlagBits::eColorAttachmentWrite |
+                                             vk::AccessFlagBits::eDepthStencilAttachmentRead |
+                                             vk::AccessFlagBits::eDepthStencilAttachmentWrite;
+    std::array<vk::SubpassDependency, 2> dependencies{};
+    dependencies[0].srcSubpass = VK_SUBPASS_EXTERNAL;
+    dependencies[0].dstSubpass = 0;
+    dependencies[0].srcStageMask = attachmentStages;
+    dependencies[0].dstStageMask = attachmentStages;
+    dependencies[0].srcAccessMask = attachmentAccess;
+    dependencies[0].dstAccessMask = attachmentAccess;
+    dependencies[1].srcSubpass = 0;
+    dependencies[1].dstSubpass = VK_SUBPASS_EXTERNAL;
+    dependencies[1].srcStageMask = attachmentStages;
+    dependencies[1].dstStageMask = attachmentStages | vk::PipelineStageFlagBits::eBottomOfPipe;
+    dependencies[1].srcAccessMask = attachmentAccess;
+    dependencies[1].dstAccessMask = attachmentAccess;
+
     vk::RenderPassCreateInfo createInfo{};
     createInfo.attachmentCount = static_cast<std::uint32_t>(attachments.size());
     createInfo.pAttachments = attachments.data();
     createInfo.subpassCount = 1;
     createInfo.pSubpasses = &subpass;
+    createInfo.dependencyCount = static_cast<std::uint32_t>(dependencies.size());
+    createInfo.pDependencies = dependencies.data();
 
     const auto created = device.createRenderPass(createInfo);
     VK_CHECK(created.result);
@@ -125,11 +200,10 @@ vk::Framebuffer createFramebuffer(vk::Device device, vk::RenderPass renderPass, 
  * 그 view는 swapchain이 재생성할 때마다 파괴되므로 캐시하지 않고 pass마다 만든다.
  * 드라이버 호출 두 번은 측정된 병목이 아니다 (CODING_RULES.md §16).
  *
- * @note framebuffer를 endRenderPass()에서 버리지 않는다. 그 시점에는 command buffer가
- *       아직 recording 중이고, Vulkan은 recording 중인 command buffer가 참조하는
- *       framebuffer와 render pass를 파괴하는 것을 허용하지 않는다
- *       (VUID-vkEndCommandBuffer-commandBuffer-00059). 파괴는 다음 beginRenderPass()와
- *       소멸자로 미룬다 — 둘 다 이 레인의 fence가 신호된 뒤에 불린다.
+ * @note framebuffer와 render pass는 키로 캐시하고 encoder 소멸자에서 파괴한다.
+ *       한 커맨드 버퍼에 패스가 여러 개 들어갈 수 있어(4-A5) 패스 사이에서
+ *       파괴하면 recording 중인 command buffer가 참조하는 대상이 사라진다
+ *       (VUID-vkEndCommandBuffer-commandBuffer-00059).
  *
  * @note 이 클래스는 rhi::CommandEncoder::create()만 만든다. 다른 TU가 이름을 알
  *       필요가 없어 헤더를 두지 않는다.
@@ -142,11 +216,17 @@ public:
         : device_{device}, commandBuffer_{commandBuffer} {}
 
     ~VulkanCommandEncoder() override {
-        // begin/end 사이에서 encoder가 사라지는 경우까지 정리한다.
+        // 캐시한 render pass와 framebuffer는 여기서만 파괴한다.
         // 프레임 루프가 이 레인의 fence를 기다리고 device.waitIdle()까지 마친 뒤에
-        // 부른다 — 그 전에 부르면 실행 중인 명령이 참조하는 render pass를 파괴한다.
-        releaseFramebuffer();
-        releaseRenderPass();
+        // 부른다 — 그 전에 부르면 실행 중인 명령이 참조하는 대상을 파괴한다.
+        for (const auto& entry : framebufferCache_) {
+            device_.device().destroyFramebuffer(entry.second);
+        }
+        framebufferCache_.clear();
+        for (const auto& entry : renderPassCache_) {
+            device_.device().destroyRenderPass(entry.second);
+        }
+        renderPassCache_.clear();
     }
 
     VulkanCommandEncoder(const VulkanCommandEncoder&) = delete;
@@ -161,31 +241,41 @@ public:
         NXT_ASSERT_MSG(!passActive_, "이전 render pass를 끝내지 않고 다시 시작하려 했다.");
         boundPipeline_ = rhi::GraphicsPipeline{};
 
-        // 지난번 이 레인이 쓴 framebuffer를 여기서 버린다. 프레임 루프가 이 레인의
-        // fence를 기다린 뒤 beginCommandBuffer()를 불렀으므로 그 framebuffer를 쓴
-        // 제출은 이미 끝났고, 방금 reset된 command buffer는 아무것도 참조하지 않는다.
-        // endRenderPass()에서 버리면 recording 중인 command buffer가 참조하는 대상을
-        // 파괴하게 된다 (VUID-vkEndCommandBuffer-commandBuffer-00059).
-        releaseFramebuffer();
-
-        // render pass는 부착물 형식과 종료 layout에만 달려 있다. 그대로면 pass마다
-        // 다시 만들지 않고 재사용한다.
-        if (!renderPass_ || (renderPassColorFormat_ != desc.colorFormat) ||
-            (renderPassDepthFormat_ != desc.depthFormat) ||
-            (renderPassColorFinalLayout_ != desc.colorFinalLayout) ||
-            (renderPassDepthFinalLayout_ != desc.depthFinalLayout)) {
-            releaseRenderPass();
-            renderPass_ = createRenderPass(device_.device(), desc.colorFormat, desc.depthFormat,
-                                           desc.colorFinalLayout, desc.depthFinalLayout);
-            renderPassColorFormat_ = desc.colorFormat;
-            renderPassDepthFormat_ = desc.depthFormat;
-            renderPassColorFinalLayout_ = desc.colorFinalLayout;
-            renderPassDepthFinalLayout_ = desc.depthFinalLayout;
-        }
+        // render pass는 형식·종료 layout·load op에만 달려 있다. 한 커맨드 버퍼에
+        // 패스가 여러 개 들어갈 수 있어(4-A5) 이전 패스를 여기서 파괴하지 않고
+        // 키로 캐시한다. 파괴는 이 레인의 fence를 기다린 뒤의 소멸자로 미룬다.
+        const RenderPassKey renderPassKey{.colorFormat = desc.colorFormat,
+                                          .depthFormat = desc.depthFormat,
+                                          .colorFinalLayout = desc.colorFinalLayout,
+                                          .depthFinalLayout = desc.depthFinalLayout,
+                                          .colorLoadOp = desc.colorLoadOp,
+                                          .depthLoadOp = desc.depthLoadOp,
+                                          .storeDepth = desc.storeDepth};
+        const auto renderPassIt = renderPassCache_.find(renderPassKey);
+        const vk::RenderPass renderPass =
+            (renderPassIt != renderPassCache_.end())
+                ? renderPassIt->second
+                : renderPassCache_
+                      .emplace(renderPassKey,
+                               createRenderPass(device_.device(), desc.colorFormat, desc.depthFormat,
+                                                desc.colorFinalLayout, desc.depthFinalLayout, desc.colorLoadOp,
+                                                desc.depthLoadOp, desc.storeDepth))
+                      .first->second;
 
         const vk::ImageView color = toVkHandle<vk::ImageView>(desc.color);
         const vk::ImageView depth = toVkHandle<vk::ImageView>(desc.depth);
-        framebuffer_ = createFramebuffer(device_.device(), renderPass_, color, depth, desc.extent);
+        const FramebufferKey framebufferKey{.renderPass = handleValue(renderPass),
+                                            .color = handleValue(color),
+                                            .depth = handleValue(depth),
+                                            .width = desc.extent.width,
+                                            .height = desc.extent.height};
+        const auto framebufferIt = framebufferCache_.find(framebufferKey);
+        const vk::Framebuffer framebuffer =
+            (framebufferIt != framebufferCache_.end())
+                ? framebufferIt->second
+                : framebufferCache_
+                      .emplace(framebufferKey, createFramebuffer(device_.device(), renderPass, color, depth, desc.extent))
+                      .first->second;
 
         // 첨부물 순서는 render pass와 같아야 한다. 0번이 색, 1번이 깊이다.
         const std::array<vk::ClearValue, 2> clearValues{
@@ -195,8 +285,8 @@ public:
         };
 
         vk::RenderPassBeginInfo beginInfo{};
-        beginInfo.renderPass = renderPass_;
-        beginInfo.framebuffer = framebuffer_;
+        beginInfo.renderPass = renderPass;
+        beginInfo.framebuffer = framebuffer;
         beginInfo.renderArea = vk::Rect2D{vk::Offset2D{0, 0}, vk::Extent2D{desc.extent.width, desc.extent.height}};
         beginInfo.clearValueCount = static_cast<std::uint32_t>(clearValues.size());
         beginInfo.pClearValues = clearValues.data();
@@ -210,9 +300,7 @@ public:
 
         commandBuffer_.endRenderPass();
 
-        // framebuffer는 여기서 파괴하지 않는다. 아직 recording 중이고, recording 중인
-        // command buffer가 참조하는 대상을 파괴하면 그 command buffer가 무효가 된다.
-        // 파괴는 다음 beginRenderPass()로 미룬다.
+        // render pass와 framebuffer는 캐시에 남긴다. 파괴는 encoder 소멸자에서만 한다.
         passActive_ = false;
     }
 
@@ -360,7 +448,7 @@ public:
         vkBarrier.srcQueueFamilyIndex = vk::QueueFamilyIgnored;
         vkBarrier.dstQueueFamilyIndex = vk::QueueFamilyIgnored;
         vkBarrier.image = toVkHandle<vk::Image>(image);
-        vkBarrier.subresourceRange.aspectMask = vk::ImageAspectFlagBits::eColor;
+        vkBarrier.subresourceRange.aspectMask = toVulkan(barrier.aspect);
         vkBarrier.subresourceRange.baseMipLevel = barrier.baseMipLevel;
         vkBarrier.subresourceRange.levelCount = barrier.mipLevelCount;
         vkBarrier.subresourceRange.baseArrayLayer = 0;
@@ -424,8 +512,7 @@ public:
         region.extent = vk::Extent3D{copy.extent.width, copy.extent.height, 1};
 
         commandBuffer_.copyImage(toVkHandle<vk::Image>(copy.source), toVulkan(copy.sourceLayout),
-                                 toVkHandle<vk::Image>(copy.destination), toVulkan(copy.destinationLayout), 1,
-                                 &region);
+                                 toVkHandle<vk::Image>(copy.destination), toVulkan(copy.destinationLayout), 1, &region);
     }
 
     void setIndexBuffer(const rhi::Buffer& buffer, std::uint64_t offset, rhi::IndexType type) override {
@@ -483,49 +570,17 @@ public:
     }
 
 private:
-    /// @brief framebuffer를 파괴한다. 다음 pass가 시작되거나 encoder가 사라질 때 부른다.
-    void releaseFramebuffer() noexcept {
-        if (framebuffer_) {
-            device_.device().destroyFramebuffer(framebuffer_);
-            framebuffer_ = vk::Framebuffer{};
-        }
-    }
-
-    /// @brief render pass를 파괴한다. 부착물 형식이 바뀌거나 encoder가 사라질 때 부른다.
-    void releaseRenderPass() noexcept {
-        if (renderPass_) {
-            device_.device().destroyRenderPass(renderPass_);
-            renderPass_ = vk::RenderPass{};
-            renderPassColorFormat_ = rhi::Format::Undefined;
-            renderPassDepthFormat_ = rhi::Format::Undefined;
-            renderPassColorFinalLayout_ = rhi::ImageLayout::Undefined;
-            renderPassDepthFinalLayout_ = rhi::ImageLayout::Undefined;
-        }
-    }
-
     /// @brief command buffer를 만든 디바이스. 이 객체보다 오래 산다.
     const VulkanDevice& device_;
 
     /// @brief 기록할 대상이다. 소유하지 않는다.
     vk::CommandBuffer commandBuffer_{};
 
-    /// @brief beginRenderPass()가 만들고 다음 beginRenderPass()가 파괴하는 framebuffer.
-    vk::Framebuffer framebuffer_{};
+    /// @brief 이 encoder가 만든 render pass 캐시이다. 소멸자에서 파괴한다.
+    std::map<RenderPassKey, vk::RenderPass> renderPassCache_;
 
-    /// @brief 이 encoder가 쓰는 render pass. 부착물 형식이 정해진 뒤에만 유효하다.
-    vk::RenderPass renderPass_{};
-
-    /// @brief renderPass_를 만든 색 부착물 형식. 다르면 다시 만든다.
-    rhi::Format renderPassColorFormat_{rhi::Format::Undefined};
-
-    /// @brief renderPass_를 만든 깊이 부착물 형식. 다르면 다시 만든다.
-    rhi::Format renderPassDepthFormat_{rhi::Format::Undefined};
-
-    /// @brief renderPass_를 만든 색 부착물 종료 layout. 다르면 다시 만든다.
-    rhi::ImageLayout renderPassColorFinalLayout_{rhi::ImageLayout::Undefined};
-
-    /// @brief renderPass_를 만든 깊이 부착물 종료 layout. 다르면 다시 만든다.
-    rhi::ImageLayout renderPassDepthFinalLayout_{rhi::ImageLayout::Undefined};
+    /// @brief 이 encoder가 만든 framebuffer 캐시이다. 소멸자에서 파괴한다.
+    std::map<FramebufferKey, vk::Framebuffer> framebufferCache_;
 
     /// @brief beginRenderPass()와 endRenderPass()가 짝을 이루는지 확인한다.
     bool passActive_ = false;

@@ -3,8 +3,8 @@
 #include <cstdint>
 #include <nxt/graphics/rhi/common/enums.hpp>
 #include <nxt/graphics/rhi/common/handle.hpp>
-#include <nxt/graphics/rhi/resource/shader.hpp>
 #include <nxt/graphics/rhi/resource/descriptor.hpp>
+#include <nxt/graphics/rhi/resource/shader.hpp>
 #include <span>
 
 namespace nxt::graphics::rhi {
@@ -44,7 +44,8 @@ struct VertexLayout {
     /// @brief 정점 버퍼를 묶는 번호이다. shader에는 드러나지 않는다.
     std::uint32_t binding = 0;
 
-    /// @brief 정점 하나의 크기이다. 바이트 단위이며 0이면 안 된다.
+    /// @brief 정점 하나의 크기이다. 속성이 있으면 0이면 안 된다.
+    ///        속성이 없으면 0이다 (fullscreen triangle처럼 정점을 셰이더가 만든다).
     std::uint32_t stride = 0;
 
     /// @brief 이 버퍼가 담은 속성들이다. 비어 있으면 안 된다.
@@ -139,8 +140,16 @@ struct GraphicsPipelineDesc {
     /// @brief 깊이 테스트와 깊이 쓰기 상태이다.
     DepthState depth{};
 
-    /// @brief push constant 범위이다. size가 0이면 빈 layout을 만든다.
-    PushConstantRange pushConstants{};
+    /// @brief 색 부착물에 알파 블렌딩을 쓸지 여부이다. 그리드 페이드가 쓴다.
+    bool blendEnabled = false;
+
+    /**
+     * @brief 이 파이프라인이 쓰는 push constant 범위들이다.
+     *
+     * 빈 span이면 빈 layout을 만든다. 범위마다 읽는 셰이더 단계가 다르므로
+     * 정점만 읽는 행렬과 프래그먼트만 읽는 색을 분리해 선언할 수 있다.
+     */
+    std::span<const PushConstantRange> pushConstants;
 
     /**
      * @brief 이 파이프라인이 쓰는 descriptor set layout들이다. set 번호 순서다.

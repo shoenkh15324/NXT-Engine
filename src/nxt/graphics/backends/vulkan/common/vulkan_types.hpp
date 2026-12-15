@@ -58,6 +58,8 @@ inline vk::ShaderStageFlags toVulkan(rhi::ShaderStage stage) noexcept {
             return vk::ShaderStageFlagBits::eVertex;
         case rhi::ShaderStage::Fragment:
             return vk::ShaderStageFlagBits::eFragment;
+        case rhi::ShaderStage::VertexFragment:
+            return vk::ShaderStageFlagBits::eVertex | vk::ShaderStageFlagBits::eFragment;
     }
 
     NXT_ASSERT(false && "rhi::ShaderStage 값이 매핑되지 않았다.");
@@ -444,6 +446,21 @@ inline vk::ImageUsageFlags toVulkan(rhi::ImageUsage usage) noexcept {
     }
 
     return flags;
+}
+
+/// @brief rhi::ImageAspect를 대응하는 vk::ImageAspectFlags로 옮긴다.
+[[nodiscard]]
+inline vk::ImageAspectFlags toVulkan(rhi::ImageAspect aspect) noexcept {
+    switch (aspect) {
+        case rhi::ImageAspect::Color:
+            return vk::ImageAspectFlagBits::eColor;
+        case rhi::ImageAspect::Depth:
+            // 깊이+스텐실 형식은 배리어 aspect에 둘 다 포함해야 한다.
+            return vk::ImageAspectFlagBits::eDepth | vk::ImageAspectFlagBits::eStencil;
+    }
+
+    NXT_ASSERT(false && "rhi::ImageAspect 값이 매핑되지 않았다");
+    return vk::ImageAspectFlagBits::eColor;
 }
 
 /// @brief rhi::ImageLayout을 대응하는 vk::ImageLayout으로 옮긴다.

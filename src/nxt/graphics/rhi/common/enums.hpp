@@ -52,6 +52,9 @@ enum class ShaderStage : std::uint8_t {
 
     /// @brief 프래그먼트 셰이더 단계이다.
     Fragment,
+
+    /// @brief 두 단계 모두이다. push constant를 두 단계가 함께 읽을 때 쓴다.
+    VertexFragment,
 };
 
 /**
@@ -317,6 +320,14 @@ constexpr ImageUsage& operator|=(ImageUsage& lhs, ImageUsage rhs) noexcept {
     lhs = lhs | rhs;
     return lhs;
 }
+
+/// @brief image barrier가 다루는 측면이다.
+enum class ImageAspect : std::uint8_t {
+    /// @brief 색 측면이다.
+    Color,
+    /// @brief 깊이 측면이다.
+    Depth,
+};
 
 /**
  * @brief image가 GPU에서 어떤 layout으로 쓰이는지 나타낸다.

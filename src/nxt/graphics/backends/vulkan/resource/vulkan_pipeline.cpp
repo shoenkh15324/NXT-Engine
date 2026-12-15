@@ -67,11 +67,34 @@ vk::RenderPass createCompatibleRenderPass(vk::Device device, rhi::Format colorFo
     subpass.pColorAttachments = &colorReference;
     subpass.pDepthStencilAttachment = &depthReference;
 
+    // encoder가 만드는 render pass와 같은 의존성이다 (호환성 조건에 포함된다).
+    const vk::PipelineStageFlags attachmentStages =
+        vk::PipelineStageFlagBits::eColorAttachmentOutput | vk::PipelineStageFlagBits::eLateFragmentTests;
+    const vk::AccessFlags attachmentAccess = vk::AccessFlagBits::eColorAttachmentRead |
+                                             vk::AccessFlagBits::eColorAttachmentWrite |
+                                             vk::AccessFlagBits::eDepthStencilAttachmentRead |
+                                             vk::AccessFlagBits::eDepthStencilAttachmentWrite;
+    std::array<vk::SubpassDependency, 2> dependencies{};
+    dependencies[0].srcSubpass = VK_SUBPASS_EXTERNAL;
+    dependencies[0].dstSubpass = 0;
+    dependencies[0].srcStageMask = attachmentStages;
+    dependencies[0].dstStageMask = attachmentStages;
+    dependencies[0].srcAccessMask = attachmentAccess;
+    dependencies[0].dstAccessMask = attachmentAccess;
+    dependencies[1].srcSubpass = 0;
+    dependencies[1].dstSubpass = VK_SUBPASS_EXTERNAL;
+    dependencies[1].srcStageMask = attachmentStages;
+    dependencies[1].dstStageMask = attachmentStages | vk::PipelineStageFlagBits::eBottomOfPipe;
+    dependencies[1].srcAccessMask = attachmentAccess;
+    dependencies[1].dstAccessMask = attachmentAccess;
+
     vk::RenderPassCreateInfo createInfo{};
     createInfo.attachmentCount = static_cast<std::uint32_t>(attachments.size());
     createInfo.pAttachments = attachments.data();
     createInfo.subpassCount = 1;
     createInfo.pSubpasses = &subpass;
+    createInfo.dependencyCount = static_cast<std::uint32_t>(dependencies.size());
+    createInfo.pDependencies = dependencies.data();
 
     const auto created = device.createRenderPass(createInfo);
     VK_CHECK(created.result);
@@ -85,12 +108,12 @@ vk::RenderPass createCompatibleRenderPass(vk::Device device, rhi::Format colorFo
  * 동안 그 핸들만 읽는다.
  *
  * @param[in] device     layout을 만들 디바이스.
- * @param[in] range      push constant 범위. size가 0이면 쓰지 않는다.
+ * @param[in] ranges     push constant 범위들. size가 0인 범위는 쓰지 않는다.
  * @param[in] setLayouts set 번호 순서의 descriptor set layout들.
  * @return 만들어진 layout. 파이프라인을 파괴할 때 함께 파괴한다.
  */
 [[nodiscard]]
-vk::PipelineLayout createPipelineLayout(vk::Device device, const rhi::PushConstantRange& range,
+vk::PipelineLayout createPipelineLayout(vk::Device device, std::span<const rhi::PushConstantRange> ranges,
                                         std::span<const rhi::DescriptorSetLayout> setLayouts) {
     std::vector<vk::DescriptorSetLayout> vkSetLayouts;
     vkSetLayouts.reserve(setLayouts.size());
@@ -103,14 +126,19 @@ vk::PipelineLayout createPipelineLayout(vk::Device device, const rhi::PushConsta
     createInfo.setLayoutCount = static_cast<std::uint32_t>(vkSetLayouts.size());
     createInfo.pSetLayouts = vkSetLayouts.empty() ? nullptr : vkSetLayouts.data();
 
-    vk::PushConstantRange vkRange{};
-    if (range.size > 0) {
+    std::vector<vk::PushConstantRange> vkRanges;
+    for (const rhi::PushConstantRange& range : ranges) {
+        if (range.size == 0) {
+            continue;
+        }
+        vk::PushConstantRange vkRange{};
         vkRange.stageFlags = toVulkan(range.stage);
         vkRange.offset = range.offset;
         vkRange.size = range.size;
-        createInfo.pushConstantRangeCount = 1;
-        createInfo.pPushConstantRanges = &vkRange;
+        vkRanges.push_back(vkRange);
     }
+    createInfo.pushConstantRangeCount = static_cast<std::uint32_t>(vkRanges.size());
+    createInfo.pPushConstantRanges = vkRanges.empty() ? nullptr : vkRanges.data();
 
     const auto created = device.createPipelineLayout(createInfo);
     VK_CHECK(created.result);
@@ -198,6 +226,14 @@ void fillShaderStages(PipelineStates& states, const rhi::GraphicsPipelineDesc& d
  * @param[in]     layout 옮길 배치.
  */
 void fillVertexInput(PipelineStates& states, const rhi::VertexLayout& layout) {
+    if (layout.attributes.empty()) {
+        states.vertexInput.vertexBindingDescriptionCount = 0;
+        states.vertexInput.pVertexBindingDescriptions = nullptr;
+        states.vertexInput.vertexAttributeDescriptionCount = 0;
+        states.vertexInput.pVertexAttributeDescriptions = nullptr;
+        return;
+    }
+
     states.binding.binding = layout.binding;
     states.binding.stride = layout.stride;
     states.binding.inputRate = vk::VertexInputRate::eVertex;
@@ -247,7 +283,13 @@ void fillFixedStates(PipelineStates& states, const rhi::GraphicsPipelineDesc& de
     states.multisample.rasterizationSamples = vk::SampleCountFlagBits::e1;
     states.multisample.sampleShadingEnable = vk::False;
 
-    states.blendAttachment.blendEnable = vk::False;
+    states.blendAttachment.blendEnable = desc.blendEnabled ? vk::True : vk::False;
+    states.blendAttachment.srcColorBlendFactor = vk::BlendFactor::eSrcAlpha;
+    states.blendAttachment.dstColorBlendFactor = vk::BlendFactor::eOneMinusSrcAlpha;
+    states.blendAttachment.colorBlendOp = vk::BlendOp::eAdd;
+    states.blendAttachment.srcAlphaBlendFactor = vk::BlendFactor::eOne;
+    states.blendAttachment.dstAlphaBlendFactor = vk::BlendFactor::eZero;
+    states.blendAttachment.alphaBlendOp = vk::BlendOp::eAdd;
     states.blendAttachment.colorWriteMask = vk::ColorComponentFlagBits::eR | vk::ColorComponentFlagBits::eG |
                                             vk::ColorComponentFlagBits::eB | vk::ColorComponentFlagBits::eA;
 
@@ -332,8 +374,8 @@ GraphicsPipeline createGraphicsPipeline(const Device& device, const GraphicsPipe
     NXT_ASSERT_MSG(desc.fragmentShader.valid(), "유효하지 않은 fragment shader로 pipeline을 만들려 했다.");
     NXT_ASSERT_MSG(desc.colorFormat != Format::Undefined, "색 부착물의 형식이 정해지지 않았다.");
     NXT_ASSERT_MSG(desc.depthFormat != Format::Undefined, "깊이 부착물의 형식이 정해지지 않았다.");
-    NXT_ASSERT_MSG(desc.vertexLayout.stride > 0, "정점 stride가 0인 layout으로 pipeline을 만들 수 없다.");
-    NXT_ASSERT_MSG(!desc.vertexLayout.attributes.empty(), "정점 속성이 하나도 없는 layout이다.");
+    NXT_ASSERT_MSG(desc.vertexLayout.attributes.empty() || (desc.vertexLayout.stride > 0),
+                   "속성이 있는데 stride가 0인 layout으로 pipeline을 만들 수 없다.");
 
     const vk::Device vkDevice = vulkan::toVulkanDevice(device).device();
     const auto created = vulkan::createGraphicsPipelineHandle(vkDevice, desc);
