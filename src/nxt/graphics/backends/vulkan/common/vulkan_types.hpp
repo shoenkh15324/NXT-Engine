@@ -220,6 +220,8 @@ inline vk::PipelineStageFlags toVulkan(rhi::PipelineStage stage) noexcept {
             return vk::PipelineStageFlagBits::eFragmentShader;
         case rhi::PipelineStage::ColorAttachmentOutput:
             return vk::PipelineStageFlagBits::eColorAttachmentOutput;
+        case rhi::PipelineStage::LateFragmentTests:
+            return vk::PipelineStageFlagBits::eLateFragmentTests;
         case rhi::PipelineStage::BottomOfPipe:
             return vk::PipelineStageFlagBits::eBottomOfPipe;
     }
@@ -246,6 +248,12 @@ inline vk::AccessFlags toVulkan(rhi::Access access) noexcept {
             return vk::AccessFlagBits::eShaderRead;
         case rhi::Access::ColorAttachmentWrite:
             return vk::AccessFlagBits::eColorAttachmentWrite;
+        case rhi::Access::DepthStencilAttachmentRead:
+            return vk::AccessFlagBits::eDepthStencilAttachmentRead;
+        case rhi::Access::DepthStencilAttachmentWrite:
+            return vk::AccessFlagBits::eDepthStencilAttachmentWrite;
+        case rhi::Access::ShaderWrite:
+            return vk::AccessFlagBits::eShaderWrite;
     }
 
     NXT_ASSERT(false && "rhi::Access 값이 매핑되지 않았다");
@@ -450,6 +458,12 @@ inline vk::ImageLayout toVulkan(rhi::ImageLayout layout) noexcept {
             return vk::ImageLayout::eTransferSrcOptimal;
         case rhi::ImageLayout::ShaderReadOnlyOptimal:
             return vk::ImageLayout::eShaderReadOnlyOptimal;
+        case rhi::ImageLayout::ColorAttachmentOptimal:
+            return vk::ImageLayout::eColorAttachmentOptimal;
+        case rhi::ImageLayout::DepthStencilAttachmentOptimal:
+            return vk::ImageLayout::eDepthStencilAttachmentOptimal;
+        case rhi::ImageLayout::General:
+            return vk::ImageLayout::eGeneral;
         case rhi::ImageLayout::PresentSrc:
             return vk::ImageLayout::ePresentSrcKHR;
     }

@@ -1,4 +1,5 @@
 #include <cstdint>
+#include <map>
 #include <nxt/renderer/graph/render_graph.hpp>
 #include <set>
 #include <string>
@@ -50,7 +51,8 @@ bool isReadUsage(ResourceUsage usage) noexcept {
     return false;
 }
 
-std::optional<ResourceRef> RenderGraph::importResource(std::string name, rhi::ImageView view, rhi::Format format) {
+std::optional<ResourceRef> RenderGraph::importResource(std::string name, rhi::ImageView view, rhi::Format format,
+                                                       ResourceUsage initialUsage) {
     if (name.empty() || (format == rhi::Format::Undefined) || hasResourceName(name)) {
         return std::nullopt;
     }
@@ -60,6 +62,7 @@ std::optional<ResourceRef> RenderGraph::importResource(std::string name, rhi::Im
     record.desc.format = format;
     record.imported = true;
     record.view = view;
+    record.initialUsage = initialUsage;
     resources_.push_back(std::move(record));
     return ResourceRef{.index = resources_.size() - 1};
 }
@@ -195,6 +198,87 @@ CompileResult RenderGraph::compile() const {
             }
         }
         return fail(GraphError::Cycle, detail);
+    }
+
+    // 자원별 첫·마지막 사용 패스를 실행 순서 기준으로 센다.
+    std::vector<std::optional<std::size_t>> firstPassByResource(resourceCount);
+    std::vector<std::optional<std::size_t>> lastPassByResource(resourceCount);
+    for (const std::size_t passIndex : order) {
+        const PassDesc& pass = passes_[passIndex];
+        const auto touch = [&firstPassByResource, &lastPassByResource, passIndex](const ResourceAccess& access) {
+            const std::size_t resourceIndex = access.resource.index;
+            if (!firstPassByResource[resourceIndex].has_value()) {
+                firstPassByResource[resourceIndex] = passIndex;
+            }
+            lastPassByResource[resourceIndex] = passIndex;
+        };
+        for (const ResourceAccess& access : pass.reads) {
+            touch(access);
+        }
+        for (const ResourceAccess& access : pass.writes) {
+            touch(access);
+        }
+    }
+    for (std::size_t resourceIndex = 0; resourceIndex < resourceCount; ++resourceIndex) {
+        if (firstPassByResource[resourceIndex].has_value()) {
+            result.lifetimes.push_back(ResourceLifetime{
+                .resource = ResourceRef{.index = resourceIndex},
+                .firstPass = *firstPassByResource[resourceIndex],
+                .lastPass = *lastPassByResource[resourceIndex],
+                .transient = !resources_[resourceIndex].imported,
+            });
+        }
+    }
+
+    // 패스별 마지막 usage를 추적해 배리어를 만든다.
+    struct LastAccess {
+        ResourceUsage usage{ResourceUsage::Sampled};
+        bool wasWrite{false};
+    };
+    std::vector<std::optional<LastAccess>> lastByResource(resourceCount);
+    for (std::size_t resourceIndex = 0; resourceIndex < resourceCount; ++resourceIndex) {
+        const ResourceRecord& record = resources_[resourceIndex];
+        if (record.imported) {
+            lastByResource[resourceIndex] = LastAccess{
+                .usage = record.initialUsage,
+                .wasWrite = !isReadUsage(record.initialUsage),
+            };
+        }
+    }
+
+    for (const std::size_t passIndex : order) {
+        const PassDesc& pass = passes_[passIndex];
+        PassBarrierPlan plan{};
+        plan.passIndex = passIndex;
+
+        // 이번 패스가 닿는 자원의 목적 usage를 모은다. 쓰기가 읽기를 덮는다.
+        std::map<std::size_t, LastAccess> touched;
+        for (const ResourceAccess& access : pass.reads) {
+            touched.emplace(access.resource.index, LastAccess{.usage = access.usage, .wasWrite = false});
+        }
+        for (const ResourceAccess& access : pass.writes) {
+            touched[access.resource.index] = LastAccess{.usage = access.usage, .wasWrite = true};
+        }
+
+        for (const auto& [resourceIndex, destination] : touched) {
+            const std::optional<LastAccess> previous = lastByResource[resourceIndex];
+            const bool needsBarrier =
+                !previous.has_value() || (previous->usage != destination.usage) || previous->wasWrite;
+            if (needsBarrier) {
+                BarrierStep step{};
+                step.resource = ResourceRef{.index = resourceIndex};
+                if (previous.has_value()) {
+                    step.from = previous->usage;
+                }
+                step.to = destination.usage;
+                plan.barriers.push_back(step);
+            }
+        }
+        for (const auto& [resourceIndex, destination] : touched) {
+            lastByResource[resourceIndex] = destination;
+        }
+
+        result.passPlans.push_back(std::move(plan));
     }
 
     result.passOrder = std::move(order);

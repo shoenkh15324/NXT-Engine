@@ -183,3 +183,42 @@ TEST_CASE("자기 자원을 읽고 쓰는 패스는 순환으로 보지 않는�
 
     CHECK(graph.compile().ok());
 }
+
+TEST_CASE("쓰기에서 읽기로 넘어갈 때 배리어를 만들고 수명을 센다") {
+    RenderGraph graph;
+    const ResourceRef buffer = createTransient(graph, "buffer");
+
+    const std::size_t producer = addPass(graph, "producer", {}, {{buffer, ResourceUsage::StorageWrite}});
+    const std::size_t consumer = addPass(graph, "consumer", {{buffer, ResourceUsage::Sampled}}, {});
+
+    const CompileResult result = graph.compile();
+    REQUIRE(result.ok());
+    REQUIRE(result.passPlans.size() == 2);
+    REQUIRE(result.passPlans[0].barriers.size() == 1);
+    CHECK_FALSE(result.passPlans[0].barriers[0].from.has_value());
+    CHECK(result.passPlans[0].barriers[0].to == ResourceUsage::StorageWrite);
+    REQUIRE(result.passPlans[1].barriers.size() == 1);
+    CHECK(result.passPlans[1].barriers[0].from == std::optional<ResourceUsage>{ResourceUsage::StorageWrite});
+    CHECK(result.passPlans[1].barriers[0].to == ResourceUsage::Sampled);
+
+    REQUIRE(result.lifetimes.size() == 1);
+    CHECK(result.lifetimes[0].resource.index == buffer.index);
+    CHECK(result.lifetimes[0].firstPass == producer);
+    CHECK(result.lifetimes[0].lastPass == consumer);
+    CHECK(result.lifetimes[0].transient);
+}
+
+TEST_CASE("같은 usage로 연속해서 읽으면 배리어가 없다") {
+    RenderGraph graph;
+    const ResourceRef color =
+        graph.importResource("color", rhi::ImageView{}, rhi::Format::R32G32B32Sfloat, ResourceUsage::Sampled).value();
+
+    (void)addPass(graph, "first", {{color, ResourceUsage::Sampled}}, {});
+    (void)addPass(graph, "second", {{color, ResourceUsage::Sampled}}, {});
+
+    const CompileResult result = graph.compile();
+    REQUIRE(result.ok());
+    REQUIRE(result.passPlans.size() == 2);
+    CHECK(result.passPlans[0].barriers.empty());
+    CHECK(result.passPlans[1].barriers.empty());
+}
