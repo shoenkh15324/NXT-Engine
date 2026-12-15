@@ -282,6 +282,7 @@ bool parseArguments(int argc, char* argv[], Options& options) {
              return true;
          }},
         {"--profiler", 1, featureOnOff("--profiler", &engine::RenderFeatures::profiler)},
+        {"--multipass", 1, featureOnOff("--multipass", &engine::RenderFeatures::multipass)},
         {"--transform", 1,
          [](Options& options, const std::vector<std::string_view>& values) {
              if (!parseOnOff(values[0], "--transform", options.features.transformEnabled)) {

@@ -32,6 +32,8 @@ const char* usageName(ResourceUsage usage) noexcept {
             return "StorageRead";
         case ResourceUsage::StorageWrite:
             return "StorageWrite";
+        case ResourceUsage::Present:
+            return "Present";
     }
     return "Unknown";
 }
@@ -44,6 +46,7 @@ bool isReadUsage(ResourceUsage usage) noexcept {
         case ResourceUsage::DepthRead:
         case ResourceUsage::StorageRead:
         case ResourceUsage::TransferSrc:
+        case ResourceUsage::Present:
             return true;
         case ResourceUsage::ColorAttachment:
         case ResourceUsage::DepthWrite:
@@ -55,7 +58,8 @@ bool isReadUsage(ResourceUsage usage) noexcept {
 }
 
 std::optional<ResourceRef> RenderGraph::importResource(std::string name, rhi::ImageView view, rhi::Format format,
-                                                       ResourceUsage initialUsage) {
+                                                       ResourceUsage initialUsage,
+                                                       std::optional<ResourceUsage> finalUsage) {
     if (name.empty() || (format == rhi::Format::Undefined) || hasResourceName(name)) {
         return std::nullopt;
     }
@@ -66,6 +70,7 @@ std::optional<ResourceRef> RenderGraph::importResource(std::string name, rhi::Im
     record.imported = true;
     record.view = view;
     record.initialUsage = initialUsage;
+    record.finalUsage = finalUsage;
     resources_.push_back(std::move(record));
     return ResourceRef{.index = resources_.size() - 1};
 }
@@ -105,7 +110,7 @@ CompileResult RenderGraph::compile() const {
     }
 
     result.lifetimes = buildLifetimes(order);
-    result.passPlans = buildBarrierPlans(order);
+    result.passPlans = buildBarrierPlans(order, result.finalBarriers);
     result.passOrder = std::move(order);
     return result;
 }
@@ -132,6 +137,11 @@ std::optional<CompileResult> RenderGraph::validateAccesses(
                 return fail(GraphError::UnknownResource, "pass '" + pass.name + "' refers to unknown resource #" +
                                                              std::to_string(access.resource.index));
             }
+            if (access.usage == ResourceUsage::Present) {
+                return fail(GraphError::InvalidUsage,
+                            "pass '" + pass.name + "' reads resource '" + resources_[access.resource.index].desc.name +
+                                "' as Present, which is a frame state and not a pass access");
+            }
             if (!isReadUsage(access.usage)) {
                 return fail(GraphError::InvalidUsage, "pass '" + pass.name + "' reads resource '" +
                                                           resources_[access.resource.index].desc.name +
@@ -143,6 +153,11 @@ std::optional<CompileResult> RenderGraph::validateAccesses(
             if (!access.resource.valid() || (access.resource.index >= resourceCount)) {
                 return fail(GraphError::UnknownResource, "pass '" + pass.name + "' refers to unknown resource #" +
                                                              std::to_string(access.resource.index));
+            }
+            if (access.usage == ResourceUsage::Present) {
+                return fail(GraphError::InvalidUsage,
+                            "pass '" + pass.name + "' writes resource '" + resources_[access.resource.index].desc.name +
+                                "' as Present, which is a frame state and not a pass access");
             }
             if (isReadUsage(access.usage)) {
                 return fail(GraphError::InvalidUsage, "pass '" + pass.name + "' writes resource '" +
@@ -276,7 +291,8 @@ std::vector<ResourceLifetime> RenderGraph::buildLifetimes(const std::vector<std:
     return lifetimes;
 }
 
-std::vector<PassBarrierPlan> RenderGraph::buildBarrierPlans(const std::vector<std::size_t>& order) const {
+std::vector<PassBarrierPlan> RenderGraph::buildBarrierPlans(const std::vector<std::size_t>& order,
+                                                            std::vector<BarrierStep>& finalBarriers) const {
     struct LastAccess {
         ResourceUsage usage{ResourceUsage::Sampled};
         bool wasWrite{false};
@@ -330,6 +346,29 @@ std::vector<PassBarrierPlan> RenderGraph::buildBarrierPlans(const std::vector<st
 
         plans.push_back(std::move(plan));
     }
+
+    // 모든 패스 뒤에 가져온 자원을 선언된 종료 상태로 돌려준다. present 대기로
+    // 끝내야 swapchain 이미지를 그대로 제시할 수 있다.
+    for (std::size_t resourceIndex = 0; resourceIndex < resourceCount; ++resourceIndex) {
+        const ResourceRecord& record = resources_[resourceIndex];
+        if (!record.finalUsage.has_value()) {
+            continue;
+        }
+
+        const std::optional<LastAccess> last = lastByResource[resourceIndex];
+        if (last.has_value() && (last->usage == *record.finalUsage)) {
+            continue;
+        }
+
+        BarrierStep step{};
+        step.resource = ResourceRef{.index = resourceIndex};
+        if (last.has_value()) {
+            step.from = last->usage;
+        }
+        step.to = *record.finalUsage;
+        finalBarriers.push_back(step);
+    }
+
     return plans;
 }
 
@@ -339,6 +378,13 @@ std::size_t RenderGraph::passCount() const noexcept {
 
 std::size_t RenderGraph::resourceCount() const noexcept {
     return resources_.size();
+}
+
+std::string_view RenderGraph::passName(std::size_t passIndex) const noexcept {
+    if (passIndex >= passes_.size()) {
+        return {};
+    }
+    return passes_[passIndex].name;
 }
 
 void RenderGraph::execute(rhi::CommandEncoder& encoder, const FrameContext& context, const CompileResult& compiled,
@@ -379,27 +425,47 @@ void RenderGraph::execute(rhi::CommandEncoder& encoder, const FrameContext& cont
         acquired[lifetime.resource.index] = &pool.acquire(key);
     }
 
+    // 콜백이 자기 자원의 실제 이미지·뷰를 찾는 창구이다. 가져온 자원은 뷰를
+    // 그대로, transient 자원은 이번 실행에서 꺼낸 할당을 돌려준다.
+    const auto resolveImageFor = [this, &acquired, &resolveImage](ResourceRef ref) -> rhi::Image {
+        if (!ref.valid() || (ref.index >= resources_.size())) {
+            return {};
+        }
+        if (resources_[ref.index].imported) {
+            return resolveImage(ref);
+        }
+        const auto acquiredIt = acquired.find(ref.index);
+        return (acquiredIt != acquired.end()) ? acquiredIt->second->allocation.image : rhi::Image{};
+    };
+    const auto resolveViewFor = [this, &acquired](ResourceRef ref) -> rhi::ImageView {
+        if (!ref.valid() || (ref.index >= resources_.size())) {
+            return {};
+        }
+        const ResourceRecord& record = resources_[ref.index];
+        if (record.imported) {
+            return record.view.value_or(rhi::ImageView{});
+        }
+        const auto acquiredIt = acquired.find(ref.index);
+        return (acquiredIt != acquired.end()) ? acquiredIt->second->view : rhi::ImageView{};
+    };
+    const PassResources passResources{.image = resolveImageFor, .view = resolveViewFor};
+
+    const auto recordBarrier = [&encoder, this, &resolveImageFor](const BarrierStep& step) {
+        const ResourceRecord& record = resources_[step.resource.index];
+        const rhi::Image image = resolveImageFor(step.resource);
+        NXT_ASSERT_MSG(image.valid(), "배리어를 걸 이미지를 찾지 못했다.");
+        if (image.valid()) {
+            recordImageBarrier(encoder, image, step, record.desc.mipLevels);
+        }
+    };
+
     for (const PassBarrierPlan& plan : compiled.passPlans) {
         for (const BarrierStep& step : plan.barriers) {
             // 첨부 사용으로 들어가는 전이는 렌더 패스 시작이 맡는다.
             if ((step.to == ResourceUsage::ColorAttachment) || (step.to == ResourceUsage::DepthWrite)) {
                 continue;
             }
-
-            const ResourceRecord& record = resources_[step.resource.index];
-            rhi::Image image{};
-            if (!record.imported) {
-                const auto acquiredIt = acquired.find(step.resource.index);
-                if (acquiredIt != acquired.end()) {
-                    image = acquiredIt->second->allocation.image;
-                }
-            } else {
-                image = resolveImage(step.resource);
-            }
-            NXT_ASSERT_MSG(image.valid(), "배리어를 걸 이미지를 찾지 못했다.");
-            if (image.valid()) {
-                recordImageBarrier(encoder, image, step, record.desc.mipLevels);
-            }
+            recordBarrier(step);
         }
 
         const PassDesc& pass = passes_[plan.passIndex];
@@ -408,7 +474,13 @@ void RenderGraph::execute(rhi::CommandEncoder& encoder, const FrameContext& cont
             NXT_ASSERT_MSG(false, "그래프 패스에 실행 콜백이 없다.");
             continue;
         }
-        (*pass.callback)(encoder, context);
+        (*pass.callback)(encoder, context, passResources);
+    }
+
+    // 모든 패스 뒤 마무리 전이이다. present 대기로 돌려주면 뒤의 렌더 패스가
+    // 없으므로 첨부 사용으로 건너뛰는 규칙을 적용하지 않고 그대로 기록한다.
+    for (const BarrierStep& step : compiled.finalBarriers) {
+        recordBarrier(step);
     }
 
     pool.releaseAll();

@@ -35,6 +35,14 @@ struct FrameContext {
     /// @brief 이번 프레임의 색 부착물이다. 보통 swapchain 이미지의 view이다.
     rhi::ImageView color;
 
+    /**
+     * @brief color view가 가리키는 실제 이미지이다.
+     *
+     * view 핸들로는 이미지를 되찾을 수 없어 카피 패스의 blit 대상처럼 이미지
+     * 핸들이 필요한 패스를 위해 함께 넘긴다. 보통 swapchain.image(imageIndex)이다.
+     */
+    rhi::Image colorImage;
+
     /// @brief color의 픽셀 형식이다. RenderPassDesc::colorFormat과 같은 값이다.
     rhi::Format colorFormat = rhi::Format::Undefined;
 

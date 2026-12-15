@@ -199,9 +199,16 @@ Engine::Engine(const EngineDesc& desc, std::unique_ptr<platform::window::Window>
     // 파이프라인이 두 부착물의 형식을 알아야 하므로 swapchain 뒤에 만든다. 깊이 형식은
     // 프레임 루프가 이미지를 만들 때 쓰는 값과 같아야 한다. 렌더러는 컬링을 스케줄러에
     // 맡기므로 스케줄러보다 먼저 파괴되어야 한다 (멤버 선언 순서).
-    renderer_ =
-        std::make_unique<renderer::Renderer>(*device_, scheduler_, swapchain_->format(), FrameLoop::kDepthFormat,
-                                             desc.features.depthEnabled, desc.vertexShader, desc.fragmentShader);
+    // 4-A4 다중 패스는 swapchain 이미지를 전송 대상으로 써야 하므로 surface가
+    // TransferDst를 지원하는 경우에만 켠다. 지원하지 않으면 직접 그리는 경로를
+    // 유지하고 그 사실을 경고로 남긴다.
+    const bool multipassSupported = swapchain_->supportsTransferDst();
+    if (desc.features.multipass && !multipassSupported) {
+        NXT_LOG_WARN(Engine, None, "multipass requested but swapchain transfer dst unsupported; direct path kept");
+    }
+    renderer_ = std::make_unique<renderer::Renderer>(
+        *device_, scheduler_, swapchain_->format(), FrameLoop::kDepthFormat, desc.features.depthEnabled,
+        desc.features.multipass && multipassSupported, desc.vertexShader, desc.fragmentShader);
 
     // 애셋 로더는 renderer_·world_·scene_ 참조가 필요하다.
     // 3-C4: 배치 변환 on/off는 에셋 로더가 만드는 World 경계와 모델 행렬에 함께
@@ -288,6 +295,7 @@ Engine::Engine(const EngineDesc& desc, std::unique_ptr<platform::window::Window>
             return sceneRenderer->record(encoder,
                                          renderer::FrameContext{
                                              .color = target.color,
+                                             .colorImage = target.colorImage,
                                              .colorFormat = target.colorFormat,
                                              .depth = target.depth,
                                              .depthFormat = target.depthFormat,

@@ -29,15 +29,19 @@ TEST_CASE("sandbox options default to the product features (3-D0-1)") {
     CHECK(options.features.projectionEnabled);
     CHECK_FALSE(options.features.cameraControl);
     CHECK(options.features.profiler);
+    CHECK_FALSE(options.features.multipass);
 }
 
 TEST_CASE("sandbox feature switches share one definition (3-D0-1)") {
     std::vector<std::string> storage;
     nxt::sandbox::Options options;
-    REQUIRE(parse(storage, {"sandbox", "--culling", "off", "--transform", "off", "--depth", "off"}, options));
+    REQUIRE(parse(storage,
+                  {"sandbox", "--culling", "off", "--transform", "off", "--depth", "off", "--multipass", "on"},
+                  options));
     CHECK_FALSE(options.features.culling);
     CHECK_FALSE(options.features.transformEnabled);
     CHECK_FALSE(options.features.depthEnabled);
+    CHECK(options.features.multipass);
     CHECK(options.transformSpecified);
 }
 

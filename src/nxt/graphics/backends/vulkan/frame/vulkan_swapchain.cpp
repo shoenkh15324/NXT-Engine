@@ -216,11 +216,20 @@ bool VulkanSwapchain::createSwapchain(vk::SwapchainKHR oldSwapchain) {
 
     // 캡처(3-D0-2)는 제시 전에 이미지를 스테이징 버퍼로 복사한다. surface가
     // TransferSrc를 지원하지 않으면 캡처만 막고 제시 경로는 그대로 둔다.
+    // 4-A4의 다중 패스는 offscreen 색을 swapchain 이미지로 blit하므로 TransferDst도
+    // 지원할 때만 켠다. 지원하지 않으면 렌더러가 직접 그리는 경로로 남는다.
     vk::ImageUsageFlags imageUsage = vk::ImageUsageFlagBits::eColorAttachment;
     if (capabilities.supportedUsageFlags & vk::ImageUsageFlagBits::eTransferSrc) {
         imageUsage |= vk::ImageUsageFlagBits::eTransferSrc;
     } else {
         NXT_LOG_WARN(Graphics, Vulkan, "swapchain image does not support transfer src; frame capture unavailable");
+    }
+    transferDstSupported_ =
+        (capabilities.supportedUsageFlags & vk::ImageUsageFlagBits::eTransferDst) != vk::ImageUsageFlags{};
+    if (transferDstSupported_) {
+        imageUsage |= vk::ImageUsageFlagBits::eTransferDst;
+    } else {
+        NXT_LOG_WARN(Graphics, Vulkan, "swapchain image does not support transfer dst; multipass copy unavailable");
     }
     createInfo.imageUsage = imageUsage;
 
@@ -337,6 +346,10 @@ std::uint32_t VulkanSwapchain::imageCount() const noexcept {
 
 rhi::Extent2D VulkanSwapchain::extent() const noexcept {
     return extent_;
+}
+
+bool VulkanSwapchain::supportsTransferDst() const noexcept {
+    return transferDstSupported_;
 }
 
 void VulkanSwapchain::recreate(const rhi::Extent2D extent) {

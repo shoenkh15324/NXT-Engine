@@ -7,6 +7,7 @@
 #include <nxt/renderer/frame_context.hpp>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace nxt::renderer {
@@ -19,6 +20,9 @@ namespace rhi = ::nxt::graphics::rhi;
  * 읽기 쪽(Sampled, DepthRead, StorageRead, TransferSrc)과 쓰기 쪽
  * (ColorAttachment, DepthWrite, StorageWrite, TransferDst)으로 나뉜다.
  * 패스 선언에서 읽기 목록에 쓰기 usage를 넣거나 반대면 컴파일이 거부한다.
+ *
+ * `Present`는 패스가 하는 접근이 아니라 가져온 자원이 프레임 시작·끝에 놓이는
+ * 상태이다. present 대기 layout을 뜻하며 패스의 읽기·쓰기 목록에는 쓸 수 없다.
  */
 enum class ResourceUsage : std::uint8_t {
     ColorAttachment,
@@ -29,6 +33,8 @@ enum class ResourceUsage : std::uint8_t {
     TransferDst,
     StorageRead,
     StorageWrite,
+    /// @brief 프레임 밖 소유자에게 제시 가능한 상태로 돌려준다. 패스 접근이 아니다.
+    Present,
 };
 
 /// @brief usage가 읽기 쪽인지 반환한다.
@@ -70,19 +76,34 @@ struct ResourceAccess {
 };
 
 /**
+ * @brief 패스 실행 중 자기 자원의 실제 이미지·뷰를 찾는 창구이다.
+ *
+ * transient 자원의 실제 할당은 그래프 실행이 소유하므로, 콜백은 이 창구로만
+ * 이미지·뷰를 얻는다. 프레임 밖으로 핸들을 내보내지 않는 계약을 지키기 위해서다.
+ */
+struct PassResources {
+    /// @brief 참조에 해당하는 이미지를 돌려준다. 없으면 무효 핸들이다.
+    std::function<rhi::Image(ResourceRef)> image;
+
+    /// @brief 참조에 해당하는 뷰를 돌려준다. 없으면 무효 핸들이다.
+    std::function<rhi::ImageView(ResourceRef)> view;
+};
+
+/**
  * @brief 패스 실행 콜백이다.
  *
  * 그래프 실행(4-A3)이 패스를 순서대로 호출한다. 콜백은 begin/end를 포함해
- * 패스 기록을 스스로 책임진다. 4-A1에서는 선언만 해도 되므로 비워 둘 수 있다.
+ * 패스 기록을 스스로 책임진다. transient 자원은 PassResources로 찾는다.
  */
-using PassCallback = std::function<void(rhi::CommandEncoder& encoder, const FrameContext& context)>;
+using PassCallback =
+    std::function<void(rhi::CommandEncoder& encoder, const FrameContext& context, const PassResources& resources)>;
 
 /// @brief 패스 하나에 대한 선언이다.
 struct PassDesc {
     std::string name;
     std::vector<ResourceAccess> reads;
     std::vector<ResourceAccess> writes;
-    /// @brief 실행 콜백이다. 4-A1에서는 비어 있어도 된다.
+    /// @brief 실행 콜백이다. 선언만 하는 테스트에서는 비워 둘 수 있다.
     std::optional<PassCallback> callback;
 };
 
@@ -139,6 +160,13 @@ struct CompileResult {
     std::vector<ResourceLifetime> lifetimes;
     /// @brief 성공했을 때만 채운다. 실행 순서대로 패스별 배리어이다.
     std::vector<PassBarrierPlan> passPlans;
+    /**
+     * @brief 성공했을 때만 채운다. 모든 패스 뒤에 기록할 마무리 전이이다.
+     *
+     * present처럼 패스 접근으로 표현하지 않는 종료 상태로 보낸다. 실행 순서는
+     * 자원 등록 순서이다.
+     */
+    std::vector<BarrierStep> finalBarriers;
 
     [[nodiscard]]
     bool ok() const noexcept {
@@ -162,14 +190,17 @@ public:
     /**
      * @brief 그래프 밖에서 만든 자원을 가져온다(persistent).
      *
-     * @param[in] name   자원 이름. 비어 있으면 거부한다.
-     * @param[in] view   가져올 이미지 뷰. 4-A1에서는 유효성을 검사하지 않는다.
-     * @param[in] format 이미지 형식. Undefined면 거부한다.
+     * @param[in] name         자원 이름. 비어 있으면 거부한다.
+     * @param[in] view         가져올 이미지 뷰. 4-A1에서는 유효성을 검사하지 않는다.
+     * @param[in] format       이미지 형식. Undefined면 거부한다.
+     * @param[in] initialUsage 프레임 시작 시점의 상태이다. Present면 제시 대기 layout에서 시작한다.
+     * @param[in] finalUsage   모든 패스 뒤에 돌려줄 상태이다. 없으면 마무리 전이를 만들지 않는다.
      * @return 등록된 참조. 이름이 비었거나 중복이거나 형식이 없으면 std::nullopt이다.
      */
     [[nodiscard]]
     std::optional<ResourceRef> importResource(std::string name, rhi::ImageView view, rhi::Format format,
-                                              ResourceUsage initialUsage = ResourceUsage::ColorAttachment);
+                                              ResourceUsage initialUsage = ResourceUsage::ColorAttachment,
+                                              std::optional<ResourceUsage> finalUsage = std::nullopt);
 
     /**
      * @brief 그래프가 만들 transient 자원을 선언한다.
@@ -204,7 +235,9 @@ public:
      * (ColorAttachment, DepthWrite)인 배리어는 렌더 패스 시작이 전이를
      * 맡으므로 기록하지 않는다. transient 자원은 실행 시작에 풀에서 꺼내
      * 쓰고, 끝나면 전부 돌려준다. transient가 아닌 자원의 이미지는
-     * resolveImage가 돌려준다.
+     * resolveImage가 돌려준다. 콜백은 PassResources로 자기 자원의 이미지와
+     * 뷰를 찾는다. 모든 패스 뒤에는 마무리 배리어(finalBarriers)를 기록해
+     * 가져온 자원을 선언된 종료 상태로 돌려준다.
      *
      * @pre compiled.ok()이다.
      */
@@ -219,6 +252,10 @@ public:
     [[nodiscard]]
     std::size_t resourceCount() const noexcept;
 
+    /// @brief 선언 인덱스의 패스 이름을 반환한다. 범위를 벗어나면 빈 이름이다.
+    [[nodiscard]]
+    std::string_view passName(std::size_t passIndex) const noexcept;
+
 private:
     struct ResourceRecord {
         ResourceDesc desc;
@@ -226,6 +263,8 @@ private:
         std::optional<rhi::ImageView> view;
         /// @brief 가져온 자원이 프레임 시작 시점에 있다고 간주하는 usage이다.
         ResourceUsage initialUsage{ResourceUsage::ColorAttachment};
+        /// @brief 모든 패스 뒤에 돌려줄 usage이다. 없으면 마무리 전이를 만들지 않는다.
+        std::optional<ResourceUsage> finalUsage;
     };
 
     [[nodiscard]]
@@ -250,9 +289,10 @@ private:
     [[nodiscard]]
     std::vector<ResourceLifetime> buildLifetimes(const std::vector<std::size_t>& order) const;
 
-    /// @brief 실행 순서로 패스별 배리어 계획을 만든다.
+    /// @brief 실행 순서로 패스별 배리어 계획을 만들고 마무리 전이를 채운다.
     [[nodiscard]]
-    std::vector<PassBarrierPlan> buildBarrierPlans(const std::vector<std::size_t>& order) const;
+    std::vector<PassBarrierPlan> buildBarrierPlans(const std::vector<std::size_t>& order,
+                                                   std::vector<BarrierStep>& finalBarriers) const;
 
     std::vector<ResourceRecord> resources_;
     std::vector<PassDesc> passes_;
