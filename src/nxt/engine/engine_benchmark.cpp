@@ -1,6 +1,5 @@
 #include <algorithm>
 #include <array>
-#include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -90,11 +89,13 @@ BenchmarkResult Engine::runBenchmark(std::size_t warmupFrames, std::size_t frame
 
     // 리포트 필드는 phase1-profiler-overhead.md §6을 따른다. 설정은 앱이 실행 전에
     // `benchmark: settings` 줄로 남기고, 여기서는 측정 결과만 남긴다.
+    const renderer::Renderer::GraphStats graphStats = renderer_->lastGraphStats();
     NXT_LOG_INFO(Engine, FrameLoop,
                  "benchmark: result status={} frames={} warmup={} wall={:.3f}s fps={:.1f} fps*={:.1f} "
-                 "throughput={:.2f}M/s draws={} profiler={}",
+                 "throughput={:.2f}M/s draws={} profiler={} graphPasses={} barriers={} transientBytes={}",
                  windowClosed ? "window-closed" : "ok", summary.frames, warmupFrames, wallSeconds, fps, fpsUpper,
-                 objectsPerSecond / 1.0e6, summary.drawCalls, frameLoop_->profilerEnabled() ? "on" : "off");
+                 objectsPerSecond / 1.0e6, summary.drawCalls, frameLoop_->profilerEnabled() ? "on" : "off",
+                 graphStats.passCount, graphStats.barrierCount, graphStats.transientBytes);
     NXT_LOG_INFO(Engine, FrameLoop,
                  "benchmark: cpu p50={:.3f} p95={:.3f}ms gpu{} p50={:.3f} p95={:.3f}ms fence p50={:.3f} "
                  "p95={:.3f}ms",
@@ -210,12 +211,14 @@ void Engine::logFrameSummary() {
 
     // 평균 대신 중앙값과 p95를 남긴다. 평균은 한두 번 튀는 프레임에 끌려가서 "이 설정의
     // 비용"을 대표하지 못한다 (phase1.md §3).
+    const renderer::Renderer::GraphStats graphStats = renderer_->lastGraphStats();
     NXT_LOG_INFO(Engine, FrameLoop,
                  "frame: n={} cpu p50={:.2f} p95={:.2f}ms gpu{} p50={:.2f} p95={:.2f}ms fence p50={:.2f} "
-                 "p95={:.2f}ms draws={} profiler={}",
+                 "p95={:.2f}ms draws={} profiler={} graphPasses={} barriers={} transientBytes={}",
                  summary.frames, summary.cpuFrameMs, summary.cpuFrameP95Ms, summary.gpuApproximate ? "~" : "",
                  summary.gpuFrameMs, summary.gpuFrameP95Ms, summary.fenceWaitMs, summary.fenceWaitP95Ms,
-                 summary.drawCalls, frameLoop_->profilerEnabled() ? "on" : "off");
+                 summary.drawCalls, frameLoop_->profilerEnabled() ? "on" : "off", graphStats.passCount,
+                 graphStats.barrierCount, graphStats.transientBytes);
 
     if (summary.segmentCount == 0) {
         return;

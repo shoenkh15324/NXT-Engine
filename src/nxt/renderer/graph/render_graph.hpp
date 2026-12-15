@@ -146,6 +146,8 @@ struct CompileResult {
     }
 };
 
+class TransientPool;
+
 /**
  * @brief 패스·자원 선언을 받아 실행 순서를 확정하는 렌더 그래프이다.
  *
@@ -195,6 +197,20 @@ public:
     [[nodiscard]]
     CompileResult compile() const;
 
+    /**
+     * @brief 컴파일된 그래프를 순서대로 실행한다.
+     *
+     * 패스별로 배리어를 기록한 뒤 콜백을 호출한다. 목적지가 첨부 사용
+     * (ColorAttachment, DepthWrite)인 배리어는 렌더 패스 시작이 전이를
+     * 맡으므로 기록하지 않는다. transient 자원은 실행 시작에 풀에서 꺼내
+     * 쓰고, 끝나면 전부 돌려준다. transient가 아닌 자원의 이미지는
+     * resolveImage가 돌려준다.
+     *
+     * @pre compiled.ok()이다.
+     */
+    void execute(rhi::CommandEncoder& encoder, const FrameContext& context, const CompileResult& compiled,
+                 TransientPool& pool, const std::function<rhi::Image(ResourceRef)>& resolveImage) const;
+
     /// @brief 선언된 패스 수를 반환한다.
     [[nodiscard]]
     std::size_t passCount() const noexcept;
@@ -214,6 +230,29 @@ private:
 
     [[nodiscard]]
     bool hasResourceName(const std::string& name) const noexcept;
+
+    /// @brief 참조·usage·중복 쓰기를 검사하고 자원별 생산자 표를 채운다.
+    /// @return 실패하면 그 결과를, 성공하면 std::nullopt를 반환한다.
+    [[nodiscard]]
+    std::optional<CompileResult> validateAccesses(std::vector<std::optional<std::size_t>>& producer) const;
+
+    /// @brief 가져오지 않은 자원을 읽기만 하고 쓴 패스가 없는지 검사한다.
+    [[nodiscard]]
+    std::optional<CompileResult> validateProducers(
+        const std::vector<std::optional<std::size_t>>& producer) const;
+
+    /// @brief 생산자 표로 위상 정렬한다. 성공하면 order에 실행 순서를 채운다.
+    [[nodiscard]]
+    std::optional<CompileResult> sortPasses(const std::vector<std::optional<std::size_t>>& producer,
+                                            std::vector<std::size_t>& order) const;
+
+    /// @brief 실행 순서에서 자원별 첫·마지막 사용 패스를 센다.
+    [[nodiscard]]
+    std::vector<ResourceLifetime> buildLifetimes(const std::vector<std::size_t>& order) const;
+
+    /// @brief 실행 순서로 패스별 배리어 계획을 만든다.
+    [[nodiscard]]
+    std::vector<PassBarrierPlan> buildBarrierPlans(const std::vector<std::size_t>& order) const;
 
     std::vector<ResourceRecord> resources_;
     std::vector<PassDesc> passes_;

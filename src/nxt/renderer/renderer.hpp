@@ -7,6 +7,7 @@
 #include <nxt/math/frustum.hpp>
 #include <nxt/renderer/draw_list.hpp>
 #include <nxt/renderer/frame_context.hpp>
+#include <nxt/renderer/graph/transient_pool.hpp>
 #include <nxt/renderer/mesh/mesh_registry.hpp>
 #include <nxt/renderer/mesh/mesh_upload.hpp>
 #include <nxt/renderer/passes/scene_pass.hpp>
@@ -45,6 +46,14 @@ namespace jobs = ::nxt::core::jobs;
  */
 class Renderer {
 public:
+    /// @brief 마지막 그래프 실행 통계이다. frame 로그 끝에 붙인다.
+    struct GraphStats {
+        std::size_t passCount{0};
+        /// @brief 계획된 배리어 단계 수이다. 실행 시 첨부 전이는 렌더 패스가 맡아 기록되지 않는다.
+        std::size_t barrierCount{0};
+        std::uint64_t transientBytes{0};
+    };
+
     /**
      * @brief 패스를 만들고 그릴 준비를 한다.
      *
@@ -90,6 +99,10 @@ public:
      *       끝나 있다.
      */
     void cull(const World& world, const math::Frustum& frustum, bool cullingEnabled, DrawList& output);
+
+    /// @brief 마지막으로 실행한 그래프 통계를 반환한다.
+    [[nodiscard]]
+    GraphStats lastGraphStats() const noexcept;
 
     /**
      * @brief 이번 프레임의 visible 목록을 기록한다.
@@ -252,6 +265,12 @@ private:
 
     /// @brief 버퍼를 만들고 메시를 해제할 디바이스이다. 이 객체보다 오래 산다.
     const rhi::Device& device_;
+
+    /// @brief transient 풀이다. record()가 const라 꺼내고 돌려주는 상태는 mutable이다.
+    mutable TransientPool transientPool_;
+
+    /// @brief 마지막 그래프 실행 통계이다. record()가 const라 mutable이다.
+    mutable GraphStats lastGraphStats_{};
 
     /// @brief staging → device-local 복사를 수행한다.
     MeshUploader uploader_;

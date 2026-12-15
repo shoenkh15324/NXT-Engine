@@ -173,6 +173,14 @@ TEST_CASE("자원 등록은 잘못된 서술을 거부한다") {
                     })
                     .has_value());
     CHECK_FALSE(graph.importResource("buffer", rhi::ImageView{}, rhi::Format::R32G32B32Sfloat).has_value());
+
+    // 높이가 0이면 거부한다 (너비 검사와 별개인지 확인).
+    CHECK_FALSE(graph.createResource(ResourceDesc{
+                    .name = "flat",
+                    .format = rhi::Format::R32G32B32Sfloat,
+                    .extent = {.width = 64, .height = 0},
+                })
+                    .has_value());
 }
 
 TEST_CASE("자기 자원을 읽고 쓰는 패스는 순환으로 보지 않는다") {

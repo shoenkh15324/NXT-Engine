@@ -3,6 +3,7 @@
 #include <memory>
 #include <nxt/core/diagnostics/assert.hpp>
 #include <nxt/core/diagnostics/log.hpp>
+#include <nxt/core/diagnostics/profiler.hpp>
 #include <nxt/renderer/draw_list.hpp>
 #include <nxt/renderer/renderer.hpp>
 #include <nxt/renderer/texture/texture_sampler.hpp>
@@ -47,6 +48,35 @@ Renderer::Renderer(const rhi::Device& device, jobs::Scheduler& scheduler, rhi::F
       baseColorSampler_(rhi::createSampler(device, baseColorSamplerDesc())),
       pass_(device, colorFormat, depthFormat, depthEnabled, vertexShader, fragmentShader, textureSetLayout_),
       device_(device),
+      transientPool_{
+          [this](const TransientPoolKey& key) {
+              rhi::ImageAllocation allocation =
+                  rhi::createImage(device_, rhi::ImageDesc{
+                                                .extent = key.extent,
+                                                .format = key.format,
+                                                .usage = key.usage,
+                                                .memoryProperty = rhi::MemoryProperty::DeviceLocal,
+                                                .mipLevels = key.mipLevels,
+                                            });
+              rhi::ImageView view = rhi::createImageView(device_, rhi::ImageViewDesc{
+                                                                      .image = allocation.image,
+                                                                      .format = key.format,
+                                                                      .baseMipLevel = 0,
+                                                                      .mipLevelCount = key.mipLevels,
+                                                                  });
+              return TransientAllocation{.allocation = allocation, .view = view};
+          },
+          [this](TransientAllocation& allocation) {
+              if (allocation.view.valid()) {
+                  rhi::destroyImageView(device_, allocation.view);
+                  allocation.view = {};
+              }
+              if (allocation.allocation.image.valid()) {
+                  rhi::destroyImage(device_, allocation.allocation);
+                  allocation.allocation = {};
+              }
+          },
+      },
       uploader_(device),
       textureUploader_(device, textureSetLayout_, texturePool_, baseColorSampler_) {
     createWhiteTexture();
@@ -73,6 +103,7 @@ Renderer::~Renderer() {
     // 파이프라인의 pipeline layout이 textureSetLayout_을 참조한다. layout을 버리기
     // 전에 파이프라인을 먼저 해제한다. 소멸자에서 한 번 더 불러도 안전하다.
     pass_.destroy();
+    transientPool_.destroyAll();
 
     // set을 모두 돌려준 뒤에 pool과 layout을 버린다. sampler는 마지막이다.
     if (texturePool_.valid()) {
@@ -105,9 +136,43 @@ std::uint32_t Renderer::record(rhi::CommandEncoder& encoder, const FrameContext&
         recordedVisibleCount_ = visibleCount;
     }
 
-    // MVP는 Projection × View × Model 순서다. ScenePass가 프레임 공통인
-    // Projection × View를 한 번 곱하고, draw마다 모델 행렬을 곱한다.
-    pass_.record(encoder, makeRenderPassDesc(context, kClearColor), context, meshes_, textures_, whiteTexture_);
+    GraphStats stats{};
+    RenderGraph graph;
+    CompileResult compiled{};
+    compiled.error = GraphError::UnknownResource;
+    compiled.detail = "graph resources were not imported";
+
+    {
+        NXT_PROFILE_SCOPE("graph");
+
+        const auto color = graph.importResource("color", context.color, context.colorFormat);
+        const auto depth = graph.importResource("depth", context.depth, context.depthFormat, ResourceUsage::DepthWrite);
+        if (color.has_value() && depth.has_value()) {
+            (void)pass_.declare(graph, *color, *depth,
+                                [this](rhi::CommandEncoder& encoder, const FrameContext& frameContext) {
+                                    pass_.record(encoder, makeRenderPassDesc(frameContext, kClearColor), frameContext,
+                                                 meshes_, textures_, whiteTexture_);
+                                });
+            compiled = graph.compile();
+        }
+
+        stats.passCount = graph.passCount();
+        if (compiled.ok()) {
+            for (const PassBarrierPlan& plan : compiled.passPlans) {
+                stats.barrierCount += plan.barriers.size();
+            }
+        }
+    }
+
+    if (compiled.ok()) {
+        graph.execute(encoder, context, compiled, transientPool_, [](ResourceRef) { return rhi::Image{}; });
+    } else {
+        NXT_LOG_ERROR(Renderer, Passes, "render graph compile failed: error={} detail={}",
+                      static_cast<int>(compiled.error), compiled.detail);
+        pass_.record(encoder, makeRenderPassDesc(context, kClearColor), context, meshes_, textures_, whiteTexture_);
+    }
+    stats.transientBytes = transientPool_.cachedBytes();
+    lastGraphStats_ = stats;
 
     return static_cast<std::uint32_t>(visibleCount);
 }
@@ -237,6 +302,10 @@ void Renderer::createWhiteTexture() {
 
     whiteTexture_ = textures_.add(device_, texturePool_, std::move(*uploaded));
     NXT_ASSERT_MSG(whiteTexture_.valid(), "1x1 흰색 텍스처를 레지스트리에 등록하지 못했다.");
+}
+
+Renderer::GraphStats Renderer::lastGraphStats() const noexcept {
+    return lastGraphStats_;
 }
 
 } // namespace nxt::renderer
