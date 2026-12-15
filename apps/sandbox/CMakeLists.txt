@@ -1,6 +1,9 @@
 add_executable(sandbox
     main.cpp
     options.cpp
+    camera_setup.cpp
+    engine_factory.cpp
+    app_runner.cpp
     scene.cpp
     stress.cpp
     benchmark_report.cpp

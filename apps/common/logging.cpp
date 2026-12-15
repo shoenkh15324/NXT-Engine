@@ -27,4 +27,22 @@ void printBanner() {
     std::puts("============================================================");
 }
 
+LoggingSession::LoggingSession(std::optional<core::log::LogLevel> level, bool forceInfoAtLeast) {
+    if (level.has_value()) {
+        manager_.setLevel(*level);
+    }
+    if (forceInfoAtLeast && (!level.has_value() || (*level > core::log::LogLevel::Info))) {
+        manager_.setLevel(core::log::LogLevel::Info);
+    }
+    core::log::setLogManager(manager_);
+}
+
+bool LoggingSession::fileSinkOpen() const noexcept {
+    return fileSink_.isOpen();
+}
+
+std::string LoggingSession::fileSinkPath() const {
+    return fileSink_.defaultPath().string();
+}
+
 } // namespace nxt::app
