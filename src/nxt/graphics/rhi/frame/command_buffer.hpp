@@ -107,6 +107,9 @@ struct ImageBarrier {
     /// @brief 이후 명령의 접근이다.
     Access destinationAccess = Access::None;
 
+    /// @brief 전이가 다루는 측면이다. 기본값은 색이다.
+    ImageAspect aspect = ImageAspect::Color;
+
     /// @brief 전이를 시작하는 밉 단계이다.
     std::uint32_t baseMipLevel = 0;
 
@@ -194,6 +197,16 @@ struct ClearColor {
     float alpha = 1.0f;
 };
 
+/// @brief render pass가 시작할 때 부착물을 어떻게 처리할지이다.
+enum class AttachmentLoadOp : std::uint8_t {
+    /// @brief clear 값으로 지운다. 이전 내용은 버린다.
+    Clear,
+    /// @brief 이전 패스가 남긴 내용을 유지한다.
+    Load,
+    /// @brief 시작할 때 읽지 않는다. 이전 내용은 버린다.
+    DontCare,
+};
+
 /**
  * @brief render pass 하나를 기록하는 데 필요한 정보다.
  *
@@ -241,6 +254,15 @@ struct RenderPassDesc {
 
     /// @brief 깊이 부착물을 지울 때 채울 값이다. 1.0이 가장 먼 값이다.
     float clearDepth = 1.0f;
+
+    /// @brief 색 부착물의 load op이다. 기본값 Clear는 기존 단일 패스 경로다.
+    AttachmentLoadOp colorLoadOp = AttachmentLoadOp::Clear;
+
+    /// @brief 깊이 부착물의 load op이다. 기본값 Clear는 기존 단일 패스 경로다.
+    AttachmentLoadOp depthLoadOp = AttachmentLoadOp::Clear;
+
+    /// @brief 종료 시 깊이 내용을 남길지 여부이다. 뒤 패스가 깊이를 읽을 때만 켠다.
+    bool storeDepth = false;
 
     /**
      * @brief 색 부착물의 render pass 종료 layout이다.

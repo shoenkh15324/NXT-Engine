@@ -162,6 +162,8 @@ rhi::GraphicsPipeline ScenePass::createPipeline(const rhi::Shader& vertexShader,
     // set 0은 base color 텍스처 하나뿐이다. World 변환은 push constant의 uMVP로
     // 넘어가므로 프레임 공통 view/projection uniform set은 쓰지 않는다.
     const std::array<rhi::DescriptorSetLayout, 1> setLayouts{textureLayout};
+    const std::array<rhi::PushConstantRange, 1> pushRanges{
+        {rhi::PushConstantRange{.stage = rhi::ShaderStage::Vertex, .offset = 0, .size = kObjectPushConstantSize}}};
 
     const rhi::GraphicsPipelineDesc desc{
         .vertexShader = vertexShader,
@@ -174,7 +176,7 @@ rhi::GraphicsPipeline ScenePass::createPipeline(const rhi::Shader& vertexShader,
         // 끄고 draw 순서가 앞뒤를 정한다. 부착물은 계속 clear되므로 render pass
         // 구성은 바꾸지 않는다.
         .depth = {.testEnabled = key.depthEnabled, .writeEnabled = key.depthEnabled, .compareOp = rhi::CompareOp::Less},
-        .pushConstants = {.stage = rhi::ShaderStage::Vertex, .offset = 0, .size = kObjectPushConstantSize},
+        .pushConstants = pushRanges,
         .descriptorSetLayouts = setLayouts,
     };
 
