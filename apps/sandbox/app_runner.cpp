@@ -115,9 +115,14 @@ int runBenchmarkMode(const RunContext& context) {
         exitCode = 1;
     }
     if (!options.reportPath.empty() &&
-        !writeBenchmarkReportJson(options.reportPath, options, result, context.fixtureHash, frameHash,
-                                  engine.workerCount(),
-                                  context.demoMode ? kDemoMeshCount : options.meshPaths.size(), engine.camera())) {
+        !writeBenchmarkReportJson(options.reportPath, options, result,
+                                  BenchmarkReportInfo{.fixtureHash = context.fixtureHash,
+                                                      .frameHash = frameHash,
+                                                      .actualWorkers = engine.workerCount(),
+                                                      .meshCount = context.demoMode
+                                                                       ? kDemoMeshCount
+                                                                       : options.meshPaths.size()},
+                                  engine.camera())) {
         NXT_LOG_ERROR(Engine, None, "benchmark report write failed: {}", options.reportPath.string());
         exitCode = 1;
     }

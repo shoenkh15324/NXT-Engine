@@ -99,35 +99,7 @@ FrameLoop::Status FrameLoop::frame() {
                                                                 .frameIndex = frameIndex});
     }
 
-    // 3-D0-2: 캡처 요청이 있으면 제시 전에 색상을 스테이징으로 복사한다. 복사도
-    // 같은 제출 안에 있어 present semaphore가 복사까지 기다린다.
-    if (captureRequested_) {
-        captureRequested_ = false;
-        ensureCaptureBuffer(swapchain_.extent());
-        if (captureBuffer_.buffer.valid()) {
-            const rhi::Image image = swapchain_.image(imageIndex);
-            encoder.imageBarrier(image, rhi::ImageBarrier{
-                                            .oldLayout = rhi::ImageLayout::PresentSrc,
-                                            .newLayout = rhi::ImageLayout::TransferSrcOptimal,
-                                            .sourceStage = rhi::PipelineStage::ColorAttachmentOutput,
-                                            .sourceAccess = rhi::Access::ColorAttachmentWrite,
-                                            .destinationStage = rhi::PipelineStage::Transfer,
-                                            .destinationAccess = rhi::Access::TransferRead,
-                                        });
-            encoder.copyImageToBuffer(image, rhi::BufferImageCopy{.imageExtent = swapchain_.extent()},
-                                      captureBuffer_.buffer);
-            encoder.imageBarrier(image, rhi::ImageBarrier{.oldLayout = rhi::ImageLayout::TransferSrcOptimal,
-                                                          .newLayout = rhi::ImageLayout::PresentSrc,
-                                                          .sourceStage = rhi::PipelineStage::Transfer,
-                                                          .sourceAccess = rhi::Access::TransferRead,
-                                                          .destinationStage = rhi::PipelineStage::BottomOfPipe,
-                                                          .destinationAccess = rhi::Access::None});
-            captureReady_ = true;
-            captureLane_ = frameIndex;
-            captureExtent_ = swapchain_.extent();
-            captureFormat_ = swapchain_.format();
-        }
-    }
+    recordCapture(encoder, imageIndex, frameIndex);
 
     if (timestamps.pool.valid()) {
         encoder.writeTimestamp(timestamps.pool, 1);
@@ -149,7 +121,10 @@ FrameLoop::Status FrameLoop::frame() {
     // 5. present. 실패해도 제출은 이미 큐에 있으므로 레인은 넘긴다.
     const bool presented = swapchain_.present(imageIndex, presentSemaphores_[imageIndex]);
 
-    storePendingSample(frameIndex, frameStart, submitted, fenceWaitNs, drawCalls);
+    storePendingSample(frameIndex,
+                       FrameSample{.cpuFrameNs = (submitted - frameStart).ns(),
+                                   .fenceWaitNs = fenceWaitNs,
+                                   .drawCalls = drawCalls});
     hasSubmitted_ = true;
     frameIndex_ = (frameIndex_ + 1) % imageCount_;
 
@@ -158,6 +133,39 @@ FrameLoop::Status FrameLoop::frame() {
         return Status::OutOfDate;
     }
     return Status::Presented;
+}
+
+void FrameLoop::recordCapture(rhi::CommandEncoder& encoder, std::uint32_t imageIndex,
+                                      std::uint32_t frameIndex) {
+    if (!captureRequested_) {
+        return;
+    }
+
+    captureRequested_ = false;
+    ensureCaptureBuffer(swapchain_.extent());
+    if (captureBuffer_.buffer.valid()) {
+        const rhi::Image image = swapchain_.image(imageIndex);
+        encoder.imageBarrier(image, rhi::ImageBarrier{
+                                        .oldLayout = rhi::ImageLayout::PresentSrc,
+                                        .newLayout = rhi::ImageLayout::TransferSrcOptimal,
+                                        .sourceStage = rhi::PipelineStage::ColorAttachmentOutput,
+                                        .sourceAccess = rhi::Access::ColorAttachmentWrite,
+                                        .destinationStage = rhi::PipelineStage::Transfer,
+                                        .destinationAccess = rhi::Access::TransferRead,
+                                    });
+        encoder.copyImageToBuffer(image, rhi::BufferImageCopy{.imageExtent = swapchain_.extent()},
+                                  captureBuffer_.buffer);
+        encoder.imageBarrier(image, rhi::ImageBarrier{.oldLayout = rhi::ImageLayout::TransferSrcOptimal,
+                                                      .newLayout = rhi::ImageLayout::PresentSrc,
+                                                      .sourceStage = rhi::PipelineStage::Transfer,
+                                                      .sourceAccess = rhi::Access::TransferRead,
+                                                      .destinationStage = rhi::PipelineStage::BottomOfPipe,
+                                                      .destinationAccess = rhi::Access::None});
+        captureReady_ = true;
+        captureLane_ = frameIndex;
+        captureExtent_ = swapchain_.extent();
+        captureFormat_ = swapchain_.format();
+    }
 }
 
 void FrameLoop::recreate(const rhi::Extent2D extent) {
@@ -353,16 +361,10 @@ void FrameLoop::completePendingSample(std::uint32_t frameIndex, const rhi::Times
     pending.valid = false;
 }
 
-void FrameLoop::storePendingSample(std::uint32_t frameIndex, core::time::Timestamp frameStart,
-                                   core::time::Timestamp submitted, std::uint64_t fenceWaitNs,
-                                   std::uint32_t drawCalls) noexcept {
+void FrameLoop::storePendingSample(std::uint32_t frameIndex, FrameSample sample) noexcept {
     PendingFrameSample& pending = pendingSamples_[frameIndex];
 
-    pending.sample.cpuFrameNs = (submitted - frameStart).ns();
-    pending.sample.gpuFrameNs = 0;
-    pending.sample.fenceWaitNs = fenceWaitNs;
-    pending.sample.drawCalls = drawCalls;
-    pending.sample.gpuApproximate = false;
+    pending.sample = sample;
 
     const std::span<const core::diag::Sample> segments = profiler_.samples();
     pending.sample.segmentCount = segments.size();

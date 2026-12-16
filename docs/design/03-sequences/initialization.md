@@ -18,7 +18,7 @@ flowchart TD
     B2 --> B2d["Renderer(device, scheduler, ...) 생성 → sampler·descriptor layout/pool → ScenePass(셰이더 검증·파이프라인 캐시) → 1x1 흰색 텍스처"]
     B2 --> B2e["Scheduler::start(threadSource) - worker 스레드 시작"]
     B2 --> B2e1["AsyncAssetLoader 생성·start() - 로딩 전용 worker 시작"]
-    B2 --> B2f["FrameLoop 생성 및 record 람다 등록"]
+    B2 --> B2f["FrameLoop 생성 및 recordFrame 콜백 등록"]
     A --> C["씬 구성: addObject(메시 없음) 또는 requestMesh(glTF) → 변환·경계·색상 저장"]
     A --> D["Engine::run()"]
     D --> D1["pumpFrame() 반복"]
@@ -58,7 +58,7 @@ sequenceDiagram
     Engine->>RHI: instance.createDevice(surface)
     Note over RHI: GPU와 graphics·present 지원 큐 패밀리 선택
     Engine->>RHI: Swapchain::create(device, surface)
-    Engine->>Renderer: Renderer(device, scheduler, formats, shaders)
+    Engine->>Renderer: Renderer(device, scheduler, RendererDesc)
     Renderer->>RHI: createDescriptorSetLayout(base color set 0)
     Renderer->>RHI: createDescriptorPool(256 sets)
     Renderer->>RHI: createSampler(base color)
@@ -66,7 +66,7 @@ sequenceDiagram
     Pass->>Pass: 셰이더 계약 검증, 파이프라인 캐시 생성 및 단위 삼각형 폴백 버퍼 생성
     Renderer->>Renderer: createWhiteTexture() - 1x1 binding filler
     Engine->>Jobs: scheduler_.start(threadSource_)  ← worker 스레드 시작
-    Engine->>FrameRunner: FrameLoop::create(device, swapchain, record 람다)
+    Engine->>FrameRunner: FrameLoop::create(device, swapchain, recordFrame 콜백)
     FrameRunner->>FrameRunner: createDepthTarget()
     FrameRunner->>FrameRunner: createFrames()
     Engine-->>Main: Engine

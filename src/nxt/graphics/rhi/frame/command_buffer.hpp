@@ -118,6 +118,23 @@ struct ImageBarrier {
 };
 
 /**
+ * @brief buffer 하나에 실행·메모리 의존성을 만드는 구간이다.
+ */
+struct BufferBarrier {
+    /// @brief 이전 명령의 단계이다.
+    PipelineStage sourceStage = PipelineStage::None;
+
+    /// @brief 이전 명령의 접근이다.
+    Access sourceAccess = Access::None;
+
+    /// @brief 이후 명령의 단계이다.
+    PipelineStage destinationStage = PipelineStage::None;
+
+    /// @brief 이후 명령의 접근이다.
+    Access destinationAccess = Access::None;
+};
+
+/**
  * @brief 한 밉을 다음 밉으로 확대·축소 복사하는 영역이다.
  *
  * 2-B2는 같은 이미지의 level N-1을 level N으로 blit해 mipmap을 만든다.
@@ -442,14 +459,10 @@ public:
      * render pass 밖에서만 기록한다. 2-A4는 staging → GPU 복사 뒤 정점·인덱스
      * 읽기 전에 이 명령을 쓴다. 같은 큐에 나중에 제출되는 draw에도 효력이 있다.
      *
-     * @param[in] buffer            대상 buffer.
-     * @param[in] sourceStage       이전 명령의 단계.
-     * @param[in] sourceAccess      이전 명령의 접근.
-     * @param[in] destinationStage  이후 명령의 단계.
-     * @param[in] destinationAccess 이후 명령의 접근.
+     * @param[in] buffer  대상 buffer.
+     * @param[in] barrier 단계·접근 전이 구간.
      */
-    virtual void bufferBarrier(const Buffer& buffer, PipelineStage sourceStage, Access sourceAccess,
-                               PipelineStage destinationStage, Access destinationAccess) = 0;
+    virtual void bufferBarrier(const Buffer& buffer, const BufferBarrier& barrier) = 0;
 
     /**
      * @brief buffer의 픽셀을 image의 한 밉으로 복사한다.

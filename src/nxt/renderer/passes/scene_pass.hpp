@@ -17,6 +17,42 @@ namespace nxt::renderer {
 namespace rhi = ::nxt::graphics::rhi;
 
 /**
+ * @brief 씬 패스 생성 설정이다.
+ */
+struct ScenePassDesc {
+    /// @brief 색 부착물의 형식.
+    rhi::Format colorFormat{rhi::Format::Undefined};
+
+    /// @brief 깊이 부착물의 형식. RenderPassDesc::depthFormat과 같아야 한다.
+    rhi::Format depthFormat{rhi::Format::Undefined};
+
+    /// @brief 깊이 테스트·쓰기를 켤지 여부. false면 draw 순서가 앞뒤를 정한다.
+    bool depthEnabled{false};
+
+    /// @brief 버텍스 단계 SPIR-V 워드 배열. 계약 검증에 실패하면 assert한다.
+    std::span<const std::uint32_t> vertexShader;
+
+    /// @brief 프래그먼트 단계 SPIR-V 워드 배열. 계약 검증에 실패하면 assert한다.
+    std::span<const std::uint32_t> fragmentShader;
+};
+
+/**
+ * @brief 씬 패스 기록에 필요한 레지스트리 묶음이다.
+ *
+ * 소유권은 Renderer에 있고, 기록하는 동안만 빌려 쓴다.
+ */
+struct ScenePassResources {
+    /// @brief GPU Mesh 핸들 레지스트리.
+    const MeshRegistry& meshes;
+
+    /// @brief GPU Texture 핸들 레지스트리.
+    const TextureRegistry& textures;
+
+    /// @brief 텍스처 없는 오브젝트의 set을 채울 1x1 텍스처.
+    TextureHandle fallbackTexture;
+};
+
+/**
  * @brief 월드·클립 공간 오브젝트를 현재 프레임 부착물에 그리는 메인 씬 패스이다.
  *
  * 패스 계약은 `renderer/passes/render_pass.hpp`에 둔다. 호출자가 만든
@@ -35,14 +71,11 @@ namespace rhi = ::nxt::graphics::rhi;
 class ScenePass {
 public:
     /**
-     * @param[in] depthFormat    깊이 부착물의 형식. RenderPassDesc::depthFormat과 같아야 한다.
-     * @param[in] depthEnabled   깊이 테스트·쓰기를 켤지 여부. false면 draw 순서가 앞뒤를 정한다.
-     * @param[in] vertexShader   버텍스 단계 SPIR-V 워드 배열. 계약 검증에 실패하면 assert한다.
-     * @param[in] fragmentShader 프래그먼트 단계 SPIR-V 워드 배열. 계약 검증에 실패하면 assert한다.
-     * @param[in] textureLayout  base color 텍스처의 descriptor set layout. 이 객체보다 오래 산다.
+     * @param[in] device        파이프라인과 버퍼를 만들 디바이스.
+     * @param[in] desc          부착물 형식·깊이 여부·셰이더 묶음.
+     * @param[in] textureLayout base color 텍스처의 descriptor set layout. 이 객체보다 오래 산다.
      */
-    ScenePass(const rhi::Device& device, rhi::Format colorFormat, rhi::Format depthFormat, bool depthEnabled,
-              std::span<const std::uint32_t> vertexShader, std::span<const std::uint32_t> fragmentShader,
+    ScenePass(const rhi::Device& device, const ScenePassDesc& desc,
               const rhi::DescriptorSetLayout& textureLayout);
 
     /**
@@ -72,15 +105,13 @@ public:
      * 레지스트리에 없으면 fallbackSet을 묶고 `useTexture = 0`으로 넘겨 프래그먼트가
      * 샘플링을 건너뛰게 한다.
      *
-     * @param[in,out] encoder        기록 중인 command buffer의 창구.
-     * @param[in]     target         부착물 · 크기 · clear 값.
-     * @param[in]     context        이번 프레임의 visible 목록과 뷰·투영 행렬.
-     * @param[in]     meshes         GPU Mesh 핸들 레지스트리.
-     * @param[in]     textures       GPU Texture 핸들 레지스트리.
-     * @param[in]     fallbackTexture 텍스처 없는 오브젝트의 set을 채울 1x1 텍스처.
+     * @param[in,out] encoder   기록 중인 command buffer의 창구.
+     * @param[in]     target    부착물 · 크기 · clear 값.
+     * @param[in]     context   이번 프레임의 visible 목록과 뷰·투영 행렬.
+     * @param[in]     resources 메시·텍스처 레지스트리와 fallback 텍스처 묶음.
      */
     void record(rhi::CommandEncoder& encoder, const rhi::RenderPassDesc& target, const FrameContext& context,
-                const MeshRegistry& meshes, const TextureRegistry& textures, TextureHandle fallbackTexture) const;
+                const ScenePassResources& resources) const;
 
     /**
      * @brief 이 패스를 그래프 노드로 선언한다.

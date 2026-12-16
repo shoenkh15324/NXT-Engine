@@ -73,6 +73,29 @@ static_assert(sizeof(GridPushConstants) == 208);
 inline constexpr std::uint32_t kGridPushConstantSize = static_cast<std::uint32_t>(sizeof(GridPushConstants));
 
 /**
+ * @brief 환경 패스 생성 설정이다.
+ */
+struct EnvironmentPassDesc {
+    /// @brief 색 부착물의 형식.
+    rhi::Format colorFormat{rhi::Format::Undefined};
+
+    /// @brief 깊이 부착물의 형식.
+    rhi::Format depthFormat{rhi::Format::Undefined};
+
+    /// @brief 스카이 버텍스 단계 SPIR-V 워드 배열.
+    std::span<const std::uint32_t> skyVertexShader;
+
+    /// @brief 스카이 프래그먼트 단계 SPIR-V 워드 배열.
+    std::span<const std::uint32_t> skyFragmentShader;
+
+    /// @brief 그리드 버텍스 단계 SPIR-V 워드 배열.
+    std::span<const std::uint32_t> gridVertexShader;
+
+    /// @brief 그리드 프래그먼트 단계 SPIR-V 워드 배열.
+    std::span<const std::uint32_t> gridFragmentShader;
+};
+
+/**
  * @brief 절차적 하늘과 셰이더 그리드를 그리는 환경 패스이다 (4-A5).
  *
  * 스카이는 fullscreen triangle을 inverse view-projection으로 되돌려 방향을 구하고,
@@ -84,10 +107,7 @@ inline constexpr std::uint32_t kGridPushConstantSize = static_cast<std::uint32_t
  */
 class EnvironmentPass {
 public:
-    EnvironmentPass(const rhi::Device& device, rhi::Format colorFormat, rhi::Format depthFormat,
-                    std::span<const std::uint32_t> skyVertexShader, std::span<const std::uint32_t> skyFragmentShader,
-                    std::span<const std::uint32_t> gridVertexShader,
-                    std::span<const std::uint32_t> gridFragmentShader);
+    EnvironmentPass(const rhi::Device& device, const EnvironmentPassDesc& desc);
 
     ~EnvironmentPass();
 

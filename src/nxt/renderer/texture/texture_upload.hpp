@@ -220,6 +220,15 @@ public:
     std::optional<GpuTexture> upload(const TextureUploadData& data);
 
 private:
+    /**
+     * @brief 이미 올라간 밉 0에서 나머지 밉을 blit으로 만들고 전체를 셰이더 읽기 layout으로 전이한다.
+     *
+     * @param[in] encoder 기록 중인 encoder. render pass 밖에서만 부른다.
+     * @param[in] image   밉 0이 TransferSrcOptimal로 준비된 이미지.
+     * @param[in] plan    밉 단계 수와 크기를 담은 계획.
+     */
+    void recordMipChain(rhi::CommandEncoder& encoder, const rhi::Image& image, const TextureUploadPlan& plan);
+
     const rhi::Device& device_;
     const rhi::DescriptorSetLayout& setLayout_;
     const rhi::DescriptorPool& pool_;

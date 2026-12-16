@@ -40,9 +40,12 @@ bool benchmarkFailed(const engine::BenchmarkResult& result) noexcept {
 }
 
 bool writeBenchmarkReportJson(const std::filesystem::path& path, const Options& options,
-                              const engine::BenchmarkResult& result, std::uint64_t fixtureHash,
-                              const std::string& frameHash, std::size_t actualWorkers, std::size_t meshCount,
+                              const engine::BenchmarkResult& result, const BenchmarkReportInfo& info,
                               const renderer::Camera& camera) {
+    const std::uint64_t fixtureHash = info.fixtureHash;
+    const std::string& frameHash = info.frameHash;
+    const std::size_t actualWorkers = info.actualWorkers;
+    const std::size_t meshCount = info.meshCount;
     const engine::AssetLoader::AssetTotals& totals = result.assetTotals;
     const engine::FrameSummary& summary = result.summary;
     const bool assetFailed = hasAssetFailure(result);

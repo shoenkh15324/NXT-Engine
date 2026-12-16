@@ -18,7 +18,7 @@ sequenceDiagram
     Scheduler->>WorkerPool: start(threadSource)
     WorkerPool->>Worker0: start(source) → threadSource.start(loop)
     WorkerN->>WorkerN: loop() 대기 (atomic::wait)
-    Note over Scheduler: 프레임마다 record 람다에서
+    Note over Scheduler: 프레임마다 recordFrame()의 컬링에서
     Scheduler->>Scheduler: submit(job) × 청크 수
     Note over Scheduler: 1. counter_.add()  2. worker[next_].trySubmit()
     par 각 Worker

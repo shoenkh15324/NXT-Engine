@@ -16,7 +16,7 @@ sequenceDiagram
     FrameRunner->>Profiler: beginFrame()
     FrameRunner->>Profiler: Scope로 record / cull / camera / submit 측정
     FrameRunner->>Profiler: endFrame()
-    FrameRunner->>Pending: storePendingSample(CPU, fence 대기, draw 수, 구간들)
+    FrameRunner->>Pending: storePendingSample(FrameSample{CPU 시간, fence 대기, draw 수})<br/>구간 표본은 함수가 profiler에서 복사
     Note over FrameRunner,Pending: 같은 슬롯을 다시 사용할 때
     FrameRunner->>FrameRunner: waitFence() 후 GPU timestamp 읽기
     FrameRunner->>Pending: GPU 시간을 채워 표본 완성

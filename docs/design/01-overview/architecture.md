@@ -145,7 +145,7 @@ flowchart LR
 2-A7은 이 흐름 중 **실패 시 기존 씬 유지**와 **종료 시 모든 자원 소유자 정리**를 검증하는 작업입니다.
 
 2-B의 텍스처 경로도 같은 `AsyncAssetLoader`를 씁니다.
-`--texture` 요청은 GPU 핸들을 예약한 뒤 worker에서 glTF 이미지를 디코딩하고, `Engine::pumpAssets()`가 예산 안에서 `TextureUploader` 업로드 → `TextureRegistry::fill()`로 예약 슬롯을 채웁니다.
+`--texture` 요청은 GPU 핸들을 예약한 뒤 worker에서 glTF 이미지를 디코딩하고, `AssetLoader::pump()`가 예산 안에서 `TextureUploader` 업로드 → `TextureRegistry::fill()`로 예약 슬롯을 채웁니다.
 업로드 완료 전에는 `ScenePass`가 1x1 흰색 fallback으로 그립니다.
 자세한 흐름은 [texture-loading.md](../04-data-flow/texture-loading.md)를 참고하세요.
 

@@ -3,6 +3,7 @@
 #include "options.hpp"
 
 #include <cstddef>
+#include <cstdint>
 #include <filesystem>
 #include <nxt/engine/engine.hpp>
 #include <nxt/renderer/camera/camera.hpp>
@@ -22,23 +23,34 @@ namespace nxt::sandbox {
 [[nodiscard]]
 bool benchmarkFailed(const engine::BenchmarkResult& result) noexcept;
 
+/// @brief 리포트에 함께 찍는 실행 환경 정보이다.
+struct BenchmarkReportInfo {
+    /// @brief 콘텐츠 해시 (3-D1).
+    std::uint64_t fixtureHash{0};
+
+    /// @brief 캡처 해시. 캡처가 없으면 비어 있다.
+    std::string frameHash;
+
+    /// @brief 실제로 만든 worker 수.
+    std::size_t actualWorkers{0};
+
+    /// @brief 벤치마크 헤더와 같은 메시 수 정의.
+    std::size_t meshCount{0};
+};
+
 /**
  * @brief 벤치마크 전체 결과를 JSON으로 쓴다 (3-D2).
  *
- * @param[in] path           출력 경로.
- * @param[in] options        적용된 옵션.
- * @param[in] result         벤치마크 결과.
- * @param[in] fixtureHash    콘텐츠 해시 (3-D1).
- * @param[in] frameHash      캡처 해시. 캡처가 없으면 비어 있다.
- * @param[in] actualWorkers  실제로 만든 worker 수.
- * @param[in] meshCount      벤치마크 헤더와 같은 메시 수 정의.
- * @param[in] camera         적용된 카메라 (엔진 카메라의 현재 값).
+ * @param[in] path    출력 경로.
+ * @param[in] options 적용된 옵션.
+ * @param[in] result  벤치마크 결과.
+ * @param[in] info    해시·worker 수·메시 수 묶음.
+ * @param[in] camera  적용된 카메라 (엔진 카메라의 현재 값).
  * @return 쓰기에 성공하면 true.
  */
 [[nodiscard]]
 bool writeBenchmarkReportJson(const std::filesystem::path& path, const Options& options,
-                              const engine::BenchmarkResult& result, std::uint64_t fixtureHash,
-                              const std::string& frameHash, std::size_t actualWorkers, std::size_t meshCount,
+                              const engine::BenchmarkResult& result, const BenchmarkReportInfo& info,
                               const renderer::Camera& camera);
 
 } // namespace nxt::sandbox

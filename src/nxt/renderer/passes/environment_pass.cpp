@@ -30,16 +30,12 @@ const EnvironmentColors& environmentColorsFor(EnvironmentPreset preset) noexcept
     return kColors[static_cast<std::size_t>(preset)];
 }
 
-EnvironmentPass::EnvironmentPass(const rhi::Device& device, rhi::Format colorFormat, rhi::Format depthFormat,
-                                 std::span<const std::uint32_t> skyVertexShader,
-                                 std::span<const std::uint32_t> skyFragmentShader,
-                                 std::span<const std::uint32_t> gridVertexShader,
-                                 std::span<const std::uint32_t> gridFragmentShader)
-    : device_{device}, colorFormat_{colorFormat}, depthFormat_{depthFormat} {
-    const rhi::Shader skyVertex = rhi::createShader(device_, skyVertexShader);
-    const rhi::Shader skyFragment = rhi::createShader(device_, skyFragmentShader);
-    const rhi::Shader gridVertex = rhi::createShader(device_, gridVertexShader);
-    const rhi::Shader gridFragment = rhi::createShader(device_, gridFragmentShader);
+EnvironmentPass::EnvironmentPass(const rhi::Device& device, const EnvironmentPassDesc& desc)
+    : device_{device}, colorFormat_{desc.colorFormat}, depthFormat_{desc.depthFormat} {
+    const rhi::Shader skyVertex = rhi::createShader(device_, desc.skyVertexShader);
+    const rhi::Shader skyFragment = rhi::createShader(device_, desc.skyFragmentShader);
+    const rhi::Shader gridVertex = rhi::createShader(device_, desc.gridVertexShader);
+    const rhi::Shader gridFragment = rhi::createShader(device_, desc.gridFragmentShader);
 
     const std::array<rhi::PushConstantRange, 1> skyRanges{
         {rhi::PushConstantRange{.stage = rhi::ShaderStage::Fragment, .offset = 0, .size = kSkyPushConstantSize}}};

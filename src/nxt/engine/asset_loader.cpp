@@ -249,9 +249,13 @@ void AssetLoader::pump() {
     assetTotals_.textureFailed += loaded.textureFailed;
     assetTotals_.textureUnreferenced += loaded.textureUnreferenced;
 
-    std::uint64_t byteBudget = uploadBytesPerFrame_;
-    std::uint32_t uploads = 0;
+    UploadBudget budget{.bytesLeft = uploadBytesPerFrame_,
+                        .uploadsLeft = assets::gltf::kGltfBudgets.uploadsPerFrame};
+    pumpTextures(budget);
+    pumpMeshes(budget);
+}
 
+void AssetLoader::pumpTextures(UploadBudget& budget) {
     // 텍스처를 먼저 올린다. 씬에 색이 먼저 나타나고, 큰 메시 업로드는 다음
     // 프레임으로 밀린다.
     for (std::size_t index = 0; index < pendingTextures_.size();) {
@@ -284,7 +288,7 @@ void AssetLoader::pump() {
             continue;
         }
 
-        if (uploads >= assets::gltf::kGltfBudgets.uploadsPerFrame) {
+        if (budget.uploadsLeft == 0) {
             ++assetTotals_.uploadDeferred;
             ++index;
             continue;
@@ -320,7 +324,7 @@ void AssetLoader::pump() {
         }
 
         // 이번 프레임 예산이 모자라면 다음 프레임으로 미룬다.
-        if (hardLimit.stagingBytes > byteBudget) {
+        if (hardLimit.stagingBytes > budget.bytesLeft) {
             ++assetTotals_.uploadDeferred;
             ++index;
             continue;
@@ -352,8 +356,8 @@ void AssetLoader::pump() {
                      hardLimit.stagingBytes, hardLimit.mipLevels, nsToMs(uploadNs),
                      nsToMs(pending.requestTimer.elapsedNs()));
 
-        byteBudget -= hardLimit.stagingBytes;
-        ++uploads;
+        budget.bytesLeft -= hardLimit.stagingBytes;
+        --budget.uploadsLeft;
         ++assetTotals_.uploads;
         ++assetTotals_.textureUploads;
         assetTotals_.uploadBytes += hardLimit.stagingBytes;
@@ -362,7 +366,9 @@ void AssetLoader::pump() {
         (void)assetManager_.unload<assets::CpuImage>(pending.handle);
         pendingTextures_.erase(pendingTextures_.begin() + static_cast<std::ptrdiff_t>(index));
     }
+}
 
+void AssetLoader::pumpMeshes(UploadBudget& budget) {
     // 메시 업로드는 기존 경로를 유지한다.
     for (std::size_t index = 0; index < pendingMeshes_.size();) {
         PendingMesh& pending = pendingMeshes_[index];
@@ -386,7 +392,7 @@ void AssetLoader::pump() {
             continue;
         }
 
-        if (uploads >= assets::gltf::kGltfBudgets.uploadsPerFrame) {
+        if (budget.uploadsLeft == 0) {
             ++assetTotals_.uploadDeferred;
             ++index;
             continue;
@@ -416,7 +422,7 @@ void AssetLoader::pump() {
         }
 
         // 이번 프레임 예산이 모자라면 다음 프레임으로 미룬다.
-        if (hardLimit.layout.stagingBytes > byteBudget) {
+        if (hardLimit.layout.stagingBytes > budget.bytesLeft) {
             ++assetTotals_.uploadDeferred;
             ++index;
             continue;
@@ -452,8 +458,8 @@ void AssetLoader::pump() {
                      hardLimit.layout.stagingBytes, hardLimit.layout.vertexBytes, hardLimit.layout.indexBytes,
                      nsToMs(uploadNs), nsToMs(pending.requestTimer.elapsedNs()));
 
-        byteBudget -= hardLimit.layout.stagingBytes;
-        ++uploads;
+        budget.bytesLeft -= hardLimit.layout.stagingBytes;
+        --budget.uploadsLeft;
         ++assetTotals_.uploads;
         ++assetTotals_.meshUploads;
         assetTotals_.uploadBytes += hardLimit.layout.stagingBytes;
