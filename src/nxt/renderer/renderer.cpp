@@ -20,7 +20,7 @@ namespace {
  */
 constexpr rhi::ClearColor kClearColor{0.10f, 0.20f, 0.30f, 1.0f};
 
-/// @brief base color 텍스처가 쓰는 descriptor binding이다. triangle.frag와 같아야 한다.
+/// @brief base color 텍스처가 쓰는 descriptor binding이다. scene.frag와 같아야 한다.
 constexpr std::array<rhi::DescriptorBinding, 1> kTextureBindings{{baseColorTextureBinding()}};
 
 /**
@@ -51,13 +51,12 @@ Renderer::Renderer(const rhi::Device& device, jobs::Scheduler& scheduler, const 
                           .vertexShader = desc.vertexShader,
                           .fragmentShader = desc.fragmentShader},
             textureSetLayout_),
-      envPass_(device,
-               EnvironmentPassDesc{.colorFormat = desc.colorFormat,
-                                   .depthFormat = desc.depthFormat,
-                                   .skyVertexShader = desc.skyVertexShader,
-                                   .skyFragmentShader = desc.skyFragmentShader,
-                                   .gridVertexShader = desc.gridVertexShader,
-                                   .gridFragmentShader = desc.gridFragmentShader}),
+      envPass_(device, EnvironmentPassDesc{.colorFormat = desc.colorFormat,
+                                           .depthFormat = desc.depthFormat,
+                                           .skyVertexShader = desc.skyVertexShader,
+                                           .skyFragmentShader = desc.skyFragmentShader,
+                                           .gridVertexShader = desc.gridVertexShader,
+                                           .gridFragmentShader = desc.gridFragmentShader}),
       offscreen_(desc.offscreenEnabled),
       device_(device),
       transientPool_{
@@ -171,10 +170,15 @@ std::uint32_t Renderer::record(rhi::CommandEncoder& encoder, const FrameContext&
         NXT_LOG_ERROR(Renderer, Passes, "render graph compile failed: error={} detail={}",
                       static_cast<int>(built.compiled.error), built.compiled.detail);
         pass_.record(encoder, makeRenderPassDesc(context, kClearColor), context,
-                     ScenePassResources{.meshes = meshes_,
-                                        .textures = textures_,
-                                        .fallbackTexture = whiteTexture_});
+                     ScenePassResources{.meshes = meshes_, .textures = textures_, .fallbackTexture = whiteTexture_});
     }
+
+    // 4-B2: 프레임 기록 중의 바인딩 수와 지금까지의 descriptor 기록 수를 합쳐 남긴다.
+    const ScenePassStats passStats = pass_.lastStats();
+    stats.materialBinds = passStats.materialBinds;
+    stats.pipelineCount = pass_.pipelineCount();
+    stats.pipelineCreations = passStats.pipelineCreations;
+    stats.descriptorUpdates = pass_.descriptorUpdates() + textureUploader_.descriptorUpdates();
     stats.transientBytes = transientPool_.cachedBytes();
     lastGraphStats_ = stats;
 
@@ -182,7 +186,7 @@ std::uint32_t Renderer::record(rhi::CommandEncoder& encoder, const FrameContext&
 }
 
 Renderer::GraphBuildResult Renderer::buildGraph(RenderGraph& graph, const FrameContext& context,
-                                                  bool useOffscreen) const {
+                                                bool useOffscreen) const {
     GraphBuildResult result{};
     result.compiled.error = GraphError::UnknownResource;
     result.compiled.detail = "graph resources were not imported";
@@ -198,17 +202,14 @@ Renderer::GraphBuildResult Renderer::buildGraph(RenderGraph& graph, const FrameC
         std::optional<ResourceRef> color;
         std::optional<ResourceRef> offscreen;
         if (useOffscreen) {
-            color = graph.importResource("color", context.color, context.colorFormat,
-                                         ResourceUsage::Present, ResourceUsage::Present);
-            offscreen = graph.createResource(ResourceDesc{.name = "sceneColor",
-                                                          .format = context.colorFormat,
-                                                          .extent = context.extent,
-                                                          .mipLevels = 1});
+            color = graph.importResource("color", context.color, context.colorFormat, ResourceUsage::Present,
+                                         ResourceUsage::Present);
+            offscreen = graph.createResource(ResourceDesc{
+                .name = "sceneColor", .format = context.colorFormat, .extent = context.extent, .mipLevels = 1});
         } else {
             color = graph.importResource("color", context.color, context.colorFormat);
         }
-        const auto depth =
-            graph.importResource("depth", context.depth, context.depthFormat, ResourceUsage::DepthWrite);
+        const auto depth = graph.importResource("depth", context.depth, context.depthFormat, ResourceUsage::DepthWrite);
 
         if (color.has_value() && depth.has_value() && (!useOffscreen || offscreen.has_value())) {
             result.swapchainColor = *color;
@@ -216,52 +217,50 @@ Renderer::GraphBuildResult Renderer::buildGraph(RenderGraph& graph, const FrameC
             const ResourceRef sceneTarget = useOffscreen ? *offscreen : *color;
 
             if (skyOn) {
-                (void)envPass_.declareSky(graph, sceneTarget,
-                                          [this, sceneTarget](rhi::CommandEncoder& encoder,
-                                                              const FrameContext& frameContext,
-                                                              const PassResources& resources) {
-                                              rhi::RenderPassDesc target = makeRenderPassDesc(frameContext, kClearColor);
-                                              target.color = resources.view(sceneTarget);
-                                              target.colorLoadOp = rhi::AttachmentLoadOp::Clear;
-                                              target.depthLoadOp = rhi::AttachmentLoadOp::DontCare;
-                                              target.colorFinalLayout = rhi::ImageLayout::ColorAttachmentOptimal;
-                                              envPass_.recordSky(encoder, target, frameContext);
-                                          });
+                (void)envPass_.declareSky(
+                    graph, sceneTarget,
+                    [this, sceneTarget](rhi::CommandEncoder& encoder, const FrameContext& frameContext,
+                                        const PassResources& resources) {
+                        rhi::RenderPassDesc target = makeRenderPassDesc(frameContext, kClearColor);
+                        target.color = resources.view(sceneTarget);
+                        target.colorLoadOp = rhi::AttachmentLoadOp::Clear;
+                        target.depthLoadOp = rhi::AttachmentLoadOp::DontCare;
+                        target.colorFinalLayout = rhi::ImageLayout::ColorAttachmentOptimal;
+                        envPass_.recordSky(encoder, target, frameContext);
+                    });
             }
 
             const rhi::ImageLayout sceneFinalLayout =
                 (gridOn || useOffscreen) ? rhi::ImageLayout::ColorAttachmentOptimal : rhi::ImageLayout::PresentSrc;
-            (void)pass_.declare(graph, sceneTarget, *depth,
-                                [this, sceneTarget, skyOn, gridOn, sceneFinalLayout](rhi::CommandEncoder& encoder,
-                                                                             const FrameContext& frameContext,
-                                                                             const PassResources& resources) {
-                                    rhi::RenderPassDesc target = makeRenderPassDesc(frameContext, kClearColor);
-                                    target.color = resources.view(sceneTarget);
-                                    if (skyOn) {
-                                        target.colorLoadOp = rhi::AttachmentLoadOp::Load;
-                                    }
-                                    target.colorFinalLayout = sceneFinalLayout;
-                                    target.storeDepth = gridOn;
-                                    pass_.record(encoder, target, frameContext,
-                                                 ScenePassResources{.meshes = meshes_,
-                                                                    .textures = textures_,
-                                                                    .fallbackTexture = whiteTexture_});
-                                });
+            (void)pass_.declare(
+                graph, sceneTarget, *depth,
+                [this, sceneTarget, skyOn, gridOn, sceneFinalLayout](
+                    rhi::CommandEncoder& encoder, const FrameContext& frameContext, const PassResources& resources) {
+                    rhi::RenderPassDesc target = makeRenderPassDesc(frameContext, kClearColor);
+                    target.color = resources.view(sceneTarget);
+                    if (skyOn) {
+                        target.colorLoadOp = rhi::AttachmentLoadOp::Load;
+                    }
+                    target.colorFinalLayout = sceneFinalLayout;
+                    target.storeDepth = gridOn;
+                    pass_.record(
+                        encoder, target, frameContext,
+                        ScenePassResources{.meshes = meshes_, .textures = textures_, .fallbackTexture = whiteTexture_});
+                });
 
             if (gridOn) {
-                (void)envPass_.declareGrid(graph, sceneTarget, *depth,
-                                           [this, sceneTarget, useOffscreen](rhi::CommandEncoder& encoder,
-                                                                             const FrameContext& frameContext,
-                                                                             const PassResources& resources) {
-                                               rhi::RenderPassDesc target = makeRenderPassDesc(frameContext, kClearColor);
-                                               target.color = resources.view(sceneTarget);
-                                               target.colorLoadOp = rhi::AttachmentLoadOp::Load;
-                                               target.depthLoadOp = rhi::AttachmentLoadOp::Load;
-                                               target.colorFinalLayout = useOffscreen
-                                                                           ? rhi::ImageLayout::ColorAttachmentOptimal
-                                                                           : rhi::ImageLayout::PresentSrc;
-                                               envPass_.recordGrid(encoder, target, frameContext);
-                                           });
+                (void)envPass_.declareGrid(
+                    graph, sceneTarget, *depth,
+                    [this, sceneTarget, useOffscreen](rhi::CommandEncoder& encoder, const FrameContext& frameContext,
+                                                      const PassResources& resources) {
+                        rhi::RenderPassDesc target = makeRenderPassDesc(frameContext, kClearColor);
+                        target.color = resources.view(sceneTarget);
+                        target.colorLoadOp = rhi::AttachmentLoadOp::Load;
+                        target.depthLoadOp = rhi::AttachmentLoadOp::Load;
+                        target.colorFinalLayout =
+                            useOffscreen ? rhi::ImageLayout::ColorAttachmentOptimal : rhi::ImageLayout::PresentSrc;
+                        envPass_.recordGrid(encoder, target, frameContext);
+                    });
             }
 
             if (useOffscreen) {
@@ -281,8 +280,7 @@ Renderer::GraphBuildResult Renderer::buildGraph(RenderGraph& graph, const FrameC
     return result;
 }
 
-void Renderer::logGraphStats(const RenderGraph& graph, const CompileResult& compiled,
-                               GraphStats& stats) const {
+void Renderer::logGraphStats(const RenderGraph& graph, const CompileResult& compiled, GraphStats& stats) const {
     stats.passCount = graph.passCount();
     if (!compiled.ok()) {
         return;

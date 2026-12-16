@@ -64,9 +64,28 @@ baseColorTexture (sRGB) ──┘   ↑ sampler가 sample 시 linear로 변환
 | 재질 텍스처 업로드 전 | 1x1 흰색 fallback을 묶고 sampling 생략. 업로드 완료 후 실제 텍스처 |
 
 같은 메시에 재질 두 개를 붙이면 `baseColorFactor`와 텍스처가 다르므로 결과가 달라진다.
-descriptor와 파이프라인은 이 단계에서 재질별로 만들지 않는다 (4-B2).
+재질별로 descriptor set이나 파이프라인을 새로 만들지 않는다 (§5 참고).
 
-## 5. 노멀 입력
+## 5. GPU 표현
+
+descriptor set은 두 층이고, 재질 수와 무관하게 고정이다.
+
+| set | binding | 내용 | 갱신 시점 |
+|---|---|---|---|
+| 0 | 0 | 프레임 공통 uniform (카메라 행렬·조명, 240바이트) | 레인 슬롯에 프레임마다 `memcpy` |
+| 1 | 0 | `baseColorTexture` (combined image sampler) | 텍스처 업로드 직후 한 번 |
+
+- set 0은 `passes/frame_uniforms.hpp`의 `FrameUniforms`이며 `view`·`projection`·`viewProjection`·
+  `lightDirection`·`lightColor`·`cameraPosition`을 담는다. 슬롯은 `kFrameUniformSlots`개를 두고
+  `frameIndex % kFrameUniformSlots`로 고른다. 레인을 다시 쓰는 시점에는 그 레인의 이전 제출이
+  fence로 끝나 있으므로 in-flight 제출과 경쟁하지 않는다.
+- set 1은 `texture_sampler.hpp`의 `kBaseColorTextureSet`이며, 텍스처 업로드가 set을 한 번 기록하면
+  프레임 중에는 bind만 한다.
+- 재질 스칼라(`baseColorFactor`·`metallic`·`roughness`)와 사용 여부·공간 플래그는 push constant로
+  넘긴다. 파이프라인 키에는 재질 상태를 넣지 않으므로 파이프라인은 정점 배치와 부착물 형식 조합으로만
+  늘어난다.
+
+## 6. 노멀 입력
 
 - `assets::CpuVertex`는 `position`(12바이트) + `texCoord`(8바이트) + `normal`(12바이트) = 32바이트다.
 - GPU 정점 배치는 `position`=location 0, `texCoord`=location 1, `normal`=location 2이며 stride는 32다.
@@ -74,10 +93,9 @@ descriptor와 파이프라인은 이 단계에서 재질별로 만들지 않는�
 - 노멀은 정규화해 보존한다. 길이가 0인 값은 기본값 `(0, 0, 1)`을 유지한다.
 - 셰이더는 노멀을 프래그먼트로 넘기기만 한다. 조명 계산은 4-B3이다.
 
-## 6. 범위 밖
+## 7. 범위 밖
 
 - glTF 파일의 `pbrMetallicRoughness` factor를 읽어 재질을 자동 생성하는 경로.
   입력 채널은 프로그래밍 API(`Engine::createMaterial`)다.
-- 재질 descriptor set, 파이프라인 캐시, in-flight 이중화 (4-B2).
 - 방향광·BRDF·metallic/roughness 셰이딩 (4-B3).
 - 투명·알파 정렬. 모두 불투명으로 그린다.

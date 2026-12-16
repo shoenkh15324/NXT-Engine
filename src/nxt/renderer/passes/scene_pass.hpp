@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <map>
@@ -8,6 +9,7 @@
 #include <nxt/renderer/frame_context.hpp>
 #include <nxt/renderer/graph/render_graph.hpp>
 #include <nxt/renderer/mesh/mesh_registry.hpp>
+#include <nxt/renderer/passes/frame_uniforms.hpp>
 #include <nxt/renderer/texture/texture_registry.hpp>
 #include <nxt/renderer/world/world.hpp>
 #include <span>
@@ -53,12 +55,31 @@ struct ScenePassResources {
 };
 
 /**
+ * @brief 씬 패스가 마지막 record()에서 한 바인딩·생성 횟수이다 (4-B2).
+ */
+struct ScenePassStats {
+    /// @brief 그린 오브젝트 수이다.
+    std::size_t draws{0};
+
+    /// @brief 재질(base color 텍스처) set을 bind한 횟수이다. set이 바뀔 때만 센다.
+    std::size_t materialBinds{0};
+
+    /// @brief 프레임 공통 uniform set을 bind한 횟수이다. 파이프라인이 바뀔 때만 센다.
+    std::size_t frameSetBinds{0};
+
+    /// @brief record() 안에서 만든 파이프라인 수이다. 계약상 0이다.
+    std::size_t pipelineCreations{0};
+};
+
+/**
  * @brief 월드·클립 공간 오브젝트를 현재 프레임 부착물에 그리는 메인 씬 패스이다.
  *
- * 패스 계약은 `renderer/passes/render_pass.hpp`에 둔다. 호출자가 만든
- * `rhi::RenderPassDesc`를 받아 begin/end를 기록하고, 부착물 이미지는 만들지
- * 않는다. 오브젝트별 변환·색은 push constant로 넘기고, base color 텍스처는
- * 오브젝트마다 descriptor set을 묶는다. GPU 메시는 indexed draw를, 메시가
+ * descriptor set은 두 층이다 (4-B2). set 0은 프레임 공통 uniform(카메라·조명)이고
+ * 슬롯을 kFrameUniformSlots개 두어 레인별로 하나씩 쓴다. set 1은 재질의 base color
+ * 텍스처 한 장이다. 텍스처 set은 업로드 직후 한 번만 기록하므로 프레임 중에는
+ * bind만 한다. 재질 스칼라(색·metallic·roughness)는 push constant로 넘긴다.
+ *
+ * 오브젝트별 변환·색은 push constant로 넘기고, GPU 메시는 indexed draw를, 메시가
  * 없는 오브젝트는 공유 단위 삼각형 폴백을 쓴다.
  *
  * 파이프라인은 상태 키로 캐시한다. 생성자에서 두 종류(UnitTriangle,
@@ -75,8 +96,7 @@ public:
      * @param[in] desc          부착물 형식·깊이 여부·셰이더 묶음.
      * @param[in] textureLayout base color 텍스처의 descriptor set layout. 이 객체보다 오래 산다.
      */
-    ScenePass(const rhi::Device& device, const ScenePassDesc& desc,
-              const rhi::DescriptorSetLayout& textureLayout);
+    ScenePass(const rhi::Device& device, const ScenePassDesc& desc, const rhi::DescriptorSetLayout& textureLayout);
 
     /**
      * @brief 파이프라인과 정점 버퍼를 해제한다.
@@ -101,7 +121,8 @@ public:
     /**
      * @brief 이번 프레임의 visible 오브젝트를 기록한다.
      *
-     * 오브젝트마다 base color descriptor set을 묶는다. 텍스처 핸들이 무효이거나
+     * 프레임 공통 uniform을 레인 슬롯에 복사해 set 0을 한 번 bind하고, 오브젝트마다
+     * base color descriptor set을 set 1로 bind한다. 텍스처 핸들이 무효이거나
      * 레지스트리에 없으면 fallbackSet을 묶고 `useTexture = 0`으로 넘겨 프래그먼트가
      * 샘플링을 건너뛰게 한다.
      *
@@ -116,7 +137,7 @@ public:
     /**
      * @brief 이 패스를 그래프 노드로 선언한다.
      *
-     * 색·깊이 부착물에 대한 쓰기만 선언한다. 텍스처 descriptor는 렌더러가
+     * 색·깊이 부착물에 대한 쓰기만 선언한다. 텍스처·uniform descriptor는 렌더러가
      * 소유하는 persistent 자원이므로 그래프 접근 선언에 넣지 않는다.
      *
      * @param[in] callback 실행 때 호출할 기록 콜백이다.
@@ -129,6 +150,18 @@ public:
     /// @brief 만들어 둔 파이프라인 수를 반환한다. 생성자 뒤에는 종류 수와 같다.
     [[nodiscard]]
     std::size_t pipelineCount() const noexcept;
+
+    /**
+     * @brief 지금까지 프레임 공통 uniform set에 기록한 descriptor 수이다.
+     *
+     * 생성 때 슬롯마다 한 번 기록하고, 프레임을 기록할 때는 늘지 않는다.
+     */
+    [[nodiscard]]
+    std::size_t descriptorUpdates() const noexcept;
+
+    /// @brief 마지막 record()의 바인딩·생성 통계이다.
+    [[nodiscard]]
+    ScenePassStats lastStats() const noexcept;
 
 private:
     enum class PipelineKind : std::uint8_t {
@@ -175,6 +208,9 @@ private:
                                          std::span<const rhi::VertexAttribute> attributes,
                                          const rhi::DescriptorSetLayout& textureLayout) const;
 
+    /// @brief 프레임 공통 uniform의 layout·pool·슬롯을 만든다. 생성자에서만 부른다.
+    void createFrameUniforms();
+
     /// @brief 단위 삼각형 정점 세 개를 담은 정점 버퍼를 만든다.
     void createUnitTriangle();
 
@@ -190,8 +226,32 @@ private:
     /// @brief 상태 키로 만든 파이프라인이다. 생성자에서만 채운다.
     std::map<PipelineKey, rhi::GraphicsPipeline> pipelines_;
 
+    /// @brief 파이프라인을 만든 누적 횟수이다. record() 안에서 늘면 계약 위반이다.
+    std::size_t pipelineCreations_{0};
+
     /// @brief 모든 오브젝트가 공유하는 단위 삼각형 정점 버퍼이다.
     rhi::BufferAllocation vertexBuffer_{};
+
+    /// @brief 프레임 공통 uniform block의 descriptor set layout이다. 파이프라인이 참조한다.
+    rhi::DescriptorSetLayout frameUniformLayout_{};
+
+    /// @brief 프레임 공통 uniform set을 발급하는 pool이다.
+    rhi::DescriptorPool frameUniformPool_{};
+
+    /// @brief 레인 슬롯별 프레임 공통 uniform buffer이다.
+    std::array<rhi::BufferAllocation, kFrameUniformSlots> frameUniformBuffers_{};
+
+    /// @brief 레인 슬롯별 프레임 공통 uniform descriptor set이다.
+    std::array<rhi::DescriptorSet, kFrameUniformSlots> frameUniformSets_{};
+
+    /// @brief 슬롯별 상시 매핑 주소이다. 생성 때 매핑하고 소멸 때 푼다.
+    std::array<void*, kFrameUniformSlots> frameUniformMapped_{};
+
+    /// @brief 프레임 공통 uniform set에 기록한 누적 descriptor 수이다.
+    std::size_t frameSetUpdates_{0};
+
+    /// @brief 마지막 record()의 통계이다. record()가 const라 mutable이다.
+    mutable ScenePassStats lastStats_{};
 };
 
 } // namespace nxt::renderer

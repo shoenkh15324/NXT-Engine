@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <nxt/renderer/passes/frame_uniforms.hpp>
 #include <nxt/renderer/passes/object_push_constants.hpp>
 #include <nxt/renderer/texture/texture_sampler.hpp>
 #include <optional>
@@ -23,7 +24,9 @@ namespace nxt::renderer {
  * @brief 정점 셰이더가 씬 패스 계약과 맞는지 검사한다.
  *
  * 기대값: location 0은 float vec3, location 1은 float vec2,
- * location 2는 float vec3, push constant 블록 크기는 kObjectPushConstantSize이다.
+ * location 2는 float vec3, push constant 블록 크기는 kObjectPushConstantSize,
+ * uniform storage 변수가 set kFrameUniformSet / binding kFrameUniformBinding에
+ * 정확히 하나 있고 그 블록 크기는 kFrameUniformSize이다 (4-B2).
  *
  * @return 문제가 없으면 std::nullopt, 있으면 첫 불일치 설명.
  */

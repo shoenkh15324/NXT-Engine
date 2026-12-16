@@ -8,13 +8,14 @@ namespace nxt::renderer {
 namespace rhi = ::nxt::graphics::rhi;
 
 /**
- * @brief base color 텍스처가 놓이는 descriptor set 번호이다.
+ * @brief base color 텍스처가 놓이는 descriptor set 번호이다 (4-B2에서 1로 옮겼다).
  *
- * triangle.frag의 `layout(set = 0, ...)`과 같아야 한다.
+ * scene.frag의 `layout(set = 1, ...)`과 같아야 한다. set 0은 프레임 공통
+ * uniform이 쓴다 (passes/frame_uniforms.hpp의 kFrameUniformSet).
  */
-inline constexpr std::uint32_t kBaseColorTextureSet = 0;
+inline constexpr std::uint32_t kBaseColorTextureSet = 1;
 
-/// @brief base color 텍스처의 binding 번호이다. triangle.frag와 같아야 한다.
+/// @brief base color 텍스처의 binding 번호이다. scene.frag와 같아야 한다.
 inline constexpr std::uint32_t kBaseColorTextureBinding = 0;
 
 /**

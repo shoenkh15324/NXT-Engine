@@ -90,12 +90,21 @@ struct RendererDesc {
  */
 class Renderer {
 public:
-    /// @brief 마지막 그래프 실행 통계이다. frame 로그 끝에 붙인다.
+    /// @brief 마지막 그래프 실행·기록 통계이다. frame 로그 끝에 붙인다.
     struct GraphStats {
         std::size_t passCount{0};
         /// @brief 계획된 배리어 단계 수이다. 실행 시 첨부 전이는 렌더 패스가 맡아 기록되지 않는다.
         std::size_t barrierCount{0};
         std::uint64_t transientBytes{0};
+        /// @brief 이번 프레임에 재질 descriptor set을 bind한 횟수이다 (4-B2).
+        std::size_t materialBinds{0};
+        /// @brief 지금까지 기록한 descriptor 수이다 (4-B2). 프레임 공통 set과 업로드된
+        ///        텍스처 set을 합친 값이며, 프레임 기록 중에는 늘지 않는다.
+        std::size_t descriptorUpdates{0};
+        /// @brief 씬 패스가 만들어 둔 파이프라인 수이다 (4-B2).
+        std::size_t pipelineCount{0};
+        /// @brief 이번 프레임 기록 중에 만든 파이프라인 수이다. 계약상 0이다 (4-B2).
+        std::size_t pipelineCreations{0};
     };
 
     /**

@@ -222,6 +222,7 @@ std::optional<GpuTexture> TextureUploader::upload(const TextureUploadData& data)
     // 경쟁하지 않는다.
     const rhi::DescriptorSet descriptorSet = rhi::allocateDescriptorSet(device_, pool_, setLayout_);
     rhi::updateCombinedImageSampler(device_, descriptorSet, kBaseColorTextureBinding, view, sampler_);
+    ++descriptorUpdates_;
 
     NXT_LOG_DEBUG(Renderer, Texture,
                   "texture uploaded: size={}x{} mips={} format={} stagingBytes={} gpuBytes={} set={:#x}", plan.width,
@@ -240,7 +241,7 @@ std::optional<GpuTexture> TextureUploader::upload(const TextureUploadData& data)
     return texture;
 }
 void TextureUploader::recordMipChain(rhi::CommandEncoder& encoder, const rhi::Image& image,
-                                      const TextureUploadPlan& plan) {
+                                     const TextureUploadPlan& plan) {
     std::uint32_t sourceWidth = plan.width;
     std::uint32_t sourceHeight = plan.height;
     for (std::uint32_t level = 1; level < plan.mipLevels; ++level) {
@@ -248,15 +249,15 @@ void TextureUploader::recordMipChain(rhi::CommandEncoder& encoder, const rhi::Im
         const std::uint32_t destinationHeight = mipExtent(plan.height, level);
 
         encoder.imageBarrier(image, rhi::ImageBarrier{
-                                               .oldLayout = rhi::ImageLayout::Undefined,
-                                               .newLayout = rhi::ImageLayout::TransferDstOptimal,
-                                               .sourceStage = rhi::PipelineStage::TopOfPipe,
-                                               .sourceAccess = rhi::Access::None,
-                                               .destinationStage = rhi::PipelineStage::Transfer,
-                                               .destinationAccess = rhi::Access::TransferWrite,
-                                               .baseMipLevel = level,
-                                               .mipLevelCount = 1,
-                                           });
+                                        .oldLayout = rhi::ImageLayout::Undefined,
+                                        .newLayout = rhi::ImageLayout::TransferDstOptimal,
+                                        .sourceStage = rhi::PipelineStage::TopOfPipe,
+                                        .sourceAccess = rhi::Access::None,
+                                        .destinationStage = rhi::PipelineStage::Transfer,
+                                        .destinationAccess = rhi::Access::TransferWrite,
+                                        .baseMipLevel = level,
+                                        .mipLevelCount = 1,
+                                    });
 
         encoder.blitImage(rhi::ImageBlit{
             .source = image,
@@ -270,15 +271,15 @@ void TextureUploader::recordMipChain(rhi::CommandEncoder& encoder, const rhi::Im
         });
 
         encoder.imageBarrier(image, rhi::ImageBarrier{
-                                               .oldLayout = rhi::ImageLayout::TransferDstOptimal,
-                                               .newLayout = rhi::ImageLayout::TransferSrcOptimal,
-                                               .sourceStage = rhi::PipelineStage::Transfer,
-                                               .sourceAccess = rhi::Access::TransferWrite,
-                                               .destinationStage = rhi::PipelineStage::Transfer,
-                                               .destinationAccess = rhi::Access::TransferRead,
-                                               .baseMipLevel = level,
-                                               .mipLevelCount = 1,
-                                           });
+                                        .oldLayout = rhi::ImageLayout::TransferDstOptimal,
+                                        .newLayout = rhi::ImageLayout::TransferSrcOptimal,
+                                        .sourceStage = rhi::PipelineStage::Transfer,
+                                        .sourceAccess = rhi::Access::TransferWrite,
+                                        .destinationStage = rhi::PipelineStage::Transfer,
+                                        .destinationAccess = rhi::Access::TransferRead,
+                                        .baseMipLevel = level,
+                                        .mipLevelCount = 1,
+                                    });
 
         sourceWidth = destinationWidth;
         sourceHeight = destinationHeight;
@@ -287,16 +288,15 @@ void TextureUploader::recordMipChain(rhi::CommandEncoder& encoder, const rhi::Im
     // 모든 밉은 마지막에 TransferSrcOptimal이다. 한 barrier로 전체 밉을
     // 세이더 일기 layout으로 넘긴다. 2-B3의 descriptor가 이 상태를 전제한다.
     encoder.imageBarrier(image, rhi::ImageBarrier{
-                                           .oldLayout = rhi::ImageLayout::TransferSrcOptimal,
-                                           .newLayout = rhi::ImageLayout::ShaderReadOnlyOptimal,
-                                           .sourceStage = rhi::PipelineStage::Transfer,
-                                           .sourceAccess = rhi::Access::TransferRead,
-                                           .destinationStage = rhi::PipelineStage::FragmentShader,
-                                           .destinationAccess = rhi::Access::ShaderRead,
-                                           .baseMipLevel = 0,
-                                           .mipLevelCount = plan.mipLevels,
-                                       });
+                                    .oldLayout = rhi::ImageLayout::TransferSrcOptimal,
+                                    .newLayout = rhi::ImageLayout::ShaderReadOnlyOptimal,
+                                    .sourceStage = rhi::PipelineStage::Transfer,
+                                    .sourceAccess = rhi::Access::TransferRead,
+                                    .destinationStage = rhi::PipelineStage::FragmentShader,
+                                    .destinationAccess = rhi::Access::ShaderRead,
+                                    .baseMipLevel = 0,
+                                    .mipLevelCount = plan.mipLevels,
+                                });
 }
-
 
 } // namespace nxt::renderer

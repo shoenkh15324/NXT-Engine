@@ -1,11 +1,15 @@
 #include <cstdint>
 #include <doctest/doctest.h>
 #include <initializer_list>
+#include <nxt/renderer/passes/frame_uniforms.hpp>
 #include <nxt/renderer/passes/scene_shader_contract.hpp>
+#include <nxt/renderer/texture/texture_sampler.hpp>
 #include <vector>
 
 namespace {
 
+using nxt::renderer::kBaseColorTextureBinding;
+using nxt::renderer::kBaseColorTextureSet;
 using nxt::renderer::validateSceneFragmentShader;
 using nxt::renderer::validateSceneVertexShader;
 
@@ -14,6 +18,11 @@ using Words = std::vector<std::uint32_t>;
 void appendInstruction(Words& words, std::uint32_t opcode, std::initializer_list<std::uint32_t> operands) {
     words.push_back((static_cast<std::uint32_t>(operands.size() + 1) << 16) | opcode);
     words.insert(words.end(), operands);
+}
+
+void appendInstruction(Words& words, std::uint32_t opcode, const Words& operands) {
+    words.push_back((static_cast<std::uint32_t>(operands.size() + 1) << 16) | opcode);
+    words.insert(words.end(), operands.begin(), operands.end());
 }
 
 [[nodiscard]]
@@ -25,32 +34,48 @@ Words makeHeader() {
 constexpr std::uint32_t kMainNameWord = 0x6e69616du;
 
 [[nodiscard]]
-Words makeVertexModule(std::uint32_t input0Components = 3, std::uint32_t pushVec4Count = 2, bool includePush = true) {
+Words makeVertexModule(std::uint32_t input0Components = 3, std::uint32_t pushVec4Count = 2, bool includePush = true,
+                       std::uint32_t frameVec4Count = 3, bool includeFrame = true) {
     Words words = makeHeader();
-    // %float=1, %vecA=2, %vecB=3, %mat4=4, %vec4=5, %push=6,
-    // %ptrPush=7, %ptrIn=8, %ptrInUv=9, %in0=10, %in1=11, %pushVar=12, %fn=13, %in2=14
-    appendInstruction(words, 22, {1, 32});                            // OpTypeFloat
-    appendInstruction(words, 23, {2, 1, input0Components});           // OpTypeVector
-    appendInstruction(words, 23, {3, 1, 2});                          // OpTypeVector
-    appendInstruction(words, 23, {5, 1, 4});                          // OpTypeVector
-    appendInstruction(words, 24, {4, 5, 4});                          // OpTypeMatrix
+    // %float=1, %in0Vec=2, %uvVec=3, %mat4=4, %vec4=5, %push=6,
+    // %ptrPush=7, %ptrIn=8, %ptrInUv=9, %in0=10, %in1=11, %pushVar=12, %fn=13, %in2=14,
+    // %frame=15, %ptrFrame=16, %frameVar=17
+    appendInstruction(words, 22, {1, 32});                  // OpTypeFloat
+    appendInstruction(words, 23, {2, 1, input0Components}); // OpTypeVector
+    appendInstruction(words, 23, {3, 1, 2});                // OpTypeVector
+    appendInstruction(words, 23, {5, 1, 4});                // OpTypeVector vec4
+    appendInstruction(words, 24, {4, 5, 4});                // OpTypeMatrix mat4
     if (pushVec4Count == 2) {
-        appendInstruction(words, 30, {6, 4, 5, 5});                   // OpTypeStruct: mat4+vec4+vec4 = 96
+        appendInstruction(words, 30, {6, 4, 5, 5}); // mat4 + vec4 + vec4 = 96
     } else {
-        appendInstruction(words, 30, {6, 4, 5});                      // OpTypeStruct: mat4+vec4 = 80
+        appendInstruction(words, 30, {6, 4, 5}); // mat4 + vec4 = 80
     }
-    appendInstruction(words, 32, {7, 9, 6});                          // OpTypePointer(push)
-    appendInstruction(words, 32, {8, 1, 2});                          // OpTypePointer(input)
-    appendInstruction(words, 32, {9, 1, 3});                          // OpTypePointer(input)
-    appendInstruction(words, 59, {8, 10, 1});                         // OpVariable in0
-    appendInstruction(words, 59, {9, 11, 1});                         // OpVariable in1
-    appendInstruction(words, 59, {8, 14, 1});                         // OpVariable in2 (normal)
+    // 프레임 공통 uniform: mat4 세 개 + vec4 frameVec4Count개 = 192 + 16 * 개수
+    Words frameMembers{4, 4, 4};
+    for (std::uint32_t index = 0; index < frameVec4Count; ++index) {
+        frameMembers.push_back(5);
+    }
+    Words frameStruct{15};
+    frameStruct.insert(frameStruct.end(), frameMembers.begin(), frameMembers.end());
+    appendInstruction(words, 30, frameStruct); // OpTypeStruct
+    appendInstruction(words, 32, {7, 9, 6});   // OpTypePointer(push constant)
+    appendInstruction(words, 32, {8, 1, 2});   // OpTypePointer(input)
+    appendInstruction(words, 32, {9, 1, 3});   // OpTypePointer(input)
+    appendInstruction(words, 32, {16, 2, 15}); // OpTypePointer(Uniform)
+    appendInstruction(words, 59, {8, 10, 1});  // OpVariable in0
+    appendInstruction(words, 59, {9, 11, 1});  // OpVariable in1
+    appendInstruction(words, 59, {8, 14, 1});  // OpVariable in2 (normal)
     if (includePush) {
-        appendInstruction(words, 59, {7, 12, 9});                     // OpVariable push
+        appendInstruction(words, 59, {7, 12, 9}); // OpVariable push
     }
-    appendInstruction(words, 71, {10, 30, 0});                        // OpDecorate Location 0
-    appendInstruction(words, 71, {11, 30, 1});                        // OpDecorate Location 1
-    appendInstruction(words, 71, {14, 30, 2});                        // OpDecorate Location 2
+    if (includeFrame) {
+        appendInstruction(words, 59, {16, 17, 2}); // OpVariable frame (Uniform)
+        appendInstruction(words, 71, {17, 34, 0}); // DescriptorSet 0
+        appendInstruction(words, 71, {17, 33, 0}); // Binding 0
+    }
+    appendInstruction(words, 71, {10, 30, 0}); // Location 0
+    appendInstruction(words, 71, {11, 30, 1}); // Location 1
+    appendInstruction(words, 71, {14, 30, 2}); // Location 2
     if (includePush) {
         appendInstruction(words, 15, {0, 13, kMainNameWord, 0, 10, 11, 14, 12}); // OpEntryPoint vertex
     } else {
@@ -60,15 +85,16 @@ Words makeVertexModule(std::uint32_t input0Components = 3, std::uint32_t pushVec
 }
 
 [[nodiscard]]
-Words makeFragmentModule(std::uint32_t descriptorSet = 0, std::uint32_t binding = 0) {
+Words makeFragmentModule(std::uint32_t descriptorSet = kBaseColorTextureSet,
+                         std::uint32_t binding = kBaseColorTextureBinding) {
     Words words = makeHeader();
     // %sampled=1, %ptr=2, %tex=3, %fn=13
-    appendInstruction(words, 27, {1});                                // OpTypeSampledImage
-    appendInstruction(words, 32, {2, 0, 1});                          // OpTypePointer(uniform constant)
-    appendInstruction(words, 59, {2, 3, 0});                          // OpVariable
-    appendInstruction(words, 71, {3, 34, descriptorSet});             // OpDecorate DescriptorSet
-    appendInstruction(words, 71, {3, 33, binding});                   // OpDecorate Binding
-    appendInstruction(words, 15, {4, 13, kMainNameWord, 0, 3});          // OpEntryPoint fragment
+    appendInstruction(words, 27, {1});                          // OpTypeSampledImage
+    appendInstruction(words, 32, {2, 0, 1});                    // OpTypePointer(uniform constant)
+    appendInstruction(words, 59, {2, 3, 0});                    // OpVariable
+    appendInstruction(words, 71, {3, 34, descriptorSet});       // OpDecorate DescriptorSet
+    appendInstruction(words, 71, {3, 33, binding});             // OpDecorate Binding
+    appendInstruction(words, 15, {4, 13, kMainNameWord, 0, 3}); // OpEntryPoint fragment
     return words;
 }
 
@@ -95,8 +121,18 @@ TEST_CASE("push constant 변수가 없으면 거부된다") {
 }
 
 TEST_CASE("프래그먼트 샘플러 binding이 다르면 거부된다") {
-    CHECK(validateSceneFragmentShader(makeFragmentModule(0, 1)).has_value());
-    CHECK(validateSceneFragmentShader(makeFragmentModule(1, 0)).has_value());
+    // base color 텍스처는 set 1, binding 0이다 (4-B2).
+    CHECK(validateSceneFragmentShader(makeFragmentModule(0, kBaseColorTextureBinding)).has_value());
+    CHECK(validateSceneFragmentShader(makeFragmentModule(kBaseColorTextureSet, 1)).has_value());
+}
+
+TEST_CASE("프레임 공통 uniform 크기가 계약과 다르면 거부된다 (4-B2)") {
+    // mat4 3개 + vec4 2개 = 208바이트
+    CHECK(validateSceneVertexShader(makeVertexModule(3, 2, true, 2)).has_value());
+}
+
+TEST_CASE("프레임 공통 uniform이 없으면 거부된다 (4-B2)") {
+    CHECK(validateSceneVertexShader(makeVertexModule(3, 2, true, 3, false)).has_value());
 }
 
 TEST_CASE("잘못된 SPIR-V는 거부된다") {
