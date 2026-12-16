@@ -187,23 +187,23 @@ sequenceDiagram
 다음 데이터 흐름은 submit 후 GPU가 실행합니다.
 
 ```text
-정점 버퍼 → 위치 속성 location 0 → triangle.vert의 inPosition
-정점 버퍼 → UV 속성 location 1 → triangle.vert의 inTexCoord
-정점 버퍼 → 노멀 속성 location 2 → triangle.vert의 inNormal
-WorldObject.texture → descriptor set 0 binding 0 → triangle.frag의 sampler2D
+정점 버퍼 → 위치 속성 location 0 → scene.vert의 inPosition
+정점 버퍼 → UV 속성 location 1 → scene.vert의 inTexCoord
+정점 버퍼 → 노멀 속성 location 2 → scene.vert의 inNormal
+WorldObject.texture → descriptor set 0 binding 0 → scene.frag의 sampler2D
 WorldObject.model     → pushConstants uMVP (World: 투영×뷰×모델, Clip: 변환 그대로)
 WorldObject.color     → pushConstants → object.color
 texture 유무          → pushConstants params.x → object.params.x
 metallic·roughness    → pushConstants params.y·z (4-B3 셰이딩 입력)
 
-triangle.vert
+scene.vert
   gl_Position   = object.uMVP * vec4(inPosition, 1.0)
   fragColor     = object.color.rgb
   fragTexCoord  = inTexCoord
   fragUseTexture = object.params.x   (flat)
   fragNormal    = inNormal
 
-triangle.frag
+scene.frag
   base = vec4(fragColor, 1.0)
   if (fragUseTexture > 0.5)
       base *= texture(baseColorTexture, fragTexCoord)
@@ -225,7 +225,7 @@ descriptor set은 텍스처 업로드가 끝난 직후 한 번만 기록합니�
 오브젝트 변환은 `translation({x, y, 0.5}) * scale(s)` 행렬이고, 정점 `(vx, vy, vz)`에 적용하면 `(s*vx+x, s*vy+y, s*vz+0.5)`가 됩니다.
 그래서 이 모드는 3D 카메라가 아니라 화면 좌표에 바로 찍는 회귀 비교용입니다.
 
-핵심 코드: [`src/nxt/renderer/draw_list.cpp`](../../../src/nxt/renderer/draw_list.cpp), [`src/nxt/renderer/renderer.cpp`](../../../src/nxt/renderer/renderer.cpp), [`shaders/triangle.vert`](../../../shaders/triangle.vert), [`shaders/triangle.frag`](../../../shaders/triangle.frag).
+핵심 코드: [`src/nxt/renderer/draw_list.cpp`](../../../src/nxt/renderer/draw_list.cpp), [`src/nxt/renderer/renderer.cpp`](../../../src/nxt/renderer/renderer.cpp), [`shaders/scene.vert`](../../../shaders/scene.vert), [`shaders/scene.frag`](../../../shaders/scene.frag).
 
 ---
 

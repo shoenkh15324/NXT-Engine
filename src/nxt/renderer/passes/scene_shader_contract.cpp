@@ -32,6 +32,7 @@ constexpr std::uint32_t kDecorationDescriptorSet = 34;
 
 constexpr std::uint32_t kStorageUniformConstant = 0;
 constexpr std::uint32_t kStorageInput = 1;
+constexpr std::uint32_t kStorageUniform = 2;
 constexpr std::uint32_t kStoragePushConstant = 9;
 
 constexpr std::uint32_t kModelVertex = 0;
@@ -391,6 +392,39 @@ std::optional<std::string> validateSceneVertexShader(std::span<const std::uint32
     }
     if (!foundPushConstant) {
         return "push constant variable not found";
+    }
+
+    bool foundFrameUniform = false;
+    for (const auto& [id, variable] : module.variables) {
+        if (variable.storageClass != kStorageUniform) {
+            continue;
+        }
+        const TypeInfo* type = resolveVariableType(module, variable);
+        if (type == nullptr) {
+            return "frame uniform type is missing";
+        }
+        const auto setIt = module.descriptorSets.find(id);
+        if (setIt == module.descriptorSets.end()) {
+            return "frame uniform id " + std::to_string(id) + " has no DescriptorSet decoration";
+        }
+        const auto bindingIt = module.bindings.find(id);
+        if (bindingIt == module.bindings.end()) {
+            return "frame uniform id " + std::to_string(id) + " has no Binding decoration";
+        }
+        if ((setIt->second != kFrameUniformSet) || (bindingIt->second != kFrameUniformBinding)) {
+            return "unexpected frame uniform at set " + std::to_string(setIt->second) + " binding " +
+                   std::to_string(bindingIt->second) + ", expected set " + std::to_string(kFrameUniformSet) +
+                   " binding " + std::to_string(kFrameUniformBinding);
+        }
+        if (type->sizeBytes != kFrameUniformSize) {
+            return "frame uniform block size is " + std::to_string(type->sizeBytes) + " bytes, expected " +
+                   std::to_string(kFrameUniformSize);
+        }
+        foundFrameUniform = true;
+    }
+    if (!foundFrameUniform) {
+        return "frame uniform block (set " + std::to_string(kFrameUniformSet) + ", binding " +
+               std::to_string(kFrameUniformBinding) + ") not found";
     }
 
     return std::nullopt;

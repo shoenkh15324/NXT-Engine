@@ -15,6 +15,7 @@ add_executable(nxt_renderer_tests
     passes/object_push_constants_test.cpp
     passes/scene_shader_contract_test.cpp
     passes/environment_pass_test.cpp
+    passes/frame_uniforms_test.cpp
     graph/render_graph_test.cpp
     graph/transient_pool_test.cpp
 )
@@ -38,7 +39,8 @@ nxt_discover_tests_by_source(nxt_renderer_tests
         camera/projection_test.cpp
         passes/object_push_constants_test.cpp
         passes/scene_shader_contract_test.cpp
-    passes/environment_pass_test.cpp
+        passes/environment_pass_test.cpp
+        passes/frame_uniforms_test.cpp
         graph/render_graph_test.cpp
         graph/transient_pool_test.cpp
 )

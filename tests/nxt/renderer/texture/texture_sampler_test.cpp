@@ -1,4 +1,5 @@
 #include <doctest/doctest.h>
+#include <nxt/renderer/passes/frame_uniforms.hpp>
 #include <nxt/renderer/texture/texture_sampler.hpp>
 
 namespace {
@@ -12,6 +13,7 @@ using nxt::renderer::baseColorSamplerDesc;
 using nxt::renderer::baseColorTextureBinding;
 using nxt::renderer::kBaseColorTextureBinding;
 using nxt::renderer::kBaseColorTextureSet;
+using nxt::renderer::kFrameUniformSet;
 
 } // namespace
 
@@ -26,10 +28,11 @@ TEST_CASE("base color sampler matches the 2-B contract") {
     CHECK(desc.addressV == AddressMode::Repeat);
 }
 
-TEST_CASE("base color texture binds at set 0 binding 0 in the fragment stage") {
-    // triangle.frag의 layout(set = 0, binding = 0) uniform sampler2D와 같아야 한다.
-    CHECK(kBaseColorTextureSet == 0);
+TEST_CASE("base color texture binds at set 1 binding 0 in the fragment stage") {
+    // scene.frag의 layout(set = 1, binding = 0) uniform sampler2D와 같아야 한다 (4-B2).
+    CHECK(kBaseColorTextureSet == 1);
     CHECK(kBaseColorTextureBinding == 0);
+    CHECK(kBaseColorTextureSet != kFrameUniformSet);
 
     const auto binding = baseColorTextureBinding();
     CHECK(binding.binding == kBaseColorTextureBinding);

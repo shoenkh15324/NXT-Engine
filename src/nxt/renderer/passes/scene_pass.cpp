@@ -6,6 +6,7 @@
 #include <nxt/core/diagnostics/log.hpp>
 #include <nxt/math/mat4.hpp>
 #include <nxt/renderer/mesh/mesh.hpp>
+#include <nxt/renderer/passes/frame_uniforms.hpp>
 #include <nxt/renderer/passes/object_push_constants.hpp>
 #include <nxt/renderer/passes/scene_pass.hpp>
 #include <nxt/renderer/passes/scene_shader_contract.hpp>
@@ -97,6 +98,9 @@ ScenePass::ScenePass(const rhi::Device& device, const ScenePassDesc& desc,
         NXT_ASSERT_MSG(false, "scene fragment shader contract violated");
     }
 
+    // 파이프라인 layout이 프레임 공통 uniform layout을 참조하므로 파이프라인보다 먼저 만든다.
+    createFrameUniforms();
+
     const rhi::Shader vertex = rhi::createShader(device_, desc.vertexShader);
     const rhi::Shader fragment = rhi::createShader(device_, desc.fragmentShader);
 
@@ -109,8 +113,9 @@ ScenePass::ScenePass(const rhi::Device& device, const ScenePassDesc& desc,
 
     createUnitTriangle();
 
-    NXT_LOG_DEBUG(Renderer, Passes, "scene pass created: pipelines={} pushConstants={}", pipelines_.size(),
-                  kObjectPushConstantSize);
+    NXT_LOG_DEBUG(Renderer, Passes,
+                  "scene pass created: pipelines={} pipelineCreations={} pushConstants={} frameUniformSlots={}",
+                  pipelines_.size(), pipelineCreations_, kObjectPushConstantSize, kFrameUniformSlots);
 }
 
 ScenePass::~ScenePass() {
@@ -132,10 +137,38 @@ void ScenePass::destroy() noexcept {
         }
     }
     pipelines_.clear();
+
+    // set은 pool이 돌려준다. buffer는 set을 모두 버린 뒤에 해제하고, layout은 마지막이다.
+    if (frameUniformPool_.valid()) {
+        rhi::destroyDescriptorPool(device_, frameUniformPool_);
+        frameUniformPool_ = {};
+    }
+    for (std::size_t slot = 0; slot < kFrameUniformSlots; ++slot) {
+        if (frameUniformMapped_[slot] != nullptr) {
+            rhi::unmapMemory(device_, frameUniformBuffers_[slot].memory);
+            frameUniformMapped_[slot] = nullptr;
+        }
+        if (frameUniformBuffers_[slot].buffer.valid()) {
+            rhi::destroyBuffer(device_, frameUniformBuffers_[slot]);
+        }
+        frameUniformBuffers_[slot] = {};
+    }
+    if (frameUniformLayout_.valid()) {
+        rhi::destroyDescriptorSetLayout(device_, frameUniformLayout_);
+        frameUniformLayout_ = {};
+    }
 }
 
 std::size_t ScenePass::pipelineCount() const noexcept {
     return pipelines_.size();
+}
+
+std::size_t ScenePass::descriptorUpdates() const noexcept {
+    return frameSetUpdates_;
+}
+
+ScenePassStats ScenePass::lastStats() const noexcept {
+    return lastStats_;
 }
 
 rhi::GraphicsPipeline ScenePass::getOrCreatePipeline(const PipelineKey& key, const rhi::Shader& vertexShader,
@@ -159,6 +192,7 @@ rhi::GraphicsPipeline ScenePass::getOrCreatePipeline(const PipelineKey& key, con
     const rhi::GraphicsPipeline pipeline =
         createPipeline(vertexShader, fragmentShader, key, vertexStride, attributes, textureLayout);
     pipelines_.emplace(key, pipeline);
+    ++pipelineCreations_;
     return pipeline;
 }
 
@@ -177,9 +211,8 @@ rhi::GraphicsPipeline ScenePass::createPipeline(const rhi::Shader& vertexShader,
         .attributes = attributes,
     };
 
-    // set 0은 base color 텍스처 하나뿐이다. World 변환은 push constant의 uMVP로
-    // 넘어가므로 프레임 공통 view/projection uniform set은 쓰지 않는다.
-    const std::array<rhi::DescriptorSetLayout, 1> setLayouts{textureLayout};
+    // set 0은 프레임 공통 uniform, set 1은 재질의 base color 텍스처다 (4-B2).
+    const std::array<rhi::DescriptorSetLayout, 2> setLayouts{frameUniformLayout_, textureLayout};
     const std::array<rhi::PushConstantRange, 1> pushRanges{
         {rhi::PushConstantRange{.stage = rhi::ShaderStage::Vertex, .offset = 0, .size = kObjectPushConstantSize}}};
 
@@ -201,6 +234,35 @@ rhi::GraphicsPipeline ScenePass::createPipeline(const rhi::Shader& vertexShader,
     return rhi::createGraphicsPipeline(device_, desc);
 }
 
+void ScenePass::createFrameUniforms() {
+    // set 0은 정점 단계가 읽는 uniform buffer 하나뿐이다 (frame_uniforms.hpp).
+    // 4-B3에서 프래그먼트가 조명을 읽으면 stage를 VertexFragment로 넓힌다.
+    const std::array<rhi::DescriptorBinding, 1> bindings{rhi::DescriptorBinding{
+        .binding = kFrameUniformBinding,
+        .type = rhi::DescriptorType::UniformBuffer,
+        .stage = rhi::ShaderStage::Vertex,
+    }};
+    frameUniformLayout_ = rhi::createDescriptorSetLayout(device_, rhi::DescriptorSetLayoutDesc{.bindings = bindings});
+    frameUniformPool_ =
+        rhi::createDescriptorPool(device_, rhi::DescriptorPoolDesc{
+                                               .maxSets = static_cast<std::uint32_t>(kFrameUniformSlots),
+                                               .uniformBuffers = static_cast<std::uint32_t>(kFrameUniformSlots),
+                                           });
+
+    for (std::size_t slot = 0; slot < kFrameUniformSlots; ++slot) {
+        frameUniformBuffers_[slot] = rhi::createBuffer(device_, rhi::BufferDesc{
+                                                                    .size = kFrameUniformSize,
+                                                                    .usage = rhi::BufferUsage::Uniform,
+                                                                });
+        frameUniformMapped_[slot] = rhi::mapMemory(device_, frameUniformBuffers_[slot].memory, 0, kFrameUniformSize);
+        frameUniformSets_[slot] = rhi::allocateDescriptorSet(device_, frameUniformPool_, frameUniformLayout_);
+        // set은 buffer와 binding을 한 번만 기록한다. 프레임 중에는 내용만 memcpy한다.
+        rhi::updateUniformBuffer(device_, frameUniformSets_[slot], kFrameUniformBinding,
+                                 frameUniformBuffers_[slot].buffer, 0, kFrameUniformSize);
+        ++frameSetUpdates_;
+    }
+}
+
 void ScenePass::createUnitTriangle() {
     constexpr std::uint64_t kByteSize = sizeof(kUnitTriangleVertices);
 
@@ -218,6 +280,8 @@ void ScenePass::createUnitTriangle() {
 
 void ScenePass::record(rhi::CommandEncoder& encoder, const rhi::RenderPassDesc& target, const FrameContext& context,
                        const ScenePassResources& resources) const {
+    lastStats_ = ScenePassStats{};
+    const std::size_t pipelineCreationsAtStart = pipelineCreations_;
     const MeshRegistry& meshes = resources.meshes;
     const TextureRegistry& textures = resources.textures;
     const TextureHandle fallbackTexture = resources.fallbackTexture;
@@ -241,12 +305,16 @@ void ScenePass::record(rhi::CommandEncoder& encoder, const rhi::RenderPassDesc& 
     NXT_ASSERT_MSG(fallback != nullptr, "텍스처 없는 오브젝트를 위한 fallback 텍스처를 찾지 못했다.");
     const rhi::DescriptorSet fallbackSet = fallback->descriptorSet;
 
-    // MVP는 Projection × View × Model 순서다. 프레임 공통인 Projection × View를
-    // 한 번만 곱하고, draw마다 모델 행렬을 곱해 push constant로 넘긴다.
-    const math::Mat4 viewProjection = context.projection * context.view;
+    // 프레임 공통 uniform은 레인 슬롯에 한 번만 쓴다. 슬롯을 다시 쓰는 시점에는 그 레인의
+    // 이전 제출이 fence로 끝나 있으므로 in-flight 제출과 경쟁하지 않는다.
+    const std::size_t frameSlot = static_cast<std::size_t>(context.frameIndex) % kFrameUniformSlots;
+    const FrameUniforms frameUniforms = makeFrameUniforms(context);
+    std::memcpy(frameUniformMapped_[frameSlot], &frameUniforms, sizeof(frameUniforms));
+    const rhi::DescriptorSet frameSet = frameUniformSets_[frameSlot];
 
     bool unitPipelineBound = false;
     bool meshPipelineBound = false;
+    bool frameSetBound = false;
     const GpuMeshEntry* boundEntry = nullptr;
     rhi::DescriptorSet boundSet{};
 
@@ -256,15 +324,13 @@ void ScenePass::record(rhi::CommandEncoder& encoder, const rhi::RenderPassDesc& 
         const bool textured = texture != nullptr;
         const rhi::DescriptorSet descriptorSet = textured ? texture->descriptorSet : fallbackSet;
 
-        // World 공간은 Projection x View x Model을 미리 곱해 넘긴다. Clip 공간
-        // 회귀 경로는 기존 transform을 그대로 MVP 자리에넣어 셰이더 분기를 없앤다.
-        const math::Mat4 objectMvp =
-            (object->space == ObjectSpace::World) ? (viewProjection * object->model) : object->model;
-
+        // World 공간은 셰이더가 프레임 공통 viewProjection을 곱한다. Clip 공간 회귀
+        // 경로는 이미 clip 좌표이므로 모델 변환만 넘기고 셰이더가 곱하지 않는다.
         const ObjectPushConstants constants{
-            .mvp = objectMvp,
+            .transform = object->model,
             .color = {object->color.x, object->color.y, object->color.z},
-            .params = {textured ? 1.0f : 0.0f, object->metallic, object->roughness, 0.0f},
+            .params = {textured ? 1.0f : 0.0f, object->metallic, object->roughness,
+                       (object->space == ObjectSpace::World) ? kObjectSpaceWorld : kObjectSpaceClip},
         };
 
         if (entry != nullptr) {
@@ -275,6 +341,13 @@ void ScenePass::record(rhi::CommandEncoder& encoder, const rhi::RenderPassDesc& 
                 boundEntry = nullptr;
                 // pipeline을 바꿨으므로 set 바인딩 캐시를 버린다.
                 boundSet = {};
+                frameSetBound = false;
+            }
+
+            if (!frameSetBound) {
+                encoder.bindDescriptorSet(frameSet, kFrameUniformSet);
+                frameSetBound = true;
+                ++lastStats_.frameSetBinds;
             }
 
             if (boundEntry != entry) {
@@ -288,6 +361,7 @@ void ScenePass::record(rhi::CommandEncoder& encoder, const rhi::RenderPassDesc& 
             if (boundSet != descriptorSet) {
                 encoder.bindDescriptorSet(descriptorSet, kBaseColorTextureSet);
                 boundSet = descriptorSet;
+                ++lastStats_.materialBinds;
             }
 
             encoder.pushConstants(rhi::ShaderStage::Vertex, std::as_bytes(std::span{&constants, 1}));
@@ -305,17 +379,28 @@ void ScenePass::record(rhi::CommandEncoder& encoder, const rhi::RenderPassDesc& 
                 meshPipelineBound = false;
                 boundEntry = nullptr;
                 boundSet = {};
+                frameSetBound = false;
+            }
+
+            if (!frameSetBound) {
+                encoder.bindDescriptorSet(frameSet, kFrameUniformSet);
+                frameSetBound = true;
+                ++lastStats_.frameSetBinds;
             }
 
             if (boundSet != descriptorSet) {
                 encoder.bindDescriptorSet(descriptorSet, kBaseColorTextureSet);
                 boundSet = descriptorSet;
+                ++lastStats_.materialBinds;
             }
 
             encoder.pushConstants(rhi::ShaderStage::Vertex, std::as_bytes(std::span{&constants, 1}));
             encoder.draw(kUnitTriangleVertexCount, 1, 0, 0);
         }
+        ++lastStats_.draws;
     }
+
+    lastStats_.pipelineCreations = pipelineCreations_ - pipelineCreationsAtStart;
 
     encoder.endRenderPass();
 }

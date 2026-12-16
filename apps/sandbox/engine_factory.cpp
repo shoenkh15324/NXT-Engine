@@ -7,8 +7,8 @@ namespace nxt::sandbox {
 
 std::optional<ShaderSet> loadEngineShaders(const std::filesystem::path& shaderDir) {
     ShaderSet shaders;
-    shaders.vertex = app::loadSpirv(shaderDir / "triangle.vert.spv");
-    shaders.fragment = app::loadSpirv(shaderDir / "triangle.frag.spv");
+    shaders.vertex = app::loadSpirv(shaderDir / "scene.vert.spv");
+    shaders.fragment = app::loadSpirv(shaderDir / "scene.frag.spv");
     shaders.skyVertex = app::loadSpirv(shaderDir / "sky.vert.spv");
     shaders.skyFragment = app::loadSpirv(shaderDir / "sky.frag.spv");
     shaders.gridVertex = app::loadSpirv(shaderDir / "grid.vert.spv");

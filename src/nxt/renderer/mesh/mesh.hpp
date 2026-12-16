@@ -10,7 +10,7 @@ namespace nxt::renderer {
 /**
  * @brief 메시를 이루는 정점 하나이다.
  *
- * 위치·색·UV·노멀을 가진다. triangle.vert가
+ * 위치·색·UV·노멀을 가진다. scene.vert가
  * `layout(location = 0) in vec3 inPosition`, `layout(location = 1) in vec2 inTexCoord`,
  * `layout(location = 2) in vec3 inNormal`로 받으므로 그 순서와 크기를 그대로 따른다.
  *

@@ -130,7 +130,7 @@ flowchart TD
     D --> E["7. TextureRegistry::fill() - 예약 슬롯 채움"]
     E --> F["8. WorldObject.texture는 이미 예약 핸들을 들고 있음"]
     F --> G["9. ScenePass가 오브젝트마다 set 0을 bind"]
-    G --> H["10. triangle.frag가 UV로 sampler2D sampling"]
+    G --> H["10. scene.frag가 UV로 sampler2D sampling"]
 
     classDef step fill:#e1f5fe,stroke:#01579b
     classDef upload fill:#fff3e0,stroke:#e65100

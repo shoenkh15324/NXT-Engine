@@ -33,7 +33,7 @@ flowchart LR
     subgraph Draw["그리기 (renderer/ScenePass)"]
         G1["WorldObject.texture 조회"]
         G2["set 0 binding 0 bind"]
-        G3["triangle.frag가 sampler2D sampling"]
+        G3["scene.frag가 sampler2D sampling"]
     end
 
     FS1 --> D1
@@ -111,8 +111,8 @@ flowchart LR
 
 - 오브젝트마다 `WorldObject.texture`를 조회해 descriptor set을 고릅니다.
 - 텍스처가 없거나 레지스트리에 없으면 Renderer가 만든 1x1 흰색 텍스처의 set을 묶고 `useTexture = 0`을 push constant로 넘깁니다.
-- `triangle.vert`는 `TEXCOORD_0`를 flat이 아닌 varying으로 넘기고, `params.x`(useTexture)만 flat으로 넘깁니다.
-- `triangle.frag`는 `useTexture > 0.5`일 때만 `texture(baseColorTexture, fragTexCoord)`를 호출해 `baseColorFactor`에 곱합니다.
+- `scene.vert`는 `TEXCOORD_0`를 flat이 아닌 varying으로 넘기고, `params.x`(useTexture)만 flat으로 넘깁니다.
+- `scene.frag`는 `useTexture > 0.5`일 때만 `texture(baseColorTexture, fragTexCoord)`를 호출해 `baseColorFactor`에 곱합니다.
 
 ---
 
@@ -194,4 +194,4 @@ Debug 빌드는 Vulkan 검증 레이어를 자동으로 켭니다.
 | `src/nxt/graphics/rhi/resource/sampler.hpp` | RHI Sampler |
 | `src/nxt/graphics/rhi/resource/descriptor.hpp` | descriptor layout/pool/set |
 | `src/nxt/renderer/passes/scene_pass.cpp` | 오브젝트별 set binding, UV 입력 |
-| `shaders/triangle.vert`, `shaders/triangle.frag` | UV 전달, sampler2D sampling |
+| `shaders/scene.vert`, `shaders/scene.frag` | UV 전달, sampler2D sampling |

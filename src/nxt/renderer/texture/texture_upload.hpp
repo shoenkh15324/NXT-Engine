@@ -219,6 +219,17 @@ public:
     [[nodiscard]]
     std::optional<GpuTexture> upload(const TextureUploadData& data);
 
+    /**
+     * @brief 지금까지 기록한 descriptor 수이다 (4-B2).
+     *
+     * 텍스처 업로드마다 combined image sampler set 하나를 기록하므로 업로드 수만큼만
+     * 늘고, 프레임 기록 중에는 늘지 않는다.
+     */
+    [[nodiscard]]
+    std::size_t descriptorUpdates() const noexcept {
+        return descriptorUpdates_;
+    }
+
 private:
     /**
      * @brief 이미 올라간 밉 0에서 나머지 밉을 blit으로 만들고 전체를 셰이더 읽기 layout으로 전이한다.
@@ -234,6 +245,8 @@ private:
     const rhi::DescriptorPool& pool_;
     const rhi::Sampler& sampler_;
     TextureUploadLimits limits_;
+    /// @brief descriptor set에 기록한 누적 횟수이다.
+    std::size_t descriptorUpdates_{0};
 };
 
 } // namespace nxt::renderer

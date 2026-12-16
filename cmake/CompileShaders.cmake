@@ -3,7 +3,7 @@
 # GLSL을 SPIR-V로 컴파일한다. 컴파일러는 find_package(Vulkan)이 준다.
 #
 # 사용법:
-#   nxt_add_shader(VAR_NAME shaders/triangle.vert)
+#   nxt_add_shader(VAR_NAME shaders/scene.vert)
 #   target_sources(... PRIVATE ${VAR_NAME})
 #
 # 출력은 ${CMAKE_CURRENT_BINARY_DIR} 아래에 .spv로 생성된다.
@@ -20,7 +20,7 @@ function(nxt_add_shader out_var source)
         message(FATAL_ERROR "shader not found: ${CMAKE_CURRENT_SOURCE_DIR}/${source}")
     endif()
 
-    # 확장자를 포함해야 한다. NAME_WE를 쓰면 triangle.vert와 triangle.frag가
+    # 확장자를 포함해야 한다. NAME_WE를 쓰면 scene.vert와 scene.frag가
     # 둘 다 triangle.spv가 되어 custom command 출력이 충돌한다.
     get_filename_component(shader_name "${source}" NAME)
     set(spv "${CMAKE_CURRENT_BINARY_DIR}/${shader_name}.spv")

@@ -23,9 +23,9 @@ target_link_libraries(sandbox PRIVATE
 # GLSL을 SPIR-V로 컴파일한다.
 # nxt_add_shader는 CMAKE_CURRENT_SOURCE_DIR 기준으로 소스를 찾으므로,
 # 이 디렉터리에서 루트 shaders/까지의 상대 경로를 넘긴다.
-nxt_add_shaders(NXT_TRIANGLE_SPV
-    ../../shaders/triangle.vert
-    ../../shaders/triangle.frag
+nxt_add_shaders(NXT_SCENE_SPV
+    ../../shaders/scene.vert
+    ../../shaders/scene.frag
     ../../shaders/sky.vert
     ../../shaders/sky.frag
     ../../shaders/grid.vert
@@ -35,10 +35,10 @@ nxt_add_shaders(NXT_TRIANGLE_SPV
 # 생성된 .spv를 타깃 소스로 등록한다.
 # .spv는 C++ 컴파일 대상이 아니라 custom command의 출력이며,
 # 이 줄이 있어야 빌드 전에 SPIR-V 생성 규칙이 실행된다.
-target_sources(sandbox PRIVATE ${NXT_TRIANGLE_SPV})
+target_sources(sandbox PRIVATE ${NXT_SCENE_SPV})
 
 # 실행 파일 옆 shaders/ 디렉토리로 복사한다 (규칙은 CompileShaders.cmake).
-nxt_deploy_shaders(sandbox ${NXT_TRIANGLE_SPV})
+nxt_deploy_shaders(sandbox ${NXT_SCENE_SPV})
 
 if(WIN32)
     set(NXT_SANDBOX_PLATFORM_NAME "Windows x64")

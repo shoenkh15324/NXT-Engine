@@ -20,6 +20,7 @@ add_library(nxt_renderer STATIC
     texture/texture_registry.cpp
     graph/render_graph.cpp
     graph/transient_pool.cpp
+    passes/frame_uniforms.cpp
 )
 
 target_sources(nxt_renderer
