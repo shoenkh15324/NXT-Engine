@@ -101,6 +101,16 @@ void checkIndexedTriangleIndices(const CpuMesh& mesh) {
     CHECK(mesh.indices[2] == 2u);
 }
 
+/// @brief NORMAL이 없는 fixture는 +Z flat normal로 채워져야 한다.
+void checkFlatNormals(const CpuMesh& mesh) {
+    for (std::size_t i = 0; i < mesh.vertexCount(); ++i) {
+        INFO("vertex: " << i);
+        CHECK(mesh.vertices[i].normal[0] == doctest::Approx(0.0f));
+        CHECK(mesh.vertices[i].normal[1] == doctest::Approx(0.0f));
+        CHECK(mesh.vertices[i].normal[2] == doctest::Approx(1.0f));
+    }
+}
+
 } // namespace
 
 TEST_CASE("정상 fixture는 정점·인덱스·UV·AABB·변환을 계약대로 만든다") {
@@ -115,6 +125,7 @@ TEST_CASE("정상 fixture는 정점·인덱스·UV·AABB·변환을 계약대로
         const CpuMesh& mesh = result.mesh;
         checkTriangleVertices(mesh);
         checkTriangleBounds(mesh);
+        checkFlatNormals(mesh);
         CHECK(mesh.transform == nxt::assets::kCpuMeshIdentityTransform);
 
         if (path == kEmbeddedPath) {
@@ -122,6 +133,29 @@ TEST_CASE("정상 fixture는 정점·인덱스·UV·AABB·변환을 계약대로
         } else {
             CHECK(mesh.indexed());
             checkIndexedTriangleIndices(mesh);
+        }
+    }
+}
+
+TEST_CASE("NORMAL fixture는 노멀을 그대로 보존한다") {
+    const nxt::assets::gltf::GltfLoadResult result = loadFixture("fixtures/gltf/triangle_normal.gltf");
+    REQUIRE_MESSAGE(result.ok(), "error: " << toString(result.error) << " (" << result.detail << ")");
+
+    const CpuMesh& mesh = result.mesh;
+    checkTriangleVertices(mesh);
+    checkTriangleBounds(mesh);
+    checkIndexedTriangleIndices(mesh);
+
+    // 세 정점의 노멀을 서로 다른 축으로 두어, 순서·방향이 섞이면 바로 드러나게 한다.
+    constexpr std::array<std::array<float, 3>, 3> normals{{
+        {1.0f, 0.0f, 0.0f},
+        {0.0f, 1.0f, 0.0f},
+        {0.0f, 0.0f, 1.0f},
+    }};
+    for (std::size_t i = 0; i < normals.size(); ++i) {
+        INFO("vertex: " << i);
+        for (std::size_t axis = 0; axis < 3; ++axis) {
+            CHECK(mesh.vertices[i].normal[axis] == doctest::Approx(normals[i][axis]));
         }
     }
 }

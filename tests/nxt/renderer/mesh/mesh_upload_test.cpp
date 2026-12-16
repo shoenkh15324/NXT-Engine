@@ -27,10 +27,10 @@ TEST_CASE("plans an indexed upload") {
 
     REQUIRE(plan.ok());
     CHECK(plan.layout.indexed);
-    CHECK(plan.layout.vertexBytes == 60);
+    CHECK(plan.layout.vertexBytes == 96);
     CHECK(plan.layout.indexBytes == 12);
-    CHECK(plan.layout.indexOffset == 60);
-    CHECK(plan.layout.stagingBytes == 72);
+    CHECK(plan.layout.indexOffset == 96);
+    CHECK(plan.layout.stagingBytes == 108);
     CHECK(plan.layout.vertexCount == 3);
     CHECK(plan.layout.indexCount == 3);
 }
@@ -46,9 +46,9 @@ TEST_CASE("plans a non-indexed upload") {
 
     REQUIRE(plan.ok());
     CHECK_FALSE(plan.layout.indexed);
-    CHECK(plan.layout.vertexBytes == 120);
+    CHECK(plan.layout.vertexBytes == 192);
     CHECK(plan.layout.indexBytes == 0);
-    CHECK(plan.layout.stagingBytes == 120);
+    CHECK(plan.layout.stagingBytes == 192);
     CHECK(plan.layout.indexCount == 0);
 }
 

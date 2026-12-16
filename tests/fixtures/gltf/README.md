@@ -13,6 +13,7 @@
 | 파일 | 용도 |
 |---|---|
 | `triangle_indexed.gltf` + `.bin` | 외부 버퍼, 인덱스, TRS, UV. 다른 fixture의 기준 |
+| `triangle_normal.gltf` + `.bin` | `NORMAL` accessor 경로, 정점별 노멀 방향 기준값 (4-B1) |
 | `triangle_embedded.gltf` | base64 data URI, 비인덱스 경로 |
 | `triangle.glb` | GLB 컨테이너, BIN chunk |
 | `corrupt_json.gltf` | JSON 문법 오류 |

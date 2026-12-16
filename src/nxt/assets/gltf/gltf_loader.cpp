@@ -9,6 +9,7 @@
 #include <nxt/assets/gltf/gltf_loader.hpp>
 #include <nxt/assets/gltf/gltf_loader_internal.hpp>
 #include <nxt/assets/image/image_decoder.hpp>
+#include <nxt/core/diagnostics/log.hpp>
 #include <nxt/core/time/timer.hpp>
 #include <nxt/platform/filesystem/filesystem.hpp>
 #include <optional>
@@ -70,11 +71,14 @@ GltfLoadResult buildCpuMesh(const cgltf_node& meshNode, const GltfLimits& limits
     cpuMesh.bounds.min = {infinity, infinity, infinity};
     cpuMesh.bounds.max = {-infinity, -infinity, -infinity};
 
+    bool loggedFlatNormal = false;
+
     for (std::size_t i = 0; i < mesh.primitives_count; ++i) {
         const cgltf_primitive& primitive = mesh.primitives[i];
 
         const cgltf_accessor* position = cgltf_find_accessor(&primitive, cgltf_attribute_type_position, 0);
         const cgltf_accessor* texCoord = cgltf_find_accessor(&primitive, cgltf_attribute_type_texcoord, 0);
+        const cgltf_accessor* normal = cgltf_find_accessor(&primitive, cgltf_attribute_type_normal, 0);
 
         if (position == nullptr) {
             continue;
@@ -99,6 +103,18 @@ GltfLoadResult buildCpuMesh(const cgltf_node& meshNode, const GltfLimits& limits
                 vertex.texCoord = {uv[0], uv[1]};
             }
 
+            if (normal != nullptr) {
+                float n[3]{};
+                if (!cgltf_accessor_read_float(normal, k, n, 3)) {
+                    return failure(GltfError::AccessorOutOfRange, "NORMAL could not be read");
+                }
+                const float lengthSquared = (n[0] * n[0]) + (n[1] * n[1]) + (n[2] * n[2]);
+                if (lengthSquared > 0.0f) {
+                    const float invLength = 1.0f / std::sqrt(lengthSquared);
+                    vertex.normal = {n[0] * invLength, n[1] * invLength, n[2] * invLength};
+                }
+            }
+
             cpuMesh.vertices.push_back(vertex);
 
             for (std::size_t axis = 0; axis < 3; ++axis) {
@@ -117,6 +133,57 @@ GltfLoadResult buildCpuMesh(const cgltf_node& meshNode, const GltfLimits& limits
                 for (std::size_t k = 0; k < position->count; ++k) {
                     cpuMesh.indices.push_back(base + static_cast<std::uint32_t>(k));
                 }
+            }
+        }
+
+        if (normal == nullptr) {
+            // NORMAL이 없으면 삼각형마다 flat normal을 만들어 세 정점에 같은 값을 넣는다.
+            // 인덱스 유무는 primitive 단위로 판단한다. anyIndexed는 메시 전체 기준이라
+            // 인덱스가 없는 primitive와 섞인 메시에서 다른 primitive의 인덱스를 읽게 된다.
+            const std::size_t faceVertexCount =
+                (primitive.indices != nullptr) ? primitive.indices->count : position->count;
+            for (std::size_t f = 0; f + 2 < faceVertexCount; f += 3) {
+                const auto primitiveVertex = [&](std::size_t offset) -> std::uint32_t {
+                    if (primitive.indices == nullptr) {
+                        return base + static_cast<std::uint32_t>(f + offset);
+                    }
+                    return base +
+                           static_cast<std::uint32_t>(cgltf_accessor_read_index(primitive.indices, f + offset));
+                };
+
+                const std::uint32_t i0 = primitiveVertex(0);
+                const std::uint32_t i1 = primitiveVertex(1);
+                const std::uint32_t i2 = primitiveVertex(2);
+                const std::array<float, 3>& a = cpuMesh.vertices[i0].position;
+                const std::array<float, 3>& b = cpuMesh.vertices[i1].position;
+                const std::array<float, 3>& c = cpuMesh.vertices[i2].position;
+
+                const float ux = b[0] - a[0];
+                const float uy = b[1] - a[1];
+                const float uz = b[2] - a[2];
+                const float vx = c[0] - a[0];
+                const float vy = c[1] - a[1];
+                const float vz = c[2] - a[2];
+
+                const float cx = (uy * vz) - (uz * vy);
+                const float cy = (uz * vx) - (ux * vz);
+                const float cz = (ux * vy) - (uy * vx);
+
+                const float lengthSquared = (cx * cx) + (cy * cy) + (cz * cz);
+                std::array<float, 3> faceNormal{0.0f, 0.0f, 1.0f};
+                if (lengthSquared > 0.0f) {
+                    const float invLength = 1.0f / std::sqrt(lengthSquared);
+                    faceNormal = {cx * invLength, cy * invLength, cz * invLength};
+                }
+
+                cpuMesh.vertices[i0].normal = faceNormal;
+                cpuMesh.vertices[i1].normal = faceNormal;
+                cpuMesh.vertices[i2].normal = faceNormal;
+            }
+
+            if (!loggedFlatNormal) {
+                NXT_LOG_WARN(Assets, Loaders, "glTF primitive has no NORMAL; generated flat normals");
+                loggedFlatNormal = true;
             }
         }
     }

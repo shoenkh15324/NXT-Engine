@@ -287,7 +287,7 @@ graphics/backends/vulkan        이미지·버퍼·배리어·제출
 
 **순서**: 4-B1 → 4-B2 → 4-B3 → 4-B4
 
-### 4-B1 — 재질 계약과 입력
+### 4-B1 — 재질 계약과 입력 (완료)
 
 - **목표:** CPU 재질 서술과 GPU 재질 표현의 경계를 고정한다.
 - **작업 내용:** `MaterialDesc`(이름, base color factor, metallic, roughness, texture 핸들)와 세대가 있는 `MaterialHandle`을 둔다.

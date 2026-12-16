@@ -10,9 +10,9 @@ namespace nxt::renderer {
 /**
  * @brief 메시를 이루는 정점 하나이다.
  *
- * 위치·색·UV를 가진다. 2-B3의 triangle.vert가
- * `layout(location = 0) in vec3 inPosition`, `layout(location = 1) in vec2 inTexCoord`로
- * 받으므로 그 순서와 크기를 그대로 따른다.
+ * 위치·색·UV·노멀을 가진다. triangle.vert가
+ * `layout(location = 0) in vec3 inPosition`, `layout(location = 1) in vec2 inTexCoord`,
+ * `layout(location = 2) in vec3 inNormal`로 받으므로 그 순서와 크기를 그대로 따른다.
  *
  * @note 패딩이 없이 연속으로 놓이므로 정점 배열을 그대로 매핑한 메모리에 복사할 수 있다.
  */
@@ -25,6 +25,9 @@ struct MeshVertex {
 
     /// @brief UV0이다. 단위 삼각형은 텍스처를 쓰지 않아 값이 결과에 영향을 주지 않는다.
     std::array<float, 2> texCoord{};
+
+    /// @brief 정점 노멀이다. 단위 삼각형은 +Z를 쓴다.
+    math::Vec3 normal{0.0f, 0.0f, 1.0f};
 };
 
 /// @brief 정점을 매핑한 메모리에 그대로 복사할 수 있어야 한다.

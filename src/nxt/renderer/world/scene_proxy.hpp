@@ -45,6 +45,12 @@ struct SceneProxy {
 
     /// @brief transform과 bounds의 공간이다.
     ObjectSpace space = ObjectSpace::Clip;
+
+    /// @brief 금속성이다.
+    float metallic{0.0f};
+
+    /// @brief 거칠기이다.
+    float roughness{1.0f};
 };
 
 } // namespace nxt::renderer

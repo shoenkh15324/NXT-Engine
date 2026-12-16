@@ -127,7 +127,7 @@ glTF 파일을 읽고 CpuMesh로 변환합니다.
 - `.glb`: 바이너리 컨테이너 형태
 
 ### 지원하는 기능
-- 위치(POSITION), UV0(TEXCOORD_0) 정점 속성
+- 위치(POSITION), UV0(TEXCOORD_0), 노멀(NORMAL) 정점 속성
 - 인덱스 버퍼(인덱스 draw) 및 비인덱스 draw
 - bin 파일 참조)
 

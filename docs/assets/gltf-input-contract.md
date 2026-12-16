@@ -74,7 +74,8 @@ Debug와 검증 레이어는 정확성 검증에 쓴다.
 |---|---|---|
 | `POSITION` | O (필수) | float32 `VEC3` |
 | `TEXCOORD_0` | O (선택) | float32 `VEC2`, 2-B 입력을 위해 보존. 없으면 0으로 채운다 |
-| `NORMAL`, `TANGENT`, `COLOR_0` | X | `unsupported_attribute` |
+| `NORMAL` | O (선택) | float32 `VEC3`, 4-B1 입력. 정규화해 보존하고 없으면 로더가 flat normal을 만들어 넣는다 |
+| `TANGENT`, `COLOR_0` | X | `unsupported_attribute` |
 | `JOINTS_0`, `WEIGHTS_0` | X | 스키닝 제외 |
 | `TEXCOORD_1` 이상, 기타 | X | `unsupported_attribute` |
 
@@ -102,6 +103,10 @@ Debug와 검증 레이어는 정확성 검증에 쓴다.
 | `alphaMode` MASK/BLEND | X | `unsupported_material_feature` |
 | `doubleSided: true` | X | `unsupported_material_feature` |
 | `KHR_texture_transform` | X | `unsupported_material_feature` |
+
+이 표는 glTF 파일이 담을 수 있는 재질 기능의 수용 여부다.
+엔진이 런타임에 쓰는 CPU 재질 서술(`MaterialDesc`)·핸들·색 공간 규칙은
+[material-contract.md](material-contract.md)에 정리한다.
 
 ## 4. 전체 실패 정책
 
@@ -165,7 +170,7 @@ Debug와 검증 레이어는 정확성 검증에 쓴다.
 | `UnsupportedExtension` | `unsupported_extension` | unsupported | `extensionsRequired` 미지원 | `unsupported_extension.gltf` |
 | `UnsupportedSceneFeature` | `unsupported_scene_feature` | unsupported | skins·animations·morph | 2-A3 단위 테스트 |
 | `UnsupportedPrimitiveMode` | `unsupported_primitive_mode` | unsupported | `mode` != 4 | `unsupported_mode.gltf` |
-| `UnsupportedAttribute` | `unsupported_attribute` | unsupported | POSITION/TEXCOORD_0 외 | `unsupported_attribute.gltf` |
+| `UnsupportedAttribute` | `unsupported_attribute` | unsupported | POSITION/TEXCOORD_0/NORMAL 외 | `unsupported_attribute.gltf` |
 | `UnsupportedAccessorType` | `unsupported_accessor_type` | unsupported | `VEC3`/`VEC2`/`SCALAR` 불일치 | 2-A3 단위 테스트 |
 | `UnsupportedComponentType` | `unsupported_component_type` | unsupported | float32/u16/u32 외 | `unsupported_index_type.gltf` |
 | `UnsupportedMaterialFeature` | `unsupported_material_feature` | unsupported | baseColorTexture 외 텍스처·alpha·doubleSided | `unsupported_texture_reference.gltf` |
@@ -191,6 +196,8 @@ fixture는 테스트 전용이며 엔진 콘텐츠(`content/`)가 아니다.
 |---|---|---|---|---|---|---|
 | `triangle_indexed` | `fixtures/gltf/triangle_indexed.gltf` | 입력 | 1862 | `0xadc092326887a0c5` | 성공 | 2-A3 정점·인덱스·UV·AABB 기준값, 2-A5 표시, 2-A6 로딩 표본 |
 | `triangle_indexed_buffer` | `fixtures/gltf/triangle_indexed.bin` | 보조 | 66 | `0xce97a150f966627e` | — | 외부 버퍼 경로·범위 검증 |
+| `triangle_normal` | `fixtures/gltf/triangle_normal.gltf` | 입력 | 2094 | `0xe41e8de2f2dc2f3e` | 성공 | 4-B1 NORMAL accessor 경로, 노멀 방향 기준값 |
+| `triangle_normal_buffer` | `fixtures/gltf/triangle_normal.bin` | 보조 | 102 | `0x25af364d72b73d7b` | — | NORMAL 포함 외부 버퍼 |
 | `triangle_embedded` | `fixtures/gltf/triangle_embedded.gltf` | 입력 | 1728 | `0xd060550f344c01e2` | 성공 | data URI·비인덱스 경로 |
 | `triangle_glb` | `fixtures/gltf/triangle.glb` | 입력 | 1920 | `0x8eeafbb8e0e1c267` | 성공 | GLB 컨테이너·BIN chunk |
 | `corrupt_json` | `fixtures/gltf/corrupt_json.gltf` | 입력 | 30 | `0x951e20f5932486f8` | `malformed_json` | JSON 문법 오류 |

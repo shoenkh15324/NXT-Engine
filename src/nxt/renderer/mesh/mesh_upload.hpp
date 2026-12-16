@@ -13,10 +13,10 @@ namespace rhi = ::nxt::graphics::rhi;
 /**
  * @brief 2-A가 GPU로 올리는 CPU 정점의 바이트 크기이다.
  *
- * assets::CpuVertex는 position(float3) + texCoord(float2)이므로 20바이트다.
- * 2-A4는 position만 읽지만 stride를 20으로 올려 2-B에서 UV를 다시 올리지 않는다.
+ * assets::CpuVertex는 position(float3) + texCoord(float2) + normal(float3)이므로
+ * 32바이트다. 2-A4는 position만, 2-B는 UV를, 4-B1은 normal을 읽는다.
  */
-inline constexpr std::uint32_t kCpuVertexStride = 20;
+inline constexpr std::uint32_t kCpuVertexStride = 32;
 
 /**
  * @brief GPU로 올릴 CPU 정점·인덱스 배열이다.

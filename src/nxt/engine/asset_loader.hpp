@@ -8,6 +8,8 @@
 #include <nxt/assets/loading/async_asset_loader.hpp>
 #include <nxt/assets/types/asset_type.hpp>
 #include <nxt/core/time/timer.hpp>
+#include <nxt/engine/material_registry.hpp>
+#include <nxt/engine/scene/material_snapshot.hpp>
 #include <nxt/engine/scene/scene.hpp>
 #include <nxt/renderer/mesh/mesh_handle.hpp>
 #include <nxt/renderer/texture/texture_handle.hpp>
@@ -101,6 +103,35 @@ public:
     assets::TextureHandle requestTexture(std::string path,
                                          assets::AssetOwnership ownership = assets::AssetOwnership::App,
                                          uint32_t sceneGeneration = 0);
+
+    /**
+     * @brief CPU 재질 서술을 등록하고 핸들을 반환한다.
+     * @return 등록된 핸들. 슬롯이 고갈되면 무효 핸들.
+     */
+    [[nodiscard]]
+    assets::MaterialHandle createMaterial(assets::MaterialDesc desc);
+
+    /**
+     * @brief 재질 서술을 찾는다.
+     * @return 유효한 핸들이면 서술, 아니면 nullptr.
+     */
+    [[nodiscard]]
+    const assets::MaterialDesc* findMaterial(assets::MaterialHandle handle) const noexcept;
+
+    /**
+     * @brief 재질을 해제한다.
+     * @return 해제했으면 true.
+     */
+    bool destroyMaterial(assets::MaterialHandle handle) noexcept;
+
+    /**
+     * @brief 물체의 재질을 게시용 스냅샷으로 해석한다.
+     *
+     * 재질 핸들이 유효하면 재질 서술을, 아니면 물체의 기존 color·texture를 쓴다.
+     * 만료된 재질 핸들은 경고 로그를 남기고 기존 필드로 폴백한다.
+     */
+    [[nodiscard]]
+    MaterialSnapshot resolveObjectMaterial(const SceneObject& object) const;
 
     /**
      * @brief 프레임 경계에서 완료 이벤트를 소비하고 예산 안에서 GPU 업로드·World 게시를 한다.
@@ -212,8 +243,8 @@ private:
         assets::MeshHandle handle{};
         SceneObject placement{};
 
-        /// @brief requestMesh() 시점에 확정한 예약 GPU 텍스처 핸들이다.
-        renderer::TextureHandle gpuTexture{};
+        /// @brief requestMesh() 시점에 확정한 재질 스냅샷이다.
+        MaterialSnapshot materialSnapshot{};
 
         /// @brief requestMesh() 시점부터 GPU 게시까지의 지연을 잰다.
         core::time::Timer requestTimer;
@@ -253,6 +284,7 @@ private:
     renderer::World& world_;
     Scene& scene_;
     assets::AssetManager assetManager_;
+    MaterialRegistry materials_;
     std::unique_ptr<assets::AsyncAssetLoader> assetLoader_;
 
     /// @brief 배치 변환 적용 여부이다 (3-C4). false면 노드 변환만 게시한다.

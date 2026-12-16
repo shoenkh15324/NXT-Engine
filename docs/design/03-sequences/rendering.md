@@ -115,7 +115,7 @@ sequenceDiagram
                 ScenePass->>ScenePass: unit/indexed 파이프라인 조회, fallback 텍스처 조회<br/>viewProjection = projection × view를 한 번만 계산
                 loop drawList 포인터를 순서대로
                     ScenePass->>Registries: meshes.find(mesh), textures.find(texture) (없으면 fallback set)
-                    ScenePass->>ScenePass: MVP 계산 (World: VP×model, Clip: model 그대로)<br/>push 상수 구성 (mvp, 색, textured 여부)
+                    ScenePass->>ScenePass: MVP 계산 (World: VP×model, Clip: model 그대로)<br/>push 상수 구성 (mvp, 색, textured·metallic·roughness)
                     alt 업로드된 메시가 있음
                         opt indexed 파이프라인이 아직 안 묶임
                             ScenePass->>Encoder: setPipeline(indexed), boundEntry/boundSet 캐시 초기화
@@ -189,16 +189,19 @@ sequenceDiagram
 ```text
 정점 버퍼 → 위치 속성 location 0 → triangle.vert의 inPosition
 정점 버퍼 → UV 속성 location 1 → triangle.vert의 inTexCoord
+정점 버퍼 → 노멀 속성 location 2 → triangle.vert의 inNormal
 WorldObject.texture → descriptor set 0 binding 0 → triangle.frag의 sampler2D
 WorldObject.model     → pushConstants uMVP (World: 투영×뷰×모델, Clip: 변환 그대로)
 WorldObject.color     → pushConstants → object.color
 texture 유무          → pushConstants params.x → object.params.x
+metallic·roughness    → pushConstants params.y·z (4-B3 셰이딩 입력)
 
 triangle.vert
   gl_Position   = object.uMVP * vec4(inPosition, 1.0)
   fragColor     = object.color.rgb
   fragTexCoord  = inTexCoord
   fragUseTexture = object.params.x   (flat)
+  fragNormal    = inNormal
 
 triangle.frag
   base = vec4(fragColor, 1.0)
@@ -208,6 +211,10 @@ triangle.frag
        ↓ 색상 출력
 색상 이미지에 결과 기록
 ```
+
+`WorldObject.color`는 재질 스냅샷의 `baseColorFactor`(linear RGB)입니다.
+재질 핸들이 없으면 `SceneObject.color`가 그대로 쓰이고, metallic은 0, roughness는 1입니다.
+상세 계약은 [material-contract.md](../../assets/material-contract.md)에 있습니다.
 
 descriptor set은 텍스처 업로드가 끝난 직후 한 번만 기록합니다.
 비동기 로딩 중에는 `WorldObject.texture`가 예약 핸들이라 `TextureRegistry::find()`가 `nullptr`이므로 1x1 흰색 fallback을 묶고 `useTexture = 0`으로 sampling을 생략합니다.

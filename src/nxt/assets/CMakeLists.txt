@@ -59,6 +59,7 @@ target_sources(nxt_assets
             types/asset_type.hpp
             types/cpu_mesh.hpp
             types/cpu_image.hpp
+            types/cpu_material.hpp
             texture/texture_contract.hpp
             image/image_decoder.hpp
 )

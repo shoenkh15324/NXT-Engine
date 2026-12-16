@@ -443,6 +443,25 @@ public:
     renderer::MeshHandle createMesh(const renderer::MeshUploadData& data);
 
     /**
+     * @brief CPU 재질 서술을 등록하고 핸들을 반환한다.
+     *
+     * baseColorTexture에는 requestTexture()가 돌려준 CPU 핸들을 넣는다.
+     * 무효 핸들이면 단색으로 그린다. metallic·roughness는 값만 운반하며
+     * 라이팅에 쓰는 것은 4-B3이다.
+     *
+     * @param[in] desc 재질 서술.
+     * @return 등록된 핸들. 슬롯이 고갈되면 무효 핸들.
+     */
+    [[nodiscard]]
+    assets::MaterialHandle createMaterial(assets::MaterialDesc desc);
+
+    /**
+     * @brief 재질을 해제한다.
+     * @return 해제했으면 true.
+     */
+    bool destroyMaterial(assets::MaterialHandle handle) noexcept;
+
+    /**
      * @brief glTF의 base color 이미지를 비동기로 요청하고 CPU 핸들을 반환한다.
      *
      * 반환값은 assets CPU 핸들이다. GPU 핸들은 Engine이 내부에서 예약하고,
@@ -468,7 +487,7 @@ public:
      * GPU 게시가 끝난 SceneProxy만 World에 추가한다.
      *
      * @param[in] path      contentRoot 기준 상대 경로.
-     * @param[in] placement 논리 물체의 transform·color·texture·space이다.
+     * @param[in] placement 논리 물체의 transform·color·texture·material·space이다.
      *                      mesh·localBounds는 무시하고 로딩 결과로 채운다.
      *                      transform에는 로딩된 노드 변환이 앞에 곱해진다.
      * @return CPU 메시 요청 핸들. 거부되면 무효 핸들.
@@ -476,6 +495,7 @@ public:
      * @note 반환된 핸들은 GPU 게시 직후 stale이 된다. CPU 사본은 게시 후
      *       해제되고 GPU 자원은 Renderer가 소유한다.
      * @note 같은 텍스처를 붙이려면 requestTexture()를 먼저 호출해야 한다.
+     *       재질을 붙이려면 createMaterial()로 만든 핸들을 material에 넣는다.
      * @note 메인 스레드에서만 부른다.
      */
     [[nodiscard]]

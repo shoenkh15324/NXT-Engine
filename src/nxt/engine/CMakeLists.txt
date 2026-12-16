@@ -25,6 +25,8 @@ target_sources(nxt_engine
             frame_loop.hpp
             frame_stats.hpp
             render_features.hpp
+            material_registry.hpp
+            scene/material_snapshot.hpp
             scene/scene.hpp
             scene/scene_proxy_bridge.hpp
 )

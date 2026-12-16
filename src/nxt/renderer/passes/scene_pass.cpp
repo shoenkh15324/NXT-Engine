@@ -25,34 +25,53 @@ constexpr std::uint32_t kUnitTriangleVertexCount = 3;
 /**
  * @brief MeshVertex를 셰이더의 location에 잇는 배치이다.
  *
- * 2-B3은 UV를 location 1로 연결한다. 단위 삼각형은 텍스처를 쓰지 않지만
- * 셰이더가 location 1을 정적으로 읽으므로 입력이 있어야 한다.
+ * 2-B3은 UV를 location 1로, 4-B1은 노멀을 location 2로 연결한다. 단위 삼각형은
+ * 텍스처를 쓰지 않지만 셰이더가 두 입력을 정적으로 읽으므로 자리를 채워야 한다.
  */
-constexpr std::array<rhi::VertexAttribute, 2> kVertexAttributes{{
+constexpr std::array<rhi::VertexAttribute, 3> kVertexAttributes{{
     {.location = 0,
      .offset = static_cast<std::uint32_t>(offsetof(MeshVertex, position)),
      .format = rhi::Format::R32G32B32Sfloat},
     {.location = 1,
      .offset = static_cast<std::uint32_t>(offsetof(MeshVertex, texCoord)),
      .format = rhi::Format::R32G32Sfloat},
+    {.location = 2,
+     .offset = static_cast<std::uint32_t>(offsetof(MeshVertex, normal)),
+     .format = rhi::Format::R32G32B32Sfloat},
 }};
 
 /**
  * @brief 업로드 메시(CpuVertex)를 셰이더에 잇는 배치이다.
  *
- * CpuVertex는 position(float3) 뒤에 texCoord(float2)가 오므로 stride는 20이고
- * UV 오프셋은 12다.
+ * CpuVertex는 position(float3) 뒤에 texCoord(float2)가 오므로 stride는
+ * 32(position 12 + texCoord 8 + normal 12)이고 UV 오프셋은 12다.
  */
-constexpr std::array<rhi::VertexAttribute, 2> kIndexedVertexAttributes{{
+constexpr std::array<rhi::VertexAttribute, 3> kIndexedVertexAttributes{{
     {.location = 0, .offset = 0, .format = rhi::Format::R32G32B32Sfloat},
     {.location = 1, .offset = 12, .format = rhi::Format::R32G32Sfloat},
+    {.location = 2, .offset = 20, .format = rhi::Format::R32G32B32Sfloat},
 }};
 
 /// @brief 모든 오브젝트가 공유하는 단위 삼각형 정점이다.
 constexpr std::array<MeshVertex, 3> kUnitTriangleVertices{{
-    {.position = {-0.5f, -0.5f, 0.0f}, .color = {1.0f, 1.0f, 1.0f}, .texCoord = {0.0f, 1.0f}},
-    {.position = {0.5f, -0.5f, 0.0f}, .color = {1.0f, 1.0f, 1.0f}, .texCoord = {1.0f, 1.0f}},
-    {.position = {0.0f, 0.5f, 0.0f}, .color = {1.0f, 1.0f, 1.0f}, .texCoord = {0.5f, 0.0f}},
+    {
+        .position = {-0.5f, -0.5f, 0.0f},
+        .color = {1.0f, 1.0f, 1.0f},
+        .texCoord = {0.0f, 1.0f},
+        .normal = {0.0f, 0.0f, 1.0f},
+    },
+    {
+        .position = {0.5f, -0.5f, 0.0f},
+        .color = {1.0f, 1.0f, 1.0f},
+        .texCoord = {1.0f, 1.0f},
+        .normal = {0.0f, 0.0f, 1.0f},
+    },
+    {
+        .position = {0.0f, 0.5f, 0.0f},
+        .color = {1.0f, 1.0f, 1.0f},
+        .texCoord = {0.5f, 0.0f},
+        .normal = {0.0f, 0.0f, 1.0f},
+    },
 }};
 
 } // namespace
@@ -245,7 +264,7 @@ void ScenePass::record(rhi::CommandEncoder& encoder, const rhi::RenderPassDesc& 
         const ObjectPushConstants constants{
             .mvp = objectMvp,
             .color = {object->color.x, object->color.y, object->color.z},
-            .params = {textured ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f},
+            .params = {textured ? 1.0f : 0.0f, object->metallic, object->roughness, 0.0f},
         };
 
         if (entry != nullptr) {
