@@ -13,14 +13,16 @@ constexpr renderer::ObjectSpace toObjectSpace(SceneSpace space) noexcept {
 
 renderer::SceneProxy makeSceneProxy(const SceneObject& object, const math::Mat4& worldTransform,
                                     const math::Aabb& worldBounds, renderer::MeshHandle mesh,
-                                    renderer::TextureHandle texture) noexcept {
+                                    const MaterialSnapshot& material) noexcept {
     return renderer::SceneProxy{
         .model = worldTransform,
         .bounds = worldBounds,
-        .color = object.color,
-        .texture = texture,
+        .color = material.baseColor,
+        .texture = material.texture,
         .mesh = mesh,
         .space = toObjectSpace(object.space),
+        .metallic = material.metallic,
+        .roughness = material.roughness,
     };
 }
 

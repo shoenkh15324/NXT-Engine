@@ -50,6 +50,9 @@ struct SceneObject {
     /// @brief CPU 이미지 요청 핸들이다. 무효면 단색으로 그린다.
     assets::TextureHandle texture{};
 
+    /// @brief 재질 핸들이다. 유효하면 color·texture·metallic·roughness를 이 재질에서 가져온다.
+    assets::MaterialHandle material{};
+
     /// @brief transform과 localBounds의 공간이다.
     SceneSpace space = SceneSpace::World;
 };

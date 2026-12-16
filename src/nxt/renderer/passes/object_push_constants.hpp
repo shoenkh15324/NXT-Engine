@@ -23,7 +23,7 @@ struct alignas(16) ObjectPushConstants {
     /// @brief base color factor이다. 텍스처가 있으면 곱해진다.
     float color[4]{};
 
-    /// @brief x는 텍스처 사용. y~w는 예약이다.
+    /// @brief x는 텍스처 사용. y는 metallic. z는 roughness. w는 예약이다.
     float params[4]{};
 };
 

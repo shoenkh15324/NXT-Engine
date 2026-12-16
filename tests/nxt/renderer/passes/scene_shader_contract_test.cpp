@@ -28,7 +28,7 @@ constexpr std::uint32_t kMainNameWord = 0x6e69616du;
 Words makeVertexModule(std::uint32_t input0Components = 3, std::uint32_t pushVec4Count = 2, bool includePush = true) {
     Words words = makeHeader();
     // %float=1, %vecA=2, %vecB=3, %mat4=4, %vec4=5, %push=6,
-    // %ptrPush=7, %ptrIn=8, %ptrInUv=9, %in0=10, %in1=11, %pushVar=12, %fn=13
+    // %ptrPush=7, %ptrIn=8, %ptrInUv=9, %in0=10, %in1=11, %pushVar=12, %fn=13, %in2=14
     appendInstruction(words, 22, {1, 32});                            // OpTypeFloat
     appendInstruction(words, 23, {2, 1, input0Components});           // OpTypeVector
     appendInstruction(words, 23, {3, 1, 2});                          // OpTypeVector
@@ -44,15 +44,17 @@ Words makeVertexModule(std::uint32_t input0Components = 3, std::uint32_t pushVec
     appendInstruction(words, 32, {9, 1, 3});                          // OpTypePointer(input)
     appendInstruction(words, 59, {8, 10, 1});                         // OpVariable in0
     appendInstruction(words, 59, {9, 11, 1});                         // OpVariable in1
+    appendInstruction(words, 59, {8, 14, 1});                         // OpVariable in2 (normal)
     if (includePush) {
         appendInstruction(words, 59, {7, 12, 9});                     // OpVariable push
     }
     appendInstruction(words, 71, {10, 30, 0});                        // OpDecorate Location 0
     appendInstruction(words, 71, {11, 30, 1});                        // OpDecorate Location 1
+    appendInstruction(words, 71, {14, 30, 2});                        // OpDecorate Location 2
     if (includePush) {
-        appendInstruction(words, 15, {0, 13, kMainNameWord, 0, 10, 11, 12}); // OpEntryPoint vertex
+        appendInstruction(words, 15, {0, 13, kMainNameWord, 0, 10, 11, 14, 12}); // OpEntryPoint vertex
     } else {
-        appendInstruction(words, 15, {0, 13, kMainNameWord, 0, 10, 11});
+        appendInstruction(words, 15, {0, 13, kMainNameWord, 0, 10, 11, 14});
     }
     return words;
 }

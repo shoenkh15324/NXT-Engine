@@ -76,7 +76,7 @@ TEST_CASE("논리 씬 물체는 assets CPU 핸들만 보관한다.") {
     CHECK(object.texture.valid());
 }
 
-TEST_CASE("makeSceneProxy는 변환·경계·색·핸들을 그대로 복사한다.") {
+TEST_CASE("makeSceneProxy는 변환·경계·재질·핸들을 그대로 복사한다.") {
     const engine::SceneObject object{
         .color = {0.10f, 0.20f, 0.30f},
         .space = engine::SceneSpace::World,
@@ -85,8 +85,10 @@ TEST_CASE("makeSceneProxy는 변환·경계·색·핸들을 그대로 복사한�
     const math::Aabb bounds{.min = {-1.0f, -2.0f, -3.0f}, .max = {4.0f, 5.0f, 6.0f}};
     const renderer::MeshHandle mesh = renderer::MeshHandle::make(7, 1);
     const renderer::TextureHandle texture = renderer::TextureHandle::make(8, 2);
+    const engine::MaterialSnapshot material{
+        .baseColor = {0.10f, 0.20f, 0.30f}, .texture = texture, .metallic = 0.25f, .roughness = 0.75f};
 
-    const renderer::SceneProxy proxy = engine::makeSceneProxy(object, transform, bounds, mesh, texture);
+    const renderer::SceneProxy proxy = engine::makeSceneProxy(object, transform, bounds, mesh, material);
 
     for (std::size_t index = 0; index < 16; ++index) {
         CHECK(proxy.model.data()[index] == doctest::Approx(transform.data()[index]));
@@ -104,7 +106,32 @@ TEST_CASE("makeSceneProxy는 변환·경계·색·핸들을 그대로 복사한�
     CHECK(proxy.color.z == doctest::Approx(0.30f));
     CHECK(proxy.mesh == mesh);
     CHECK(proxy.texture == texture);
+    CHECK(proxy.metallic == doctest::Approx(0.25f));
+    CHECK(proxy.roughness == doctest::Approx(0.75f));
     CHECK(proxy.space == renderer::ObjectSpace::World);
+}
+
+TEST_CASE("같은 메시에 재질이 다르면 프록시의 색·텍스처가 달라진다.") {
+    const engine::SceneObject object{.space = engine::SceneSpace::World};
+    const renderer::MeshHandle mesh = renderer::MeshHandle::make(7, 1);
+
+    const engine::MaterialSnapshot first{.baseColor = {1.0f, 0.0f, 0.0f}, .texture = renderer::TextureHandle{}};
+    const renderer::TextureHandle secondTexture = renderer::TextureHandle::make(9, 1);
+    const engine::MaterialSnapshot second{.baseColor = {0.0f, 0.0f, 1.0f}, .texture = secondTexture};
+
+    const renderer::SceneProxy firstProxy =
+        engine::makeSceneProxy(object, math::Mat4::identity(), math::Aabb{}, mesh, first);
+    const renderer::SceneProxy secondProxy =
+        engine::makeSceneProxy(object, math::Mat4::identity(), math::Aabb{}, mesh, second);
+
+    CHECK(firstProxy.mesh == secondProxy.mesh);
+    CHECK(firstProxy.color.x == doctest::Approx(1.0f));
+    CHECK(secondProxy.color.x == doctest::Approx(0.0f));
+    CHECK(firstProxy.color.z == doctest::Approx(0.0f));
+    CHECK(secondProxy.color.z == doctest::Approx(1.0f));
+    CHECK(firstProxy.texture != secondProxy.texture);
+    CHECK_FALSE(firstProxy.texture.valid());
+    CHECK(secondProxy.texture == secondTexture);
 }
 
 TEST_CASE("makeSceneProxy는 clip 공간을 renderer 좌표 공간으로 옮긴다.") {
@@ -113,7 +140,7 @@ TEST_CASE("makeSceneProxy는 clip 공간을 renderer 좌표 공간으로 옮긴�
     const math::Aabb bounds{};
 
     const renderer::SceneProxy proxy =
-        engine::makeSceneProxy(object, transform, bounds, renderer::MeshHandle{}, renderer::TextureHandle{});
+        engine::makeSceneProxy(object, transform, bounds, renderer::MeshHandle{}, engine::MaterialSnapshot{});
 
     CHECK(proxy.space == renderer::ObjectSpace::Clip);
     CHECK_FALSE(proxy.mesh.valid());

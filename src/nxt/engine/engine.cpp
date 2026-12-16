@@ -406,11 +406,11 @@ void Engine::addObject(SceneObject object) {
         return;
     }
 
-    const renderer::TextureHandle gpuTexture = assetLoader_->findGpuTexture(object.texture);
     const math::Mat4 model = transformEnabled_ ? object.transform : math::Mat4{};
     const math::Aabb worldBounds = math::transformed(object.localBounds, model);
+    const MaterialSnapshot material = assetLoader_->resolveObjectMaterial(object);
 
-    world_.add(makeSceneProxy(object, model, worldBounds, renderer::MeshHandle{}, gpuTexture));
+    world_.add(makeSceneProxy(object, model, worldBounds, renderer::MeshHandle{}, material));
     scene_.add(std::move(object));
 }
 
@@ -428,6 +428,14 @@ std::size_t Engine::workerCount() const noexcept {
 
 renderer::MeshHandle Engine::createMesh(const renderer::MeshUploadData& data) {
     return renderer_->createMesh(data);
+}
+
+assets::MaterialHandle Engine::createMaterial(assets::MaterialDesc desc) {
+    return assetLoader_->createMaterial(std::move(desc));
+}
+
+bool Engine::destroyMaterial(assets::MaterialHandle handle) noexcept {
+    return assetLoader_->destroyMaterial(handle);
 }
 
 bool Engine::publishEvent(const event::Event& event) noexcept {

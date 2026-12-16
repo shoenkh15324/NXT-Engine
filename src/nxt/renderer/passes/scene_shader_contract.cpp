@@ -349,9 +349,10 @@ std::optional<std::string> validateSceneVertexShader(std::span<const std::uint32
         }
     }
 
-    const std::pair<std::uint32_t, std::uint32_t> expectedInputs[2]{
+    const std::pair<std::uint32_t, std::uint32_t> expectedInputs[3]{
         {0, 3},
         {1, 2},
+        {2, 3},
     };
     for (const auto& [location, components] : expectedInputs) {
         const auto inputIt = inputs.find(location);

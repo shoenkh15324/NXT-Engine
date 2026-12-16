@@ -11,7 +11,11 @@ namespace nxt::assets {
 struct CpuVertex {
     std::array<float, 3> position{};
     std::array<float, 2> texCoord{};
+    /// @brief 정점 노멀이다. NORMAL이 없는 메시에서는 만든 시점에 flat normal로 채운다.
+    std::array<float, 3> normal{0.0f, 0.0f, 1.0f};
 };
+
+static_assert(sizeof(CpuVertex) == 32, "CpuVertex는 position + texCoord + normal 32바이트여야 한다.");
 
 /// @brief 메시의 축 정렬 경계이다.
 struct CpuBounds {

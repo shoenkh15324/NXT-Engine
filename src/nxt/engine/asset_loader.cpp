@@ -23,6 +23,9 @@ namespace nxt::engine {
 
 namespace {
 
+static_assert(sizeof(assets::CpuVertex) == renderer::kCpuVertexStride,
+              "CPU 정점 크기와 GPU 정점 stride가 같아야 한다 (4-B1: position+texCoord+normal = 32)");
+
 /// @brief GPU 업로드를 기다리는 메시 요청의 상한이다.
 constexpr std::size_t kMaxPendingMeshes = 16;
 
@@ -108,7 +111,7 @@ assets::MeshHandle AssetLoader::requestMesh(std::string path, SceneObject placem
         return {};
     }
 
-    const renderer::TextureHandle gpuTexture = findGpuTexture(placement.texture);
+    const MaterialSnapshot materialSnapshot = resolveObjectMaterial(placement);
 
     core::time::Timer requestTimer;
     const assets::MeshHandle handle = assetLoader_->requestMesh(std::move(path), sceneGeneration);
@@ -129,7 +132,7 @@ assets::MeshHandle AssetLoader::requestMesh(std::string path, SceneObject placem
     pendingMeshes_.push_back(PendingMesh{
         .handle = handle,
         .placement = placement,
-        .gpuTexture = gpuTexture,
+        .materialSnapshot = materialSnapshot,
         .requestTimer = requestTimer,
     });
     scene_.add(std::move(placement));
@@ -191,6 +194,34 @@ renderer::TextureHandle AssetLoader::findGpuTexture(assets::TextureHandle handle
     }
 
     return {};
+}
+
+assets::MaterialHandle AssetLoader::createMaterial(assets::MaterialDesc desc) {
+    return materials_.add(std::move(desc));
+}
+
+const assets::MaterialDesc* AssetLoader::findMaterial(assets::MaterialHandle handle) const noexcept {
+    return materials_.find(handle);
+}
+
+bool AssetLoader::destroyMaterial(assets::MaterialHandle handle) noexcept {
+    return materials_.destroy(handle);
+}
+
+MaterialSnapshot AssetLoader::resolveObjectMaterial(const SceneObject& object) const {
+    if (object.material.valid()) {
+        if (const assets::MaterialDesc* material = materials_.find(object.material)) {
+            return MaterialSnapshot{
+                .baseColor = {material->baseColorFactor[0], material->baseColorFactor[1], material->baseColorFactor[2]},
+                .texture = findGpuTexture(material->baseColorTexture),
+                .metallic = material->metallic,
+                .roughness = material->roughness};
+        }
+        NXT_LOG_WARN(Assets, Loaders, "material handle rejected: index={} generation={}", object.material.index(),
+                     object.material.generation());
+    }
+    return MaterialSnapshot{
+        .baseColor = object.color, .texture = findGpuTexture(object.texture), .metallic = 0.0f, .roughness = 1.0f};
 }
 
 void AssetLoader::shutdown() {
@@ -445,7 +476,8 @@ void AssetLoader::pumpMeshes(UploadBudget& budget) {
         const math::Mat4 worldTransform =
             transformEnabled_ ? (pending.placement.transform * meshTransform) : meshTransform;
         const math::Aabb worldBounds = math::transformed(cpuBoundsToAabb(mesh->bounds), worldTransform);
-        world_.add(makeSceneProxy(pending.placement, worldTransform, worldBounds, gpuMesh, pending.gpuTexture));
+        world_.add(makeSceneProxy(pending.placement, worldTransform, worldBounds, gpuMesh,
+                                  pending.materialSnapshot));
 
         if (assetManager_.ownershipOf<assets::CpuMesh>(pending.handle) == assets::AssetOwnership::Scene) {
             sceneOwnedGpuMeshes_.push_back(gpuMesh);

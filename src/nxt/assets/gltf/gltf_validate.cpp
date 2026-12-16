@@ -101,6 +101,7 @@ StageResult validatePrimitives(const cgltf_data& data, AccessorSet& vertexAccess
 
             const cgltf_accessor* position = nullptr;
             const cgltf_accessor* texCoord = nullptr;
+            const cgltf_accessor* normal = nullptr;
 
             for (std::size_t k = 0; k < primitive.attributes_count; ++k) {
                 const cgltf_attribute& attribute = primitive.attributes[k];
@@ -117,8 +118,15 @@ StageResult validatePrimitives(const cgltf_data& data, AccessorSet& vertexAccess
                     }
                     texCoord = attribute.data;
                     vertexAccessors.insert(texCoord);
+                } else if ((attribute.type == cgltf_attribute_type_normal) && (attribute.index == 0)) {
+                    if (normal != nullptr) {
+                        return fail(GltfError::UnsupportedAttribute, "duplicate NORMAL attribute");
+                    }
+                    normal = attribute.data;
+                    vertexAccessors.insert(normal);
                 } else {
-                    return fail(GltfError::UnsupportedAttribute, "only POSITION and TEXCOORD_0 are supported");
+                    return fail(GltfError::UnsupportedAttribute,
+                                "only POSITION, TEXCOORD_0 and NORMAL are supported");
                 }
             }
 
@@ -145,6 +153,21 @@ StageResult validatePrimitives(const cgltf_data& data, AccessorSet& vertexAccess
                 }
                 if (texCoord->is_sparse) {
                     return fail(GltfError::UnsupportedAccessorType, "sparse TEXCOORD_0 is not supported");
+                }
+            }
+
+            if (normal != nullptr) {
+                if (normal->type != cgltf_type_vec3) {
+                    return fail(GltfError::UnsupportedAccessorType, "NORMAL must be VEC3");
+                }
+                if (normal->component_type != cgltf_component_type_r_32f) {
+                    return fail(GltfError::UnsupportedComponentType, "NORMAL must be float32");
+                }
+                if (normal->is_sparse) {
+                    return fail(GltfError::UnsupportedAccessorType, "sparse NORMAL is not supported");
+                }
+                if (normal->count != position->count) {
+                    return fail(GltfError::AccessorOutOfRange, "NORMAL count must match POSITION count");
                 }
             }
 

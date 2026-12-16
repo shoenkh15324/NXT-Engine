@@ -3,6 +3,7 @@
 add_executable(nxt_engine_tests
     main.cpp
     frame_stats_test.cpp
+    material_registry_test.cpp
     render_features_test.cpp
     scene/scene_proxy_test.cpp
 )
@@ -20,7 +21,7 @@ nxt_discover_tests_by_source(nxt_engine_tests
     PREFIX "engine"
     TIMEOUT 60
     LABELS default
-    SOURCES frame_stats_test.cpp render_features_test.cpp scene/scene_proxy_test.cpp
+    SOURCES frame_stats_test.cpp material_registry_test.cpp render_features_test.cpp scene/scene_proxy_test.cpp
 )
 
 # 전환·종료 스트레스 (2-C5). 반복 로딩·세대 전환·종료 주입을 다룬다.
