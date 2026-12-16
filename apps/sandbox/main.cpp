@@ -43,7 +43,7 @@ int main(int argc, char* argv[]) {
         return 1;
     }
 
-    // 인자 없이 실행하면 Phase 2 데모(텍스처 쿼드)를 보여 준다. --mesh가 있으면
+    // 인자 없이 실행하면 3D 데모(정육면체·정사면체·구)를 보여 준다. --mesh가 있으면
     // 그 목록을, --objects가 있으면 Phase 1의 clip 공간 10만 삼각형 회귀 월드를 만든다.
     const bool demoMode = options.meshPaths.empty() && !options.objectsSpecified;
     const nxt::engine::EngineDesc desc = nxt::sandbox::makeEngineDesc(options, *shaders);
