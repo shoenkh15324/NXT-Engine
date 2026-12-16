@@ -56,7 +56,7 @@ struct Options {
     /// @brief --frame-hash로 준 해시만 출력할지 여부이다.
     bool frameHash = false;
 
-    /// @brief --objects를 명시했는지 여부이다. false면 Phase 2 데모 씬을 만든다.
+    /// @brief --objects를 명시했는지 여부이다. false면 3D 데모 씬을 만든다.
     bool objectsSpecified = false;
 
     /// @brief --transform을 명시했는지 여부이다.

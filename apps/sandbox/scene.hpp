@@ -21,12 +21,11 @@ inline constexpr std::size_t kDemoMeshCount = 3;
 std::vector<std::string> demoContentPaths();
 
 /**
- * @brief 기본 실행에서 보여 주는 Phase 2 데모 씬을 만든다.
+ * @brief 기본 실행에서 보여 주는 3D 데모 씬을 만든다.
  *
- * content/demo의 쿼드 세 개를 서로 다른 위치와 크기로 배치한다. 앞의 두 개는
- * PNG·JPEG base color 텍스처를 쓰고, 마지막은 텍스처 없이 baseColorFactor만
- * 쓴다. 메시와 텍스처는 모두 비동기로 요청되므로, 프레임이 시작되면 업로드
- * 예산 안에서 차례로 나타난다.
+ * 정육면체·정사면체·구 메시를 서로 다른 위치·회전·크기로 배치한다. 세 오브젝트
+ * 모두 PNG·JPEG base color 텍스처를 쓰며, 메시와 텍스처는 모두 비동기로
+ * 요청되므로 프레임이 시작되면 업로드 예산 안에서 차례로 나타난다.
  *
  * @param[in,out] engine    비동기 요청을 받고 논리 씬을 채울 엔진.
  * @param[in]     ownership 요청 소유권이다. 전환 벤치마크는 Scene을 넘겨

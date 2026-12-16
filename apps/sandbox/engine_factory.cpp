@@ -22,7 +22,7 @@ std::optional<ShaderSet> loadEngineShaders(const std::filesystem::path& shaderDi
 }
 
 engine::EngineDesc makeEngineDesc(Options& options, const ShaderSet& shaders) {
-    // 인자 없이 실행하면 Phase 2 데모(텍스처 쿼드)를 보여 준다. --mesh가 있으면
+    // 인자 없이 실행하면 3D 데모(정육면체·정사면체·구)를 보여 준다. --mesh가 있으면
     // 그 목록을, --objects가 있으면 Phase 1의 clip 공간 10만 삼각형 회귀 월드를
     // 만든다. 데모·스트레스는 저장소의 테스트 fixture를 그대로 쓰므로 --content를
     // 주지 않았을 때만 fixture 디렉터리를 기준으로 삼는다.

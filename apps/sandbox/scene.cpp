@@ -39,25 +39,26 @@ struct DemoPlacement {
     math::Vec3 color;
 };
 
-/// @brief 기본 실행에서 쓰는 Phase 2 데모 씬이다.
+/// @brief 기본 실행에서 쓰는 3D 데모 씬이다.
 ///
-/// 경로는 NXT_FIXTURES_DIR 기준이다. PNG·JPEG 디코더와 비동기 업로드가 같은
-/// 자산을 쓰므로 테스트 fixture를 그대로 데모 콘텐츠로 쓴다. 세 쿼드는 위치·
-/// 회전·크기를 모두 다르게 두어 3-C1의 모델 변환을 눈으로 확인할 수 있게 한다.
+/// 경로는 NXT_FIXTURES_DIR 기준이다. 정육면체·정사면체·구 메시를 서로 다른
+/// 위치·회전·크기로 배치하고, UV 그리드 텍스처로 면과 곡면을 구분해 보이게 한다.
+/// 세 오브젝트는 위치·회전·크기를 모두 다르게 두어 3-C1의 모델 변환을 눈으로
+/// 확인할 수 있게 한다.
 constexpr DemoPlacement kDemoPlacements[] = {
-    {"texture/uv_quad.gltf",
+    {"mesh/cube.gltf",
      "texture/uv_quad.gltf",
-     {-1.7f, 0.45f, -2.5f},
-     {-0.15f, 0.35f, 0.10f},
-     0.60f,
+     {-1.8f, 0.55f, 0.2f},
+     {0.2f, 0.8f, 0.15f},
+     0.55f,
      {1.0f, 1.0f, 1.0f}},
-    {"texture/uv_quad_jpeg.gltf",
+    {"mesh/tetrahedron.gltf",
      "texture/uv_quad_jpeg.gltf",
-     {0.0f, 0.56f, -3.8f},
-     {0.10f, -0.30f, -0.12f},
-     0.75f,
+     {0.0f, 0.72f, -0.5f},
+     {0.25f, -0.45f, -0.12f},
+     0.72f,
      {1.0f, 1.0f, 1.0f}},
-    {"texture/uv_quad.gltf", nullptr, {1.7f, 0.68f, -5.1f}, {0.20f, 0.45f, 0.15f}, 0.90f, {0.35f, 0.85f, 1.0f}},
+    {"mesh/sphere.gltf", "texture/uv_quad.gltf", {1.8f, 0.70f, 0.0f}, {0.0f, 0.0f, 0.0f}, 0.70f, {1.0f, 1.0f, 1.0f}},
 };
 
 /**
