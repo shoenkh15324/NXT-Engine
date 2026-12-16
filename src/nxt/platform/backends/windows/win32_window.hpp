@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <nxt/platform/window/window.hpp>
 
 namespace nxt::platform::win32 {
@@ -63,6 +64,28 @@ public:
 private:
     /// @brief 눌린 키와 이번 프레임 엣지를 모두 지운다.
     void clearKeys() noexcept;
+
+    /// @brief 키 하나의 눌림 상태를 갱신하고 처음 눌린 프레임에 엣지를 세운다.
+    void setKeyState(input::Key key, bool down) noexcept;
+
+    /// @brief 가상 키 코드를 입력 키로 바꾸어 눌림 상태를 갱신한다.
+    void updateKeyState(std::uintptr_t virtualKey, bool down) noexcept;
+
+    /// @brief 눌린 마우스 버튼이 하나라도 있는지 반환한다.
+    [[nodiscard]]
+    bool anyMouseButtonDown() const noexcept;
+
+    /// @brief 마우스 버튼 상태를 갱신하고 캡처를 걸거나 푼다.
+    void setMouseButtonState(input::MouseButton button, bool down);
+
+    /// @brief 메시지 좌표를 DPI 배율로 나눈 논리 픽셀 좌표로 바꾼다.
+    void logicalPointOf(std::intptr_t lParam, float& pointX, float& pointY) const noexcept;
+
+    /// @brief 원시 픽셀 좌표를 클라이언트 정규화 좌표로 바꾼다.
+    void updateMouseNdc(int rawX, int rawY) noexcept;
+
+    /// @brief 입력 관련 Windows 메시지를 입력 상태에 반영한다.
+    void handleInputMessage(std::uint32_t message, std::uintptr_t wParam, std::intptr_t lParam);
 
     /**
      * @brief 창 핸들이다.

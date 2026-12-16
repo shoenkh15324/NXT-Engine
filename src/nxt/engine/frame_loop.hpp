@@ -276,14 +276,19 @@ private:
     /**
      * @brief 이번 프레임의 표본을 저장한다. GPU 시간은 다음에 이 레인을 쓸 때 채운다.
      *
-     * @param[in] frameIndex  표본을 둘 레인.
-     * @param[in] frameStart  프레임 시작 시각.
-     * @param[in] submitted   submit가 돌아온 시각.
-     * @param[in] fenceWaitNs fence를 기다린 시간.
-     * @param[in] drawCalls   기록한 draw call 수.
+     * CPU 구간 표본은 여기서 profiler에서 복사한다.
+     *
+     * @param[in] frameIndex 표본을 둘 레인.
+     * @param[in] sample     CPU 시간·fence 대기·draw 수를 채운 표본.
      */
-    void storePendingSample(std::uint32_t frameIndex, core::time::Timestamp frameStart, core::time::Timestamp submitted,
-                            std::uint64_t fenceWaitNs, std::uint32_t drawCalls) noexcept;
+    void storePendingSample(std::uint32_t frameIndex, FrameSample sample) noexcept;
+
+    /**
+     * @brief 캡처 요청이 있으면 제시 전에 색상을 스테이징 버퍼로 복사한다.
+     *
+     * 복사도 같은 제출 안에 있어 present semaphore가 복사까지 기다린다 (3-D0-2).
+     */
+    void recordCapture(rhi::CommandEncoder& encoder, std::uint32_t imageIndex, std::uint32_t frameIndex);
 
     /// @brief 캡처용 스테이징 버퍼를 extent에 맞게 보장한다.
     void ensureCaptureBuffer(rhi::Extent2D extent);
@@ -315,8 +320,8 @@ private:
     /// @brief 제시할 대상. 이 객체보다 오래 산다.
     rhi::Swapchain& swapchain_;
 
-    /// @brief 매 프레임 그릴 내용을 기록하는 함수.
     RecordFunction record_;
+    /// @brief 매 프레임 그릴 내용을 기록하는 함수.
 
     /// @brief 지연 파괴 목록. 이 객체가 소유한다.
     std::unique_ptr<rhi::ResourceDeletion> deletion_;

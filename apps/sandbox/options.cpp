@@ -14,6 +14,171 @@ namespace nxt::sandbox {
 
 namespace cli = ::nxt::app::cli;
 
+namespace {
+
+/// @brief 파싱이 끝난 뒤 옵션 조합이 서로 맞는지 검증한다.
+bool validateOptions(const Options& options) {
+    // --frames/--warmup은 벤치마크 모드에서만 의미가 있다. 일반 실행에서 조용히
+    // 무시하면 "설정을 줬는데 적용되지 않았다"는 재현성 문제가 생긴다.
+    if (!options.benchmark && (options.framesSpecified || options.warmupSpecified)) {
+        std::fprintf(stderr, "--frames and --warmup require --benchmark\n");
+        return false;
+    }
+
+    // 카메라 동작은 측정 프레임에서만 주입된다. 일반 실행에서 조용히 무시하면
+    // "설정을 줬는데 적용되지 않았다"는 재현성 문제가 생긴다.
+    if (!options.benchmark && options.cameraMotionSpecified) {
+        std::fprintf(stderr, "--camera-motion requires --benchmark\n");
+        return false;
+    }
+
+    // 행렬을 다시 계산하지 않는 실행에서는 움직일 카메라가 프레임 경로에 없다.
+    if (!options.features.cameraEnabled && (options.cameraMotion != CameraMotion::None)) {
+        std::fprintf(stderr, "--camera-motion requires --camera on\n");
+        return false;
+    }
+
+    // 생성 시점 행렬을 재사용하므로 run() 전 이동도 반영되지 않는다.
+    if (!options.features.cameraEnabled && options.cameraMoveSpecified) {
+        std::fprintf(stderr, "--camera-move requires --camera on\n");
+        return false;
+    }
+
+    // 3-A5: 입력 컨트롤러는 카메라 행렬을 매 프레임 다시 계산하는 실행에서만 돈다.
+    if (!options.features.cameraEnabled && (options.cameraSpeedSpecified || options.cameraSensitivitySpecified)) {
+        std::fprintf(stderr, "--camera-speed and --camera-sensitivity require --camera on\n");
+        return false;
+    }
+
+    // 3-B4: FOV·near·far는 프레임마다 투영을 다시 계산하는 경로에만 반영된다.
+    // --camera off는 생성 시점 투영을 캐시하므로 값을 줘도 화면에 적용되지 않는다.
+    if (!options.features.cameraEnabled && (options.fovSpecified || options.nearSpecified || options.farSpecified)) {
+        std::fprintf(stderr, "--fov, --near, and --far require --camera on\n");
+        return false;
+    }
+
+    // 벤치마크·스트레스는 키보드·마우스를 주입하지 않는다. 받은 값을 쓰지 않으면
+    // 재현성 문제가 생기므로 조용히 무시하지 않고 거부한다.
+    if ((options.benchmark || options.stress) && (options.cameraSpeedSpecified || options.cameraSensitivitySpecified)) {
+        std::fprintf(stderr, "--camera-speed and --camera-sensitivity require an interactive run\n");
+        return false;
+    }
+
+    // 전환과 카메라 동작을 같은 프레임에 겹치면 어느 쪽 비용인지 나눌 수 없다.
+    if (options.transitionSpecified && (options.cameraMotion != CameraMotion::None)) {
+        std::fprintf(stderr, "--transition-at cannot be combined with --camera-motion\n");
+        return false;
+    }
+
+    if (!options.stress && options.transitionsSpecified) {
+        std::fprintf(stderr, "--transitions requires --stress\n");
+        return false;
+    }
+
+    // 전환 주입은 측정 프레임 번호를 쓰므로 벤치마크 모드에서만 의미가 있다.
+    if (!options.benchmark && options.transitionSpecified) {
+        std::fprintf(stderr, "--transition-at requires --benchmark\n");
+        return false;
+    }
+
+    if (options.transitionSpecified && (options.transitionAt >= options.benchmarkFrames)) {
+        std::fprintf(stderr, "--transition-at must be less than --frames (%u >= %u)\n", options.transitionAt,
+                     options.benchmarkFrames);
+        return false;
+    }
+
+    // 모드를 섞으면 어떤 월드를 먼저 만들지 모호해진다. 스트레스는 자기가 씬을
+    // 만들고 전환하므로 다른 월드 옵션과 함께 쓸 수 없다.
+    if (options.stress &&
+        (!options.meshPaths.empty() || options.objectsSpecified || options.benchmark || options.transitionSpecified ||
+         options.cameraMoveSpecified || !options.features.cameraEnabled || options.cameraMotionSpecified ||
+         options.fovSpecified || options.nearSpecified || options.farSpecified || options.transformSpecified ||
+         options.sceneKind.has_value() || options.cameraEyeSpecified || options.cameraTargetSpecified ||
+         options.cameraUpSpecified)) {
+        std::fprintf(stderr, "--stress cannot be combined with --mesh, --texture, --objects, --benchmark, "
+                             "--transition-at, --camera-move, --camera, --camera-motion, --fov, --near, --far, "
+                             "--scene, --camera-eye/target/up, or --transform\n");
+        return false;
+    }
+
+    // 카메라 이동은 World 공간 오브젝트에만 적용된다. Phase 1 clip 공간 회귀
+    // 월드에서는 화면 결과가 바뀌지 않으므로 조용히 무시하지 않고 거부한다.
+    if (options.objectsSpecified && options.cameraMoveSpecified) {
+        std::fprintf(stderr, "--camera-move requires --mesh or the default demo scene\n");
+        return false;
+    }
+
+    // 3-B4: FOV·near·far도 World 공간 오브젝트에만 반영된다. clip 공간 회귀
+    // 월드는 투영 행렬을 쓰지 않으므로 값을 줘도 화면이 바뀌지 않는다.
+    if (options.objectsSpecified && (options.fovSpecified || options.nearSpecified || options.farSpecified)) {
+        std::fprintf(stderr, "--fov, --near, and --far require --mesh or the default demo scene\n");
+        return false;
+    }
+
+    // 3-C4: --transform은 World 공간 배치 변환을 끄는 측정 스위치이다. clip 공간
+    // 회귀 월드는 SceneObject::transform으로 clip 좌표를 만들므로 대상이 아니다.
+    if (options.objectsSpecified && options.transformSpecified) {
+        std::fprintf(stderr, "--transform requires --mesh or the default demo scene\n");
+        return false;
+    }
+
+    // 3-D0-2: 캡처 프레임은 벤치마크 구간 안에 있어야 한다.
+    if (options.captureFrame.has_value() && options.benchmark &&
+        (*options.captureFrame >= options.benchmarkWarmup + options.benchmarkFrames)) {
+        std::fprintf(stderr, "--capture-frame must be less than warmup+frames\n");
+        return false;
+    }
+
+    // 3-D1: --scene은 실제 월드 선택과 어긋나면 거부한다.
+    if (options.sceneKind.has_value()) {
+        const bool isObjects = options.objectsSpecified;
+        const bool isMesh = !options.meshPaths.empty();
+        const bool mismatch = ((*options.sceneKind == SceneKind::Objects) != isObjects) ||
+                              ((*options.sceneKind == SceneKind::Mesh) != isMesh) ||
+                              ((*options.sceneKind == SceneKind::Demo) && (isObjects || isMesh));
+        if (mismatch) {
+            std::fprintf(stderr, "--scene does not match --objects/--mesh selection\n");
+            return false;
+        }
+    }
+
+    // 3-D1: 절대 카메라는 상대 이동과 겹칠 수 없다.
+    const bool absoluteCamera =
+        options.cameraEyeSpecified || options.cameraTargetSpecified || options.cameraUpSpecified;
+    if (absoluteCamera && options.cameraMoveSpecified) {
+        std::fprintf(stderr, "--camera-eye/--camera-target/--camera-up cannot be combined with --camera-move\n");
+        return false;
+    }
+    if (absoluteCamera && !options.features.cameraEnabled) {
+        std::fprintf(stderr, "--camera-eye/--camera-target/--camera-up require --camera on\n");
+        return false;
+    }
+    if (absoluteCamera && options.objectsSpecified) {
+        std::fprintf(stderr, "--camera-eye/--camera-target/--camera-up require --mesh or the default demo scene\n");
+        return false;
+    }
+
+    // 3-D3: 정사영은 투영이 켜져 있고 World 공간 월드에서만 의미가 있다.
+    if ((options.features.projectionMode == engine::ProjectionMode::Orthographic) &&
+        !options.features.projectionEnabled) {
+        std::fprintf(stderr, "--view 2d requires --projection on\n");
+        return false;
+    }
+    if ((options.features.projectionMode == engine::ProjectionMode::Orthographic) && options.objectsSpecified) {
+        std::fprintf(stderr, "--view 2d requires --mesh or the default demo scene\n");
+        return false;
+    }
+
+    // 3-D2: 전체 리포트는 벤치마크 실행에서만 쓴다.
+    if (!options.reportPath.empty() && !options.benchmark) {
+        std::fprintf(stderr, "--report-json requires --benchmark\n");
+        return false;
+    }
+    return true;
+}
+
+} // namespace
+
 bool parseArguments(int argc, char* argv[], Options& options) {
     // 3-D0-1: 옵션 표가 파싱 규칙의 단일 출처이다. 각 행이 값의 개수와 변환을
     // 들고 있고, 본문은 표를 순서대로 적용하기만 한다. 조합 검사는 표 뒤에 둔다.
@@ -314,164 +479,7 @@ bool parseArguments(int argc, char* argv[], Options& options) {
         return false;
     }
 
-    // --frames/--warmup은 벤치마크 모드에서만 의미가 있다. 일반 실행에서 조용히
-    // 무시하면 "설정을 줬는데 적용되지 않았다"는 재현성 문제가 생긴다.
-    if (!options.benchmark && (options.framesSpecified || options.warmupSpecified)) {
-        std::fprintf(stderr, "--frames and --warmup require --benchmark\n");
-        return false;
-    }
-
-    // 카메라 동작은 측정 프레임에서만 주입된다. 일반 실행에서 조용히 무시하면
-    // "설정을 줬는데 적용되지 않았다"는 재현성 문제가 생긴다.
-    if (!options.benchmark && options.cameraMotionSpecified) {
-        std::fprintf(stderr, "--camera-motion requires --benchmark\n");
-        return false;
-    }
-
-    // 행렬을 다시 계산하지 않는 실행에서는 움직일 카메라가 프레임 경로에 없다.
-    if (!options.features.cameraEnabled && (options.cameraMotion != CameraMotion::None)) {
-        std::fprintf(stderr, "--camera-motion requires --camera on\n");
-        return false;
-    }
-
-    // 생성 시점 행렬을 재사용하므로 run() 전 이동도 반영되지 않는다.
-    if (!options.features.cameraEnabled && options.cameraMoveSpecified) {
-        std::fprintf(stderr, "--camera-move requires --camera on\n");
-        return false;
-    }
-
-    // 3-A5: 입력 컨트롤러는 카메라 행렬을 매 프레임 다시 계산하는 실행에서만 돈다.
-    if (!options.features.cameraEnabled && (options.cameraSpeedSpecified || options.cameraSensitivitySpecified)) {
-        std::fprintf(stderr, "--camera-speed and --camera-sensitivity require --camera on\n");
-        return false;
-    }
-
-    // 3-B4: FOV·near·far는 프레임마다 투영을 다시 계산하는 경로에만 반영된다.
-    // --camera off는 생성 시점 투영을 캐시하므로 값을 줘도 화면에 적용되지 않는다.
-    if (!options.features.cameraEnabled && (options.fovSpecified || options.nearSpecified || options.farSpecified)) {
-        std::fprintf(stderr, "--fov, --near, and --far require --camera on\n");
-        return false;
-    }
-
-    // 벤치마크·스트레스는 키보드·마우스를 주입하지 않는다. 받은 값을 쓰지 않으면
-    // 재현성 문제가 생기므로 조용히 무시하지 않고 거부한다.
-    if ((options.benchmark || options.stress) && (options.cameraSpeedSpecified || options.cameraSensitivitySpecified)) {
-        std::fprintf(stderr, "--camera-speed and --camera-sensitivity require an interactive run\n");
-        return false;
-    }
-
-    // 전환과 카메라 동작을 같은 프레임에 겹치면 어느 쪽 비용인지 나눌 수 없다.
-    if (options.transitionSpecified && (options.cameraMotion != CameraMotion::None)) {
-        std::fprintf(stderr, "--transition-at cannot be combined with --camera-motion\n");
-        return false;
-    }
-
-    if (!options.stress && options.transitionsSpecified) {
-        std::fprintf(stderr, "--transitions requires --stress\n");
-        return false;
-    }
-
-    // 전환 주입은 측정 프레임 번호를 쓰므로 벤치마크 모드에서만 의미가 있다.
-    if (!options.benchmark && options.transitionSpecified) {
-        std::fprintf(stderr, "--transition-at requires --benchmark\n");
-        return false;
-    }
-
-    if (options.transitionSpecified && (options.transitionAt >= options.benchmarkFrames)) {
-        std::fprintf(stderr, "--transition-at must be less than --frames (%u >= %u)\n", options.transitionAt,
-                     options.benchmarkFrames);
-        return false;
-    }
-
-    // 모드를 섞으면 어떤 월드를 먼저 만들지 모호해진다. 스트레스는 자기가 씬을
-    // 만들고 전환하므로 다른 월드 옵션과 함께 쓸 수 없다.
-    if (options.stress &&
-        (!options.meshPaths.empty() || options.objectsSpecified || options.benchmark || options.transitionSpecified ||
-         options.cameraMoveSpecified || !options.features.cameraEnabled || options.cameraMotionSpecified ||
-         options.fovSpecified || options.nearSpecified || options.farSpecified || options.transformSpecified ||
-         options.sceneKind.has_value() || options.cameraEyeSpecified || options.cameraTargetSpecified ||
-         options.cameraUpSpecified)) {
-        std::fprintf(stderr, "--stress cannot be combined with --mesh, --texture, --objects, --benchmark, "
-                             "--transition-at, --camera-move, --camera, --camera-motion, --fov, --near, --far, "
-                             "--scene, --camera-eye/target/up, or --transform\n");
-        return false;
-    }
-
-    // 카메라 이동은 World 공간 오브젝트에만 적용된다. Phase 1 clip 공간 회귀
-    // 월드에서는 화면 결과가 바뀌지 않으므로 조용히 무시하지 않고 거부한다.
-    if (options.objectsSpecified && options.cameraMoveSpecified) {
-        std::fprintf(stderr, "--camera-move requires --mesh or the default demo scene\n");
-        return false;
-    }
-
-    // 3-B4: FOV·near·far도 World 공간 오브젝트에만 반영된다. clip 공간 회귀
-    // 월드는 투영 행렬을 쓰지 않으므로 값을 줘도 화면이 바뀌지 않는다.
-    if (options.objectsSpecified && (options.fovSpecified || options.nearSpecified || options.farSpecified)) {
-        std::fprintf(stderr, "--fov, --near, and --far require --mesh or the default demo scene\n");
-        return false;
-    }
-
-    // 3-C4: --transform은 World 공간 배치 변환을 끄는 측정 스위치이다. clip 공간
-    // 회귀 월드는 SceneObject::transform으로 clip 좌표를 만들므로 대상이 아니다.
-    if (options.objectsSpecified && options.transformSpecified) {
-        std::fprintf(stderr, "--transform requires --mesh or the default demo scene\n");
-        return false;
-    }
-
-    // 3-D0-2: 캡처 프레임은 벤치마크 구간 안에 있어야 한다.
-    if (options.captureFrame.has_value() && options.benchmark &&
-        (*options.captureFrame >= options.benchmarkWarmup + options.benchmarkFrames)) {
-        std::fprintf(stderr, "--capture-frame must be less than warmup+frames\n");
-        return false;
-    }
-
-    // 3-D1: --scene은 실제 월드 선택과 어긋나면 거부한다.
-    if (options.sceneKind.has_value()) {
-        const bool isObjects = options.objectsSpecified;
-        const bool isMesh = !options.meshPaths.empty();
-        const bool mismatch = ((*options.sceneKind == SceneKind::Objects) != isObjects) ||
-                              ((*options.sceneKind == SceneKind::Mesh) != isMesh) ||
-                              ((*options.sceneKind == SceneKind::Demo) && (isObjects || isMesh));
-        if (mismatch) {
-            std::fprintf(stderr, "--scene does not match --objects/--mesh selection\n");
-            return false;
-        }
-    }
-
-    // 3-D1: 절대 카메라는 상대 이동과 겹칠 수 없다.
-    const bool absoluteCamera =
-        options.cameraEyeSpecified || options.cameraTargetSpecified || options.cameraUpSpecified;
-    if (absoluteCamera && options.cameraMoveSpecified) {
-        std::fprintf(stderr, "--camera-eye/--camera-target/--camera-up cannot be combined with --camera-move\n");
-        return false;
-    }
-    if (absoluteCamera && !options.features.cameraEnabled) {
-        std::fprintf(stderr, "--camera-eye/--camera-target/--camera-up require --camera on\n");
-        return false;
-    }
-    if (absoluteCamera && options.objectsSpecified) {
-        std::fprintf(stderr, "--camera-eye/--camera-target/--camera-up require --mesh or the default demo scene\n");
-        return false;
-    }
-
-    // 3-D3: 정사영은 투영이 켜져 있고 World 공간 월드에서만 의미가 있다.
-    if ((options.features.projectionMode == engine::ProjectionMode::Orthographic) &&
-        !options.features.projectionEnabled) {
-        std::fprintf(stderr, "--view 2d requires --projection on\n");
-        return false;
-    }
-    if ((options.features.projectionMode == engine::ProjectionMode::Orthographic) && options.objectsSpecified) {
-        std::fprintf(stderr, "--view 2d requires --mesh or the default demo scene\n");
-        return false;
-    }
-
-    // 3-D2: 전체 리포트는 벤치마크 실행에서만 쓴다.
-    if (!options.reportPath.empty() && !options.benchmark) {
-        std::fprintf(stderr, "--report-json requires --benchmark\n");
-        return false;
-    }
-
-    return true;
+    return validateOptions(options);
 }
 
 const char* presentModeName(graphics::rhi::PresentMode mode) noexcept {

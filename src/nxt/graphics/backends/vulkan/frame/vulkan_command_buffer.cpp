@@ -69,48 +69,42 @@ std::uint64_t handleValue(VkHandle handle) noexcept {
  * backend의 resource/vulkan_pipeline.cpp에 있는 createCompatibleRenderPass()와 부착물 ·
  * subpass 구성이 같아야 한다. 한쪽만 고치면 그리기에서 pipeline incompatibility가 난다.
  *
- * @param[in] device      render pass를 만들 디바이스.
- * @param[in] colorFormat 색 부착물의 형식. view 핸들로는 조회할 수 없어 호출자가 준다.
- * @param[in] depthFormat 깊이 부착물의 형식. 같은 이유로 호출자가 준다.
- * @param[in] colorFinalLayout 색 부착물의 종료 layout이다. 제시 경로면 PresentSrc이다.
- * @param[in] depthFinalLayout 깊이 부착물의 종료 layout이다.
- * @param[in] colorLoadOp 색 부착물의 load op이다.
- * @param[in] depthLoadOp 깊이 부착물의 load op이다.
+ * @param[in] device render pass를 만들 디바이스.
+ * @param[in] desc   부착물 형식·종료 layout·load op·깊이 저장 여부이다. 형식은 view 핸들로는
+ *                   조회할 수 없어 호출자가 준 desc에서 읽는다.
  * @return 만들어진 render pass.
  */
 [[nodiscard]]
-vk::RenderPass createRenderPass(vk::Device device, rhi::Format colorFormat, rhi::Format depthFormat,
-                                rhi::ImageLayout colorFinalLayout, rhi::ImageLayout depthFinalLayout,
-                                rhi::AttachmentLoadOp colorLoadOp, rhi::AttachmentLoadOp depthLoadOp, bool storeDepth) {
+vk::RenderPass createRenderPass(vk::Device device, const rhi::RenderPassDesc& desc) {
     std::array<vk::AttachmentDescription, 2> attachments{};
 
-    attachments[0].format = toVulkan(colorFormat);
+    attachments[0].format = toVulkan(desc.colorFormat);
     attachments[0].samples = vk::SampleCountFlagBits::e1;
-    attachments[0].loadOp = toVkLoadOp(colorLoadOp);
+    attachments[0].loadOp = toVkLoadOp(desc.colorLoadOp);
     attachments[0].storeOp = vk::AttachmentStoreOp::eStore;
     attachments[0].stencilLoadOp = vk::AttachmentLoadOp::eDontCare;
     attachments[0].stencilStoreOp = vk::AttachmentStoreOp::eDontCare;
     // Load일 때만 이전 패스의 종료 layout을 이어받는다. 나머지는 이전 내용을 버린다.
     attachments[0].initialLayout =
-        (colorLoadOp == rhi::AttachmentLoadOp::Load ? vk::ImageLayout::eColorAttachmentOptimal
+        (desc.colorLoadOp == rhi::AttachmentLoadOp::Load ? vk::ImageLayout::eColorAttachmentOptimal
                                                     : vk::ImageLayout::eUndefined);
     // 제시 경로는 present가 읽을 수 있는 layout으로 끝낸다. 그래야
     // vkQueuePresentKHR 앞에 별도 barrier를 넣지 않아도 된다 (frame.md §8).
     // 4-A4의 offscreen 패스는 다음 카피 패스가 transfer로 읽으므로 호출자가
     // ColorAttachmentOptimal을 넘겨 그래프의 마지막 usage와 맞춘다.
-    attachments[0].finalLayout = toVulkan(colorFinalLayout);
+    attachments[0].finalLayout = toVulkan(desc.colorFinalLayout);
 
-    attachments[1].format = toVulkan(depthFormat);
+    attachments[1].format = toVulkan(desc.depthFormat);
     attachments[1].samples = vk::SampleCountFlagBits::e1;
-    attachments[1].loadOp = toVkLoadOp(depthLoadOp);
+    attachments[1].loadOp = toVkLoadOp(desc.depthLoadOp);
     // 이 pass 밖에서 깊이를 읽지 않는다. 남기지 않아도 다음 프레임이 다시 clear한다.
-    attachments[1].storeOp = storeDepth ? vk::AttachmentStoreOp::eStore : vk::AttachmentStoreOp::eDontCare;
+    attachments[1].storeOp = desc.storeDepth ? vk::AttachmentStoreOp::eStore : vk::AttachmentStoreOp::eDontCare;
     attachments[1].stencilLoadOp = vk::AttachmentLoadOp::eDontCare;
     attachments[1].stencilStoreOp = vk::AttachmentStoreOp::eDontCare;
     attachments[1].initialLayout =
-        (depthLoadOp == rhi::AttachmentLoadOp::Load ? vk::ImageLayout::eDepthStencilAttachmentOptimal
+        (desc.depthLoadOp == rhi::AttachmentLoadOp::Load ? vk::ImageLayout::eDepthStencilAttachmentOptimal
                                                     : vk::ImageLayout::eUndefined);
-    attachments[1].finalLayout = toVulkan(depthFinalLayout);
+    attachments[1].finalLayout = toVulkan(desc.depthFinalLayout);
 
     vk::AttachmentReference colorReference{};
     colorReference.attachment = 0;
@@ -257,9 +251,7 @@ public:
                 ? renderPassIt->second
                 : renderPassCache_
                       .emplace(renderPassKey,
-                               createRenderPass(device_.device(), desc.colorFormat, desc.depthFormat,
-                                                desc.colorFinalLayout, desc.depthFinalLayout, desc.colorLoadOp,
-                                                desc.depthLoadOp, desc.storeDepth))
+                               createRenderPass(device_.device(), desc))
                       .first->second;
 
         const vk::ImageView color = toVkHandle<vk::ImageView>(desc.color);
@@ -369,22 +361,21 @@ public:
         commandBuffer_.copyBuffer(toVkHandle<vk::Buffer>(source), toVkHandle<vk::Buffer>(destination), copy);
     }
 
-    void bufferBarrier(const rhi::Buffer& buffer, rhi::PipelineStage sourceStage, rhi::Access sourceAccess,
-                       rhi::PipelineStage destinationStage, rhi::Access destinationAccess) override {
+    void bufferBarrier(const rhi::Buffer& buffer, const rhi::BufferBarrier& barrier) override {
         NXT_ASSERT_MSG(!passActive_, "render pass 안에서 buffer barrier를 기록하려 했다.");
         NXT_ASSERT_MSG(buffer.valid(), "유효하지 않은 buffer에 barrier를 기록하려 했다.");
 
-        vk::BufferMemoryBarrier barrier{};
-        barrier.srcAccessMask = toVulkan(sourceAccess);
-        barrier.dstAccessMask = toVulkan(destinationAccess);
-        barrier.srcQueueFamilyIndex = vk::QueueFamilyIgnored;
-        barrier.dstQueueFamilyIndex = vk::QueueFamilyIgnored;
-        barrier.buffer = toVkHandle<vk::Buffer>(buffer);
-        barrier.offset = 0;
-        barrier.size = VK_WHOLE_SIZE;
+        vk::BufferMemoryBarrier memoryBarrier{};
+        memoryBarrier.srcAccessMask = toVulkan(barrier.sourceAccess);
+        memoryBarrier.dstAccessMask = toVulkan(barrier.destinationAccess);
+        memoryBarrier.srcQueueFamilyIndex = vk::QueueFamilyIgnored;
+        memoryBarrier.dstQueueFamilyIndex = vk::QueueFamilyIgnored;
+        memoryBarrier.buffer = toVkHandle<vk::Buffer>(buffer);
+        memoryBarrier.offset = 0;
+        memoryBarrier.size = VK_WHOLE_SIZE;
 
-        commandBuffer_.pipelineBarrier(toVulkan(sourceStage), toVulkan(destinationStage), vk::DependencyFlags{}, 0,
-                                       nullptr, 1, &barrier, 0, nullptr);
+        commandBuffer_.pipelineBarrier(toVulkan(barrier.sourceStage), toVulkan(barrier.destinationStage),
+                                       vk::DependencyFlags{}, 0, nullptr, 1, &memoryBarrier, 0, nullptr);
     }
 
     void copyBufferToImage(const rhi::Buffer& source, const rhi::Image& destination,

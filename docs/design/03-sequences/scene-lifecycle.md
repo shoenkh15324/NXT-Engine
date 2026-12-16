@@ -9,7 +9,7 @@
 | 길 | 언제 쓰나 | 방식 |
 |---|---|---|
 | `addObject()` | 메시가 없는 오브젝트(단위 삼각형 폴백, 클립 공간 회귀 모드) | 즉시. 논리 씬(Scene)과 렌더 월드(World)에 바로 게시합니다. |
-| `requestMesh()` | 파일에서 메시를 읽을 때 | 비동기. worker가 파싱하고, 다음 `pumpAssets()`에서 GPU에 올려 게시합니다. |
+| `requestMesh()` | 파일에서 메시를 읽을 때 | 비동기. worker가 파싱하고, 다음 `AssetLoader::pump()`에서 GPU에 올려 게시합니다. |
 
 절차적으로 만든 메시를 직접 올릴 수도 있습니다.
 `Engine::createMesh()`로 GPU 핸들을 만들고 `Engine::world()`에 `SceneProxy`를 넣으면 됩니다.
@@ -24,7 +24,7 @@ flowchart TD
     E --> F["다음 프레임부터 컬링·그리기 대상"]
 ```
 
-비동기 길(`requestMesh`)에서는 요청 즉시 배치 정보가 씬에 등록되고, 파싱이 끝나면 `pumpAssets()`가 예산 안에서 보내며 GPU 업로드를 합니다.
+비동기 길(`requestMesh`)에서는 요청 즉시 배치 정보가 씬에 등록되고, 파싱이 끝나면 `AssetLoader::pump()`가 예산 안에서 보내며 GPU 업로드를 합니다.
 업로드가 끝나면 CPU 사본은 바로 해제합니다.
 예산이 모자라면 다음 프레임으로 미루고, 한계 초과나 실패면 요청만 정리합니다.
 

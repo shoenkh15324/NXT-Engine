@@ -63,7 +63,7 @@ flowchart LR
     class G1,G2,G3 draw
 ```
 
-> 스레드 경계: 파일 읽기·디코딩(단계 1~2)은 로딩 전용 worker에서, GPU 업로드·등록(단계 3~4)은 메인 스레드의 `Engine::pumpAssets()`에서 프레임 예산 안에 수행됩니다.
+> 스레드 경계: 파일 읽기·디코딩(단계 1~2)은 로딩 전용 worker에서, GPU 업로드·등록(단계 3~4)은 메인 스레드의 `AssetLoader::pump()`에서 프레임 예산 안에 수행됩니다.
 
 ---
 
@@ -86,11 +86,11 @@ flowchart LR
   세로 뒤집기는 하지 않습니다.
 - `TexturePixelFormat::Rgba8Srgb`는 base color, `Rgba8Linear`는 일반 수치 데이터입니다.
 - 메시가 `baseColorTexture`를 참조하지 않으면 `no_texture_reference`를 돌려줍니다.
-  이는 실패가 아니므로 엔진은 INFO 로그만 남기고, `pumpAssets()`가 예약 핸들을 파괴해 단색 `baseColorFactor` 경로로 되돌립니다.
+  이는 실패가 아니므로 엔진은 INFO 로그만 남기고, `AssetLoader::pump()`가 예약 핸들을 파괴해 단색 `baseColorFactor` 경로로 되돌립니다.
 
-### 단계 3: GPU 업로드 (engine/pumpAssets → renderer/TextureUploader)
+### 단계 3: GPU 업로드 (engine/AssetLoader::pump → renderer/TextureUploader)
 
-- `Engine::pumpAssets()`가 `TextureLoadCompleted`를 소비한 뒤, `CpuReady` 이미지를 `uploadsPerFrame`·`uploadBytesPerFrame` 예산 안에서 하나씩 올립니다.
+- `AssetLoader::pump()`가 `TextureLoadCompleted`를 소비한 뒤, `CpuReady` 이미지를 `uploadsPerFrame`·`uploadBytesPerFrame` 예산 안에서 하나씩 올립니다.
 - `TextureUploadData`(픽셀·크기·RHI format)를 받아 업로드 계획을 세웁니다.
 - staging 버퍼에 밉 0을 복사하고, command buffer로 buffer-to-image copy를 기록합니다.
 - 밉이 2개 이상이면 이전 밉을 원본으로 blit합니다.
@@ -183,7 +183,7 @@ Debug 빌드는 Vulkan 검증 레이어를 자동으로 켭니다.
 
 | 파일 | 역할 |
 |---|---|
-| `src/nxt/engine/engine.cpp` | `requestTexture`, `pumpAssets` 텍스처 업로드, 실패 시 예약 핸들 정리 |
+| `src/nxt/engine/engine.cpp` | `requestTexture`, `AssetLoader::pump` 텍스처 업로드, 실패 시 예약 핸들 정리 |
 | `src/nxt/assets/loading/async_asset_loader.hpp` | 비동기 텍스처 디코딩·완료 이벤트 |
 | `src/nxt/assets/gltf/gltf_texture.hpp/.cpp` | glTF base color 이미지 참조 해석 |
 | `src/nxt/assets/image/image_decoder.hpp/.cpp` | PNG/JPEG 디코딩 |

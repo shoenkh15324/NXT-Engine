@@ -536,6 +536,13 @@ private:
     void handleEnvironmentKeys(const platform::input::InputState& state) noexcept;
 
     /**
+     * @brief 이번 프레임의 환경 단축키와 카메라 입력을 렌더 직전에 반영한다.
+     *
+     * 입력 타이머 리셋을 포함한다. 카메라 컨트롤러가 없으면 환경 단축키만 처리한다.
+     */
+    void handleFrameInput(const platform::input::InputState& state);
+
+    /**
      * @brief 스왑체인의 현재 extent로 카메라 종횡비를 갱신한다.
      *
      * 리사이즈로 swapchain을 다시 만든 직후에 부른다. Camera는 투영 행렬을
@@ -543,6 +550,16 @@ private:
      * 그릴 영역이 없으면 이전 aspect를 유지한다.
      */
     void updateCameraAspect() noexcept;
+
+    /**
+     * @brief 프레임 루프 콜백으로 이번 프레임의 컬링과 그리기를 기록한다.
+     *
+     * FrameLoop는 Engine이 소유하고 소멸자에서 가장 먼저 파괴되므로, 콜백이
+     * 캡처한 `this`는 콜백이 불리는 동안 살아 있다.
+     *
+     * @return 이번 프레임에 기록한 draw call 수.
+     */
+    std::uint32_t recordFrame(rhi::CommandEncoder& encoder, const FrameTarget& target);
 
     /**
      * @brief 지금까지 모인 프레임 지표를 한 줄로 남기고 비운다.
@@ -602,6 +619,21 @@ private:
     /// @brief 프레임마다 카메라 행렬을 다시 계산할지 여부이다 (3-A4)
     ///        false면 리사이즈 때도 aspect를 갱신하지 않는다 - 생성 시점 값이 측정 기준이다.
     bool cameraEnabled_{true};
+
+    /// @brief 생성 시점에 확정한 렌더링 측정 스위치 묶음이다. recordFrame()이 읽는다.
+    RenderFeatures features_{};
+
+    /// @brief 컬링을 켤지 여부이다. 생성 시점에 확정한다.
+    bool cullingEnabled_{true};
+
+    /// @brief cameraEnabled가 false일 때 쓰는 생성 시점 뷰 행렬이다 (3-A4).
+    math::Mat4 cachedView_{};
+
+    /// @brief cameraEnabled가 false일 때 쓰는 생성 시점 투영 행렬이다 (3-A4).
+    math::Mat4 cachedProjection_{};
+
+    /// @brief cameraEnabled가 false일 때 쓰는 생성 시점 프러스텀이다 (3-A4).
+    math::Frustum cachedFrustum_{};
 
     /// @brief 배치 변환을 적용할지 여부이다 (3-C4). false면 addObject와 메시 게시가
     ///        SceneObject::transform을 무시하고 노드 변환만 쓴다.

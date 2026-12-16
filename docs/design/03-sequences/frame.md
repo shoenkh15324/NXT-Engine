@@ -15,7 +15,7 @@ flowchart TD
     D --> E["4. 에셋 펌프 - 완료된 로딩을 GPU에 올리고 World에 게시"]
     E --> F["5. 최소화(크기 0)면 쉬고 Skipped"]
     F --> G["6. 창 크기 변경 시 recreate() + 카메라 종횡비 갱신"]
-    G --> H["7. 카메라 입력 적용 - 캡처 토글, 선택, Free Fly 이동"]
+    G --> H["7. handleFrameInput() - 환경 단축키, 캡처 토글, 선택, Free Fly 이동"]
     H --> I["8. FrameLoop::frame() - 한 프레임 명령 기록·제출·표시"]
     I --> J["9. OutOfDate면 recreate() 후 Skipped"]
     J --> K["10. 주기적으로 logFrameSummary() - 성능 요약 로그"]
@@ -39,7 +39,7 @@ sequenceDiagram
     participant FrameRunner as FrameLoop
     participant RHI
     participant Swap as Swapchain
-    participant Record as 등록된 record 람다
+    participant Record as recordFrame 콜백
     participant Queue as GPU 큐 및 표시 경로
     FrameRunner->>RHI: waitFence(fences["frameIndex"])
     RHI-->>FrameRunner: 이 슬롯의 이전 제출 완료
@@ -53,8 +53,11 @@ sequenceDiagram
         FrameRunner->>RHI: beginCommandBuffer()
         FrameRunner->>RHI: 시작 GPU timestamp 명령 기록
         FrameRunner->>FrameRunner: profiler.beginFrame()
-        FrameRunner->>Record: record_(encoder, FrameTarget)
+        FrameRunner->>Record: recordFrame(encoder, FrameTarget)
         Record-->>FrameRunner: draw call 수
+        opt 캡처 예약됨
+            FrameRunner->>FrameRunner: recordCapture(encoder, imageIndex, frameIndex)
+        end
         FrameRunner->>RHI: 종료 GPU timestamp 명령 기록
         FrameRunner->>RHI: endCommandBuffer()
         FrameRunner->>RHI: resetFence()

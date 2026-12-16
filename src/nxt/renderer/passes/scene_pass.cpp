@@ -57,30 +57,29 @@ constexpr std::array<MeshVertex, 3> kUnitTriangleVertices{{
 
 } // namespace
 
-ScenePass::ScenePass(const rhi::Device& device, rhi::Format colorFormat, rhi::Format depthFormat, bool depthEnabled,
-                     std::span<const std::uint32_t> vertexShader, std::span<const std::uint32_t> fragmentShader,
+ScenePass::ScenePass(const rhi::Device& device, const ScenePassDesc& desc,
                      const rhi::DescriptorSetLayout& textureLayout)
     : device_{device},
       unitKey_{.kind = PipelineKind::UnitTriangle,
-               .colorFormat = colorFormat,
-               .depthFormat = depthFormat,
-               .depthEnabled = depthEnabled},
+               .colorFormat = desc.colorFormat,
+               .depthFormat = desc.depthFormat,
+               .depthEnabled = desc.depthEnabled},
       indexedKey_{.kind = PipelineKind::IndexedMesh,
-                  .colorFormat = colorFormat,
-                  .depthFormat = depthFormat,
-                  .depthEnabled = depthEnabled} {
+                  .colorFormat = desc.colorFormat,
+                  .depthFormat = desc.depthFormat,
+                  .depthEnabled = desc.depthEnabled} {
     // 셰이더 인터페이스가 파이프라인 기술자와 어긋나면 시작 시점에 명시적으로 실패시킨다.
-    if (const auto error = validateSceneVertexShader(vertexShader)) {
+    if (const auto error = validateSceneVertexShader(desc.vertexShader)) {
         NXT_LOG_ERROR(Renderer, Passes, "scene vertex shader contract violated: {}", *error);
         NXT_ASSERT_MSG(false, "scene vertex shader contract violated");
     }
-    if (const auto error = validateSceneFragmentShader(fragmentShader)) {
+    if (const auto error = validateSceneFragmentShader(desc.fragmentShader)) {
         NXT_LOG_ERROR(Renderer, Passes, "scene fragment shader contract violated: {}", *error);
         NXT_ASSERT_MSG(false, "scene fragment shader contract violated");
     }
 
-    const rhi::Shader vertex = rhi::createShader(device_, vertexShader);
-    const rhi::Shader fragment = rhi::createShader(device_, fragmentShader);
+    const rhi::Shader vertex = rhi::createShader(device_, desc.vertexShader);
+    const rhi::Shader fragment = rhi::createShader(device_, desc.fragmentShader);
 
     (void)getOrCreatePipeline(unitKey_, vertex, fragment, textureLayout);
     (void)getOrCreatePipeline(indexedKey_, vertex, fragment, textureLayout);
@@ -199,8 +198,11 @@ void ScenePass::createUnitTriangle() {
 }
 
 void ScenePass::record(rhi::CommandEncoder& encoder, const rhi::RenderPassDesc& target, const FrameContext& context,
-                       const MeshRegistry& meshes, const TextureRegistry& textures,
-                       TextureHandle fallbackTexture) const {
+                       const ScenePassResources& resources) const {
+    const MeshRegistry& meshes = resources.meshes;
+    const TextureRegistry& textures = resources.textures;
+    const TextureHandle fallbackTexture = resources.fallbackTexture;
+
     encoder.beginRenderPass(target);
 
     const std::span<const WorldObject* const> objects = context.drawList;

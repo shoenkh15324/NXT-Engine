@@ -16,7 +16,7 @@ Engine은 다음과 같은 일을 합니다.
 | **프레임 루프 실행** | `run()`으로 창이 닫힐 때까지 `pumpFrame()`을 반복 |
 | **메시 요청** | `requestMesh()`로 비동기 메시 로딩을 요청 |
 | **텍스처 요청** | `requestTexture()`로 base color 텍스처를 비동기 요청하고 예약 GPU 핸들 반환 |
-| **애셋 처리** | `pumpAssets()`로 완료된 메시·텍스처 결과를 CPU·GPU에 반영 |
+| **애셋 처리** | `AssetLoader::pump()`로 완료된 메시·텍스처 결과를 CPU·GPU에 반영 |
 | **자원 해제** | 소멸자에서 모든 서브시스템을 역순으로 해제 |
 
 ---
@@ -111,7 +111,7 @@ flowchart TD
     B1 --> C["3. worker 스레드가 파일 읽기 + glTF 파싱"]
     B2 --> C
     C --> D["4. 완료 이벤트가 메인 스레드로 전달"]
-    D --> E["5. pumpAssets()에서 처리"]
+    D --> E["5. AssetLoader::pump()에서 처리 (pumpTextures → pumpMeshes)"]
     E --> E1["성공: CpuMesh → GPU 업로드 → World에 게시 → CPU 사본 해제 (unload)"]
     E --> E2["실패: Failed 상태로 기록 → unload → 기존 씬 유지"]
     E1 --> F["6. 프레임 종료"]
@@ -129,7 +129,7 @@ flowchart TD
 
 2-B의 base color 텍스처는 메시와 같은 비동기 경로입니다.
 앱이 첫 프레임 전에 `requestTexture()`를 호출하면 GPU 핸들 슬롯을 먼저 예약해 즉시 반환하고, 파일 읽기·디코딩은 로딩 전용 worker가 수행합니다.
-GPU 업로드는 프레임 경계의 `pumpAssets()`에서 `uploadBytesPerFrame`·`uploadsPerFrame` 예산 안에서 끝납니다.
+GPU 업로드는 프레임 경계의 `AssetLoader::pump()`에서 `uploadBytesPerFrame`·`uploadsPerFrame` 예산 안에서 끝납니다.
 
 ```mermaid
 flowchart TD
@@ -138,7 +138,7 @@ flowchart TD
     B1 --> B2["4. AsyncAssetLoader::requestTexture() - 핸들 즉시 반환"]
     B2 --> C["5. worker: 파일 읽기 + loadGltfTexture() 디코딩"]
     C --> D["6. TextureLoadCompleted 이벤트 게시"]
-    D --> E["7. pumpAssets()에서 이벤트 소비"]
+    D --> E["7. AssetLoader::pump()의 pumpTextures()에서 이벤트 소비"]
     E -->|"성공(CpuReady)"| F["8. 예산 안에서 Renderer::fillTexture()"]
     F --> G["9. TextureRegistry::fill() - 예약 슬롯 채움"]
     G --> H["10. 다음 프레임부터 UV sampling"]

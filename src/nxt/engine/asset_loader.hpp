@@ -234,6 +234,21 @@ private:
         renderer::TextureHandle gpu{};
     };
 
+    /// @brief 한 번의 pump()에서 쓸 수 있는 GPU 업로드 예산이다.
+    struct UploadBudget {
+        /// @brief 남은 스테이징 바이트 한도.
+        std::uint64_t bytesLeft{0};
+
+        /// @brief 남은 업로드 허용 횟수.
+        std::uint32_t uploadsLeft{0};
+    };
+
+    /// @brief 준비된 텍스처를 예산 안에서 GPU에 올리고 CPU 사본을 정리한다.
+    void pumpTextures(UploadBudget& budget);
+
+    /// @brief 준비된 메시를 예산 안에서 GPU에 올리고 World에 게시한다.
+    void pumpMeshes(UploadBudget& budget);
+
     renderer::Renderer& renderer_;
     renderer::World& world_;
     Scene& scene_;

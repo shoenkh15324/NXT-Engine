@@ -183,7 +183,7 @@ flowchart TD
 | `src/nxt/assets/gltf/gltf_loader.hpp/.cpp` | glTF 파싱, readNs/parseNs |
 | `src/nxt/assets/gltf/gltf_contract.hpp` | GltfError, 예산 상수 |
 | `src/nxt/assets/types/cpu_mesh.hpp` | CpuMesh, byteSize() |
-| `src/nxt/engine/engine.cpp` | 요청 메시, pumpAssets, ~Engine |
+| `src/nxt/engine/engine.cpp` | 요청 메시, AssetLoader::pump, ~Engine |
 | `src/nxt/renderer/mesh/mesh_upload.hpp/.cpp` | MeshUploader, GpuMesh |
 | `src/nxt/renderer/mesh/mesh_registry.hpp/.cpp` | MeshRegistry, 보유량 카운터 |
 | `src/nxt/renderer/renderer.cpp` | createMesh, ~Renderer |

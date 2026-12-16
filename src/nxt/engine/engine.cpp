@@ -207,9 +207,17 @@ Engine::Engine(const EngineDesc& desc, std::unique_ptr<platform::window::Window>
         NXT_LOG_WARN(Engine, None, "multipass requested but swapchain transfer dst unsupported; direct path kept");
     }
     renderer_ = std::make_unique<renderer::Renderer>(
-        *device_, scheduler_, swapchain_->format(), FrameLoop::kDepthFormat, desc.features.depthEnabled,
-        desc.features.multipass && multipassSupported, desc.vertexShader, desc.fragmentShader, desc.skyVertexShader,
-        desc.skyFragmentShader, desc.gridVertexShader, desc.gridFragmentShader);
+        *device_, scheduler_,
+        renderer::RendererDesc{.colorFormat = swapchain_->format(),
+                               .depthFormat = FrameLoop::kDepthFormat,
+                               .depthEnabled = desc.features.depthEnabled,
+                               .offscreenEnabled = desc.features.multipass && multipassSupported,
+                               .vertexShader = desc.vertexShader,
+                               .fragmentShader = desc.fragmentShader,
+                               .skyVertexShader = desc.skyVertexShader,
+                               .skyFragmentShader = desc.skyFragmentShader,
+                               .gridVertexShader = desc.gridVertexShader,
+                               .gridFragmentShader = desc.gridFragmentShader});
 
     // 애셋 로더는 renderer_·world_·scene_ 참조가 필요하다.
     // 3-C4: 배치 변환 on/off는 에셋 로더가 만드는 World 경계와 모델 행렬에 함께
@@ -229,19 +237,15 @@ Engine::Engine(const EngineDesc& desc, std::unique_ptr<platform::window::Window>
     assetLoader_->setSceneGeneration(sceneGeneration_);
     NXT_LOG_INFO(Assets, Loaders, "load worker pool ready: workers={}", assetLoader_->workerCount());
 
-    // 프레임 루프는 렌더러와 월드를 참조로 잡는다. 둘 다 프레임 루프보다 오래
-    // 살아야 하므로 멤버 선언 순서도 그에 맞춘다.
-    renderer::Renderer* sceneRenderer = renderer_.get();
-    renderer::World* sceneWorld = &world_;
-    renderer::DrawList* sceneDrawList = &drawList_;
-    renderer::Camera* sceneCamera = &camera_;
-    const bool culling = desc.features.culling;
+    // 프레임 루프 콜백은 Engine 멤버를 참조한다. 프레임 루프는 소멸자에서
+    // 가장 먼저 파괴되므로 참조 대상보다 오래 산다.
 
     // 3-A4: --camera off 비교는 같은 콘텐츠에서 카메라 연산만 빼는 것이다. 생성
     // 시점의 swapchain aspect로 행렬을 한 번 계산해 두고, 프레임 경로는 그 값을
     // 그대로 쓴다. 렌더 결과와 draw call 수는 켠 실행과 같다.
     cameraEnabled_ = desc.features.cameraEnabled;
-    const bool cameraEnabled = cameraEnabled_;
+    features_ = desc.features;
+    cullingEnabled_ = desc.features.culling;
 
     // 3-B3: 생성 시점에도 실제 swapchain extent로 aspect를 맞춘다. --camera off는
     // 이 값을 캐시하므로 창이 16:9가 아니어도 화면 비율과 투영이 어긋나지 않는다.
@@ -250,10 +254,9 @@ Engine::Engine(const EngineDesc& desc, std::unique_ptr<platform::window::Window>
     gridEnabled_ = desc.features.grid;
     environmentPreset_ = desc.features.environmentPreset;
     gridScale_ = desc.features.gridScale;
-    const RenderFeatures features = desc.features;
-    const math::Mat4 cachedView = camera_.view();
-    const math::Mat4 cachedProjection = makeProjection(camera_, features);
-    const math::Frustum cachedFrustum = math::Frustum::fromViewProjection(cachedProjection * cachedView);
+    cachedView_ = camera_.view();
+    cachedProjection_ = makeProjection(camera_, features_);
+    cachedFrustum_ = math::Frustum::fromViewProjection(cachedProjection_ * cachedView_);
 
     // 3-A5: 입력 컨트롤러는 카메라를 참조한다. 카메라는 frameLoop_보다 먼저
     // 선언되어 있으므로 수명이 안전하다. cameraEnabled=false면 프레임 경로가
@@ -269,61 +272,57 @@ Engine::Engine(const EngineDesc& desc, std::unique_ptr<platform::window::Window>
         NXT_LOG_WARN(Engine, None, "camera input ignored: cameraEnabled is false");
     }
 
-    bool* skyboxEnabled = &skyboxEnabled_;
-    bool* gridEnabled = &gridEnabled_;
-    renderer::EnvironmentPreset* environmentPreset = &environmentPreset_;
-    float* gridScale = &gridScale_;
-
     frameLoop_ = FrameLoop::create(
-        *device_, *swapchain_,
-        [sceneRenderer, sceneWorld, sceneDrawList, sceneCamera, culling, cameraEnabled, features, cachedView,
-         cachedProjection, cachedFrustum, skyboxEnabled, gridEnabled, environmentPreset,
-         gridScale](rhi::CommandEncoder& encoder, const FrameTarget& target) {
-            math::Mat4 view = cachedView;
-            math::Mat4 projection = cachedProjection;
-            math::Frustum cameraFrustum = cachedFrustum;
-
-            if (cameraEnabled) {
-                NXT_PROFILE_SCOPE("camera");
-
-                // 3-B3: 리사이즈 경로가 이미 갱신했지만, 프레임이 보는
-                // swapchain extent를 권위 값으로 삼아 매 프레임 다시 맞춘다.
-                // 0 크기면 setAspectFromSize()가 이전 aspect를 유지한다.
-                (void)renderer::setAspectFromSize(*sceneCamera, target.extent.width, target.extent.height);
-
-                view = sceneCamera->view();
-                // 3-B4: --projection off는 원근 행렬을 단위 행렬로 바꿔 뷰 공간
-                // 좌표를 그대로 clip 공간으로 보낸다. 컬링 프러스텀도 같은 변환에서
-                // 뽑아 on/off가 같은 경로를 쓰게 한다.
-                projection = makeProjection(*sceneCamera, features);
-                cameraFrustum = math::Frustum::fromViewProjection(projection * view);
-            }
-
-            {
-                NXT_PROFILE_SCOPE("cull");
-                sceneRenderer->cull(*sceneWorld, cameraFrustum, culling, *sceneDrawList);
-            }
-            return sceneRenderer->record(encoder,
-                                         renderer::FrameContext{
-                                             .color = target.color,
-                                             .colorImage = target.colorImage,
-                                             .colorFormat = target.colorFormat,
-                                             .depth = target.depth,
-                                             .depthImage = target.depthImage,
-                                             .depthFormat = target.depthFormat,
-                                             .extent = target.extent,
-                                             .frameIndex = target.frameIndex,
-                                             .view = view,
-                                             .projection = projection,
-                                             .environment = {*skyboxEnabled, *gridEnabled, *environmentPreset, *gridScale},
-                                             .drawList = sceneDrawList->objects(),
-                                         },
-                                         *sceneWorld);
+        *device_, *swapchain_, [this](rhi::CommandEncoder& encoder, const FrameTarget& target) {
+            return recordFrame(encoder, target);
         });
 
     frameLoop_->setProfilerEnabled(desc.features.profiler);
     renderer_->setResourceDeletion(&frameLoop_->deletion());
     NXT_LOG_INFO(Engine, None, "features: {}", describeRenderFeatures(desc.features));
+}
+
+std::uint32_t Engine::recordFrame(rhi::CommandEncoder& encoder, const FrameTarget& target) {
+    math::Mat4 view = cachedView_;
+    math::Mat4 projection = cachedProjection_;
+    math::Frustum cameraFrustum = cachedFrustum_;
+
+    if (cameraEnabled_) {
+        NXT_PROFILE_SCOPE("camera");
+
+        // 3-B3: 리사이즈 경로가 이미 갱신했지만, 프레임이 보는
+        // swapchain extent를 권위 값으로 삼아 매 프레임 다시 맞춘다.
+        // 0 크기면 setAspectFromSize()가 이전 aspect를 유지한다.
+        (void)renderer::setAspectFromSize(camera_, target.extent.width, target.extent.height);
+
+        view = camera_.view();
+        // 3-B4: --projection off는 원근 행렬을 단위 행렬로 바꿔 뷰 공간
+        // 좌표를 그대로 clip 공간으로 보낸다. 컬링 프러스텀도 같은 변환에서
+        // 뽑아 on/off가 같은 경로를 쓰게 한다.
+        projection = makeProjection(camera_, features_);
+        cameraFrustum = math::Frustum::fromViewProjection(projection * view);
+    }
+
+    {
+        NXT_PROFILE_SCOPE("cull");
+        renderer_->cull(world_, cameraFrustum, cullingEnabled_, drawList_);
+    }
+    return renderer_->record(encoder,
+                             renderer::FrameContext{
+                                 .color = target.color,
+                                 .colorImage = target.colorImage,
+                                 .colorFormat = target.colorFormat,
+                                 .depth = target.depth,
+                                 .depthImage = target.depthImage,
+                                 .depthFormat = target.depthFormat,
+                                 .extent = target.extent,
+                                 .frameIndex = target.frameIndex,
+                                 .view = view,
+                                 .projection = projection,
+                                 .environment = {skyboxEnabled_, gridEnabled_, environmentPreset_, gridScale_},
+                                 .drawList = drawList_.objects(),
+                             },
+                             world_);
 }
 
 void Engine::updateCameraAspect() noexcept {
@@ -530,6 +529,56 @@ void Engine::handleEnvironmentKeys(const platform::input::InputState& state) noe
     }
 }
 
+void Engine::handleFrameInput(const platform::input::InputState& state) {
+    // 4-A5: 환경 단축키는 카메라 컨트롤러 유무와 무관하게 처리한다. WASD·마우스
+    // 입력(CameraController)과 분리된 자리다.
+    handleEnvironmentKeys(state);
+
+    // 3-A5: 렌더 직전에 입력을 반영한다. recordFrame()이 이 카메라로 view와
+    // projection을 계산하므로 같은 프레임에 반영된다.
+    if (cameraController_) {
+        const float deltaSeconds =
+            std::min(static_cast<float>(inputTimer_.elapsedMs()) / 1000.0f, kMaxInputDeltaSeconds);
+        inputTimer_.reset();
+
+
+        // C는 캡처 토글, Esc는 해제다. 캡처 중에는 기존 상대 포인터 룩을 쓴다.
+        if (state.pressed(platform::input::Key::C)) {
+            window_->setCursorCaptured(!window_->isCursorCaptured());
+            NXT_LOG_INFO(Engine, None, "camera capture toggled: {}", window_->isCursorCaptured());
+        }
+        if (state.pressed(platform::input::Key::Escape)) {
+            window_->setCursorCaptured(false);
+            NXT_LOG_INFO(Engine, None, "camera capture released via Escape");
+        }
+
+        // 좌클릭은 선택 전용이다. 누른 위치의 NDC로 광선을 만들고 가장 가까운
+        // 월드 오브젝트를 고른다. 빈 곳을 누르면 선택을 지운다.
+        if (state.pressed(platform::input::MouseButton::Left)) {
+            const math::Vec3 direction = pickDirection(camera_, state.mouseNdcX, state.mouseNdcY);
+            const std::optional<PickHit> hit = pickObject(world_, camera_.eye, direction);
+            if (hit.has_value()) {
+                selectedObject_ = hit->index;
+                NXT_LOG_INFO(Engine, None, "object selected: index={} distance={}", hit->index, hit->distance);
+            } else {
+                selectedObject_.reset();
+                NXT_LOG_INFO(Engine, None, "object selection cleared");
+            }
+        }
+
+        renderer::CameraInput cameraInput = makeCameraInput(state, window_->isCursorCaptured());
+
+        const float speedMultiplierBefore = cameraController_->speedMultiplier();
+        const renderer::CameraError error = cameraController_->update(cameraInput, deltaSeconds);
+        if (cameraController_->speedMultiplier() != speedMultiplierBefore) {
+            NXT_LOG_INFO(Engine, None, "camera speed multiplier: {}x", cameraController_->speedMultiplier());
+        }
+        if (error != renderer::CameraError::None) {
+            NXT_LOG_DEBUG(Engine, None, "camera input rejected: error={}", static_cast<int>(error));
+        }
+    }
+}
+
 Engine::PumpResult Engine::pumpFrame() {
     window_->pollEvents();
     if (!window_->isOpen()) {
@@ -569,55 +618,9 @@ Engine::PumpResult Engine::pumpFrame() {
         }
     }
 
-    // 4-A5: 환경 단축키는 카메라 컨트롤러 유무와 무관하게 처리한다. WASD·마우스
-    // 입력(CameraController)과 분리된 자리다.
+    // 4-A5/3-A5: 환경 단축키와 카메라 입력을 렌더 직전에 반영한다.
     const platform::input::InputState inputState = window_->inputState();
-    handleEnvironmentKeys(inputState);
-
-    // 3-A5: 렌더 직전에 입력을 반영한다. FrameLoop 람다가 이 카메라로 view와
-    // projection을 계산하므로 같은 프레임에 반영된다.
-    if (cameraController_) {
-        const float deltaSeconds =
-            std::min(static_cast<float>(inputTimer_.elapsedMs()) / 1000.0f, kMaxInputDeltaSeconds);
-        inputTimer_.reset();
-
-        const platform::input::InputState& state = inputState;
-
-        // C는 캡처 토글, Esc는 해제다. 캡처 중에는 기존 상대 포인터 룩을 쓴다.
-        if (state.pressed(platform::input::Key::C)) {
-            window_->setCursorCaptured(!window_->isCursorCaptured());
-            NXT_LOG_INFO(Engine, None, "camera capture toggled: {}", window_->isCursorCaptured());
-        }
-        if (state.pressed(platform::input::Key::Escape)) {
-            window_->setCursorCaptured(false);
-            NXT_LOG_INFO(Engine, None, "camera capture released via Escape");
-        }
-
-        // 좌클릭은 선택 전용이다. 누른 위치의 NDC로 광선을 만들고 가장 가까운
-        // 월드 오브젝트를 고른다. 빈 곳을 누르면 선택을 지운다.
-        if (state.pressed(platform::input::MouseButton::Left)) {
-            const math::Vec3 direction = pickDirection(camera_, state.mouseNdcX, state.mouseNdcY);
-            const std::optional<PickHit> hit = pickObject(world_, camera_.eye, direction);
-            if (hit.has_value()) {
-                selectedObject_ = hit->index;
-                NXT_LOG_INFO(Engine, None, "object selected: index={} distance={}", hit->index, hit->distance);
-            } else {
-                selectedObject_.reset();
-                NXT_LOG_INFO(Engine, None, "object selection cleared");
-            }
-        }
-
-        renderer::CameraInput cameraInput = makeCameraInput(state, window_->isCursorCaptured());
-
-        const float speedMultiplierBefore = cameraController_->speedMultiplier();
-        const renderer::CameraError error = cameraController_->update(cameraInput, deltaSeconds);
-        if (cameraController_->speedMultiplier() != speedMultiplierBefore) {
-            NXT_LOG_INFO(Engine, None, "camera speed multiplier: {}x", cameraController_->speedMultiplier());
-        }
-        if (error != renderer::CameraError::None) {
-            NXT_LOG_DEBUG(Engine, None, "camera input rejected: error={}", static_cast<int>(error));
-        }
-    }
+    handleFrameInput(inputState);
 
     // 3-D0-2: 예약한 제시 프레임에 프레임 루프가 캡처를 기록하게 한다.
     if (captureAtFrame_.has_value() && (*captureAtFrame_ == presentedFrames_)) {

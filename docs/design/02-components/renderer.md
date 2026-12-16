@@ -94,7 +94,7 @@ Renderer는 다음과 같은 일을 합니다.
 
 ```mermaid
 flowchart TD
-    A["1. AssetManager가 CpuMesh 준비 - 파싱 완료"] --> B["2. Engine::pumpAssets()가 MeshUploadData 생성"]
+    A["1. AssetManager가 CpuMesh 준비 - 파싱 완료"] --> B["2. AssetLoader::pumpMeshes()가 MeshUploadData 생성"]
     B --> C["3. MeshUploader::upload()가 GPU로 복사"]
     C --> C1["staging 버퍼에 데이터 쓰기"]
     C --> C2["device-local 버퍼로 복사 - command buffer 제출"]
@@ -117,7 +117,7 @@ flowchart TD
 ```mermaid
 flowchart TD
     A["1. Engine::requestTexture()가 예약 GPU 핸들 즉시 반환"] --> A1["2. worker가 glTF base color 이미지를 RGBA8 CpuImage로 디코딩"]
-    A1 --> A2["3. pumpAssets()가 TextureLoadCompleted를 소비"]
+    A1 --> A2["3. AssetLoader::pumpTextures()가 TextureLoadCompleted를 소비"]
     A2 --> B["4. Engine이 TexturePixelFormat을 RHI format으로 매핑"]
     B --> C["5. Renderer::fillTexture()"]
     C --> D["6. TextureUploader::upload()"]

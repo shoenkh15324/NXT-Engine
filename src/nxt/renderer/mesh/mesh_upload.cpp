@@ -192,11 +192,17 @@ std::optional<GpuMesh> MeshUploader::upload(const MeshUploadData& data) {
 
         // transfer write를 정점·인덱스 읽기와 메모리 의존성으로 잇는다. fence 대기는
         // CPU 완료만 알리므로 이 barrier가 없으면 GPU가 복사 결과를 못 볼 수 있다.
-        encoder->bufferBarrier(vertex.buffer, rhi::PipelineStage::Transfer, rhi::Access::TransferWrite,
-                               rhi::PipelineStage::VertexInput, rhi::Access::VertexAttributeRead);
+        encoder->bufferBarrier(vertex.buffer,
+                               rhi::BufferBarrier{.sourceStage = rhi::PipelineStage::Transfer,
+                                                  .sourceAccess = rhi::Access::TransferWrite,
+                                                  .destinationStage = rhi::PipelineStage::VertexInput,
+                                                  .destinationAccess = rhi::Access::VertexAttributeRead});
         if (layout.indexed) {
-            encoder->bufferBarrier(index.buffer, rhi::PipelineStage::Transfer, rhi::Access::TransferWrite,
-                                   rhi::PipelineStage::VertexInput, rhi::Access::IndexRead);
+            encoder->bufferBarrier(index.buffer,
+                                   rhi::BufferBarrier{.sourceStage = rhi::PipelineStage::Transfer,
+                                                      .sourceAccess = rhi::Access::TransferWrite,
+                                                      .destinationStage = rhi::PipelineStage::VertexInput,
+                                                      .destinationAccess = rhi::Access::IndexRead});
         }
     }
     rhi::endCommandBuffer(device_, commandBuffer);
