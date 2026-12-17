@@ -288,7 +288,7 @@ Options:
   --camera-speed X      WASD speed in world units/second (default: 3)
   --camera-sensitivity X Mouse look sensitivity in radians/pixel (default: 0.003)
   --view 2d|3d          Orthographic (2d) / perspective (3d) projection (default: 3d)
-  --upload-bytes N      Per-frame GPU upload budget, 0 = default 4 MiB
+  --upload-bytes N      Per-frame GPU upload budget, 0 = default 16 MiB
   --report-json PATH    Full benchmark report JSON (requires --benchmark)
   --multipass on|off    Transient offscreen multipass path (default: off)
   --skybox on|off       Procedural sky (default: on)
@@ -296,6 +296,7 @@ Options:
   --env PRESET          dark | neutral | scientific (default: dark)
   --grid-scale X        Grid minor cell size in meters (default: 1)
   --lighting on|off     Directional lighting and shading (default: on)
+  --materials N         Demo material count (default demo: 4, 4-B4)
 ```
 
 `--frames` and `--warmup` require `--benchmark`.
@@ -351,6 +352,7 @@ In `--benchmark` mode the per-second summaries are replaced by one `benchmark:` 
 | [Roadmap Phase 8](docs/roadmap/phase8.md)                         | Domain expansion: astronomy, advanced volumes, FITS/HDF5/DICOM   |
 | [Benchmark: Phase 1 Baseline](docs/benchmarks/phase1-baseline.md) | 100k objects, culling on/off, immediate/FIFO                     |
 | [Benchmark: Phase 3-C4](docs/benchmarks/phase3-c4.md)             | Transform, depth, and culling toggle measurements                |
+| [Benchmark: Phase 4-B4](docs/benchmarks/phase4-b4.md)             | Material count 1/8 and lighting on/off cost table                 |
 | [Benchmark: Concurrency](docs/benchmarks/phase1-concurrency.md)   | 100-round stress, TSan results, invariants                       |
 | [Benchmark: Frame Capture](docs/benchmarks/frame-capture.md)      | Deterministic frame hashes and capture comparison baseline       |
 | [Getting Started](docs/GETTING_STARTED.md)                        | Setup, build, sandbox usage, testing, contribution guidelines    |

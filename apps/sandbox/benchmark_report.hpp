@@ -36,6 +36,9 @@ struct BenchmarkReportInfo {
 
     /// @brief 벤치마크 헤더와 같은 메시 수 정의.
     std::size_t meshCount{0};
+
+    /// @brief 기본 데모에 적용한 재질 수이다 (4-B4). 메시·객체 월드는 0이다.
+    std::size_t materialCount{0};
 };
 
 /**

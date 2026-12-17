@@ -316,13 +316,15 @@ graphics/backends/vulkan        이미지·버퍼·배리어·제출
   샌드박스에 `--lighting on|off`를 두어 조명 비용과 출력 차이를 비교한다.
 - **완료 조건:** 조명 on/off가 시각적으로 구분되고, roughness·metallic이 다른 두 재질이 구분되며, 중간 회색 fixture의 색 공간이 기대값과 일치한다.
 
-### 4-B4 — 재질·조명 측정
+### 4-B4 — 재질·조명 측정 (완료)
 
 - **목표:** 재질 수와 조명이 프레임 비용에 미치는 영향을 분리한다.
 - **작업 내용:** 재질 1개와 8개, 조명 on/off를 같은 카메라·콘텐츠에서 비교한다.
   샌드박스에 `--materials N`을 두어 재질 수를 바꾼다.
   `material binds`, `descriptor updates`, `pipeline count`, `cpu record`, `gpu frame`을 기록한다.
 - **완료 조건:** 재질 수에 따른 비용 표가 있고, 프레임 중 파이프라인 생성이 0이며, descriptor 갱신 수가 재질 수에 비례해 매 프레임 반복되지 않는다.
+- **측정 결과:** [phase4-b4.md](../benchmarks/phase4-b4.md) — 재질 1/8 × 조명 on/off를 3회씩 비교했다.
+  `materialBinds=1/8`, `descriptorUpdates=18/21`(프레임 중 불변), `pipelines=2`, `pipelineCreates=0`을 확인했다.
 
 **게이트 B — 그림자를 얹을 것인가**
 

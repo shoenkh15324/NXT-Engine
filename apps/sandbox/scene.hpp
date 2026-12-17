@@ -16,9 +16,28 @@ namespace nxt::sandbox {
 /// @brief 기본 데모 씬이 요청하는 메시 수이다. 벤치마크 헤더가 쓴다.
 inline constexpr std::size_t kDemoMeshCount = 4;
 
+/// @brief --materials를 주지 않은 기본 데모의 재질 수이다.
+inline constexpr std::size_t kDefaultDemoMaterialCount = kDemoMeshCount;
+
+/// @brief --materials 측정에서 재질 수와 무관하게 유지하는 오브젝트 수 하한이다.
+inline constexpr std::size_t kDemoMaterialSceneObjects = 8;
+
 /// @brief 기본 데모 씬이 읽는 파일 목록이다.
 [[nodiscard]]
 std::vector<std::string> demoContentPaths();
+
+/**
+ * @brief --materials 값에 따른 기본 데모 오브젝트 수를 반환한다 (4-B4).
+ *
+ * 0이면 기존 4개 오브젝트 기본 데모다. 1 이상이면 같은 콘텐츠 배치를 두 번
+ * 이상 순환해 오브젝트 수를 8 이상으로 고정하고, 재질 수만 바꿔 비교한다.
+ */
+[[nodiscard]]
+std::size_t demoObjectCount(std::uint32_t materialCount) noexcept;
+
+/// @brief --materials 값에 따른 실제 재질 수를 반환한다. 0이면 기본 4개다.
+[[nodiscard]]
+std::size_t demoMaterialCount(std::uint32_t materialCount) noexcept;
 
 /**
  * @brief 기본 실행에서 보여 주는 3D 데모 씬을 만든다.
@@ -27,13 +46,16 @@ std::vector<std::string> demoContentPaths();
  * 모두 PNG·JPEG base color 텍스처를 쓰며, 메시와 텍스처는 모두 비동기로
  * 요청되므로 프레임이 시작되면 업로드 예산 안에서 차례로 나타난다.
  *
- * @param[in,out] engine    비동기 요청을 받고 논리 씬을 채울 엔진.
- * @param[in]     ownership 요청 소유권이다. 전환 벤치마크는 Scene을 넘겨
- *                          switchScene()이 실제로 해제하게 한다.
+ * @param[in,out] engine        비동기 요청을 받고 논리 씬을 채울 엔진.
+ * @param[in]     ownership     요청 소유권이다. 전환 벤치마크는 Scene을 넘겨
+ *                              switchScene()이 실제로 해제하게 한다.
+ * @param[in]     materialCount 4-B4 측정용 재질 수이다. 0이면 기존 4개 오브젝트·
+ *                              4개 재질 기본 데모를 만든다.
  * @return 모든 요청이 수락되면 true.
  */
 [[nodiscard]]
-bool buildDemoWorld(engine::Engine& engine, assets::AssetOwnership ownership = assets::AssetOwnership::App);
+bool buildDemoWorld(engine::Engine& engine, assets::AssetOwnership ownership = assets::AssetOwnership::App,
+                    std::uint32_t materialCount = 0);
 
 /**
  * @brief 고정된 그리드에 단위 삼각형 오브젝트 N개를 만든다.

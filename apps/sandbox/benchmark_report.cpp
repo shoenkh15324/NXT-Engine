@@ -46,6 +46,7 @@ bool writeBenchmarkReportJson(const std::filesystem::path& path, const Options& 
     const std::string& frameHash = info.frameHash;
     const std::size_t actualWorkers = info.actualWorkers;
     const std::size_t meshCount = info.meshCount;
+    const std::size_t materialCount = info.materialCount;
     const engine::AssetLoader::AssetTotals& totals = result.assetTotals;
     const engine::FrameSummary& summary = result.summary;
     const bool assetFailed = hasAssetFailure(result);
@@ -73,10 +74,11 @@ bool writeBenchmarkReportJson(const std::filesystem::path& path, const Options& 
         "\"frameHash\":{},"
         "\"camera\":{{\"eye\":[{:.3f},{:.3f},{:.3f}],\"target\":[{:.3f},{:.3f},{:.3f}],\"up\":[{:.3f},{:.3f},{:.3f}],"
         "\"fovDeg\":{:.1f},\"near\":{:.3f},\"far\":{:.1f}}},"
-        "\"settings\":{{\"content\":\"{}\",\"objects\":{},\"meshes\":{},\"requestedFrames\":{},\"warmup\":{},"
+        "\"settings\":{{\"content\":\"{}\",\"objects\":{},\"meshes\":{},\"materials\":{},\"requestedFrames\":{},"
+        "\"warmup\":{},"
         "\"workers\":{},\"loadWorkers\":{},\"uploadBytesPerFrame\":{},\"present\":\"{}\"}},"
         "\"result\":{{\"windowClosed\":{},\"frames\":{},\"wallSeconds\":{:.3f},\"fps\":{:.1f},\"fpsUpper\":{:.1f},"
-        "\"draws\":{}}},"
+        "\"draws\":{},\"materialBinds\":{},\"descriptorUpdates\":{},\"pipelines\":{},\"pipelineCreates\":{}}},"
         "\"cpuMs\":{{\"p50\":{:.3f},\"p95\":{:.3f}}},"
         "\"gpuMs\":{{\"p50\":{:.3f},\"p95\":{:.3f},\"approximate\":{}}},"
         "\"fenceMs\":{{\"p50\":{:.3f},\"p95\":{:.3f}}},"
@@ -92,11 +94,13 @@ bool writeBenchmarkReportJson(const std::filesystem::path& path, const Options& 
         camera.target.x, camera.target.y, camera.target.z, camera.up.x, camera.up.y, camera.up.z,
         camera.fovYRadians * (180.0f / renderer::kPiRadians), camera.nearPlane, camera.farPlane,
         jsonEscape(options.contentRoot), options.objectsSpecified ? options.objectCount : 0u, meshCount,
-        options.benchmarkFrames, result.warmupFrames, actualWorkers, options.loadWorkerCount,
+        materialCount, options.benchmarkFrames, result.warmupFrames, actualWorkers, options.loadWorkerCount,
         options.uploadBytesPerFrame, presentModeName(options.presentMode), result.windowClosed ? "true" : "false",
-        summary.frames, result.wallSeconds, result.fps, result.fpsUpper, summary.drawCalls, summary.cpuFrameMs,
-        summary.cpuFrameP95Ms, summary.gpuFrameMs, summary.gpuFrameP95Ms, summary.gpuApproximate ? "true" : "false",
-        summary.fenceWaitMs, summary.fenceWaitP95Ms, segmentsJson, totals.loadEvents, totals.loadCompleted,
+        summary.frames, result.wallSeconds, result.fps, result.fpsUpper, summary.drawCalls,
+        result.graphStats.materialBinds, result.graphStats.descriptorUpdates, result.graphStats.pipelineCount,
+        result.graphStats.pipelineCreations, summary.cpuFrameMs, summary.cpuFrameP95Ms, summary.gpuFrameMs,
+        summary.gpuFrameP95Ms, summary.gpuApproximate ? "true" : "false", summary.fenceWaitMs,
+        summary.fenceWaitP95Ms, segmentsJson, totals.loadEvents, totals.loadCompleted,
         totals.loadFailed, totals.loadStale, totals.meshCompleted, totals.textureCompleted, totals.meshFailed,
         totals.textureFailed, totals.textureUnreferenced, totals.uploads, totals.meshUploads, totals.textureUploads,
         totals.uploadBytes, totals.uploadDeferred, totals.uploadDropped, result.peakCpuBytes, result.peakGpuBytes,

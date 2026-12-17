@@ -48,14 +48,16 @@ int runBenchmarkMode(const RunContext& context) {
     // 만들어진 수를 찍는다.
     {
         const std::uint32_t objectCount = options.objectsSpecified ? options.objectCount : 0;
-        const std::size_t meshCount = context.demoMode ? kDemoMeshCount : options.meshPaths.size();
+        const std::size_t meshCount =
+            context.demoMode ? demoObjectCount(options.materialCount) : options.meshPaths.size();
+        const std::size_t materialCount = context.demoMode ? demoMaterialCount(options.materialCount) : 0;
         const std::string transitionAt =
             options.transitionSpecified ? std::to_string(options.transitionAt) : std::string{"none"};
         NXT_LOG_INFO(Engine, None,
-                     "benchmark: settings objects={} meshes={} content={} frames={} warmup={} workers={} "
+                     "benchmark: settings objects={} meshes={} materials={} content={} frames={} warmup={} workers={} "
                      "loadWorkers={} transitionAt={} motion={} fov={:.1f} near={} far={} "
                      "features={} present={} build={}",
-                     objectCount, meshCount, options.contentRoot.string(), options.benchmarkFrames,
+                     objectCount, meshCount, materialCount, options.contentRoot.string(), options.benchmarkFrames,
                      options.benchmarkWarmup, engine.workerCount(), options.loadWorkerCount, transitionAt,
                      cameraMotionName(options.cameraMotion), options.fovYRadians * kRadiansToDegrees,
                      options.nearPlane, options.farPlane, engine::describeRenderFeatures(options.features),
@@ -81,7 +83,8 @@ int runBenchmarkMode(const RunContext& context) {
             const std::uint32_t generation = context.engine.switchScene();
             bool rebuilt = false;
             if (context.demoMode) {
-                rebuilt = buildDemoWorld(context.engine, assets::AssetOwnership::Scene);
+                rebuilt = buildDemoWorld(context.engine, assets::AssetOwnership::Scene,
+                                         transitionOptions.materialCount);
             } else if (!transitionOptions.meshPaths.empty()) {
                 rebuilt = buildMeshWorld(context.engine, transitionOptions.contentRoot, transitionOptions.meshPaths,
                                          transitionOptions.texturePaths, assets::AssetOwnership::Scene);
@@ -120,8 +123,11 @@ int runBenchmarkMode(const RunContext& context) {
                                                       .frameHash = frameHash,
                                                       .actualWorkers = engine.workerCount(),
                                                       .meshCount = context.demoMode
-                                                                       ? kDemoMeshCount
-                                                                       : options.meshPaths.size()},
+                                                                       ? demoObjectCount(options.materialCount)
+                                                                       : options.meshPaths.size(),
+                                                      .materialCount = context.demoMode
+                                                                           ? demoMaterialCount(options.materialCount)
+                                                                           : 0},
                                   engine.camera())) {
         NXT_LOG_ERROR(Engine, None, "benchmark report write failed: {}", options.reportPath.string());
         exitCode = 1;

@@ -180,13 +180,13 @@ struct GltfBudgets {
     double loadingFrameP95Ms = 12.0;
 
     /// @brief 한 프레임에 staging에서 GPU로 복사하는 최대 바이트이다.
-    std::uint64_t uploadBytesPerFrame = 4ull * 1024ull * 1024ull;
+    std::uint64_t uploadBytesPerFrame = 16ull * 1024ull * 1024ull;
 
-    /// @brief 한 프레임에 GpuReady로 게시하는 최대 메시 수이다.
-    std::uint32_t uploadsPerFrame = 1u;
+    /// @brief 한 프레임에 GpuReady로 게시하는 최대 메시·텍스처 수이다.
+    std::uint32_t uploadsPerFrame = 4u;
 
     /// @brief fence 완료를 기다리는 최대 업로드 수이다.
-    std::uint32_t inFlightUploads = 2u;
+    std::uint32_t inFlightUploads = 4u;
 
     /// @brief 한 프레임의 업로드 CPU 비용 상한이다. (ms)
     double uploadCpuMsPerFrame = 1.0;
@@ -197,8 +197,8 @@ struct GltfBudgets {
     /// @brief 요청 제출부터 CpuReady까지의 p95 상한이다. (ms)
     double requestToCpuReadyP95Ms = 250.0;
 
-    /// @brief Queued+Loading 상태로 동시에 둘 수 있는 요청 수이다.
-    std::uint32_t inFlightRequests = 4u;
+    /// @brief Queued+Loading 상태로 동시에 둘 수 있는 메시·텍스처 각각의 요청 수이다.
+    std::uint32_t inFlightRequests = 8u;
 };
 
 /// @brief 2-A 예산의 기본값이다.

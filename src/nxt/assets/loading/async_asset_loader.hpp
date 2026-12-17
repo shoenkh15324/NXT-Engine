@@ -39,13 +39,13 @@ struct AsyncLoadConfig {
     std::size_t workerCount{1};
 
     /// @brief 로딩 잡 큐 용량이다. 2 * inFlightLimit 이상이어야 한다.
-    std::size_t jobQueueCapacity{8};
+    std::size_t jobQueueCapacity{2 * gltf::kGltfBudgets.inFlightRequests};
 
     /// @brief 메시와 텍스처 각각의 Queued + Loading 상태 동시 요청 수이다.
     std::size_t inFlightLimit{gltf::kGltfBudgets.inFlightRequests};
 
     /// @brief 완료 이벤트 큐 용량이다. 2의 거듭제곱, 2 * inFlightLimit보다 커야 한다.
-    std::size_t eventCapacity{16};
+    std::size_t eventCapacity{32};
 };
 
 /// @brief 한 번의 pump()가 처리한 완료 수이다.

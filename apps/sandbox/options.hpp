@@ -38,6 +38,9 @@ struct Options {
     /// @brief 만들 오브젝트 수이다. --objects를 줬을 때만 Phase 1 모드로 쓴다.
     std::uint32_t objectCount = kDefaultObjectCount;
 
+    /// @brief --materials로 바꾼 기본 데모 재질 수이다 (4-B4). 0이면 기존 4개 오브젝트 기본 데모다.
+    std::uint32_t materialCount = 0;
+
     /// @brief 측정 스위치 묶음이다 (3-D0-1). CLI·로그·엔진이 그대로 쓴다.
     engine::RenderFeatures features{};
 
@@ -89,7 +92,7 @@ struct Options {
     /// @brief --scene으로 준 월드 종류이다 (3-D1). 비어 있으면 선택에서 유추한다.
     std::optional<SceneKind> sceneKind{};
 
-    /// @brief --upload-bytes로 준 프레임당 업로드 예산이다 (3-D1). 0이면 기본값이다.
+    /// @brief --upload-bytes로 준 프레임당 업로드 예산이다 (3-D1). 0이면 기본값(16MiB)이다.
     std::uint64_t uploadBytesPerFrame = 0;
 
     /// @brief --camera-motion으로 준 측정 프레임별 카메라 동작이다 (3-A4).

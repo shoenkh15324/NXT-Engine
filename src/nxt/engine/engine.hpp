@@ -100,6 +100,9 @@ struct BenchmarkResult {
     /// @brief 프레임 지표 요약이다.
     FrameSummary summary{};
 
+    /// @brief 마지막 측정 프레임의 그래프·재질 바인딩·파이프라인 통계이다 (3-D2, 4-B2, 4-B4).
+    renderer::Renderer::GraphStats graphStats{};
+
     /// @brief 로딩·업로드 누적 총계이다.
     AssetLoader::AssetTotals assetTotals{};
 
@@ -193,7 +196,7 @@ struct EngineDesc {
     /// @brief 측정 스위치 묶음이다 (3-D0-1).
     RenderFeatures features{};
 
-    /// @brief 프레임당 GPU 업로드 바이트 예산이다. 0이면 기본값(4MB)을 쓴다.
+    /// @brief 프레임당 GPU 업로드 바이트 예산이다. 0이면 기본값(16MiB)을 쓴다.
     std::uint64_t uploadBytesPerFrame = 0;
 };
 

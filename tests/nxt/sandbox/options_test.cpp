@@ -231,6 +231,29 @@ TEST_CASE("sandbox view mode is parsed (3-D3)") {
     }
 }
 
+TEST_CASE("sandbox materials count is parsed (4-B4)") {
+    std::vector<std::string> storage;
+    {
+        nxt::sandbox::Options options;
+        REQUIRE(parse(storage, {"sandbox", "--benchmark", "--materials", "1"}, options));
+        CHECK(options.materialCount == 1);
+    }
+    {
+        nxt::sandbox::Options options;
+        REQUIRE(parse(storage, {"sandbox", "--materials", "8"}, options));
+        CHECK(options.materialCount == 8);
+    }
+    {
+        nxt::sandbox::Options options;
+        CHECK_FALSE(parse(storage, {"sandbox", "--materials", "0"}, options));
+        CHECK_FALSE(parse(storage, {"sandbox", "--materials"}, options));
+        CHECK_FALSE(parse(storage, {"sandbox", "--materials", "abc"}, options));
+        CHECK_FALSE(parse(storage, {"sandbox", "--materials", "8", "--mesh", "a.gltf"}, options));
+        CHECK_FALSE(parse(storage, {"sandbox", "--materials", "8", "--objects", "4"}, options));
+        CHECK_FALSE(parse(storage, {"sandbox", "--materials", "8", "--stress"}, options));
+    }
+}
+
 TEST_CASE("sandbox 2d view rejects invalid combinations (3-D3)") {
     std::vector<std::string> storage;
     {

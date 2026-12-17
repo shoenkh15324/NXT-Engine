@@ -108,7 +108,7 @@ int main(int argc, char* argv[]) {
     nxt::sandbox::logCameraSettings(options);
 
     if (demoMode) {
-        if (!nxt::sandbox::buildDemoWorld(*engineInstance, sceneOwnership)) {
+        if (!nxt::sandbox::buildDemoWorld(*engineInstance, sceneOwnership, options.materialCount)) {
             return 1;
         }
     } else if (!options.meshPaths.empty()) {

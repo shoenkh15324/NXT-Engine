@@ -177,7 +177,7 @@ Options:
   --camera-eye X Y Z   절대 카메라 위치 (기본: 0 0 4, eye 미지정 시 시작 자세는 기준면 위 y=2, 4-A5)
   --camera-target X Y Z 바라보는 점 (기본: 0 0 0, 3-D1)
   --camera-up X Y Z    위쪽 벡터 (기본: 0 1 0, 3-D1)
-  --upload-bytes N     프레임당 GPU 업로드 예산 바이트, 0 = 기본 4MiB (3-D1)
+  --upload-bytes N     프레임당 GPU 업로드 예산 바이트, 0 = 기본 16MiB (3-D1)
   --report-json PATH   벤치마크 전체 결과 JSON (3-D2, --benchmark 필요)
   --view 2d|3d         정사영(2d) / 원근(3d) 투영 (기본: 3d, 3-D3)
   --multipass on|off   transient offscreen 경유 다중 패스 (기본: off, 4-A4)
@@ -186,6 +186,7 @@ Options:
   --env PRESET         환경 프리셋 dark|neutral|scientific (기본: dark, 4-A5)
   --grid-scale X       그리드 minor 칸 크기, 미터 (기본: 1, 4-A5)
   --lighting on|off    방향광·Lambert/GGX 셰이딩 (기본: on, 4-B3)
+  --materials N        기본 데모 재질 수 (미지정 시 기존 4개, 4-B4)
 ```
 
 `--frames`와 `--warmup`은 `--benchmark`와 함께 쓸 때만 유효합니다.

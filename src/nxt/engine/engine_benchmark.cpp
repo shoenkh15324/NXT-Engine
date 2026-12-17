@@ -114,6 +114,7 @@ BenchmarkResult Engine::runBenchmark(std::size_t warmupFrames, std::size_t frame
     benchmarkResult.windowClosed = windowClosed;
     benchmarkResult.warmupFrames = warmupFrames;
     benchmarkResult.summary = summary;
+    benchmarkResult.graphStats = graphStats;
     benchmarkResult.assetTotals = totals;
     benchmarkResult.peakCpuBytes = peakCpuBytes;
     benchmarkResult.peakGpuBytes = peakGpuBytes;

@@ -1,6 +1,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <doctest/doctest.h>
+#include <nxt/assets/gltf/gltf_contract.hpp>
 #include <nxt/renderer/texture/texture_upload.hpp>
 #include <vector>
 
@@ -13,8 +14,8 @@ using nxt::renderer::TextureUploadPlan;
 
 constexpr std::uint64_t kMiB = 1024ull * 1024ull;
 
-/// @brief 2-B4가 기준으로 쓰는 프레임당 staging 예산이다(kGltfBudgets.uploadBytesPerFrame).
-constexpr std::uint64_t kUploadBytesPerFrame = 4ull * kMiB;
+/// @brief 프레임당 staging 예산이다(kGltfBudgets.uploadBytesPerFrame).
+constexpr std::uint64_t kUploadBytesPerFrame = nxt::assets::gltf::kGltfBudgets.uploadBytesPerFrame;
 
 std::vector<std::byte> rgba8(std::uint32_t width, std::uint32_t height) {
     return std::vector<std::byte>(static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4u);
@@ -52,12 +53,12 @@ TEST_CASE("2-B4 작은 텍스처와 큰 텍스처의 밉 체인 메모리를 비
     CHECK(large.gpuBytes * 3 <= large.stagingBytes * 4);
 }
 
-TEST_CASE("2-B4 프레임 staging 예산을 넘는 단일 텍스처는 분할하지 않고 거부한다") {
-    const TextureUploadPlan atLimit = plan(1024, 1024, kUploadBytesPerFrame);
+TEST_CASE("프레임 staging 예산을 넘는 단일 텍스처는 분할하지 않고 거부한다") {
+    const TextureUploadPlan atLimit = plan(2048, 2048, kUploadBytesPerFrame);
     REQUIRE(atLimit.ok());
     CHECK(atLimit.stagingBytes == kUploadBytesPerFrame);
 
-    const TextureUploadPlan overLimit = plan(1024, 1024, kUploadBytesPerFrame - 1);
+    const TextureUploadPlan overLimit = plan(2048, 2048, kUploadBytesPerFrame - 1);
     CHECK(overLimit.error == TextureUploadError::ByteLimitExceeded);
     CHECK(overLimit.stagingBytes == 0);
 }
