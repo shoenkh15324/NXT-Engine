@@ -34,6 +34,8 @@ TEST_CASE("sandbox options default to the product features (3-D0-1)") {
     CHECK(options.features.grid);
     CHECK(options.features.gridScale == doctest::Approx(1.0f));
     CHECK(options.features.lighting);
+    CHECK_FALSE(options.features.shadow);
+    CHECK(options.features.shadowSize == 2048u);
 }
 
 TEST_CASE("sandbox feature switches share one definition (3-D0-1)") {
@@ -263,5 +265,42 @@ TEST_CASE("sandbox 2d view rejects invalid combinations (3-D3)") {
     {
         nxt::sandbox::Options options;
         CHECK_FALSE(parse(storage, {"sandbox", "--objects", "10", "--view", "2d"}, options));
+    }
+}
+
+TEST_CASE("sandbox shadow options are parsed (4-C1)") {
+    std::vector<std::string> storage;
+    {
+        nxt::sandbox::Options options;
+        REQUIRE(parse(storage, {"sandbox", "--shadow", "on"}, options));
+        CHECK(options.features.shadow);
+    }
+    {
+        nxt::sandbox::Options options;
+        REQUIRE(parse(storage, {"sandbox", "--shadow", "off"}, options));
+        CHECK_FALSE(options.features.shadow);
+    }
+    {
+        nxt::sandbox::Options options;
+        REQUIRE(parse(storage, {"sandbox", "--shadow-size", "1024"}, options));
+        CHECK(options.features.shadowSize == 1024u);
+    }
+    {
+        nxt::sandbox::Options options;
+        REQUIRE(parse(storage, {"sandbox", "--shadow-size", "2048"}, options));
+        CHECK(options.features.shadowSize == 2048u);
+    }
+    {
+        nxt::sandbox::Options options;
+        REQUIRE(parse(storage, {"sandbox", "--shadow-size", "4096"}, options));
+        CHECK(options.features.shadowSize == 4096u);
+    }
+    {
+        nxt::sandbox::Options options;
+        CHECK_FALSE(parse(storage, {"sandbox", "--shadow", "maybe"}, options));
+        CHECK_FALSE(parse(storage, {"sandbox", "--shadow-size", "512"}, options));
+        CHECK_FALSE(parse(storage, {"sandbox", "--shadow-size", "0"}, options));
+        CHECK_FALSE(parse(storage, {"sandbox", "--shadow-size", "abc"}, options));
+        CHECK_FALSE(parse(storage, {"sandbox", "--objects", "10", "--shadow", "on"}, options));
     }
 }

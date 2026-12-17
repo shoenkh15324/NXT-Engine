@@ -13,8 +13,12 @@ std::optional<ShaderSet> loadEngineShaders(const std::filesystem::path& shaderDi
     shaders.skyFragment = app::loadSpirv(shaderDir / "sky.frag.spv");
     shaders.gridVertex = app::loadSpirv(shaderDir / "grid.vert.spv");
     shaders.gridFragment = app::loadSpirv(shaderDir / "grid.frag.spv");
+    shaders.shadowVertex = app::loadSpirv(shaderDir / "shadow.vert.spv");
+    shaders.shadowFragment = app::loadSpirv(shaderDir / "shadow.frag.spv");
+
     if (shaders.vertex.empty() || shaders.fragment.empty() || shaders.skyVertex.empty() ||
-        shaders.skyFragment.empty() || shaders.gridVertex.empty() || shaders.gridFragment.empty()) {
+        shaders.skyFragment.empty() || shaders.gridVertex.empty() || shaders.gridFragment.empty() ||
+        shaders.shadowVertex.empty() || shaders.shadowFragment.empty()) {
         NXT_LOG_ERROR(Engine, None, "shader load failed: {}", shaderDir.string());
         return std::nullopt;
     }
@@ -48,6 +52,8 @@ engine::EngineDesc makeEngineDesc(Options& options, const ShaderSet& shaders) {
         .skyFragmentShader = shaders.skyFragment,
         .gridVertexShader = shaders.gridVertex,
         .gridFragmentShader = shaders.gridFragment,
+        .shadowVertexShader = shaders.shadowVertex,
+        .shadowFragmentShader = shaders.shadowFragment,
         .workerCount = options.workerCount,
         .contentRoot = options.contentRoot,
         .loadWorkerCount = options.loadWorkerCount,

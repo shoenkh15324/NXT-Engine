@@ -116,6 +116,9 @@ struct FrameContext {
     /// @brief 뷰 공간에서 표면 -> 광원 방향 단위 벡터이다.
     math::Vec3 lightDirection{0.408f, 0.816f, 0.408f};
 
+    /// @brief 월드 공간에서 표면 -> 광원 방향 단위 벡터이다.
+    math::Vec3 lightDirectionWorld{0.408f, 0.816f, 0.408f};
+
     /// @brief 선형 RGB 최종 광원 색이다 (color x intensity).
     math::Vec3 lightColor{1.0f, 1.0f, 1.0f};
 

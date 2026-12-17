@@ -296,6 +296,8 @@ Options:
   --env PRESET          dark | neutral | scientific (default: dark)
   --grid-scale X        Grid minor cell size in meters (default: 1)
   --lighting on|off     Directional lighting and shading (default: on)
+  --shadow on|off       Directional shadow depth pass (default: off, 4-C1)
+  --shadow-size N       Shadow map size: 1024 | 2048 | 4096 (default: 2048, 4-C1)
   --materials N         Demo material count (default demo: 4, 4-B4)
 ```
 

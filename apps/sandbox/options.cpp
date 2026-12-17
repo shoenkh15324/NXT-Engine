@@ -179,6 +179,12 @@ bool validateOptions(const Options& options) {
         return false;
     }
 
+    // 4-C1: 그림자 패스는 World 공간 캐스터가 필요하다. clip 공간 회귀 월드는 대상이 아니다.
+    if (options.features.shadow && options.objectsSpecified) {
+        std::fprintf(stderr, "--shadow requires --mesh or the default demo scene\n");
+        return false;
+    }
+
     return true;
 }
 
@@ -308,6 +314,20 @@ bool parseArguments(int argc, char* argv[], Options& options) {
         {"--profiler", 1, featureOnOff("--profiler", &engine::RenderFeatures::profiler)},
         {"--multipass", 1, featureOnOff("--multipass", &engine::RenderFeatures::multipass)},
         {"--lighting", 1, featureOnOff("--lighting", &engine::RenderFeatures::lighting)},
+        {"--shadow", 1, featureOnOff("--shadow", &engine::RenderFeatures::shadow)},
+        {"--shadow-size", 1,
+         [](Options& options, const std::vector<std::string_view>& values) {
+             std::uint32_t parsed = 0;
+             if (!cli::parsePositiveCount(values[0], "--shadow-size", parsed)) {
+                 return false;
+             }
+             if ((parsed != 1024u) && (parsed != 2048u) && (parsed != 4096u)) {
+                 std::fprintf(stderr, "invalid --shadow-size: %u (expected 1024, 2048, or 4096)\n", parsed);
+                 return false;
+             }
+             options.features.shadowSize = parsed;
+             return true;
+         }},
         {"--skybox", 1, featureOnOff("--skybox", &engine::RenderFeatures::skybox)},
         {"--grid", 1, featureOnOff("--grid", &engine::RenderFeatures::grid)},
         {"--env", 1,

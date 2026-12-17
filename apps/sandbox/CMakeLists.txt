@@ -30,6 +30,8 @@ nxt_add_shaders(NXT_SCENE_SPV
     ../../shaders/sky.frag
     ../../shaders/grid.vert
     ../../shaders/grid.frag
+    ../../shaders/shadow.vert
+    ../../shaders/shadow.frag
 )
 
 # 생성된 .spv를 타깃 소스로 등록한다.

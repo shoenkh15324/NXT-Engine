@@ -186,6 +186,8 @@ Options:
   --env PRESET         환경 프리셋 dark|neutral|scientific (기본: dark, 4-A5)
   --grid-scale X       그리드 minor 칸 크기, 미터 (기본: 1, 4-A5)
   --lighting on|off    방향광·Lambert/GGX 셰이딩 (기본: on, 4-B3)
+  --shadow on|off      방향광 그림자 깊이 패스 (기본: off, 4-C1)
+  --shadow-size N      그림자 맵 크기: 1024 | 2048 | 4096 (기본: 2048, 4-C1)
   --materials N        기본 데모 재질 수 (미지정 시 기존 4개, 4-B4)
 ```
 

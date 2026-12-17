@@ -1,0 +1,129 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <nxt/graphics/rhi/rhi.hpp>
+#include <nxt/math/mat4.hpp>
+#include <nxt/renderer/mesh/mesh_registry.hpp>
+#include <nxt/renderer/shadow/shadow_matrix.hpp>
+#include <nxt/renderer/world/world.hpp>
+#include <span>
+
+namespace nxt::renderer {
+
+namespace rhi = ::nxt::graphics::rhi;
+
+/// @brief dzn의 D32Float clear 문제를 피하기 위한 그림자 깊이 형식이다.
+inline constexpr rhi::Format kShadowMapFormat = rhi::Format::D32SFloatS8Uint;
+
+/// @brief 그림자 패스 push constant이다 (64바이트, shadow.vert와 같은 배치).
+struct alignas(16) ShadowPushConstants {
+    math::Mat4 lightViewProjection{};
+};
+
+static_assert(offsetof(ShadowPushConstants, lightViewProjection) == 0);
+static_assert(sizeof(ShadowPushConstants) == 64);
+
+inline constexpr std::uint32_t kShadowPushConstantSize = static_cast<std::uint32_t>(sizeof(ShadowPushConstants));
+
+/// @brief 그림자 깊이 비교 샘플러 설정이다.
+[[nodiscard]]
+constexpr rhi::SamplerDesc shadowSamplerDesc() noexcept {
+    return rhi::SamplerDesc{
+        .magFilter = rhi::Filter::Nearest,
+        .minFilter = rhi::Filter::Nearest,
+        .mipmapMode = rhi::MipmapMode::Nearest,
+        .addressU = rhi::AddressMode::ClampToEdge,
+        .addressV = rhi::AddressMode::ClampToEdge,
+        .compareEnabled = true,
+        .compareOp = rhi::CompareOp::LessOrEqual,
+    };
+}
+
+/**
+ * @brief 그림자 패스 생성 설정이다.
+ */
+struct ShadowPassDesc {
+    /// @brief 그림자 패스를 켤지 여부이다. false면 자원과 파이프라인을 만들지 않는다.
+    bool enabled{false};
+
+    /// @brief 그림자 맵 한 변의 픽셀 수이다.
+    std::uint32_t size{kDefaultShadowSize};
+
+    /// @brief 그림자 버텍스 셰이더 SPIR-V 워드 배열이다.
+    std::span<const std::uint32_t> vertexShader;
+
+    /// @brief 그림자 프래그먼트 셰이더 SPIR-V 워드 배열이다.
+    std::span<const std::uint32_t> fragmentShader;
+};
+
+/**
+ * @brief 방향광 그림자 맵과 깊이 전용 패스를 소유한다 (4-C1).
+ *
+ * 4-C1에서는 깊이만 기록하고 본 패스에서 샘플링하지 않는다. 그림자 맵은 persistent
+ * 자원으로 유지하며, 크기 변경 없이 매 프레임 같은 이미지를 clear·렌더링한다.
+ */
+class ShadowPass {
+public:
+    ShadowPass(const rhi::Device& device, const ShadowPassDesc& desc);
+    ~ShadowPass();
+
+    ShadowPass(const ShadowPass&) = delete;
+    ShadowPass& operator=(const ShadowPass&) = delete;
+    ShadowPass(ShadowPass&&) = delete;
+    ShadowPass& operator=(ShadowPass&&) = delete;
+
+    /// @brief 그림자 자원과 파이프라인을 해제한다. device.waitIdle() 뒤에 부른다.
+    void destroy() noexcept;
+
+    /// @brief 그림자 자원·파이프라인이 활성 상태인지 반환한다.
+    [[nodiscard]]
+    bool valid() const noexcept {
+        return enabled_ && pipeline_.valid() && view_.valid() && sampler_.valid();
+    }
+
+    /// @brief 그림자 맵 한 변의 픽셀 수를 반환한다.
+    [[nodiscard]]
+    std::uint32_t size() const noexcept {
+        return size_;
+    }
+
+    /// @brief 그림자 맵 이미지이다.
+    [[nodiscard]]
+    rhi::Image image() const noexcept {
+        return image_.image;
+    }
+
+    /// @brief 그림자 맵 view이다.
+    [[nodiscard]]
+    rhi::ImageView view() const noexcept {
+        return view_;
+    }
+
+    /// @brief 그림자 비교 샘플러이다.
+    [[nodiscard]]
+    rhi::Sampler sampler() const noexcept {
+        return sampler_;
+    }
+
+    /**
+     * @brief 깊이 전용 render pass를 시작해 World 공간 캐스터들을 기록한다.
+     *
+     * 월드 전체 AABB가 광원 절두체 안에 있으므로 카메라 프러스텀으로 컬링하지 않고
+     * World 공간의 유효한 GPU 메시를 모두 기록한다.
+     */
+    void record(rhi::CommandEncoder& encoder, const World& world, const MeshRegistry& meshes,
+                const ShadowMatrix& matrix) const;
+
+private:
+    const rhi::Device& device_;
+    bool enabled_{false};
+    std::uint32_t size_{0};
+    rhi::ImageAllocation image_{};
+    rhi::ImageView view_{};
+    rhi::Sampler sampler_{};
+    rhi::GraphicsPipeline pipeline_{};
+    mutable std::size_t lastLoggedDraws_{static_cast<std::size_t>(-1)};
+};
+
+} // namespace nxt::renderer

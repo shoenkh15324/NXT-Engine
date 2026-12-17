@@ -13,6 +13,7 @@
 #include <nxt/renderer/passes/copy_pass.hpp>
 #include <nxt/renderer/passes/environment_pass.hpp>
 #include <nxt/renderer/passes/scene_pass.hpp>
+#include <nxt/renderer/passes/shadow_pass.hpp>
 #include <nxt/renderer/texture/texture_registry.hpp>
 #include <nxt/renderer/texture/texture_sampler.hpp>
 #include <nxt/renderer/texture/texture_upload.hpp>
@@ -66,6 +67,18 @@ struct RendererDesc {
 
     /// @brief 그리드 프래그먼트 단계 SPIR-V 워드 배열.
     std::span<const std::uint32_t> gridFragmentShader;
+
+    /// @brief 그림자 깊이 패스를 켤지 여부이다 (4-C1).
+    bool shadowEnabled{false};
+
+    /// @brief 그림자 맵 한 변의 픽셀 수이다 (4-C1).
+    std::uint32_t shadowSize{2048u};
+
+    /// @brief 그림자 버텍스 셰이더 SPIR-V 워드 배열이다 (4-C1).
+    std::span<const std::uint32_t> shadowVertexShader;
+
+    /// @brief 그림자 프래그먼트 셰이더 SPIR-V 워드 배열이다 (4-C1).
+    std::span<const std::uint32_t> shadowFragmentShader;
 };
 
 /**
@@ -331,6 +344,9 @@ private:
 
     /// @brief 하늘과 그리드를 그리는 환경 패스이다 (4-A5). 파이프라인만 소유한다.
     EnvironmentPass envPass_;
+
+    /// @brief 방향광 그림자 맵과 깊이 전용 패스이다.
+    ShadowPass shadowPass_;
 
     /// @brief offscreen 색을 swapchain 이미지로 옮기는 카피 패스이다 (4-A4). 상태를 소유하지 않는다.
     CopyPass copyPass_;

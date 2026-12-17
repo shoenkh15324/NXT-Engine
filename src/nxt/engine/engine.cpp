@@ -217,7 +217,11 @@ Engine::Engine(const EngineDesc& desc, std::unique_ptr<platform::window::Window>
                                .skyVertexShader = desc.skyVertexShader,
                                .skyFragmentShader = desc.skyFragmentShader,
                                .gridVertexShader = desc.gridVertexShader,
-                               .gridFragmentShader = desc.gridFragmentShader});
+                               .gridFragmentShader = desc.gridFragmentShader,
+                               .shadowEnabled = desc.features.shadow,
+                               .shadowSize = desc.features.shadowSize,
+                               .shadowVertexShader = desc.shadowVertexShader,
+                               .shadowFragmentShader = desc.shadowFragmentShader});
 
     // 애셋 로더는 renderer_·world_·scene_ 참조가 필요하다.
     // 3-C4: 배치 변환 on/off는 에셋 로더가 만드는 World 경계와 모델 행렬에 함께
@@ -310,9 +314,13 @@ std::uint32_t Engine::recordFrame(rhi::CommandEncoder& encoder, const FrameTarge
 
     // 카메라 월드 위치 계산 (view 행렬의 역변환 원점)
     const math::Vec3 cameraPos = math::transformPoint(math::inverse(view), math::Vec3{});
+    const math::Vec3 rawLightDirection = directionalLight_.direction;
+    const math::Vec3 lightDirWorld = (math::lengthSquared(rawLightDirection) > 1.0e-12f)
+                                         ? math::normalized(rawLightDirection)
+                                         : math::Vec3{0.0f, 1.0f, 0.0f};
 
     // 방향광 방향을 뷰 공간으로 변환 (transformDirection 사용 - 이동 제외, 회전만)
-    math::Vec3 lightDirView = math::transformDirection(view, directionalLight_.direction);
+    math::Vec3 lightDirView = math::transformDirection(view, lightDirWorld);
     lightDirView = math::normalized(lightDirView);
 
     // 최종 광원 색 = color x intensity (선형 RGB)
@@ -339,6 +347,7 @@ std::uint32_t Engine::recordFrame(rhi::CommandEncoder& encoder, const FrameTarge
                                  .environment = {skyboxEnabled_, gridEnabled_, environmentPreset_, gridScale_},
                                  .drawList = drawList_.objects(),
                                  .lightDirection = lightDirView,
+                                 .lightDirectionWorld = lightDirWorld,
                                  .lightColor = lightColorFinal,
                                  .ambient = ambientFinal,
                                  .cameraPosition = cameraPos,

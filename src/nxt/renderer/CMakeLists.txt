@@ -14,13 +14,15 @@ add_library(nxt_renderer STATIC
     passes/scene_pass.cpp
     passes/environment_pass.cpp
     passes/copy_pass.cpp
+    passes/shadow_pass.cpp
+    passes/frame_uniforms.cpp
     mesh/mesh_upload.cpp
     mesh/mesh_registry.cpp
     texture/texture_upload.cpp
     texture/texture_registry.cpp
     graph/render_graph.cpp
     graph/transient_pool.cpp
-    passes/frame_uniforms.cpp
+    shadow/shadow_matrix.cpp
 )
 
 target_sources(nxt_renderer
@@ -47,10 +49,12 @@ target_sources(nxt_renderer
             passes/scene_pass.hpp
             passes/environment_pass.hpp
             passes/copy_pass.hpp
+            passes/shadow_pass.hpp
             passes/object_push_constants.hpp
             passes/scene_shader_contract.hpp
             graph/render_graph.hpp
             graph/transient_pool.hpp
+shadow/shadow_matrix.hpp
 )
 
 target_include_directories(nxt_renderer PUBLIC "${PROJECT_SOURCE_DIR}/src")

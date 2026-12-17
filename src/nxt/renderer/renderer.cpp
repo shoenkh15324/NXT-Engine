@@ -57,6 +57,10 @@ Renderer::Renderer(const rhi::Device& device, jobs::Scheduler& scheduler, const 
                                            .skyFragmentShader = desc.skyFragmentShader,
                                            .gridVertexShader = desc.gridVertexShader,
                                            .gridFragmentShader = desc.gridFragmentShader}),
+      shadowPass_(device, ShadowPassDesc{.enabled = desc.shadowEnabled,
+                                         .size = desc.shadowSize,
+                                         .vertexShader = desc.shadowVertexShader,
+                                         .fragmentShader = desc.shadowFragmentShader}),
       offscreen_(desc.offscreenEnabled),
       device_(device),
       transientPool_{
@@ -113,6 +117,7 @@ Renderer::~Renderer() {
 
     // 파이프라인의 pipeline layout이 textureSetLayout_을 참조한다. layout을 버리기
     // 전에 파이프라인을 먼저 해제한다. 소멸자에서 한 번 더 불러도 안전하다.
+    shadowPass_.destroy();
     pass_.destroy();
     transientPool_.destroyAll();
 
@@ -151,6 +156,14 @@ std::uint32_t Renderer::record(rhi::CommandEncoder& encoder, const FrameContext&
     // 경로로 남는다 — 스위치는 만들 때 지원 여부로 이미 걸렀으므로 여기서의
     // 검사는 컨텍스트가 이미지를 싣지 않는 호출자를 위한 것이다.
     const bool useOffscreen = offscreen_ && context.colorImage.valid();
+
+    if (shadowPass_.valid()) {
+        const std::optional<math::Aabb> bounds = sceneWorldBounds(world);
+        const ShadowMatrix shadowMatrix =
+            bounds.has_value() ? buildDirectionalShadowMatrix(*bounds, context.lightDirectionWorld, shadowPass_.size())
+                               : ShadowMatrix{};
+        shadowPass_.record(encoder, world, meshes_, shadowMatrix);
+    }
 
     RenderGraph graph;
     const GraphBuildResult built = buildGraph(graph, context, useOffscreen);
