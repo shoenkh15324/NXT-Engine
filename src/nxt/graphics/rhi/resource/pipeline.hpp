@@ -131,7 +131,8 @@ struct GraphicsPipelineDesc {
     /// @brief 면을 버리는 방식이다.
     RasterizerState rasterizer{};
 
-    /// @brief 색 부착물의 형식이다. Swapchain::format()과 같아야 한다.
+    /// @brief 색 부착물의 형식이다. depth-only pipeline이면 Undefined이다.
+    ///        Swapchain::format()과 같아야 한다.
     Format colorFormat = Format::Undefined;
 
     /// @brief 깊이 부착물의 형식이다. RenderPassDesc::depthFormat과 같아야 한다.

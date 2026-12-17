@@ -1,9 +1,10 @@
 #pragma once
 
+#include "options.hpp"
+
 #include <cstdint>
 #include <filesystem>
 #include <nxt/engine/engine.hpp>
-#include "options.hpp"
 #include <optional>
 #include <vector>
 
@@ -17,6 +18,8 @@ struct ShaderSet {
     std::vector<std::uint32_t> skyFragment;
     std::vector<std::uint32_t> gridVertex;
     std::vector<std::uint32_t> gridFragment;
+    std::vector<std::uint32_t> shadowVertex;
+    std::vector<std::uint32_t> shadowFragment;
 };
 
 /**

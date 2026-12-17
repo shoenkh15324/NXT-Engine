@@ -21,8 +21,8 @@ Sampler createSampler(const Device& device, const SamplerDesc& desc) {
     // 2-B는 anisotropy·compare를 쓰지 않는다 (texture-contract.md §3.2).
     createInfo.anisotropyEnable = vk::False;
     createInfo.maxAnisotropy = 1.0f;
-    createInfo.compareEnable = vk::False;
-    createInfo.compareOp = vk::CompareOp::eNever;
+    createInfo.compareEnable = desc.compareEnabled ? vk::True : vk::False;
+    createInfo.compareOp = desc.compareEnabled ? vulkan::toVulkan(desc.compareOp) : vk::CompareOp::eNever;
 
     // minLod는 0, maxLod는 상한 없음이다. 밉이 하나뿐인 이미지는 Vulkan이
     // 0단계로 고정하므로 1x1 텍스처에도 같은 sampler를 쓸 수 있다.

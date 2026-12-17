@@ -76,58 +76,65 @@ std::uint64_t handleValue(VkHandle handle) noexcept {
  */
 [[nodiscard]]
 vk::RenderPass createRenderPass(vk::Device device, const rhi::RenderPassDesc& desc) {
+    const bool hasColor = desc.colorFormat != rhi::Format::Undefined;
+
     std::array<vk::AttachmentDescription, 2> attachments{};
+    std::uint32_t attachmentCount = 0;
+    std::uint32_t depthAttachmentIndex = 0;
 
-    attachments[0].format = toVulkan(desc.colorFormat);
-    attachments[0].samples = vk::SampleCountFlagBits::e1;
-    attachments[0].loadOp = toVkLoadOp(desc.colorLoadOp);
-    attachments[0].storeOp = vk::AttachmentStoreOp::eStore;
-    attachments[0].stencilLoadOp = vk::AttachmentLoadOp::eDontCare;
-    attachments[0].stencilStoreOp = vk::AttachmentStoreOp::eDontCare;
-    // Load일 때만 이전 패스의 종료 layout을 이어받는다. 나머지는 이전 내용을 버린다.
-    attachments[0].initialLayout =
-        (desc.colorLoadOp == rhi::AttachmentLoadOp::Load ? vk::ImageLayout::eColorAttachmentOptimal
-                                                    : vk::ImageLayout::eUndefined);
-    // 제시 경로는 present가 읽을 수 있는 layout으로 끝낸다. 그래야
-    // vkQueuePresentKHR 앞에 별도 barrier를 넣지 않아도 된다 (frame.md §8).
-    // 4-A4의 offscreen 패스는 다음 카피 패스가 transfer로 읽으므로 호출자가
-    // ColorAttachmentOptimal을 넘겨 그래프의 마지막 usage와 맞춘다.
-    attachments[0].finalLayout = toVulkan(desc.colorFinalLayout);
+    if (hasColor) {
+        attachments[0].format = toVulkan(desc.colorFormat);
+        attachments[0].samples = vk::SampleCountFlagBits::e1;
+        attachments[0].loadOp = toVkLoadOp(desc.colorLoadOp);
+        attachments[0].storeOp = vk::AttachmentStoreOp::eStore;
+        attachments[0].stencilLoadOp = vk::AttachmentLoadOp::eDontCare;
+        attachments[0].stencilStoreOp = vk::AttachmentStoreOp::eDontCare;
+        attachments[0].initialLayout =
+            (desc.colorLoadOp == rhi::AttachmentLoadOp::Load ? vk::ImageLayout::eColorAttachmentOptimal
+                                                             : vk::ImageLayout::eUndefined);
+        attachments[0].finalLayout = toVulkan(desc.colorFinalLayout);
+        depthAttachmentIndex = 1;
+        attachmentCount = 2;
+    }
 
-    attachments[1].format = toVulkan(desc.depthFormat);
-    attachments[1].samples = vk::SampleCountFlagBits::e1;
-    attachments[1].loadOp = toVkLoadOp(desc.depthLoadOp);
-    // 이 pass 밖에서 깊이를 읽지 않는다. 남기지 않아도 다음 프레임이 다시 clear한다.
-    attachments[1].storeOp = desc.storeDepth ? vk::AttachmentStoreOp::eStore : vk::AttachmentStoreOp::eDontCare;
-    attachments[1].stencilLoadOp = vk::AttachmentLoadOp::eDontCare;
-    attachments[1].stencilStoreOp = vk::AttachmentStoreOp::eDontCare;
-    attachments[1].initialLayout =
+    attachments[depthAttachmentIndex].format = toVulkan(desc.depthFormat);
+    attachments[depthAttachmentIndex].samples = vk::SampleCountFlagBits::e1;
+    attachments[depthAttachmentIndex].loadOp = toVkLoadOp(desc.depthLoadOp);
+    attachments[depthAttachmentIndex].storeOp =
+        desc.storeDepth ? vk::AttachmentStoreOp::eStore : vk::AttachmentStoreOp::eDontCare;
+    attachments[depthAttachmentIndex].stencilLoadOp = vk::AttachmentLoadOp::eDontCare;
+    attachments[depthAttachmentIndex].stencilStoreOp = vk::AttachmentStoreOp::eDontCare;
+    attachments[depthAttachmentIndex].initialLayout =
         (desc.depthLoadOp == rhi::AttachmentLoadOp::Load ? vk::ImageLayout::eDepthStencilAttachmentOptimal
-                                                    : vk::ImageLayout::eUndefined);
-    attachments[1].finalLayout = toVulkan(desc.depthFinalLayout);
+                                                         : vk::ImageLayout::eUndefined);
+    attachments[depthAttachmentIndex].finalLayout = toVulkan(desc.depthFinalLayout);
+    if (!hasColor) {
+        attachmentCount = 1;
+    }
 
     vk::AttachmentReference colorReference{};
     colorReference.attachment = 0;
     colorReference.layout = vk::ImageLayout::eColorAttachmentOptimal;
 
     vk::AttachmentReference depthReference{};
-    depthReference.attachment = 1;
+    depthReference.attachment = depthAttachmentIndex;
     depthReference.layout = vk::ImageLayout::eDepthStencilAttachmentOptimal;
 
     vk::SubpassDescription subpass{};
     subpass.pipelineBindPoint = vk::PipelineBindPoint::eGraphics;
-    subpass.colorAttachmentCount = 1;
-    subpass.pColorAttachments = &colorReference;
+    subpass.colorAttachmentCount = hasColor ? 1u : 0u;
+    subpass.pColorAttachments = hasColor ? &colorReference : nullptr;
     subpass.pDepthStencilAttachment = &depthReference;
 
-    // 패스 사이 색/깊이 의존성을 명시한다. 순차 첨부 쓰기(4-A5)의 실행 순서와
-    // 메모리 가시성을 렌더 패스 경계 규칙에만 기대지 않는다.
-    const vk::PipelineStageFlags attachmentStages =
-        vk::PipelineStageFlagBits::eColorAttachmentOutput | vk::PipelineStageFlagBits::eLateFragmentTests;
-    const vk::AccessFlags attachmentAccess = vk::AccessFlagBits::eColorAttachmentRead |
-                                             vk::AccessFlagBits::eColorAttachmentWrite |
-                                             vk::AccessFlagBits::eDepthStencilAttachmentRead |
-                                             vk::AccessFlagBits::eDepthStencilAttachmentWrite;
+    vk::PipelineStageFlags attachmentStages = vk::PipelineStageFlagBits::eLateFragmentTests;
+    vk::AccessFlags attachmentAccess =
+        vk::AccessFlagBits::eDepthStencilAttachmentRead | vk::AccessFlagBits::eDepthStencilAttachmentWrite;
+    if (hasColor) {
+        attachmentStages = attachmentStages | vk::PipelineStageFlagBits::eColorAttachmentOutput;
+        attachmentAccess =
+            attachmentAccess | vk::AccessFlagBits::eColorAttachmentRead | vk::AccessFlagBits::eColorAttachmentWrite;
+    }
+
     std::array<vk::SubpassDependency, 2> dependencies{};
     dependencies[0].srcSubpass = VK_SUBPASS_EXTERNAL;
     dependencies[0].dstSubpass = 0;
@@ -143,7 +150,7 @@ vk::RenderPass createRenderPass(vk::Device device, const rhi::RenderPassDesc& de
     dependencies[1].dstAccessMask = attachmentAccess;
 
     vk::RenderPassCreateInfo createInfo{};
-    createInfo.attachmentCount = static_cast<std::uint32_t>(attachments.size());
+    createInfo.attachmentCount = attachmentCount;
     createInfo.pAttachments = attachments.data();
     createInfo.subpassCount = 1;
     createInfo.pSubpasses = &subpass;
@@ -170,12 +177,17 @@ vk::RenderPass createRenderPass(vk::Device device, const rhi::RenderPassDesc& de
  */
 [[nodiscard]]
 vk::Framebuffer createFramebuffer(vk::Device device, vk::RenderPass renderPass, vk::ImageView color,
-                                  vk::ImageView depth, const rhi::Extent2D& extent) {
-    const std::array<vk::ImageView, 2> attachments{color, depth};
+                                  vk::ImageView depth, const rhi::Extent2D& extent, bool hasColor) {
+    std::array<vk::ImageView, 2> attachments{};
+    std::uint32_t attachmentCount = 0;
+    if (hasColor) {
+        attachments[attachmentCount++] = color;
+    }
+    attachments[attachmentCount++] = depth;
 
     vk::FramebufferCreateInfo createInfo{};
     createInfo.renderPass = renderPass;
-    createInfo.attachmentCount = static_cast<std::uint32_t>(attachments.size());
+    createInfo.attachmentCount = attachmentCount;
     createInfo.pAttachments = attachments.data();
     createInfo.width = extent.width;
     createInfo.height = extent.height;
@@ -227,8 +239,9 @@ public:
     VulkanCommandEncoder& operator=(const VulkanCommandEncoder&) = delete;
 
     void beginRenderPass(const rhi::RenderPassDesc& desc) override {
-        NXT_ASSERT_MSG(desc.color.valid(), "유효하지 않은 color attachment로 render pass를 시작하려 했다.");
-        NXT_ASSERT_MSG(desc.colorFormat != rhi::Format::Undefined, "color attachment의 형식이 정해지지 않았다.");
+        const bool hasColor = desc.colorFormat != rhi::Format::Undefined;
+        NXT_ASSERT_MSG(!hasColor || desc.color.valid(),
+                       "유효하지 않은 color attachment로 render pass를 시작하려 했다.");
         NXT_ASSERT_MSG(desc.depth.valid(), "유효하지 않은 depth attachment로 render pass를 시작하려 했다.");
         NXT_ASSERT_MSG(desc.depthFormat != rhi::Format::Undefined, "depth attachment의 형식이 정해지지 않았다.");
         NXT_ASSERT_MSG((desc.extent.width > 0) && (desc.extent.height > 0), "render area의 크기가 0이다.");
@@ -249,38 +262,41 @@ public:
         const vk::RenderPass renderPass =
             (renderPassIt != renderPassCache_.end())
                 ? renderPassIt->second
-                : renderPassCache_
-                      .emplace(renderPassKey,
-                               createRenderPass(device_.device(), desc))
-                      .first->second;
+                : renderPassCache_.emplace(renderPassKey, createRenderPass(device_.device(), desc)).first->second;
 
-        const vk::ImageView color = toVkHandle<vk::ImageView>(desc.color);
+        const vk::ImageView color = hasColor ? toVkHandle<vk::ImageView>(desc.color) : vk::ImageView{};
         const vk::ImageView depth = toVkHandle<vk::ImageView>(desc.depth);
-        const FramebufferKey framebufferKey{.renderPass = handleValue(renderPass),
-                                            .color = handleValue(color),
-                                            .depth = handleValue(depth),
-                                            .width = desc.extent.width,
-                                            .height = desc.extent.height};
+        const FramebufferKey framebufferKey{
+            .renderPass = handleValue(renderPass),
+            .color = handleValue(color),
+            .depth = handleValue(depth),
+            .width = desc.extent.width,
+            .height = desc.extent.height,
+        };
         const auto framebufferIt = framebufferCache_.find(framebufferKey);
         const vk::Framebuffer framebuffer =
             (framebufferIt != framebufferCache_.end())
                 ? framebufferIt->second
                 : framebufferCache_
-                      .emplace(framebufferKey, createFramebuffer(device_.device(), renderPass, color, depth, desc.extent))
+                      .emplace(framebufferKey,
+                               createFramebuffer(device_.device(), renderPass, color, depth, desc.extent, hasColor))
                       .first->second;
 
         // 첨부물 순서는 render pass와 같아야 한다. 0번이 색, 1번이 깊이다.
-        const std::array<vk::ClearValue, 2> clearValues{
-            vk::ClearColorValue{desc.clearColor.red, desc.clearColor.green, desc.clearColor.blue,
-                                desc.clearColor.alpha},
-            vk::ClearDepthStencilValue{desc.clearDepth, 0},
-        };
+        std::array<vk::ClearValue, 2> clearValues{};
+        if (hasColor) {
+            clearValues[0] = vk::ClearValue{vk::ClearColorValue{desc.clearColor.red, desc.clearColor.green,
+                                                                desc.clearColor.blue, desc.clearColor.alpha}};
+            clearValues[1] = vk::ClearValue{vk::ClearDepthStencilValue{desc.clearDepth, 0}};
+        } else {
+            clearValues[0] = vk::ClearValue{vk::ClearDepthStencilValue{desc.clearDepth, 0}};
+        }
 
         vk::RenderPassBeginInfo beginInfo{};
         beginInfo.renderPass = renderPass;
         beginInfo.framebuffer = framebuffer;
         beginInfo.renderArea = vk::Rect2D{vk::Offset2D{0, 0}, vk::Extent2D{desc.extent.width, desc.extent.height}};
-        beginInfo.clearValueCount = static_cast<std::uint32_t>(clearValues.size());
+        beginInfo.clearValueCount = hasColor ? 2u : 1u;
         beginInfo.pClearValues = clearValues.data();
 
         commandBuffer_.beginRenderPass(beginInfo, vk::SubpassContents::eInline);

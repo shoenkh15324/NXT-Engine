@@ -227,13 +227,8 @@ enum class AttachmentLoadOp : std::uint8_t {
 /**
  * @brief render pass 하나를 기록하는 데 필요한 정보다.
  *
- * RHI는 이 기술자를 Vulkan으로 번역할 뿐 무엇을 그리는지 모른다 (rhi.md §10).
- * 그래서 그릴 대상과 크기, clear 색만 받는다.
- *
- * @note Phase 0의 render pass는 색 부착물과 깊이 부착물을 함께 쓴다. 둘 다 매
- *       프레임 clear한다 — swapchain 이미지의 내용은 acquire할 때마다 보장되지
- *       않고, 깊이 버퍼는 프레임마다 같은 값에서 시작해야 하기 때문이다
- *       (frame.md §4).
+ * colorFormat이 Undefined면 색 부착물이 없는 depth-only render pass이다.
+ * 이 경우 color는 무효 핸들이어야 하고 depth는 유효해야 한다.
  */
 struct RenderPassDesc {
     /// @brief 색 부착물로 쓸 대상이다. 보통 swapchain.imageView(imageIndex)다.

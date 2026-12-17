@@ -32,48 +32,60 @@ namespace {
  */
 [[nodiscard]]
 vk::RenderPass createCompatibleRenderPass(vk::Device device, rhi::Format colorFormat, rhi::Format depthFormat) {
+    const bool hasColor = colorFormat != rhi::Format::Undefined;
+
     std::array<vk::AttachmentDescription, 2> attachments{};
+    std::uint32_t attachmentCount = 0;
+    std::uint32_t depthAttachmentIndex = 0;
 
-    attachments[0].format = toVulkan(colorFormat);
-    attachments[0].samples = vk::SampleCountFlagBits::e1;
-    attachments[0].loadOp = vk::AttachmentLoadOp::eClear;
-    attachments[0].storeOp = vk::AttachmentStoreOp::eStore;
-    attachments[0].stencilLoadOp = vk::AttachmentLoadOp::eDontCare;
-    attachments[0].stencilStoreOp = vk::AttachmentStoreOp::eDontCare;
-    attachments[0].initialLayout = vk::ImageLayout::eUndefined;
-    attachments[0].finalLayout = vk::ImageLayout::ePresentSrcKHR;
+    if (hasColor) {
+        attachments[0].format = toVulkan(colorFormat);
+        attachments[0].samples = vk::SampleCountFlagBits::e1;
+        attachments[0].loadOp = vk::AttachmentLoadOp::eClear;
+        attachments[0].storeOp = vk::AttachmentStoreOp::eStore;
+        attachments[0].stencilLoadOp = vk::AttachmentLoadOp::eDontCare;
+        attachments[0].stencilStoreOp = vk::AttachmentStoreOp::eDontCare;
+        attachments[0].initialLayout = vk::ImageLayout::eUndefined;
+        attachments[0].finalLayout = vk::ImageLayout::ePresentSrcKHR;
+        depthAttachmentIndex = 1;
+        attachmentCount = 2;
+    }
 
-    attachments[1].format = toVulkan(depthFormat);
-    attachments[1].samples = vk::SampleCountFlagBits::e1;
-    attachments[1].loadOp = vk::AttachmentLoadOp::eClear;
-    // 깊이는 이 pass 안에서만 쓰인다. 다음 pass가 읽지 않으므로 남길 필요가 없다.
-    attachments[1].storeOp = vk::AttachmentStoreOp::eDontCare;
-    attachments[1].stencilLoadOp = vk::AttachmentLoadOp::eDontCare;
-    attachments[1].stencilStoreOp = vk::AttachmentStoreOp::eDontCare;
-    attachments[1].initialLayout = vk::ImageLayout::eUndefined;
-    attachments[1].finalLayout = vk::ImageLayout::eDepthStencilAttachmentOptimal;
+    attachments[depthAttachmentIndex].format = toVulkan(depthFormat);
+    attachments[depthAttachmentIndex].samples = vk::SampleCountFlagBits::e1;
+    attachments[depthAttachmentIndex].loadOp = vk::AttachmentLoadOp::eClear;
+    attachments[depthAttachmentIndex].storeOp = vk::AttachmentStoreOp::eDontCare;
+    attachments[depthAttachmentIndex].stencilLoadOp = vk::AttachmentLoadOp::eDontCare;
+    attachments[depthAttachmentIndex].stencilStoreOp = vk::AttachmentStoreOp::eDontCare;
+    attachments[depthAttachmentIndex].initialLayout = vk::ImageLayout::eUndefined;
+    attachments[depthAttachmentIndex].finalLayout = vk::ImageLayout::eDepthStencilAttachmentOptimal;
+    if (!hasColor) {
+        attachmentCount = 1;
+    }
 
     vk::AttachmentReference colorReference{};
     colorReference.attachment = 0;
     colorReference.layout = vk::ImageLayout::eColorAttachmentOptimal;
 
     vk::AttachmentReference depthReference{};
-    depthReference.attachment = 1;
+    depthReference.attachment = depthAttachmentIndex;
     depthReference.layout = vk::ImageLayout::eDepthStencilAttachmentOptimal;
 
     vk::SubpassDescription subpass{};
     subpass.pipelineBindPoint = vk::PipelineBindPoint::eGraphics;
-    subpass.colorAttachmentCount = 1;
-    subpass.pColorAttachments = &colorReference;
+    subpass.colorAttachmentCount = hasColor ? 1u : 0u;
+    subpass.pColorAttachments = hasColor ? &colorReference : nullptr;
     subpass.pDepthStencilAttachment = &depthReference;
 
-    // encoder가 만드는 render pass와 같은 의존성이다 (호환성 조건에 포함된다).
-    const vk::PipelineStageFlags attachmentStages =
-        vk::PipelineStageFlagBits::eColorAttachmentOutput | vk::PipelineStageFlagBits::eLateFragmentTests;
-    const vk::AccessFlags attachmentAccess = vk::AccessFlagBits::eColorAttachmentRead |
-                                             vk::AccessFlagBits::eColorAttachmentWrite |
-                                             vk::AccessFlagBits::eDepthStencilAttachmentRead |
-                                             vk::AccessFlagBits::eDepthStencilAttachmentWrite;
+    vk::PipelineStageFlags attachmentStages = vk::PipelineStageFlagBits::eLateFragmentTests;
+    vk::AccessFlags attachmentAccess =
+        vk::AccessFlagBits::eDepthStencilAttachmentRead | vk::AccessFlagBits::eDepthStencilAttachmentWrite;
+    if (hasColor) {
+        attachmentStages = attachmentStages | vk::PipelineStageFlagBits::eColorAttachmentOutput;
+        attachmentAccess =
+            attachmentAccess | vk::AccessFlagBits::eColorAttachmentRead | vk::AccessFlagBits::eColorAttachmentWrite;
+    }
+
     std::array<vk::SubpassDependency, 2> dependencies{};
     dependencies[0].srcSubpass = VK_SUBPASS_EXTERNAL;
     dependencies[0].dstSubpass = 0;
@@ -89,7 +101,7 @@ vk::RenderPass createCompatibleRenderPass(vk::Device device, rhi::Format colorFo
     dependencies[1].dstAccessMask = attachmentAccess;
 
     vk::RenderPassCreateInfo createInfo{};
-    createInfo.attachmentCount = static_cast<std::uint32_t>(attachments.size());
+    createInfo.attachmentCount = attachmentCount;
     createInfo.pAttachments = attachments.data();
     createInfo.subpassCount = 1;
     createInfo.pSubpasses = &subpass;
@@ -283,19 +295,22 @@ void fillFixedStates(PipelineStates& states, const rhi::GraphicsPipelineDesc& de
     states.multisample.rasterizationSamples = vk::SampleCountFlagBits::e1;
     states.multisample.sampleShadingEnable = vk::False;
 
-    states.blendAttachment.blendEnable = desc.blendEnabled ? vk::True : vk::False;
-    states.blendAttachment.srcColorBlendFactor = vk::BlendFactor::eSrcAlpha;
-    states.blendAttachment.dstColorBlendFactor = vk::BlendFactor::eOneMinusSrcAlpha;
-    states.blendAttachment.colorBlendOp = vk::BlendOp::eAdd;
-    states.blendAttachment.srcAlphaBlendFactor = vk::BlendFactor::eOne;
-    states.blendAttachment.dstAlphaBlendFactor = vk::BlendFactor::eZero;
-    states.blendAttachment.alphaBlendOp = vk::BlendOp::eAdd;
-    states.blendAttachment.colorWriteMask = vk::ColorComponentFlagBits::eR | vk::ColorComponentFlagBits::eG |
-                                            vk::ColorComponentFlagBits::eB | vk::ColorComponentFlagBits::eA;
+    const bool hasColor = desc.colorFormat != rhi::Format::Undefined;
+    if (hasColor) {
+        states.blendAttachment.blendEnable = desc.blendEnabled ? vk::True : vk::False;
+        states.blendAttachment.srcColorBlendFactor = vk::BlendFactor::eSrcAlpha;
+        states.blendAttachment.dstColorBlendFactor = vk::BlendFactor::eOneMinusSrcAlpha;
+        states.blendAttachment.colorBlendOp = vk::BlendOp::eAdd;
+        states.blendAttachment.srcAlphaBlendFactor = vk::BlendFactor::eOne;
+        states.blendAttachment.dstAlphaBlendFactor = vk::BlendFactor::eZero;
+        states.blendAttachment.alphaBlendOp = vk::BlendOp::eAdd;
+        states.blendAttachment.colorWriteMask = vk::ColorComponentFlagBits::eR | vk::ColorComponentFlagBits::eG |
+                                                vk::ColorComponentFlagBits::eB | vk::ColorComponentFlagBits::eA;
+    }
 
     states.colorBlend.logicOpEnable = vk::False;
-    states.colorBlend.attachmentCount = 1;
-    states.colorBlend.pAttachments = &states.blendAttachment;
+    states.colorBlend.attachmentCount = hasColor ? 1u : 0u;
+    states.colorBlend.pAttachments = hasColor ? &states.blendAttachment : nullptr;
 
     states.dynamicStates = {vk::DynamicState::eViewport, vk::DynamicState::eScissor};
     states.dynamicState.dynamicStateCount = static_cast<std::uint32_t>(states.dynamicStates.size());
@@ -372,7 +387,6 @@ namespace nxt::graphics::rhi {
 GraphicsPipeline createGraphicsPipeline(const Device& device, const GraphicsPipelineDesc& desc) {
     NXT_ASSERT_MSG(desc.vertexShader.valid(), "유효하지 않은 vertex shader로 pipeline을 만들려 했다.");
     NXT_ASSERT_MSG(desc.fragmentShader.valid(), "유효하지 않은 fragment shader로 pipeline을 만들려 했다.");
-    NXT_ASSERT_MSG(desc.colorFormat != Format::Undefined, "색 부착물의 형식이 정해지지 않았다.");
     NXT_ASSERT_MSG(desc.depthFormat != Format::Undefined, "깊이 부착물의 형식이 정해지지 않았다.");
     NXT_ASSERT_MSG(desc.vertexLayout.attributes.empty() || (desc.vertexLayout.stride > 0),
                    "속성이 있는데 stride가 0인 layout으로 pipeline을 만들 수 없다.");

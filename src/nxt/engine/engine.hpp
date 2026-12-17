@@ -171,6 +171,12 @@ struct EngineDesc {
     /// @brief 그리드 프래그먼트 단계 SPIR-V 워드 배열이다 (4-A5).
     std::span<const std::uint32_t> gridFragmentShader;
 
+    /// @brief 그림자 깊이 패스 버텍스 셰이더 SPIR-V 워드 배열이다 (4-C1).
+    std::span<const std::uint32_t> shadowVertexShader;
+
+    /// @brief 그림자 깊이 패스 프래그먼트 셰이더 SPIR-V 워드 배열이다 (4-C1).
+    std::span<const std::uint32_t> shadowFragmentShader;
+
     /// @brief 컬링 잡을 실행할 worker 수이다. 0이면 hardware_concurrency()를 쓴다.
     std::size_t workerCount = 0;
 

@@ -65,6 +65,12 @@ struct RenderFeatures {
 
     /// @brief 조명 토글이다.
     bool lighting{true};
+
+    /// @brief 방향광 그림자 맵과 깊이 전용 패스를 켤지 여부이다. 기본값은 off이다.
+    bool shadow = false;
+
+    /// @brief 그림자 맵 한 변의 픽셀 수이다. 1024/2048/4096 중 하나이다.
+    std::uint32_t shadowSize = 2048u;
 };
 
 /**

@@ -42,6 +42,12 @@ struct SamplerDesc {
 
     /// @brief V가 범위를 벗어날 때 읽는 방식이다. W는 2차원이라 U를 따른다.
     AddressMode addressV = AddressMode::Repeat;
+
+    /// @brief 깊이 비교 샘플러로 쓸지 여부이다. true면 compareOp로 비교한다.
+    bool compareEnabled = false;
+
+    /// @brief compareEnabled가 true일 때, 텍셀 값과 비교할 때 쓰는 연산이다.
+    CompareOp compareOp = CompareOp::Less;
 };
 
 /**
