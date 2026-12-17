@@ -14,7 +14,7 @@ class Engine;
 namespace nxt::sandbox {
 
 /// @brief 기본 데모 씬이 요청하는 메시 수이다. 벤치마크 헤더가 쓴다.
-inline constexpr std::size_t kDemoMeshCount = 3;
+inline constexpr std::size_t kDemoMeshCount = 4;
 
 /// @brief 기본 데모 씬이 읽는 파일 목록이다.
 [[nodiscard]]

@@ -369,6 +369,7 @@ NXT-Engine/
 │   ├── common/               # nxt_app_common: logging, capture, shader loader, CLI
 │   └── sandbox/              # Demo application
 ├── cmake/                    # CompileShaders and reusable CMake helpers
+├── content/                  # App content (default demo meshes and textures)
 ├── docs/
 │   ├── benchmarks/           # Performance baselines, concurrency results
 │   ├── design/               # Architecture sequences
@@ -386,7 +387,7 @@ NXT-Engine/
 │       └── assets/           # glTF loading, images, textures, async loading
 ├── tests/
 │   ├── nxt/                  # Unit + stress tests (doctest), mirrors src/nxt
-│   └── fixtures/             # glTF and texture test data
+│   └── fixtures/             # glTF and texture test data (tests and stress runs)
 ├── tools/
 │   ├── linux/                # tsan_test_runner.sh
 │   └── win32/                # measure-baseline.ps1
