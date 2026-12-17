@@ -4,6 +4,7 @@
 #include <cmath>
 #include <iterator>
 #include <nxt/assets/types/asset_type.hpp>
+#include <nxt/assets/types/cpu_material.hpp>
 #include <nxt/core/diagnostics/log.hpp>
 #include <nxt/engine/engine.hpp>
 #include <nxt/engine/scene/scene.hpp>
@@ -25,40 +26,59 @@ constexpr math::Aabb kUnitTriangleBounds{
 };
 
 /**
- * @brief 기본 데모에서 보여 줄 쿼드 배치 하나이다.
+ * @brief 기본 데모에서 보여 줄 오브젝트 배치 하나이다.
  *
- * meshPath는 content 기준 경로이고, texturePath가 nullptr이면 baseColorFactor
- * 단색으로 그린다.
+ * meshPath는 content 기준 경로이고, texturePath는 base color 텍스처 glTF 경로이다.
+ * metallic·roughness는 재질 핸들을 만들어 셰이더 4-B3 경로에 넘긴다.
  */
 struct DemoPlacement {
+    const char* name;
     const char* meshPath;
     const char* texturePath;
     math::Vec3 position;
     math::Vec3 rotationRadians;
     float scale;
-    math::Vec3 color;
+    float metallic;
+    float roughness;
 };
 
 /// @brief 기본 실행에서 쓰는 3D 데모 씬이다.
 ///
-/// 경로는 NXT_FIXTURES_DIR 기준이다. 정육면체·정사면체·구 메시를 서로 다른
-/// 위치·회전·크기로 배치하고, UV 그리드 텍스처로 면과 곡면을 구분해 보이게 한다.
-/// 세 오브젝트는 위치·회전·크기를 모두 다르게 두어 3-C1의 모델 변환을 눈으로
-/// 확인할 수 있게 한다.
+/// 경로는 content/ 기준이다. 금속 구·나무 상자·라디오·아보카도를 배치해
+/// 재질의 metallic·roughness 차이와 조명 방향을 눈으로 확인할 수 있게 한다.
 constexpr DemoPlacement kDemoPlacements[] = {
-    {"mesh/cube.gltf",
-     "texture/uv_quad.gltf",
-     {-1.8f, 0.55f, 0.2f},
-     {0.2f, 0.8f, 0.15f},
-     0.55f,
-     {1.0f, 1.0f, 1.0f}},
-    {"mesh/tetrahedron.gltf",
-     "texture/uv_quad_jpeg.gltf",
-     {0.0f, 0.72f, -0.5f},
-     {0.25f, -0.45f, -0.12f},
-     0.72f,
-     {1.0f, 1.0f, 1.0f}},
-    {"mesh/sphere.gltf", "texture/uv_quad.gltf", {1.8f, 0.70f, 0.0f}, {0.0f, 0.0f, 0.0f}, 0.70f, {1.0f, 1.0f, 1.0f}},
+    {"wood crate",
+     "mesh/wood_cube.gltf",
+     "texture/wood_planks.gltf",
+     {-2.1f, 0.5f, 0.15f},
+     {0.0f, 0.35f, 0.0f},
+     0.9f,
+     0.0f,
+     0.72f},
+    {"metal sphere",
+     "mesh/metal_sphere.gltf",
+     "texture/metal_plate.gltf",
+     {-0.75f, 0.55f, -0.15f},
+     {0.0f, 0.5f, 0.0f},
+     1.0f,
+     1.0f,
+     0.22f},
+    {"boombox",
+     "mesh/boombox.gltf",
+     "texture/boombox.gltf",
+     {0.75f, 0.55f, 0.0f},
+     {0.0f, -0.25f, 0.0f},
+     48.0f,
+     0.35f,
+     0.45f},
+    {"avocado",
+     "mesh/avocado.gltf",
+     "texture/avocado.gltf",
+     {2.15f, 0.08f, 0.1f},
+     {0.0f, 0.3f, 0.0f},
+     12.0f,
+     0.0f,
+     0.55f},
 };
 
 /**
@@ -114,6 +134,15 @@ bool buildDemoWorld(engine::Engine& engine, assets::AssetOwnership ownership) {
             ++textured;
         }
 
+        const assets::MaterialHandle material =
+            engine.createMaterial(assets::MaterialDesc{
+                .name = placement.name,
+                .baseColorFactor = {1.0f, 1.0f, 1.0f, 1.0f},
+                .metallic = placement.metallic,
+                .roughness = placement.roughness,
+                .baseColorTexture = texture,
+            });
+
         const math::Transform placementTransform{
             .translation = placement.position,
             .rotationRadians = placement.rotationRadians,
@@ -124,8 +153,9 @@ bool buildDemoWorld(engine::Engine& engine, assets::AssetOwnership ownership) {
         const assets::MeshHandle handle = engine.requestMesh(placement.meshPath,
                                                              engine::SceneObject{
                                                                  .transform = model,
-                                                                 .color = placement.color,
+                                                                 .color = {1.0f, 1.0f, 1.0f},
                                                                  .texture = texture,
+                                                                 .material = material,
                                                                  .space = engine::SceneSpace::World,
                                                              },
                                                              ownership);
