@@ -3,9 +3,14 @@ name: CI
 on:
   pull_request:
     branches: [main]
+  schedule:
+    # 매일 03:00 KST (18:00 UTC) 야간 검증
+    - cron: '0 18 * * *'
+  workflow_dispatch:
 
 jobs:
   linux:
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -29,6 +34,7 @@ jobs:
         run: ctest --preset gcc -L default --output-on-failure
 
   linux-asan:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -52,6 +58,7 @@ jobs:
         run: ctest --preset gcc-asan -L default --output-on-failure
 
   linux-tsan:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -77,6 +84,7 @@ jobs:
         run: ctest --preset gcc-tsan -L default --output-on-failure
 
   windows:
+    if: github.event_name == 'pull_request'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -111,6 +119,7 @@ jobs:
         run: ctest --test-dir build/msvc-ci -L default --output-on-failure
 
   format:
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -118,19 +127,15 @@ jobs:
           fetch-depth: 0
       - name: Install clang-format
         run: sudo apt-get update && sudo apt-get install -y clang-format
-      # 전수 검사는 기존 파일 16개의 누적 위반 때문에 아직 켜지 않는다.
-      # 변경 구간만 검사하고, 전수 정리는 별도 커밋으로 나눈다 (3-D0-3 부채).
-      - name: Check formatting (changed files)
+      # 기존 파일에 누적된 위반은 건드리지 않고, PR에서 변경한 라인만 검사한다.
+      # 전체 파일 정리는 별도 커밋으로 나눈다 (3-D0-3 부채).
+      - name: Check formatting (changed lines)
         run: |
           BASE="${{ github.event.pull_request.base.sha }}"
-          FILES=$(git diff --name-only --diff-filter=ACM "$BASE" "${{ github.sha }}" -- '*.cpp' '*.hpp' '*.h')
-          if [ -n "$FILES" ]; then
-            echo "$FILES" | xargs clang-format --dry-run --Werror
-          else
-            echo "no C++ files changed"
-          fi
+          git clang-format --diff "$BASE" --extensions cpp,hpp,h
 
   coverage:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     continue-on-error: true
     steps:
