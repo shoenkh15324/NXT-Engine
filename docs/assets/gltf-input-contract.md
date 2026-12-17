@@ -221,13 +221,13 @@ fixture는 테스트 전용이며 엔진 콘텐츠(`content/`)가 아니다.
 | frame p95 (CPU/GPU) | ≤ 8.0 ms | 정적 2메시, 워밍업 60프레임 뒤 600프레임 p95 |
 | frame max | ≤ 25.0 ms | 같은 측정 창의 단일 프레임 최댓값 |
 | 로딩 중 frame p95 | ≤ 12.0 ms | 요청 제출 ~ GpuReady 구간을 포함한 창 |
-| upload bytes/frame | ≤ 4 MiB | staging → GPU 복사 바이트 |
-| uploads/frame | ≤ 1 | GpuReady로 게시하는 메시 수 |
-| in-flight uploads | ≤ 2 | fence 완료를 기다리는 업로드 수 |
+| upload bytes/frame | ≤ 16 MiB | staging → GPU 복사 바이트 |
+| uploads/frame | ≤ 4 | GpuReady로 게시하는 메시·텍스처 수 |
+| in-flight uploads | ≤ 4 | fence 완료를 기다리는 업로드 수 |
 | upload CPU/frame | ≤ 1.0 ms | 명령 기록 포함 |
 | parse p95 | ≤ 100 ms | 1 MiB 이하 fixture, warm cache, worker 시간 |
 | request → CpuReady p95 | ≤ 250 ms | worker 큐 대기 포함 |
-| in-flight requests | ≤ 4 | Queued + Loading |
+| in-flight requests | ≤ 8 | Queued + Loading (메시·텍스처 각각) |
 | 파일 크기 | ≤ 16 MiB | glTF + 외부 버퍼 합 |
 | 정점 | ≤ 262,144 | accessor count 합 |
 | 인덱스 | ≤ 1,572,864 | index count 합 |

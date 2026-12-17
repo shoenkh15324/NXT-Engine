@@ -85,6 +85,12 @@ bool validateOptions(const Options& options) {
         return false;
     }
 
+    // 4-B4: --materials는 기본 데모 월드의 재질 수만 바꾼다.
+    if (options.materialCount != 0 && (options.stress || options.objectsSpecified || !options.meshPaths.empty())) {
+        std::fprintf(stderr, "--materials requires the default demo scene\n");
+        return false;
+    }
+
     // 모드를 섞으면 어떤 월드를 먼저 만들지 모호해진다. 스트레스는 자기가 씬을
     // 만들고 전환하므로 다른 월드 옵션과 함께 쓸 수 없다.
     if (options.stress &&
@@ -251,6 +257,7 @@ bool parseArguments(int argc, char* argv[], Options& options) {
 
     const std::vector<cli::ArgumentSpec<Options>> kSpecs{
         {"--objects", 1, countOpt("--objects", &Options::objectCount, &Options::objectsSpecified)},
+        {"--materials", 1, countOpt("--materials", &Options::materialCount, nullptr)},
         {"--workers", 1, countOpt("--workers", &Options::workerCount, nullptr)},
         {"--load-workers", 1, countOpt("--load-workers", &Options::loadWorkerCount, nullptr)},
         {"--upload-bytes", 1,

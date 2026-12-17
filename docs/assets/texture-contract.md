@@ -279,8 +279,9 @@ Debug 빌드는 검증 레이어를 자동으로 켠다.
 비용 측정은 [phase2-b4.md](../benchmarks/phase2-b4.md)에 정리했다.
 4x2와 1024x1024의 밉 체인 메모리, worker decode·업로드 지연, 로딩/정적 프레임 p95를 비교한다.
 
-- `kTextureLimits`와 `kGltfBudgets`는 바꾸지 않았다.
-  2048x2048은 staging 16 MiB로 `uploadBytesPerFrame` 4 MiB를 넘어 현재 정책에서 거부된다.
+- 2-B4 측정 당시에는 `uploadBytesPerFrame`이 4 MiB라 2048x2048(staging 16 MiB)이 정책상 거부됐다.
+  이후 기본 업로드 예산을 16 MiB/프레임으로 늘려 최대 입력(2048x2048)까지 허용한다.
+  `TextureUploadLimits::bytesPerUpload`도 16 MiB로 같은 상한을 쓴다.
 - 요청 반환은 디코딩 크기를 기다리지 않고, CPU 이미지 메모리는 in-flight 한도로 제한된다.
   두 계약은 `tests/nxt/assets/texture/async_texture_loader_test.cpp`와 `tests/nxt/renderer/texture/texture_budget_test.cpp`로 고정했다.
 - 작은/큰 텍스처와 로딩/정적 창의 프레임 p95 차이는 예산 안에서 유의미하지 않았다.

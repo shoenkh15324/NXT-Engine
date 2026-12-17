@@ -102,13 +102,13 @@ MeshUploadPlan planMeshUpload(const MeshUploadData& data, std::uint64_t byteLimi
 /// @brief 2-A1 업로드 예산 중 이 업로드가 직접 쓰는 값이다.
 struct UploadLimits {
     /// @brief 한 번의 업로드에서 staging -> GPU로 복사하는 최대 바이트이다.
-    std::uint64_t bytesPerUpload = 4ull * 1024ull * 1024ull;
+    std::uint64_t bytesPerUpload = 16ull * 1024ull * 1024ull;
 
-    /// @brief 한 프레임에 게시하는 최대 메시 수이다. 2-A4는 동기라 항상 1이다.
-    std::uint32_t uploadsPerFrame = 1u;
+    /// @brief 한 프레임에 게시하는 최대 메시 수이다.
+    std::uint32_t uploadsPerFrame = 4u;
 
-    /// @brief fence 완료를 기다리는 최대 업로드 수이다. 2-A4는 동기라 항상 1이다.
-    std::uint32_t inFlightUploads = 2u;
+    /// @brief fence 완료를 기다리는 최대 업로드 수이다.
+    std::uint32_t inFlightUploads = 4u;
 };
 
 /**

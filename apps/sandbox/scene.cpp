@@ -2,6 +2,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <format>
 #include <iterator>
 #include <nxt/assets/types/asset_type.hpp>
 #include <nxt/assets/types/cpu_material.hpp>
@@ -11,6 +14,8 @@
 #include <nxt/math/aabb.hpp>
 #include <nxt/math/mat4.hpp>
 #include <nxt/math/transform.hpp>
+#include <utility>
+#include <vector>
 
 namespace nxt::sandbox {
 
@@ -81,6 +86,36 @@ constexpr DemoPlacement kDemoPlacements[] = {
      0.55f},
 };
 
+/// @brief 4-B4 측정 데모에서 오브젝트별로 쓰는 배치 값이다.
+struct DemoLayout {
+    math::Vec3 position;
+    math::Vec3 rotationRadians;
+    float scale;
+};
+
+/**
+ * @brief 오브젝트 인덱스에 맞는 데모 배치를 반환한다.
+ *
+ * 첫 4개는 기본 데모 배치를 그대로 쓴다. 8개 이상이면 같은 콘텐츠를 뒤쪽
+ * 행에 축소·상승 배치해 재질 수와 무관하게 같은 오브젝트 구성을 유지한다.
+ */
+[[nodiscard]]
+DemoLayout demoLayoutAt(std::size_t objectIndex) noexcept {
+    const DemoPlacement& base = kDemoPlacements[objectIndex % std::size(kDemoPlacements)];
+    const std::size_t cycle = objectIndex / std::size(kDemoPlacements);
+    if (cycle == 0) {
+        return {.position = base.position, .rotationRadians = base.rotationRadians, .scale = base.scale};
+    }
+
+    const float row = static_cast<float>(cycle);
+    const float scaleFactor = std::pow(0.7f, row);
+    return {
+        .position = {base.position.x * 0.55f, base.position.y + (0.45f * row), base.position.z - (1.45f * row)},
+        .rotationRadians = base.rotationRadians,
+        .scale = base.scale * scaleFactor,
+    };
+}
+
 /**
  * @brief 메시 인덱스별 고정 배치이다.
  *
@@ -126,46 +161,134 @@ assets::TextureHandle requestTexture(engine::Engine& engine, const char* path, a
 
 } // namespace
 
-bool buildDemoWorld(engine::Engine& engine, assets::AssetOwnership ownership) {
-    std::size_t textured = 0;
-    for (const DemoPlacement& placement : kDemoPlacements) {
-        const assets::TextureHandle texture = requestTexture(engine, placement.texturePath, ownership);
-        if (texture.valid()) {
-            ++textured;
+std::size_t demoObjectCount(std::uint32_t materialCount) noexcept {
+    if (materialCount == 0) {
+        return kDemoMeshCount;
+    }
+    return std::max<std::size_t>(materialCount, kDemoMaterialSceneObjects);
+}
+
+std::size_t demoMaterialCount(std::uint32_t materialCount) noexcept {
+    return (materialCount == 0) ? kDefaultDemoMaterialCount : materialCount;
+}
+
+bool buildDemoWorld(engine::Engine& engine, assets::AssetOwnership ownership, std::uint32_t materialCount) {
+    if (materialCount == 0) {
+        std::size_t textured = 0;
+        for (const DemoPlacement& placement : kDemoPlacements) {
+            const assets::TextureHandle texture = requestTexture(engine, placement.texturePath, ownership);
+            if (texture.valid()) {
+                ++textured;
+            }
+
+            const assets::MaterialHandle material =
+                engine.createMaterial(assets::MaterialDesc{
+                    .name = placement.name,
+                    .baseColorFactor = {1.0f, 1.0f, 1.0f, 1.0f},
+                    .metallic = placement.metallic,
+                    .roughness = placement.roughness,
+                    .baseColorTexture = texture,
+                });
+
+            const math::Transform placementTransform{
+                .translation = placement.position,
+                .rotationRadians = placement.rotationRadians,
+                .scale = math::Vec3{placement.scale},
+            };
+            const math::Mat4 model = placementTransform.matrix();
+
+            const assets::MeshHandle handle =
+                engine.requestMesh(placement.meshPath,
+                                   engine::SceneObject{
+                                       .transform = model,
+                                       .color = {1.0f, 1.0f, 1.0f},
+                                       .texture = texture,
+                                       .material = material,
+                                       .space = engine::SceneSpace::World,
+                                   },
+                                   ownership);
+            if (!handle.valid()) {
+                NXT_LOG_ERROR(Assets, Loaders, "demo mesh request rejected: path={}", placement.meshPath);
+                return false;
+            }
         }
 
+        NXT_LOG_INFO(Assets, Loaders, "demo scene requested: meshes={} textures={} materials={}",
+                     std::size(kDemoPlacements), textured, kDefaultDemoMaterialCount);
+        return true;
+    }
+
+    // 4-B4: 재질 N개를 만들 때 같은 텍스처 경로는 한 번만 요청하고 CPU 핸들을
+    // 공유한다. 재질 수가 늘어도 텍스처 업로드·descriptor 갱신이 N에 비례하지 않는다.
+    struct CachedTexture {
+        const char* path;
+        assets::TextureHandle handle;
+    };
+    std::vector<CachedTexture> textures;
+    const auto textureFor = [&](const char* path) {
+        for (const CachedTexture& cached : textures) {
+            if (cached.path == path) {
+                return cached.handle;
+            }
+        }
+        const assets::TextureHandle handle = requestTexture(engine, path, ownership);
+        textures.push_back(CachedTexture{.path = path, .handle = handle});
+        return handle;
+    };
+
+    std::vector<assets::MaterialHandle> materials;
+    materials.reserve(materialCount);
+    for (std::uint32_t materialIndex = 0; materialIndex < materialCount; ++materialIndex) {
+        const DemoPlacement& source = kDemoPlacements[materialIndex % std::size(kDemoPlacements)];
+        const assets::TextureHandle texture = textureFor(source.texturePath);
         const assets::MaterialHandle material =
             engine.createMaterial(assets::MaterialDesc{
-                .name = placement.name,
+                .name = std::format("{} #{}", source.name, materialIndex + 1u),
                 .baseColorFactor = {1.0f, 1.0f, 1.0f, 1.0f},
-                .metallic = placement.metallic,
-                .roughness = placement.roughness,
+                .metallic = source.metallic,
+                .roughness = source.roughness,
                 .baseColorTexture = texture,
             });
+        if (!material.valid()) {
+            NXT_LOG_ERROR(Assets, Loaders, "demo material rejected: index={}", materialIndex);
+            return false;
+        }
+        materials.push_back(material);
+    }
 
+    const std::size_t objectCount = demoObjectCount(materialCount);
+    for (std::size_t objectIndex = 0; objectIndex < objectCount; ++objectIndex) {
+        const DemoPlacement& source = kDemoPlacements[objectIndex % std::size(kDemoPlacements)];
+        const DemoLayout layout = demoLayoutAt(objectIndex);
         const math::Transform placementTransform{
-            .translation = placement.position,
-            .rotationRadians = placement.rotationRadians,
-            .scale = math::Vec3{placement.scale},
+            .translation = layout.position,
+            .rotationRadians = layout.rotationRadians,
+            .scale = math::Vec3{layout.scale},
         };
-        const math::Mat4 model = placementTransform.matrix();
 
-        const assets::MeshHandle handle = engine.requestMesh(placement.meshPath,
-                                                             engine::SceneObject{
-                                                                 .transform = model,
-                                                                 .color = {1.0f, 1.0f, 1.0f},
-                                                                 .texture = texture,
-                                                                 .material = material,
-                                                                 .space = engine::SceneSpace::World,
-                                                             },
-                                                             ownership);
+        const assets::MeshHandle handle =
+            engine.requestMesh(source.meshPath,
+                               engine::SceneObject{
+                                   .transform = placementTransform.matrix(),
+                                   .color = {1.0f, 1.0f, 1.0f},
+                                   .material = materials[objectIndex % materialCount],
+                                   .space = engine::SceneSpace::World,
+                               },
+                               ownership);
         if (!handle.valid()) {
-            NXT_LOG_ERROR(Assets, Loaders, "demo mesh request rejected: path={}", placement.meshPath);
+            NXT_LOG_ERROR(Assets, Loaders, "demo mesh request rejected: path={}", source.meshPath);
             return false;
         }
     }
 
-    NXT_LOG_INFO(Assets, Loaders, "demo scene requested: meshes={} textures={}", std::size(kDemoPlacements), textured);
+    std::size_t textured = 0;
+    for (const CachedTexture& cached : textures) {
+        if (cached.handle.valid()) {
+            ++textured;
+        }
+    }
+    NXT_LOG_INFO(Assets, Loaders, "demo scene requested: meshes={} textures={} materials={}", objectCount, textured,
+                 materialCount);
     return true;
 }
 
