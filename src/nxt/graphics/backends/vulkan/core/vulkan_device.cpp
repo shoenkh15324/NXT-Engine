@@ -19,12 +19,43 @@ struct DeviceSelection {
 };
 
 /**
- * @brief surface에 present할 수 있는 그래픽스 queue family를 가진 첫 물리 디바이스를 고른다.
+ * @brief 물리 디바이스 종류별 선택 우선순위다. 값이 클수록 먼저 고른다.
+ *
+ * 내장 GPU와 외장 GPU가 함께 보이는 노트북·데스크톱에서 가능하면 외장 GPU를
+ * 쓰기 위한 규칙이다. 조건을 만족하는 디바이스가 여럿이면 종류 순으로 고르고,
+ * 같은 종류끼리는 열거 순서를 따른다.
+ *
+ * @param[in] type Vulkan이 보고한 물리 디바이스 종류.
+ * @return 선택 우선순위.
+ */
+[[nodiscard]]
+int deviceTypePriority(vk::PhysicalDeviceType type) noexcept {
+    switch (type) {
+    case vk::PhysicalDeviceType::eDiscreteGpu:
+        return 4;
+    case vk::PhysicalDeviceType::eIntegratedGpu:
+        return 3;
+    case vk::PhysicalDeviceType::eVirtualGpu:
+        return 2;
+    case vk::PhysicalDeviceType::eCpu:
+        return 1;
+    case vk::PhysicalDeviceType::eOther:
+    default:
+        return 0;
+    }
+}
+
+/**
+ * @brief surface에 present할 수 있는 그래픽스 queue family를 가진 물리 디바이스 중
+ *        우선순위가 가장 높은 것을 고른다.
  *
  * 조건은 두 가지다 — 그 family에 그래픽스 큐가 있고(queueFlags), 그 큐가 이 surface에
  * present할 수 있다(getSurfaceSupportKHR). 둘 중 하나만 보면 논리 디바이스 생성이나
  * 나중의 present에서 실패한다. 물리 디바이스 선택이 Surface에 달려 있는 이유다
  * (rhi.md §8).
+ *
+ * 조건을 만족하는 디바이스가 여럿이면 외장 GPU(DiscreteGpu)를 내장 GPU보다 먼저
+ * 고른다. llvmpipe 같은 CPU 구현은 하드웨어 GPU가 없을 때만 쓴다.
  *
  * @param[in] instance 물리 디바이스를 열거할 인스턴스.
  * @param[in] surface  present 지원 여부를 확인할 surface.
@@ -40,6 +71,11 @@ DeviceSelection selectDevice(vk::Instance instance, vk::SurfaceKHR surface) {
         ::nxt::core::diag::reportAssertFailure(
             {"physical devices", "Vulkan을 지원하는 GPU가 없다.", __FILE__, __func__, __LINE__});
     }
+
+    DeviceSelection selected{};
+    vk::PhysicalDeviceProperties selectedProperties{};
+    int selectedPriority = -1;
+    bool found = false;
 
     for (const vk::PhysicalDevice device : devices) {
         const std::vector<vk::QueueFamilyProperties> families = device.getQueueFamilyProperties();
@@ -66,18 +102,32 @@ DeviceSelection selectDevice(vk::Instance instance, vk::SurfaceKHR surface) {
                 continue;
             }
 
-            // 무엇을 골랐는지 남긴다. 다중 GPU 환경에서 "왜 이 GPU인가"를 추적할 수
-            // 있어야 한다. Phase 0은 삼각형 하나라 우선순위 규칙을 두지 않는다 —
-            // 조건을 만족하는 첫 디바이스를 쓴다 (CODING_RULES.md §10).
             const vk::PhysicalDeviceProperties properties = device.getProperties();
-            NXT_LOG_INFO(Graphics, Vulkan, "physical device selected: {} ({}) family={}",
-                         std::string_view(properties.deviceName), vk::to_string(properties.deviceType), index);
-            return {device, index};
+            const int priority = deviceTypePriority(properties.deviceType);
+            NXT_LOG_DEBUG(Graphics, Vulkan, "physical device candidate: {} ({}) family={} priority={}",
+                          std::string_view(properties.deviceName), vk::to_string(properties.deviceType), index,
+                          priority);
+
+            if (!found || priority > selectedPriority) {
+                selected = {device, index};
+                selectedProperties = properties;
+                selectedPriority = priority;
+                found = true;
+            }
+            break;
         }
     }
 
-    ::nxt::core::diag::reportAssertFailure(
-        {"queue family", "graphics와 present를 함께 지원하는 queue family가 없다.", __FILE__, __func__, __LINE__});
+    if (!found) {
+        ::nxt::core::diag::reportAssertFailure(
+            {"queue family", "graphics와 present를 함께 지원하는 queue family가 없다.", __FILE__, __func__, __LINE__});
+    }
+
+    // 무엇을 골랐는지 남긴다. 다중 GPU 환경에서 "왜 이 GPU인가"를 추적할 수 있어야 한다.
+    NXT_LOG_INFO(Graphics, Vulkan, "physical device selected: {} ({}) family={}",
+                 std::string_view(selectedProperties.deviceName), vk::to_string(selectedProperties.deviceType),
+                 selected.queueFamily);
+    return selected;
 }
 
 /**
