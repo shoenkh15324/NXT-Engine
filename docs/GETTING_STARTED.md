@@ -185,6 +185,7 @@ Options:
   --grid on|off        기준면 그리드 표시 (기본: on, 4-A5)
   --env PRESET         환경 프리셋 dark|neutral|scientific (기본: dark, 4-A5)
   --grid-scale X       그리드 minor 칸 크기, 미터 (기본: 1, 4-A5)
+  --lighting on|off    방향광·Lambert/GGX 셰이딩 (기본: on, 4-B3)
 ```
 
 `--frames`와 `--warmup`은 `--benchmark`와 함께 쓸 때만 유효합니다.

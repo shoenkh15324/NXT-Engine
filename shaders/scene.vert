@@ -12,6 +12,7 @@ layout(set = 0, binding = 0) uniform FrameUniforms {
     vec4 uLightDirection;
     vec4 uLightColor;
     vec4 uCameraPosition;
+    vec4 uAmbient;
 } frame;
 
 layout(push_constant) uniform ObjectPushConstants {
@@ -25,14 +26,28 @@ layout(push_constant) uniform ObjectPushConstants {
 layout(location = 0) out vec3 fragColor;
 layout(location = 1) out vec2 fragTexCoord;
 layout(location = 2) flat out float fragUseTexture;
-layout(location = 3) out vec3 fragNormal;
+layout(location = 3) out vec3 fragNormal;   // 뷰 공간 노멀
+layout(location = 4) out vec3 fragViewPos;  // 뷰 공간 위치
+layout(location = 5) flat out float fragClipSpace; // 1이면 clip 공간 회귀 경로
 
 void main() {
     vec4 position = object.uTransform * vec4(inPosition, 1.0);
     // Clip 공간 회귀 경로는 이미 clip 좌표이므로 프레임 행렬을 곱하지 않는다.
     gl_Position = (object.params.w > 0.5) ? position : (frame.uViewProjection * position);
+
     fragColor = object.color.rgb;
     fragTexCoord = inTexCoord;
     fragUseTexture = object.params.x;
-    fragNormal = inNormal;
+    fragClipSpace = (object.params.w > 0.5) ? 1.0 : 0.0;
+
+    // 월드 공간 노멀을 뷰 공간으로 변환
+    // model-view 행렬의 상위 3x3 (회전+스케일)의 역전치 행렬 = transpose(inverse(mat3(view * model)))
+    // 단순화: uniform scale 가정시 normalize(mat3(view * model) * normal)
+    // 여기서는 정확한 inverse-transpose 계산
+    mat3 normalMatrix = transpose(inverse(mat3(frame.uView * object.uTransform)));
+    fragNormal = normalize(normalMatrix * inNormal);
+
+    // 뷰 공간 위치 계산 (specular view direction용)
+    vec4 viewPos = frame.uView * position;
+    fragViewPos = viewPos.xyz / viewPos.w;
 }

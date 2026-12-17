@@ -307,7 +307,7 @@ graphics/backends/vulkan        이미지·버퍼·배리어·제출
   `material binds` · `descriptor updates` · `pipeline count`를 센다.
 - **완료 조건:** 재질 N개에서 재질 set 수가 N 이하이고, 프레임 중 파이프라인 생성이 0이며, in-flight descriptor 덮어쓰기와 검증 오류가 없다.
 
-### 4-B3 — 방향광과 셰이딩
+### 4-B3 — 방향광과 셰이딩 (완료)
 
 - **목표:** 방향광 하나로 표면의 밝기와 재질 차이를 표현한다.
 - **작업 내용:** 방향광 서술(방향·색·세기)은 engine/scene이 소유하고 프레임 uniform으로 넘긴다.

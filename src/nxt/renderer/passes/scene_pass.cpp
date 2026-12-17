@@ -212,9 +212,13 @@ rhi::GraphicsPipeline ScenePass::createPipeline(const rhi::Shader& vertexShader,
     };
 
     // set 0은 프레임 공통 uniform, set 1은 재질의 base color 텍스처다 (4-B2).
+    // 4-B3: 프래그먼트 셰이더가 metallic·roughness(params)와 조명(uniform)을 읽으므로
+    // push constant와 uniform의 단계 범위를 정점·프래그먼트 둘 다로 넓힌다.
     const std::array<rhi::DescriptorSetLayout, 2> setLayouts{frameUniformLayout_, textureLayout};
     const std::array<rhi::PushConstantRange, 1> pushRanges{
-        {rhi::PushConstantRange{.stage = rhi::ShaderStage::Vertex, .offset = 0, .size = kObjectPushConstantSize}}};
+        {rhi::PushConstantRange{.stage = rhi::ShaderStage::VertexFragment,
+                                .offset = 0,
+                                .size = kObjectPushConstantSize}}};
 
     const rhi::GraphicsPipelineDesc desc{
         .vertexShader = vertexShader,
@@ -235,12 +239,12 @@ rhi::GraphicsPipeline ScenePass::createPipeline(const rhi::Shader& vertexShader,
 }
 
 void ScenePass::createFrameUniforms() {
-    // set 0은 정점 단계가 읽는 uniform buffer 하나뿐이다 (frame_uniforms.hpp).
-    // 4-B3에서 프래그먼트가 조명을 읽으면 stage를 VertexFragment로 넓힌다.
+    // set 0은 프레임 공통 uniform buffer 하나뿐이다 (frame_uniforms.hpp).
+    // 4-B3: 프래그먼트 셰이더도 조명 값을 읽으므로 stage를 VertexFragment로 둔다.
     const std::array<rhi::DescriptorBinding, 1> bindings{rhi::DescriptorBinding{
         .binding = kFrameUniformBinding,
         .type = rhi::DescriptorType::UniformBuffer,
-        .stage = rhi::ShaderStage::Vertex,
+        .stage = rhi::ShaderStage::VertexFragment,
     }};
     frameUniformLayout_ = rhi::createDescriptorSetLayout(device_, rhi::DescriptorSetLayoutDesc{.bindings = bindings});
     frameUniformPool_ =
@@ -364,7 +368,7 @@ void ScenePass::record(rhi::CommandEncoder& encoder, const rhi::RenderPassDesc& 
                 ++lastStats_.materialBinds;
             }
 
-            encoder.pushConstants(rhi::ShaderStage::Vertex, std::as_bytes(std::span{&constants, 1}));
+            encoder.pushConstants(rhi::ShaderStage::VertexFragment, std::as_bytes(std::span{&constants, 1}));
 
             if (entry->draw.indexed()) {
                 encoder.drawIndexed(entry->draw.indexCount, 1, entry->draw.firstIndex, entry->draw.vertexOffset, 0);
@@ -394,7 +398,7 @@ void ScenePass::record(rhi::CommandEncoder& encoder, const rhi::RenderPassDesc& 
                 ++lastStats_.materialBinds;
             }
 
-            encoder.pushConstants(rhi::ShaderStage::Vertex, std::as_bytes(std::span{&constants, 1}));
+            encoder.pushConstants(rhi::ShaderStage::VertexFragment, std::as_bytes(std::span{&constants, 1}));
             encoder.draw(kUnitTriangleVertexCount, 1, 0, 0);
         }
         ++lastStats_.draws;

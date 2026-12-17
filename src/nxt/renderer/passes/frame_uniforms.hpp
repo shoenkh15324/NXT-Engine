@@ -56,6 +56,9 @@ struct alignas(16) FrameUniforms {
 
     /// @brief xyz는 월드 공간 카메라 위치, w는 예약이다.
     float cameraPosition[4]{};
+
+    /// @brief rgb는 선형 ambient 조도, w는 예약.
+    float ambient[4]{};
 };
 
 static_assert(sizeof(math::Mat4) == 64, "Mat4는 64바이트여야 한다.");
@@ -65,7 +68,8 @@ static_assert(offsetof(FrameUniforms, viewProjection) == 128, "viewProjection은
 static_assert(offsetof(FrameUniforms, lightDirection) == 192, "lightDirection은 offset 192에 있어야 한다.");
 static_assert(offsetof(FrameUniforms, lightColor) == 208, "lightColor는 offset 208에 있어야 한다.");
 static_assert(offsetof(FrameUniforms, cameraPosition) == 224, "cameraPosition은 offset 224에 있어야 한다.");
-static_assert(sizeof(FrameUniforms) == 240, "프레임 공통 uniform은 240바이트여야 한다.");
+static_assert(offsetof(FrameUniforms, ambient) == 240, "ambient는 offset 240에 있어야 한다.");
+static_assert(sizeof(FrameUniforms) == 256, "프레임 공통 uniform은 256바이트여야 한다.");
 static_assert(alignof(FrameUniforms) == 16, "프레임 공통 uniform은 16바이트 정렬이어야 한다.");
 
 /// @brief 프레임 공통 uniform block의 바이트 크기이다. uniform buffer 크기와 같아야 한다.

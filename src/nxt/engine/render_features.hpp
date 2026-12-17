@@ -62,6 +62,9 @@ struct RenderFeatures {
 
     /// @brief 그리드 minor 칸 한 변의 길이(미터)이다 (4-A5, --grid-scale).
     float gridScale = 1.0f;
+
+    /// @brief 조명 토글이다.
+    bool lighting{true};
 };
 
 /**

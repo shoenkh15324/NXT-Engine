@@ -112,6 +112,18 @@ struct FrameContext {
      *       프레임 동안만 유효하다.
      */
     std::span<const SceneProxy* const> drawList{};
+
+    /// @brief 뷰 공간에서 표면 -> 광원 방향 단위 벡터이다.
+    math::Vec3 lightDirection{0.408f, 0.816f, 0.408f};
+
+    /// @brief 선형 RGB 최종 광원 색이다 (color x intensity).
+    math::Vec3 lightColor{1.0f, 1.0f, 1.0f};
+
+    /// @brief 상수 ambient 조도이다 (선형 RGB).
+    math::Vec3 ambient{0.03f, 0.03f, 0.03f};
+
+    /// @brief 월드 공간 카메라 위치이다.
+    math::Vec3 cameraPosition{0.0f, 0.0f, 0.0f};
 };
 
 /**

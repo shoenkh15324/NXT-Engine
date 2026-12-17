@@ -25,8 +25,8 @@ GPU 쪽 구현(descriptor set, 파이프라인 캐시)은 4-B2 소관이다.
 |---|---|---|---|
 | `name` | `std::string` | — | 식별용. 렌더링에 쓰지 않는다 |
 | `baseColorFactor` | `float[4]` | 선형(linear) RGBA, 각 0~1 | 색과 알파. 알파는 불투명 렌더링에서 쓰지 않는다 |
-| `metallic` | `float` | 0~1 | 4-B1은 운반만 하고 셰이딩은 4-B3 |
-| `roughness` | `float` | 0~1 | 4-B1은 운반만 하고 셰이딩은 4-B3 |
+| `metallic` | `float` | 0~1 | 4-B3 셰이딩 입력. 금속은 diffuse를 끄고 F0를 base color로 쓴다 |
+| `roughness` | `float` | 0~1 | 4-B3 GGX 셰이딩 입력. 셰이더에서 최소 0.04로 clamp한다 |
 | `baseColorTexture` | `assets::TextureHandle` | — | 무효면 단색으로 그린다 |
 
 `baseColorFactor`는 **선형** 값이다. sRGB로 인코딩된 값을 넣으면 결과가 밝아진다.
@@ -72,13 +72,15 @@ descriptor set은 두 층이고, 재질 수와 무관하게 고정이다.
 
 | set | binding | 내용 | 갱신 시점 |
 |---|---|---|---|
-| 0 | 0 | 프레임 공통 uniform (카메라 행렬·조명, 240바이트) | 레인 슬롯에 프레임마다 `memcpy` |
+| 0 | 0 | 프레임 공통 uniform (카메라 행렬·조명·ambient, 256바이트) | 레인 슬롯에 프레임마다 `memcpy` |
 | 1 | 0 | `baseColorTexture` (combined image sampler) | 텍스처 업로드 직후 한 번 |
 
 - set 0은 `passes/frame_uniforms.hpp`의 `FrameUniforms`이며 `view`·`projection`·`viewProjection`·
-  `lightDirection`·`lightColor`·`cameraPosition`을 담는다. 슬롯은 `kFrameUniformSlots`개를 두고
+  `lightDirection`·`lightColor`·`cameraPosition`·`ambient`를 담는다. 슬롯은 `kFrameUniformSlots`개를 두고
   `frameIndex % kFrameUniformSlots`로 고른다. 레인을 다시 쓰는 시점에는 그 레인의 이전 제출이
   fence로 끝나 있으므로 in-flight 제출과 경쟁하지 않는다.
+  정점·프래그먼트 셰이더가 모두 set 0과 push constant를 읽으므로(4-B3), descriptor set layout의
+  binding stage와 pipeline layout의 push constant range를 `VertexFragment`로 선언한다.
 - set 1은 `texture_sampler.hpp`의 `kBaseColorTextureSet`이며, 텍스처 업로드가 set을 한 번 기록하면
   프레임 중에는 bind만 한다.
 - 재질 스칼라(`baseColorFactor`·`metallic`·`roughness`)와 사용 여부·공간 플래그는 push constant로
@@ -91,11 +93,21 @@ descriptor set은 두 층이고, 재질 수와 무관하게 고정이다.
 - GPU 정점 배치는 `position`=location 0, `texCoord`=location 1, `normal`=location 2이며 stride는 32다.
 - glTF `NORMAL`이 없으면 로더가 CPU 메시 생성 시점에 삼각형마다 flat normal을 만들어 넣고 `WARN`을 한 번 남긴다.
 - 노멀은 정규화해 보존한다. 길이가 0인 값은 기본값 `(0, 0, 1)`을 유지한다.
-- 셰이더는 노멀을 프래그먼트로 넘기기만 한다. 조명 계산은 4-B3이다.
+- 정점 셰이더는 `transpose(inverse(mat3(view * model)))`로 노멀을 뷰 공간으로 변환해 프래그먼트로 넘기고,
+  프래그먼트 셰이더가 Lambert diffuse와 GGX specular에 쓴다 (4-B3). normal map은 쓰지 않는다.
 
-## 7. 범위 밖
+## 7. 방향광과 셰이딩 (4-B3)
+
+- `engine::DirectionalLight`(`scene/light.hpp`)가 방향·색·세기·ambient를 소유하며 `Engine`이
+  `directionalLight()`/`setDirectionalLight()`로 노출한다.
+- `Engine::recordFrame()`이 방향을 뷰 공간으로 변환하고 `color * intensity`를 최종 광원 색으로 만들어
+  `FrameContext` → `FrameUniforms`로 복사한다. ambient는 상수로 함께 전달한다.
+- 셰이더는 Lambert diffuse(`baseColor * (1 - metallic) / PI`)와 Schlick-GGX specular를 선형 공간에서
+  계산하고, 상수 ambient를 더해 출력한다. tone mapping·IBL·그림자는 범위 밖이다.
+- `--lighting off`는 최종 광원 색을 0으로 만들어 직접광을 끄고 ambient만 남긴다.
+
+## 8. 범위 밖
 
 - glTF 파일의 `pbrMetallicRoughness` factor를 읽어 재질을 자동 생성하는 경로.
   입력 채널은 프로그래밍 API(`Engine::createMaterial`)다.
-- 방향광·BRDF·metallic/roughness 셰이딩 (4-B3).
 - 투명·알파 정렬. 모두 불투명으로 그린다.
