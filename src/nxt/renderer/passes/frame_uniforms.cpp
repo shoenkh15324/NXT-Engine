@@ -6,17 +6,37 @@
 namespace nxt::renderer {
 
 FrameUniforms makeFrameUniforms(const FrameContext& context) noexcept {
-    // 카메라는 뷰 행렬이 원점을 옮긴 위치이다. EnvironmentPass 그리드와 같은 계산이다.
-    const math::Vec3 cameraPosition = math::transformPoint(math::inverse(context.view), math::Vec3{});
-    return FrameUniforms{
-        .view = context.view,
-        .projection = context.projection,
-        .viewProjection = context.projection * context.view,
-        // 4-B2 자리표시자이다. 4-B3이 engine의 방향광 서술로 바꾼다.
-        .lightDirection = {0.0f, -10.f, 0.0f, 1.0f},
-        .lightColor = {1.0f, 1.0f, 1.0f, 0.03f},
-        .cameraPosition = {cameraPosition.x, cameraPosition.y, cameraPosition.z, 0.0f},
-    };
+    FrameUniforms uniforms{};
+
+    uniforms.view = context.view;
+    uniforms.projection = context.projection;
+    uniforms.viewProjection = context.projection * context.view;
+
+    // lightDirection: xyz는 뷰 공간에서 표면 → 광원 방향, w는 예약(0)
+    uniforms.lightDirection[0] = context.lightDirection.x;
+    uniforms.lightDirection[1] = context.lightDirection.y;
+    uniforms.lightDirection[2] = context.lightDirection.z;
+    uniforms.lightDirection[3] = 0.0f;
+
+    // lightColor: rgb는 선형 광원 색, w는 예약(1.0)
+    uniforms.lightColor[0] = context.lightColor.x;
+    uniforms.lightColor[1] = context.lightColor.y;
+    uniforms.lightColor[2] = context.lightColor.z;
+    uniforms.lightColor[3] = 1.0f;
+
+    // cameraPosition: xyz는 월드 공간 카메라 위치, w는 예약
+    uniforms.cameraPosition[0] = context.cameraPosition.x;
+    uniforms.cameraPosition[1] = context.cameraPosition.y;
+    uniforms.cameraPosition[2] = context.cameraPosition.z;
+    uniforms.cameraPosition[3] = 0.0f;
+
+    // 4-B3: ambient 복사
+    uniforms.ambient[0] = context.ambient.x;
+    uniforms.ambient[1] = context.ambient.y;
+    uniforms.ambient[2] = context.ambient.z;
+    uniforms.ambient[3] = 0.0f;
+
+    return uniforms;
 }
 
 } // namespace nxt::renderer

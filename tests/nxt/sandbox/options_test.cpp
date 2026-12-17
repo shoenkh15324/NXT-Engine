@@ -33,6 +33,7 @@ TEST_CASE("sandbox options default to the product features (3-D0-1)") {
     CHECK(options.features.skybox);
     CHECK(options.features.grid);
     CHECK(options.features.gridScale == doctest::Approx(1.0f));
+    CHECK(options.features.lighting);
 }
 
 TEST_CASE("sandbox feature switches share one definition (3-D0-1)") {
@@ -51,6 +52,14 @@ TEST_CASE("sandbox feature switches share one definition (3-D0-1)") {
     CHECK(options.features.environmentPreset == nxt::renderer::EnvironmentPreset::Scientific);
     CHECK(options.features.gridScale == doctest::Approx(10.0f));
     CHECK(options.transformSpecified);
+}
+
+TEST_CASE("sandbox lighting switch is parsed (4-B3)") {
+    std::vector<std::string> storage;
+    nxt::sandbox::Options options;
+    REQUIRE(parse(storage, {"sandbox", "--lighting", "off"}, options));
+    CHECK_FALSE(options.features.lighting);
+    CHECK_FALSE(parse(storage, {"sandbox", "--lighting", "maybe"}, options));
 }
 
 TEST_CASE("sandbox valid values are applied (3-D0-1)") {

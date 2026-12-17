@@ -1,13 +1,11 @@
 #include "options.hpp"
-#include "cli/argument_parser.hpp"
-#include <nxt/renderer/frame_context.hpp>
 
-#include <charconv>
+#include "cli/argument_parser.hpp"
+
 #include <cmath>
 #include <cstdio>
-#include <functional>
+#include <nxt/renderer/frame_context.hpp>
 #include <string_view>
-#include <system_error>
 #include <vector>
 
 namespace nxt::sandbox {
@@ -174,6 +172,7 @@ bool validateOptions(const Options& options) {
         std::fprintf(stderr, "--report-json requires --benchmark\n");
         return false;
     }
+
     return true;
 }
 
@@ -182,13 +181,13 @@ bool validateOptions(const Options& options) {
 bool parseArguments(int argc, char* argv[], Options& options) {
     // 3-D0-1: 옵션 표가 파싱 규칙의 단일 출처이다. 각 행이 값의 개수와 변환을
     // 들고 있고, 본문은 표를 순서대로 적용하기만 한다. 조합 검사는 표 뒤에 둔다.
-    const auto featureOnOff = [](const char* name, bool engine::RenderFeatures::*field) {
+    const auto featureOnOff = [](const char* name, bool engine::RenderFeatures::* field) {
         return [name, field](Options& options, const std::vector<std::string_view>& values) {
             return cli::parseOnOff(values[0], name, options.features.*field);
         };
     };
 
-    const auto countOpt = [](const char* name, std::uint32_t Options::*field, bool Options::*specified) {
+    const auto countOpt = [](const char* name, std::uint32_t Options::* field, bool Options::* specified) {
         return [name, field, specified](Options& options, const std::vector<std::string_view>& values) {
             std::uint32_t parsed = 0;
             if (!cli::parsePositiveCount(values[0], name, parsed)) {
@@ -202,7 +201,7 @@ bool parseArguments(int argc, char* argv[], Options& options) {
         };
     };
 
-    const auto nonNegOpt = [](const char* name, std::uint32_t Options::*field, bool Options::*specified) {
+    const auto nonNegOpt = [](const char* name, std::uint32_t Options::* field, bool Options::* specified) {
         return [name, field, specified](Options& options, const std::vector<std::string_view>& values) {
             std::uint32_t parsed = 0;
             if (!cli::parseNonNegativeCount(values[0], name, parsed)) {
@@ -216,7 +215,7 @@ bool parseArguments(int argc, char* argv[], Options& options) {
         };
     };
 
-    const auto floatOpt = [](const char* name, float Options::*field, bool Options::*specified) {
+    const auto floatOpt = [](const char* name, float Options::* field, bool Options::* specified) {
         return [name, field, specified](Options& options, const std::vector<std::string_view>& values) {
             float parsed = 0.0f;
             if (!cli::parsePositiveFloat(values[0], name, parsed)) {
@@ -230,7 +229,7 @@ bool parseArguments(int argc, char* argv[], Options& options) {
         };
     };
 
-    const auto vec3Opt = [](const char* name, math::Vec3 Options::*field, bool Options::*specified) {
+    const auto vec3Opt = [](const char* name, math::Vec3 Options::* field, bool Options::* specified) {
         return [name, field, specified](Options& options, const std::vector<std::string_view>& values) {
             math::Vec3 value;
             if (!cli::parseFloat(values[0], name, value.x) || !cli::parseFloat(values[1], name, value.y) ||
@@ -243,7 +242,7 @@ bool parseArguments(int argc, char* argv[], Options& options) {
         };
     };
 
-    const auto flagOpt = [](bool Options::*field) {
+    const auto flagOpt = [](bool Options::* field) {
         return [field](Options& options, const std::vector<std::string_view>&) {
             options.*field = true;
             return true;
@@ -301,6 +300,7 @@ bool parseArguments(int argc, char* argv[], Options& options) {
          }},
         {"--profiler", 1, featureOnOff("--profiler", &engine::RenderFeatures::profiler)},
         {"--multipass", 1, featureOnOff("--multipass", &engine::RenderFeatures::multipass)},
+        {"--lighting", 1, featureOnOff("--lighting", &engine::RenderFeatures::lighting)},
         {"--skybox", 1, featureOnOff("--skybox", &engine::RenderFeatures::skybox)},
         {"--grid", 1, featureOnOff("--grid", &engine::RenderFeatures::grid)},
         {"--env", 1,

@@ -29,6 +29,7 @@ target_sources(nxt_engine
             scene/material_snapshot.hpp
             scene/scene.hpp
             scene/scene_proxy_bridge.hpp
+            scene/light.hpp
 )
 
 target_include_directories(nxt_engine PUBLIC "${PROJECT_SOURCE_DIR}/src")

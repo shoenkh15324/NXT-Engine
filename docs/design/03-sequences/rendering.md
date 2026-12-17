@@ -190,24 +190,31 @@ sequenceDiagram
 정점 버퍼 → 위치 속성 location 0 → scene.vert의 inPosition
 정점 버퍼 → UV 속성 location 1 → scene.vert의 inTexCoord
 정점 버퍼 → 노멀 속성 location 2 → scene.vert의 inNormal
-WorldObject.texture → descriptor set 0 binding 0 → scene.frag의 sampler2D
-WorldObject.model     → pushConstants uMVP (World: 투영×뷰×모델, Clip: 변환 그대로)
-WorldObject.color     → pushConstants → object.color
-texture 유무          → pushConstants params.x → object.params.x
-metallic·roughness    → pushConstants params.y·z (4-B3 셰이딩 입력)
+프레임 공통 uniform → descriptor set 0 binding 0 → scene.vert·scene.frag의 frame
+WorldObject.texture → descriptor set 1 binding 0 → scene.frag의 sampler2D
+WorldObject.model     → pushConstants object.uTransform (World: 모델, Clip: 변환 그대로)
+WorldObject.color     → pushConstants object.color
+texture 유무          → pushConstants object.params.x → object.params.x
+metallic·roughness    → pushConstants object.params.y·z (4-B3 셰이딩 입력)
+공간 플래그           → pushConstants object.params.w (World/Clip)
 
 scene.vert
-  gl_Position   = object.uMVP * vec4(inPosition, 1.0)
+  gl_Position   = object.params.w > 0.5 ? position : frame.uViewProjection * (object.uTransform * vec4(inPosition, 1.0))
   fragColor     = object.color.rgb
   fragTexCoord  = inTexCoord
   fragUseTexture = object.params.x   (flat)
-  fragNormal    = inNormal
+  fragClipSpace = object.params.w > 0.5   (flat)
+  fragNormal    = normalize(transpose(inverse(mat3(frame.uView * object.uTransform))) * inNormal)  (뷰 공간)
+  fragViewPos   = (frame.uView * position).xyz
 
 scene.frag
-  base = vec4(fragColor, 1.0)
-  if (fragUseTexture > 0.5)
-      base *= texture(baseColorTexture, fragTexCoord)
-  outColor = base
+  baseColor = fragColor; texture가 있으면 texture(set 1, binding 0).rgb를 곱한다
+  Clip 공간 회귀 경로(fragClipSpace > 0.5)는 baseColor 단색을 그대로 출력한다
+  metallic = object.params.y, roughness = max(object.params.z, 0.04)
+  V = normalize(-fragViewPos), N = normalize(fragNormal), L = normalize(frame.uLightDirection.xyz)
+  Lambert diffuse + Schlick-GGX specular에 frame.uLightColor.rgb를 곱해 더하고
+  baseColor * frame.uAmbient.rgb를 더한다 (4-B3)
+  outColor = vec4(radiance, 1.0)
        ↓ 색상 출력
 색상 이미지에 결과 기록
 ```

@@ -295,6 +295,7 @@ Options:
   --grid on|off         Reference grid (default: on)
   --env PRESET          dark | neutral | scientific (default: dark)
   --grid-scale X        Grid minor cell size in meters (default: 1)
+  --lighting on|off     Directional lighting and shading (default: on)
 ```
 
 `--frames` and `--warmup` require `--benchmark`.

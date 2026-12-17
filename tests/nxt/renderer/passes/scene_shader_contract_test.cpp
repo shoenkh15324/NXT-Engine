@@ -35,7 +35,7 @@ constexpr std::uint32_t kMainNameWord = 0x6e69616du;
 
 [[nodiscard]]
 Words makeVertexModule(std::uint32_t input0Components = 3, std::uint32_t pushVec4Count = 2, bool includePush = true,
-                       std::uint32_t frameVec4Count = 3, bool includeFrame = true) {
+                       std::uint32_t frameVec4Count = 4, bool includeFrame = true) {
     Words words = makeHeader();
     // %float=1, %in0Vec=2, %uvVec=3, %mat4=4, %vec4=5, %push=6,
     // %ptrPush=7, %ptrIn=8, %ptrInUv=9, %in0=10, %in1=11, %pushVar=12, %fn=13, %in2=14,
@@ -126,13 +126,13 @@ TEST_CASE("프래그먼트 샘플러 binding이 다르면 거부된다") {
     CHECK(validateSceneFragmentShader(makeFragmentModule(kBaseColorTextureSet, 1)).has_value());
 }
 
-TEST_CASE("프레임 공통 uniform 크기가 계약과 다르면 거부된다 (4-B2)") {
-    // mat4 3개 + vec4 2개 = 208바이트
-    CHECK(validateSceneVertexShader(makeVertexModule(3, 2, true, 2)).has_value());
+TEST_CASE("프레임 공통 uniform 크기가 계약과 다르면 거부된다 (4-B3)") {
+    // mat4 3개 + vec4 3개 = 240바이트 (4-B3 계약은 256바이트)
+    CHECK(validateSceneVertexShader(makeVertexModule(3, 2, true, 3)).has_value());
 }
 
 TEST_CASE("프레임 공통 uniform이 없으면 거부된다 (4-B2)") {
-    CHECK(validateSceneVertexShader(makeVertexModule(3, 2, true, 3, false)).has_value());
+    CHECK(validateSceneVertexShader(makeVertexModule(3, 2, true, 4, false)).has_value());
 }
 
 TEST_CASE("잘못된 SPIR-V는 거부된다") {

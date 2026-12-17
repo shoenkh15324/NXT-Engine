@@ -15,6 +15,7 @@
 #include <nxt/engine/asset_loader.hpp>
 #include <nxt/engine/frame_loop.hpp>
 #include <nxt/engine/render_features.hpp>
+#include <nxt/engine/scene/light.hpp>
 #include <nxt/engine/scene/scene.hpp>
 #include <nxt/graphics/rhi/rhi.hpp>
 #include <nxt/platform/window/window.hpp>
@@ -514,6 +515,17 @@ public:
      */
     uint32_t switchScene() noexcept;
 
+    /// @brief 현재 방향광을 반환한다. 읽기 전용이다.
+    [[nodiscard]]
+    const DirectionalLight& directionalLight() const noexcept;
+
+    /**
+     * @brief 방향광을 변경한다.
+     *
+     * 다음 프레임부터 반영된다.
+     */
+    void setDirectionalLight(const DirectionalLight& light) noexcept;
+
 private:
     /**
      * @brief 이미 만든 창을 넘겨받아 나머지 서브시스템을 조립한다.
@@ -695,6 +707,9 @@ private:
 
     /// @brief 캡처할 제시 프레임 번호이다.
     std::optional<std::size_t> captureAtFrame_{};
+
+    /// @brief 방향광이다. 프레임마다 FrameUniforms로 복사한다.
+    DirectionalLight directionalLight_;
 };
 
 } // namespace nxt::engine

@@ -272,8 +272,8 @@ Engine::Engine(const EngineDesc& desc, std::unique_ptr<platform::window::Window>
         NXT_LOG_WARN(Engine, None, "camera input ignored: cameraEnabled is false");
     }
 
-    frameLoop_ = FrameLoop::create(
-        *device_, *swapchain_, [this](rhi::CommandEncoder& encoder, const FrameTarget& target) {
+    frameLoop_ =
+        FrameLoop::create(*device_, *swapchain_, [this](rhi::CommandEncoder& encoder, const FrameTarget& target) {
             return recordFrame(encoder, target);
         });
 
@@ -307,6 +307,23 @@ std::uint32_t Engine::recordFrame(rhi::CommandEncoder& encoder, const FrameTarge
         NXT_PROFILE_SCOPE("cull");
         renderer_->cull(world_, cameraFrustum, cullingEnabled_, drawList_);
     }
+
+    // 카메라 월드 위치 계산 (view 행렬의 역변환 원점)
+    const math::Vec3 cameraPos = math::transformPoint(math::inverse(view), math::Vec3{});
+
+    // 방향광 방향을 뷰 공간으로 변환 (transformDirection 사용 - 이동 제외, 회전만)
+    math::Vec3 lightDirView = math::transformDirection(view, directionalLight_.direction);
+    lightDirView = math::normalized(lightDirView);
+
+    // 최종 광원 색 = color x intensity (선형 RGB)
+    math::Vec3 lightColorFinal = directionalLight_.color * directionalLight_.intensity;
+    math::Vec3 ambientFinal = directionalLight_.ambient;
+
+    // features.lighting이 false면 조명 끄기 (ambient만 남김)
+    if (!features_.lighting) {
+        lightColorFinal = math::Vec3{0.0f, 0.0f, 0.0f};
+    }
+
     return renderer_->record(encoder,
                              renderer::FrameContext{
                                  .color = target.color,
@@ -321,6 +338,10 @@ std::uint32_t Engine::recordFrame(rhi::CommandEncoder& encoder, const FrameTarge
                                  .projection = projection,
                                  .environment = {skyboxEnabled_, gridEnabled_, environmentPreset_, gridScale_},
                                  .drawList = drawList_.objects(),
+                                 .lightDirection = lightDirView,
+                                 .lightColor = lightColorFinal,
+                                 .ambient = ambientFinal,
+                                 .cameraPosition = cameraPos,
                              },
                              world_);
 }
@@ -501,6 +522,14 @@ uint32_t Engine::switchScene() noexcept {
     return sceneGeneration_;
 }
 
+const DirectionalLight& Engine::directionalLight() const noexcept {
+    return directionalLight_;
+}
+
+void Engine::setDirectionalLight(const DirectionalLight& light) noexcept {
+    directionalLight_ = light;
+}
+
 void Engine::handleEnvironmentKeys(const platform::input::InputState& state) noexcept {
     // 시작 자세는 첫 프레임에 한 번 찍는다. CLI로 정한 위치(--camera-eye 등) 포함이다.
     if (!initialCamera_.has_value()) {
@@ -548,7 +577,6 @@ void Engine::handleFrameInput(const platform::input::InputState& state) {
         const float deltaSeconds =
             std::min(static_cast<float>(inputTimer_.elapsedMs()) / 1000.0f, kMaxInputDeltaSeconds);
         inputTimer_.reset();
-
 
         // C는 캡처 토글, Esc는 해제다. 캡처 중에는 기존 상대 포인터 룩을 쓴다.
         if (state.pressed(platform::input::Key::C)) {
