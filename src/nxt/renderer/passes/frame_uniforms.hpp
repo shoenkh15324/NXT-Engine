@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <nxt/math/mat4.hpp>
+#include <nxt/math/vec4.hpp>
 
 namespace nxt::renderer {
 
@@ -32,7 +33,7 @@ inline constexpr std::size_t kFrameUniformSlots = 16;
  *
  * scene.vert의 `layout(set = 0, binding = 0) uniform FrameUniforms`와 같은
  * std140 배치여야 한다. mat4 세 개가 offset 0/64/128(16바이트 정렬 64바이트)을
- * 차지하고 vec4 세 개가 192/208/224에 온다.
+ * 차지하고 vec4 네 개가 192/208/224/240에 온다.
  *
  * 조명 값은 4-B2에서는 자리표시자이고 4-B3이 engine의 방향광 서술로 채운다.
  *
@@ -49,16 +50,16 @@ struct alignas(16) FrameUniforms {
     math::Mat4 viewProjection{};
 
     /// @brief xyz는 표면에서 광원으로 향하는 단위 벡터, w는 세기이다.
-    float lightDirection[4]{};
+    math::Vec4 lightDirection{};
 
     /// @brief rgb는 선형 광원 색, w는 ambient 세기이다.
-    float lightColor[4]{};
+    math::Vec4 lightColor{};
 
     /// @brief xyz는 월드 공간 카메라 위치, w는 예약이다.
-    float cameraPosition[4]{};
+    math::Vec4 cameraPosition{};
 
     /// @brief rgb는 선형 ambient 조도, w는 예약.
-    float ambient[4]{};
+    math::Vec4 ambient{};
 };
 
 static_assert(sizeof(math::Mat4) == 64, "Mat4는 64바이트여야 한다.");

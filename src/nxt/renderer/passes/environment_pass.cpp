@@ -155,10 +155,10 @@ void EnvironmentPass::recordSky(rhi::CommandEncoder& encoder, const rhi::RenderP
     const math::Vec3 cameraPos = math::transformPoint(math::inverse(context.view), math::Vec3{});
     const SkyPushConstants constants{
         .inverseViewProjection = math::inverse(context.projection * context.view),
-        .zenith = {colors.zenith.x, colors.zenith.y, colors.zenith.z, 0.0f},
-        .horizon = {colors.horizon.x, colors.horizon.y, colors.horizon.z, 0.0f},
-        .ground = {colors.ground.x, colors.ground.y, colors.ground.z, 0.0f},
-        .cameraPos = {cameraPos.x, cameraPos.y, cameraPos.z, 0.0f},
+        .zenith = math::Vec4{colors.zenith.x, colors.zenith.y, colors.zenith.z, 0.0f},
+        .horizon = math::Vec4{colors.horizon.x, colors.horizon.y, colors.horizon.z, 0.0f},
+        .ground = math::Vec4{colors.ground.x, colors.ground.y, colors.ground.z, 0.0f},
+        .cameraPos = math::Vec4{cameraPos.x, cameraPos.y, cameraPos.z, 0.0f},
     };
     encoder.pushConstants(rhi::ShaderStage::Fragment, std::as_bytes(std::span{&constants, 1}));
 
@@ -180,11 +180,11 @@ void EnvironmentPass::recordGrid(rhi::CommandEncoder& encoder, const rhi::Render
     const GridPushConstants constants{
         .inverseViewProjection = math::inverse(context.projection * context.view),
         .viewProjection = context.projection * context.view,
-        .minor = {colors.gridMinor.x, colors.gridMinor.y, colors.gridMinor.z, 0.0f},
-        .major = {colors.gridMajor.x, colors.gridMajor.y, colors.gridMajor.z, context.environment.gridScale},
-        .axisX = {colors.axisX.x, colors.axisX.y, colors.axisX.z, 0.0f},
-        .axisZ = {colors.axisZ.x, colors.axisZ.y, colors.axisZ.z, 0.0f},
-        .cameraPosition = {cameraPos.x, cameraPos.y, cameraPos.z, 0.0f},
+        .minor = math::Vec4{colors.gridMinor.x, colors.gridMinor.y, colors.gridMinor.z, 0.0f},
+        .major = math::Vec4{colors.gridMajor.x, colors.gridMajor.y, colors.gridMajor.z, context.environment.gridScale},
+        .axisX = math::Vec4{colors.axisX.x, colors.axisX.y, colors.axisX.z, 0.0f},
+        .axisZ = math::Vec4{colors.axisZ.x, colors.axisZ.y, colors.axisZ.z, 0.0f},
+        .cameraPosition = math::Vec4{cameraPos.x, cameraPos.y, cameraPos.z, 0.0f},
     };
     const std::size_t slot = static_cast<std::size_t>(context.frameIndex) % kGridUniformSlots;
     std::memcpy(gridUniformMapped_[slot], &constants, sizeof(constants));

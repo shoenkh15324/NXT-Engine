@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <nxt/math/mat4.hpp>
+#include <nxt/math/vec4.hpp>
 
 namespace nxt::renderer {
 
@@ -24,11 +25,11 @@ struct alignas(16) ObjectPushConstants {
     math::Mat4 transform{};
 
     /// @brief base color factor이다. 텍스처가 있으면 곱해진다.
-    float color[4]{};
+    math::Vec4 color{};
 
     /// @brief x는 텍스처 사용, y는 metallic, z는 roughness,
     ///        w는 공간 표시(0이면 World, 1이면 Clip)이다.
-    float params[4]{};
+    math::Vec4 params{};
 };
 
 static_assert(sizeof(math::Mat4) == 64, "Mat4는 64바이트여야 한다.");

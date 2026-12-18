@@ -62,20 +62,20 @@ TEST_CASE("makeFrameUniforms는 카메라 행렬과 조명·카메라 위치를 
     checkMatrixNear(uniforms.projection, context.projection);
     // 곱셈 순서가 projection × view이다 (view × projection이면 translation과 교환되지 않는다).
     checkMatrixNear(uniforms.viewProjection, context.projection * context.view);
-    CHECK(uniforms.lightDirection[0] == doctest::Approx(0.408f));
-    CHECK(uniforms.lightDirection[1] == doctest::Approx(0.816f));
-    CHECK(uniforms.lightDirection[2] == doctest::Approx(0.408f));
-    CHECK(uniforms.lightDirection[3] == doctest::Approx(0.0f));
-    CHECK(uniforms.lightColor[0] == doctest::Approx(1.0f));
-    CHECK(uniforms.lightColor[1] == doctest::Approx(0.8f));
-    CHECK(uniforms.lightColor[2] == doctest::Approx(0.6f));
-    CHECK(uniforms.lightColor[3] == doctest::Approx(1.0f));
-    CHECK(uniforms.cameraPosition[0] == doctest::Approx(-10.0f));
-    CHECK(uniforms.cameraPosition[1] == doctest::Approx(0.0f));
-    CHECK(uniforms.cameraPosition[2] == doctest::Approx(0.0f));
-    CHECK(uniforms.cameraPosition[3] == doctest::Approx(0.0f));
-    CHECK(uniforms.ambient[0] == doctest::Approx(0.03f));
-    CHECK(uniforms.ambient[1] == doctest::Approx(0.04f));
-    CHECK(uniforms.ambient[2] == doctest::Approx(0.05f));
-    CHECK(uniforms.ambient[3] == doctest::Approx(0.0f));
+    CHECK(uniforms.lightDirection.x == doctest::Approx(0.408f));
+    CHECK(uniforms.lightDirection.y == doctest::Approx(0.816f));
+    CHECK(uniforms.lightDirection.z == doctest::Approx(0.408f));
+    CHECK(uniforms.lightDirection.w == doctest::Approx(0.0f));
+    CHECK(uniforms.lightColor.x == doctest::Approx(1.0f));
+    CHECK(uniforms.lightColor.y == doctest::Approx(0.8f));
+    CHECK(uniforms.lightColor.z == doctest::Approx(0.6f));
+    CHECK(uniforms.lightColor.w == doctest::Approx(1.0f));
+    CHECK(uniforms.cameraPosition.x == doctest::Approx(-10.0f));
+    CHECK(uniforms.cameraPosition.y == doctest::Approx(0.0f));
+    CHECK(uniforms.cameraPosition.z == doctest::Approx(0.0f));
+    CHECK(uniforms.cameraPosition.w == doctest::Approx(0.0f));
+    CHECK(uniforms.ambient.x == doctest::Approx(0.03f));
+    CHECK(uniforms.ambient.y == doctest::Approx(0.04f));
+    CHECK(uniforms.ambient.z == doctest::Approx(0.05f));
+    CHECK(uniforms.ambient.w == doctest::Approx(0.0f));
 }
