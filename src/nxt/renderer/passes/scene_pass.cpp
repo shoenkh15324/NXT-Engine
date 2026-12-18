@@ -10,6 +10,7 @@
 #include <nxt/renderer/passes/object_push_constants.hpp>
 #include <nxt/renderer/passes/scene_pass.hpp>
 #include <nxt/renderer/passes/scene_shader_contract.hpp>
+#include <nxt/renderer/shadow/shadow_params.hpp>
 #include <span>
 #include <utility>
 
@@ -78,7 +79,7 @@ constexpr std::array<MeshVertex, 3> kUnitTriangleVertices{{
 } // namespace
 
 ScenePass::ScenePass(const rhi::Device& device, const ScenePassDesc& desc,
-                     const rhi::DescriptorSetLayout& textureLayout)
+                     const rhi::DescriptorSetLayout& textureLayout, const rhi::DescriptorSetLayout& shadowParamsLayout)
     : device_{device},
       unitKey_{.kind = PipelineKind::UnitTriangle,
                .colorFormat = desc.colorFormat,
@@ -104,8 +105,8 @@ ScenePass::ScenePass(const rhi::Device& device, const ScenePassDesc& desc,
     const rhi::Shader vertex = rhi::createShader(device_, desc.vertexShader);
     const rhi::Shader fragment = rhi::createShader(device_, desc.fragmentShader);
 
-    (void)getOrCreatePipeline(unitKey_, vertex, fragment, textureLayout);
-    (void)getOrCreatePipeline(indexedKey_, vertex, fragment, textureLayout);
+    (void)getOrCreatePipeline(unitKey_, vertex, fragment, textureLayout, shadowParamsLayout);
+    (void)getOrCreatePipeline(indexedKey_, vertex, fragment, textureLayout, shadowParamsLayout);
 
     // 파이프라인이 모듈을 다 읽었으므로 바로 해제한다.
     rhi::destroyShader(device_, vertex);
@@ -173,7 +174,8 @@ ScenePassStats ScenePass::lastStats() const noexcept {
 
 rhi::GraphicsPipeline ScenePass::getOrCreatePipeline(const PipelineKey& key, const rhi::Shader& vertexShader,
                                                      const rhi::Shader& fragmentShader,
-                                                     const rhi::DescriptorSetLayout& textureLayout) {
+                                                     const rhi::DescriptorSetLayout& textureLayout,
+                                                     const rhi::DescriptorSetLayout& shadowParamsLayout) {
     const auto cachedIt = pipelines_.find(key);
     if (cachedIt != pipelines_.end()) {
         return cachedIt->second;
@@ -190,7 +192,7 @@ rhi::GraphicsPipeline ScenePass::getOrCreatePipeline(const PipelineKey& key, con
     }
 
     const rhi::GraphicsPipeline pipeline =
-        createPipeline(vertexShader, fragmentShader, key, vertexStride, attributes, textureLayout);
+        createPipeline(vertexShader, fragmentShader, key, vertexStride, attributes, textureLayout, shadowParamsLayout);
     pipelines_.emplace(key, pipeline);
     ++pipelineCreations_;
     return pipeline;
@@ -204,21 +206,18 @@ const rhi::GraphicsPipeline* ScenePass::findPipeline(const PipelineKey& key) con
 rhi::GraphicsPipeline ScenePass::createPipeline(const rhi::Shader& vertexShader, const rhi::Shader& fragmentShader,
                                                 const PipelineKey& key, std::uint32_t vertexStride,
                                                 std::span<const rhi::VertexAttribute> attributes,
-                                                const rhi::DescriptorSetLayout& textureLayout) const {
+                                                const rhi::DescriptorSetLayout& textureLayout,
+                                                const rhi::DescriptorSetLayout& shadowParamsLayout) const {
     const rhi::VertexLayout vertexLayout{
         .binding = kVertexBinding,
         .stride = vertexStride,
         .attributes = attributes,
     };
 
-    // set 0은 프레임 공통 uniform, set 1은 재질의 base color 텍스처다 (4-B2).
-    // 4-B3: 프래그먼트 셰이더가 metallic·roughness(params)와 조명(uniform)을 읽으므로
-    // push constant와 uniform의 단계 범위를 정점·프래그먼트 둘 다로 넓힌다.
-    const std::array<rhi::DescriptorSetLayout, 2> setLayouts{frameUniformLayout_, textureLayout};
-    const std::array<rhi::PushConstantRange, 1> pushRanges{
-        {rhi::PushConstantRange{.stage = rhi::ShaderStage::VertexFragment,
-                                .offset = 0,
-                                .size = kObjectPushConstantSize}}};
+    // set 0: 프레임 공통 uniform, set 1: base color 텍스처, set 2: shadow sampling (4-C2)
+    const std::array<rhi::DescriptorSetLayout, 3> setLayouts{frameUniformLayout_, textureLayout, shadowParamsLayout};
+    const std::array<rhi::PushConstantRange, 1> pushRanges{{rhi::PushConstantRange{
+        .stage = rhi::ShaderStage::VertexFragment, .offset = 0, .size = kObjectPushConstantSize}}};
 
     const rhi::GraphicsPipelineDesc desc{
         .vertexShader = vertexShader,
@@ -319,6 +318,7 @@ void ScenePass::record(rhi::CommandEncoder& encoder, const rhi::RenderPassDesc& 
     bool unitPipelineBound = false;
     bool meshPipelineBound = false;
     bool frameSetBound = false;
+    bool shadowSetBound = false;
     const GpuMeshEntry* boundEntry = nullptr;
     rhi::DescriptorSet boundSet{};
 
@@ -346,12 +346,19 @@ void ScenePass::record(rhi::CommandEncoder& encoder, const rhi::RenderPassDesc& 
                 // pipeline을 바꿨으므로 set 바인딩 캐시를 버린다.
                 boundSet = {};
                 frameSetBound = false;
+                shadowSetBound = false;
             }
 
             if (!frameSetBound) {
                 encoder.bindDescriptorSet(frameSet, kFrameUniformSet);
                 frameSetBound = true;
                 ++lastStats_.frameSetBinds;
+            }
+
+            // 4-C2: 그림자 샘플링 set은 파이프라인당 한 번만 바인딩한다.
+            if (!shadowSetBound) {
+                encoder.bindDescriptorSet(resources.shadowParamsSet, kShadowParamsSet);
+                shadowSetBound = true;
             }
 
             if (boundEntry != entry) {
@@ -384,12 +391,19 @@ void ScenePass::record(rhi::CommandEncoder& encoder, const rhi::RenderPassDesc& 
                 boundEntry = nullptr;
                 boundSet = {};
                 frameSetBound = false;
+                shadowSetBound = false;
             }
 
             if (!frameSetBound) {
                 encoder.bindDescriptorSet(frameSet, kFrameUniformSet);
                 frameSetBound = true;
                 ++lastStats_.frameSetBinds;
+            }
+
+            // 4-C2: 그림자 샘플링 set은 파이프라인당 한 번만 바인딩한다.
+            if (!shadowSetBound) {
+                encoder.bindDescriptorSet(resources.shadowParamsSet, kShadowParamsSet);
+                shadowSetBound = true;
             }
 
             if (boundSet != descriptorSet) {

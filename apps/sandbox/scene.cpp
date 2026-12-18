@@ -1,6 +1,7 @@
 #include "scene.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -14,6 +15,8 @@
 #include <nxt/math/aabb.hpp>
 #include <nxt/math/mat4.hpp>
 #include <nxt/math/transform.hpp>
+#include <nxt/renderer/mesh/mesh.hpp>
+#include <span>
 #include <utility>
 #include <vector>
 
@@ -357,6 +360,164 @@ bool buildMeshWorld(engine::Engine& engine, const std::filesystem::path& content
     }
 
     NXT_LOG_INFO(Assets, Loaders, "mesh load requested: count={} textures={}", meshPaths.size(), textured);
+    return true;
+}
+
+namespace {
+
+/**
+ * @brief 절차적 fixture 메시가 쓰는 CPU 정점이다.
+ *
+ * scene_pass의 indexed 메시 vertex layout(position 0, texCoord 12, normal 20)과
+ * 같은 32바이트 배치여야 한다. MeshVertex(44바이트)를 그대로 쓰면 stride가 어긋난다.
+ */
+struct FixtureVertex {
+    math::Vec3 position;
+    std::array<float, 2> texCoord{};
+    math::Vec3 normal;
+};
+
+static_assert(sizeof(FixtureVertex) == renderer::kCpuVertexStride,
+              "fixture 정점 크기와 GPU 정점 stride가 같아야 한다.");
+static_assert(offsetof(FixtureVertex, position) == 0, "position은 offset 0이어야 한다.");
+static_assert(offsetof(FixtureVertex, texCoord) == 12, "texCoord는 offset 12여야 한다.");
+static_assert(offsetof(FixtureVertex, normal) == 20, "normal은 offset 20이어야 한다.");
+
+constexpr std::array<FixtureVertex, 24> kCubeVertices{{
+    // +X
+    {{0.5f, -0.5f, -0.5f}, {0.0f, 1.0f}, {1.0f, 0.0f, 0.0f}},
+    {{0.5f, -0.5f, 0.5f}, {1.0f, 1.0f}, {1.0f, 0.0f, 0.0f}},
+    {{0.5f, 0.5f, 0.5f}, {1.0f, 0.0f}, {1.0f, 0.0f, 0.0f}},
+    {{0.5f, 0.5f, -0.5f}, {0.0f, 0.0f}, {1.0f, 0.0f, 0.0f}},
+    // -X
+    {{-0.5f, -0.5f, 0.5f}, {0.0f, 1.0f}, {-1.0f, 0.0f, 0.0f}},
+    {{-0.5f, -0.5f, -0.5f}, {1.0f, 1.0f}, {-1.0f, 0.0f, 0.0f}},
+    {{-0.5f, 0.5f, -0.5f}, {1.0f, 0.0f}, {-1.0f, 0.0f, 0.0f}},
+    {{-0.5f, 0.5f, 0.5f}, {0.0f, 0.0f}, {-1.0f, 0.0f, 0.0f}},
+    // +Y
+    {{-0.5f, 0.5f, -0.5f}, {0.0f, 1.0f}, {0.0f, 1.0f, 0.0f}},
+    {{0.5f, 0.5f, -0.5f}, {1.0f, 1.0f}, {0.0f, 1.0f, 0.0f}},
+    {{0.5f, 0.5f, 0.5f}, {1.0f, 0.0f}, {0.0f, 1.0f, 0.0f}},
+    {{-0.5f, 0.5f, 0.5f}, {0.0f, 0.0f}, {0.0f, 1.0f, 0.0f}},
+    // -Y
+    {{-0.5f, -0.5f, 0.5f}, {0.0f, 1.0f}, {0.0f, -1.0f, 0.0f}},
+    {{0.5f, -0.5f, 0.5f}, {1.0f, 1.0f}, {0.0f, -1.0f, 0.0f}},
+    {{0.5f, -0.5f, -0.5f}, {1.0f, 0.0f}, {0.0f, -1.0f, 0.0f}},
+    {{-0.5f, -0.5f, -0.5f}, {0.0f, 0.0f}, {0.0f, -1.0f, 0.0f}},
+    // +Z
+    {{-0.5f, -0.5f, 0.5f}, {0.0f, 1.0f}, {0.0f, 0.0f, 1.0f}},
+    {{0.5f, -0.5f, 0.5f}, {1.0f, 1.0f}, {0.0f, 0.0f, 1.0f}},
+    {{0.5f, 0.5f, 0.5f}, {1.0f, 0.0f}, {0.0f, 0.0f, 1.0f}},
+    {{-0.5f, 0.5f, 0.5f}, {0.0f, 0.0f}, {0.0f, 0.0f, 1.0f}},
+    // -Z
+    {{0.5f, -0.5f, -0.5f}, {0.0f, 1.0f}, {0.0f, 0.0f, -1.0f}},
+    {{-0.5f, -0.5f, -0.5f}, {1.0f, 1.0f}, {0.0f, 0.0f, -1.0f}},
+    {{-0.5f, 0.5f, -0.5f}, {1.0f, 0.0f}, {0.0f, 0.0f, -1.0f}},
+    {{0.5f, 0.5f, -0.5f}, {0.0f, 0.0f}, {0.0f, 0.0f, -1.0f}},
+}};
+
+constexpr std::array<std::uint32_t, 36> kCubeIndices{
+    0,  1,  2,  2,  3,  0,  4,  5,  6,  6,  7,  4,  8,  9,  10, 10, 11, 8,
+    12, 13, 14, 14, 15, 12, 16, 17, 18, 18, 19, 16, 20, 21, 22, 22, 23, 20,
+};
+
+constexpr std::array<FixtureVertex, 4> kPlaneVertices{{
+    {{-0.5f, 0.0f, -0.5f}, {0.0f, 0.0f}, {0.0f, 1.0f, 0.0f}},
+    {{0.5f, 0.0f, -0.5f}, {1.0f, 0.0f}, {0.0f, 1.0f, 0.0f}},
+    {{0.5f, 0.0f, 0.5f}, {1.0f, 1.0f}, {0.0f, 1.0f, 0.0f}},
+    {{-0.5f, 0.0f, 0.5f}, {0.0f, 1.0f}, {0.0f, 1.0f, 0.0f}},
+}};
+
+constexpr std::array<std::uint32_t, 6> kPlaneIndices{0, 1, 2, 2, 3, 0};
+
+} // namespace
+
+bool buildShadowFixtureWorld(engine::Engine& engine) {
+    using namespace nxt::math;
+    using namespace nxt::renderer;
+
+    // 1. 절차적 평면·박스 메시를 올린다. 정점 stride는 scene_pass의 CPU 정점 배치와 같다.
+    const MeshHandle cubeMesh = engine.createMesh(MeshUploadData{
+        .vertices = std::as_bytes(std::span{kCubeVertices}),
+        .vertexStride = kCpuVertexStride,
+        .indices = kCubeIndices,
+    });
+    const MeshHandle planeMesh = engine.createMesh(MeshUploadData{
+        .vertices = std::as_bytes(std::span{kPlaneVertices}),
+        .vertexStride = kCpuVertexStride,
+        .indices = kPlaneIndices,
+    });
+    if (!cubeMesh.valid() || !planeMesh.valid()) {
+        NXT_LOG_ERROR(Assets, Loaders, "failed to create shadow fixture meshes");
+        return false;
+    }
+
+    // 2. 고도 45도·방위각 30도의 비스듬한 방향광을 설정한다(표면 -> 광원).
+    const float elevation = 45.0f * (renderer::kPiRadians / 180.0f);
+    const float azimuth = 30.0f * (renderer::kPiRadians / 180.0f);
+    const Vec3 lightDirection = normalized(Vec3{
+        std::sin(elevation) * std::cos(azimuth),
+        std::cos(elevation),
+        std::sin(elevation) * std::sin(azimuth),
+    });
+    engine.setDirectionalLight(engine::DirectionalLight{
+        .direction = lightDirection,
+        .color = {1.0f, 1.0f, 1.0f},
+        .intensity = 3.0f,
+        .ambient = {0.03f, 0.03f, 0.03f},
+    });
+
+    // 3. 바닥·상자·얇은 판·추가 상자를 World 공간에 배치한다.
+    //    바닥은 8x8m로 두어 1024~2048 해상도에서도 텍셀이 지나치게 커지지 않게 한다.
+    const auto addObject = [&engine](const Mat4& model, const Aabb& bounds, const Vec3& color, MeshHandle mesh,
+                                     float metallic, float roughness) {
+        engine.world().add(SceneProxy{
+            .model = model,
+            .bounds = bounds,
+            .color = color,
+            .texture = {},
+            .mesh = mesh,
+            .space = ObjectSpace::World,
+            .metallic = metallic,
+            .roughness = roughness,
+        });
+    };
+
+    const Transform floorTransform{
+        .translation = {0.0f, 0.0f, 0.0f},
+        .rotationRadians = {0.0f, 0.0f, 0.0f},
+        .scale = {8.0f, 1.0f, 8.0f},
+    };
+    addObject(floorTransform.matrix(), Aabb{{-4.0f, 0.0f, -4.0f}, {4.0f, 0.01f, 4.0f}}, {0.30f, 0.30f, 0.35f},
+              planeMesh, 0.0f, 0.9f);
+
+    const Transform boxTransform{
+        .translation = {0.0f, 0.5f, 0.0f},
+        .rotationRadians = {0.0f, 0.0f, 0.0f},
+        .scale = {1.0f, 1.0f, 1.0f},
+    };
+    addObject(boxTransform.matrix(), Aabb{{-0.5f, 0.0f, -0.5f}, {0.5f, 1.0f, 0.5f}}, {0.80f, 0.40f, 0.20f},
+              cubeMesh, 0.1f, 0.7f);
+
+    // 얇은 수직 판(2m x 2m x 0.02m)이다. 넓은 면의 acne와 얇은 그림자를 함께 본다.
+    const Transform plateTransform{
+        .translation = {-1.8f, 1.0f, -0.5f},
+        .rotationRadians = {0.0f, 0.0f, 0.0f},
+        .scale = {2.0f, 2.0f, 0.02f},
+    };
+    addObject(plateTransform.matrix(), Aabb{{-2.8f, 0.0f, -0.51f}, {-0.8f, 2.0f, -0.49f}}, {0.90f, 0.90f, 0.20f},
+              cubeMesh, 0.0f, 0.3f);
+
+    const Transform farBoxTransform{
+        .translation = {2.0f, 0.6f, -1.2f},
+        .rotationRadians = {0.0f, 0.0f, 0.0f},
+        .scale = {0.8f, 1.2f, 0.8f},
+    };
+    addObject(farBoxTransform.matrix(), Aabb{{1.6f, 0.0f, -1.6f}, {2.4f, 1.2f, -0.8f}}, {0.20f, 0.60f, 0.80f},
+              cubeMesh, 0.3f, 0.5f);
+
+    NXT_LOG_INFO(Renderer, World, "shadow fixture world built: objects={} light=({:.3f},{:.3f},{:.3f})",
+                 engine.world().objectCount(), lightDirection.x, lightDirection.y, lightDirection.z);
     return true;
 }
 

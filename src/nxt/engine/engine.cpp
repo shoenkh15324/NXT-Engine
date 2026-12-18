@@ -220,6 +220,7 @@ Engine::Engine(const EngineDesc& desc, std::unique_ptr<platform::window::Window>
                                .gridFragmentShader = desc.gridFragmentShader,
                                .shadowEnabled = desc.features.shadow,
                                .shadowSize = desc.features.shadowSize,
+                               .shadowPcfEnabled = desc.features.shadowPcf,
                                .shadowVertexShader = desc.shadowVertexShader,
                                .shadowFragmentShader = desc.shadowFragmentShader});
 

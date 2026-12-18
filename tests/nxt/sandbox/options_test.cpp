@@ -304,3 +304,52 @@ TEST_CASE("sandbox shadow options are parsed (4-C1)") {
         CHECK_FALSE(parse(storage, {"sandbox", "--objects", "10", "--shadow", "on"}, options));
     }
 }
+
+TEST_CASE("sandbox shadow pcf option is parsed (4-C2)") {
+    std::vector<std::string> storage;
+
+    {
+        nxt::sandbox::Options options;
+        REQUIRE(parse(storage, {"sandbox", "--shadow", "on", "--shadow-pcf", "on"}, options));
+        CHECK(options.features.shadow);
+        CHECK(options.features.shadowPcf);
+    }
+
+    {
+        nxt::sandbox::Options options;
+        REQUIRE(parse(storage, {"sandbox", "--shadow", "on", "--shadow-pcf", "off"}, options));
+        CHECK(options.features.shadow);
+        CHECK_FALSE(options.features.shadowPcf);
+    }
+
+    // 기본값 확인 (--shadow-pcf 미지정 시 기본값 true)
+    {
+        nxt::sandbox::Options options;
+        REQUIRE(parse(storage, {"sandbox", "--shadow", "on"}, options));
+        CHECK(options.features.shadow);
+        CHECK(options.features.shadowPcf);  // 기본 on
+    }
+}
+
+TEST_CASE("sandbox shadow-fixture scene is parsed (4-C2)") {
+    std::vector<std::string> storage;
+
+    {
+        nxt::sandbox::Options options;
+        REQUIRE(parse(storage, {"sandbox", "--scene", "shadow-fixture", "--shadow", "on"}, options));
+        CHECK(options.sceneKind == nxt::sandbox::SceneKind::ShadowFixture);
+        CHECK(options.features.shadow);
+    }
+    {
+        // shadow on/off 출력 차이를 비교할 수 있게 shadow off도 허용한다.
+        nxt::sandbox::Options options;
+        REQUIRE(parse(storage, {"sandbox", "--scene", "shadow-fixture", "--shadow", "off"}, options));
+        CHECK(options.sceneKind == nxt::sandbox::SceneKind::ShadowFixture);
+        CHECK_FALSE(options.features.shadow);
+    }
+    {
+        nxt::sandbox::Options options;
+        CHECK_FALSE(parse(storage, {"sandbox", "--scene", "shadow-fixture", "--objects", "10", "--shadow", "on"},
+                          options));
+    }
+}

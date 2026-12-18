@@ -1,6 +1,7 @@
 #include <cstdint>
 #include <map>
 #include <nxt/renderer/passes/scene_shader_contract.hpp>
+#include <nxt/renderer/shadow/shadow_params.hpp>
 #include <optional>
 #include <span>
 #include <string>
@@ -440,15 +441,35 @@ std::optional<std::string> validateSceneFragmentShader(std::span<const std::uint
         return "fragment entry point not found";
     }
 
-    bool foundExpected = false;
+    bool foundBaseColor = false;
+    bool foundShadowParams = false;
+    bool foundShadowMap = false;
+
     for (const auto& [id, variable] : module.variables) {
-        if (variable.storageClass != kStorageUniformConstant) {
+        const bool isUniformConstant = (variable.storageClass == kStorageUniformConstant);
+        const bool isUniform = (variable.storageClass == kStorageUniform);
+
+        if (!isUniformConstant && !isUniform) {
             continue;
         }
+
         const TypeInfo* type = resolveVariableType(module, variable);
         if ((type == nullptr) || !type->isSampledImage) {
+            if (isUniform && (type != nullptr) && (type->sizeBytes == kShadowParamsSize)) {
+                const auto setIt = module.descriptorSets.find(id);
+                const auto bindingIt = module.bindings.find(id);
+                if ((setIt != module.descriptorSets.end()) && (bindingIt != module.bindings.end()) &&
+                    (setIt->second == kShadowParamsSet) && (bindingIt->second == kShadowParamsBinding)) {
+                    foundShadowParams = true;
+                }
+            }
             continue;
         }
+
+        if (!isUniformConstant) {
+            continue;
+        }
+
         const auto setIt = module.descriptorSets.find(id);
         if (setIt == module.descriptorSets.end()) {
             return "sampled image id " + std::to_string(id) + " has no DescriptorSet decoration";
@@ -457,17 +478,28 @@ std::optional<std::string> validateSceneFragmentShader(std::span<const std::uint
         if (bindingIt == module.bindings.end()) {
             return "sampled image id " + std::to_string(id) + " has no Binding decoration";
         }
+
         if ((setIt->second == kBaseColorTextureSet) && (bindingIt->second == kBaseColorTextureBinding)) {
-            foundExpected = true;
+            foundBaseColor = true;
+        } else if ((setIt->second == kShadowParamsSet) && (bindingIt->second == kShadowMapBinding)) {
+            foundShadowMap = true;
         } else {
             return "unexpected sampled image at set " + std::to_string(setIt->second) + " binding " +
-                   std::to_string(bindingIt->second) + ", expected set " + std::to_string(kBaseColorTextureSet) +
-                   " binding " + std::to_string(kBaseColorTextureBinding);
+                   std::to_string(bindingIt->second);
         }
     }
-    if (!foundExpected) {
+
+    if (!foundBaseColor) {
         return "base color sampled image (set " + std::to_string(kBaseColorTextureSet) + ", binding " +
                std::to_string(kBaseColorTextureBinding) + ") not found";
+    }
+    if (!foundShadowParams) {
+        return "shadow params uniform buffer (set " + std::to_string(kShadowParamsSet) + ", binding " +
+               std::to_string(kShadowParamsBinding) + ") not found";
+    }
+    if (!foundShadowMap) {
+        return "shadow map sampler (set " + std::to_string(kShadowParamsSet) + ", binding " +
+               std::to_string(kShadowMapBinding) + ") not found";
     }
 
     return std::nullopt;

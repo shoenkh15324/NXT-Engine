@@ -18,6 +18,7 @@
 #include <nxt/renderer/texture/texture_sampler.hpp>
 #include <nxt/renderer/texture/texture_upload.hpp>
 #include <nxt/renderer/world/world.hpp>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -73,6 +74,9 @@ struct RendererDesc {
 
     /// @brief 그림자 맵 한 변의 픽셀 수이다 (4-C1).
     std::uint32_t shadowSize{2048u};
+
+    /// @brief 그림자 3×3 PCF를 켤지 여부이다 (4-C2).
+    bool shadowPcfEnabled{true};
 
     /// @brief 그림자 버텍스 셰이더 SPIR-V 워드 배열이다 (4-C1).
     std::span<const std::uint32_t> shadowVertexShader;
@@ -339,8 +343,36 @@ private:
     /// @brief 모든 base color 텍스처가 공유하는 sampler이다. 텍스처보다 오래 산다.
     rhi::Sampler baseColorSampler_;
 
+    /// @brief 그림자 샘플링 descriptor set 2의 layout이다. ScenePass가 pipeline layout에 넣는다.
+    rhi::DescriptorSetLayout shadowParamsLayout_{};
+
+    /// @brief 그림자 샘플링 descriptor set 2를 발급하는 pool이다.
+    rhi::DescriptorPool shadowParamsPool_{};
+
+    /// @brief 레인 슬롯별 그림자 샘플링 uniform buffer이다.
+    std::array<rhi::BufferAllocation, kFrameUniformSlots> shadowParamsBuffers_{};
+
+    /// @brief 레인 슬롯별 그림자 샘플링 descriptor set이다.
+    std::array<rhi::DescriptorSet, kFrameUniformSlots> shadowParamsSets_{};
+
+    /// @brief 슬롯별 상시 매핑 주소이다. 생성 때 매핑하고 소멸 때 푼다.
+    std::array<void*, kFrameUniformSlots> shadowParamsMapped_{};
+
+    /// @brief 그림자 비활성화 시 샘플링 binding을 채우는 1x1 깊이 이미지이다.
+    rhi::ImageAllocation fallbackDepthImage_{};
+
+    /// @brief fallback 깊이 이미지의 깊이 측면 view이다.
+    rhi::ImageView fallbackDepthView_{};
+
+    /// @brief fallback 깊이 이미지를 읽는 비교 샘플러이다.
+    rhi::Sampler fallbackSampler_{};
+
+    /// @brief fallback 깊이 이미지를 ShaderReadOnlyOptimal로 이미 옮겼는지 여부이다.
+    mutable bool fallbackDepthReadable_{false};
+
     /// @brief 메시를 그리는 패스이다. 셰이더 · 파이프라인 · 정점 버퍼를 소유한다.
-    ScenePass pass_;
+    ///        그림자 layout이 만들어진 뒤 생성하므로 생성자 본문에서 할당한다.
+    std::unique_ptr<ScenePass> pass_;
 
     /// @brief 하늘과 그리드를 그리는 환경 패스이다 (4-A5). 파이프라인만 소유한다.
     EnvironmentPass envPass_;
@@ -390,6 +422,9 @@ private:
 
     /// @brief 지연 파괴 목록이다. 소유하지 않으며 FrameLoop보다 오래 살지 않는다.
     rhi::ResourceDeletion* deletion_{nullptr};
+
+    /// @brief 그림자 샘플링 descriptor layout·pool·set과 fallback 자원을 만든다.
+    void createShadowDescriptors();
 };
 
 } // namespace nxt::renderer

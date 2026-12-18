@@ -36,8 +36,10 @@ std::optional<std::string> validateSceneVertexShader(std::span<const std::uint32
 /**
  * @brief 프래그먼트 셰이더가 씬 패스 계약과 맞는지 검사한다.
  *
- * 기대값: sampled image 변수가 set kBaseColorTextureSet, binding
- * kBaseColorTextureBinding에 정확히 하나 있다.
+ * 기대값: base color sampled image가 set kBaseColorTextureSet, binding
+ * kBaseColorTextureBinding에 있고, 그림자 맵 비교 샘플러가 set kShadowParamsSet,
+ * binding kShadowMapBinding에 있으며, ShadowParams uniform block이 set
+ * kShadowParamsSet, binding kShadowParamsBinding에 kShadowParamsSize 크기로 있다.
  *
  * @return 문제가 없으면 std::nullopt, 있으면 첫 불일치 설명.
  */
