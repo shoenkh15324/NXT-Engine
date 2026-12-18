@@ -29,9 +29,13 @@ layout(location = 2) flat out float fragUseTexture;
 layout(location = 3) out vec3 fragNormal;   // 뷰 공간 노멀
 layout(location = 4) out vec3 fragViewPos;  // 뷰 공간 위치
 layout(location = 5) flat out float fragClipSpace; // 1이면 clip 공간 회귀 경로
+layout(location = 6) out vec3 fragWorldPos;      // 4-C2: 월드 공간 위치 (shadow sampling용)
+layout(location = 7) out vec3 fragWorldNormal;   // 4-C2: 월드 공간 노멀 (normal offset용)
 
 void main() {
-    vec4 position = object.uTransform * vec4(inPosition, 1.0);
+    vec4 worldPos = object.uTransform * vec4(inPosition, 1.0);
+    vec4 position = worldPos;
+
     // Clip 공간 회귀 경로는 이미 clip 좌표이므로 프레임 행렬을 곱하지 않는다.
     gl_Position = (object.params.w > 0.5) ? position : (frame.uViewProjection * position);
 
@@ -40,14 +44,17 @@ void main() {
     fragUseTexture = object.params.x;
     fragClipSpace = (object.params.w > 0.5) ? 1.0 : 0.0;
 
-    // 월드 공간 노멀을 뷰 공간으로 변환
-    // model-view 행렬의 상위 3x3 (회전+스케일)의 역전치 행렬 = transpose(inverse(mat3(view * model)))
-    // 단순화: uniform scale 가정시 normalize(mat3(view * model) * normal)
-    // 여기서는 정확한 inverse-transpose 계산
-    mat3 normalMatrix = transpose(inverse(mat3(frame.uView * object.uTransform)));
-    fragNormal = normalize(normalMatrix * inNormal);
+    // 월드 공간 노멀 (normal offset용)
+    mat3 normalMatrix = transpose(inverse(mat3(object.uTransform)));
+    fragWorldNormal = normalize(normalMatrix * inNormal);
 
-    // 뷰 공간 위치 계산 (specular view direction용)
-    vec4 viewPos = frame.uView * position;
+    // 월드 공간 위치 (shadow sampling용)
+    fragWorldPos = worldPos.xyz / worldPos.w;
+
+    // 뷰 공간 변환 (기존 조명 계산용)
+    mat3 viewNormalMatrix = transpose(inverse(mat3(frame.uView * object.uTransform)));
+    fragNormal = normalize(viewNormalMatrix * inNormal);
+
+    vec4 viewPos = frame.uView * worldPos;
     fragViewPos = viewPos.xyz / viewPos.w;
 }

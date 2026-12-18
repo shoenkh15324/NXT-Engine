@@ -52,6 +52,9 @@ struct ScenePassResources {
 
     /// @brief 텍스처 없는 오브젝트의 set을 채울 1x1 텍스처.
     TextureHandle fallbackTexture;
+
+    /// @brief 그림자 샘플링 descriptor set이다 (set 2).
+    rhi::DescriptorSet shadowParamsSet{};
 };
 
 /**
@@ -96,7 +99,8 @@ public:
      * @param[in] desc          부착물 형식·깊이 여부·셰이더 묶음.
      * @param[in] textureLayout base color 텍스처의 descriptor set layout. 이 객체보다 오래 산다.
      */
-    ScenePass(const rhi::Device& device, const ScenePassDesc& desc, const rhi::DescriptorSetLayout& textureLayout);
+    ScenePass(const rhi::Device& device, const ScenePassDesc& desc, const rhi::DescriptorSetLayout& textureLayout,
+              const rhi::DescriptorSetLayout& shadowParamsLayout);
 
     /**
      * @brief 파이프라인과 정점 버퍼를 해제한다.
@@ -195,7 +199,8 @@ private:
     [[nodiscard]]
     rhi::GraphicsPipeline getOrCreatePipeline(const PipelineKey& key, const rhi::Shader& vertexShader,
                                               const rhi::Shader& fragmentShader,
-                                              const rhi::DescriptorSetLayout& textureLayout);
+                                              const rhi::DescriptorSetLayout& textureLayout,
+                                              const rhi::DescriptorSetLayout& shadowParamsLayout);
 
     /// @brief 키에 맞는 캐시된 파이프라인을 찾는다. 없으면 nullptr이다.
     [[nodiscard]]
@@ -206,7 +211,8 @@ private:
     rhi::GraphicsPipeline createPipeline(const rhi::Shader& vertexShader, const rhi::Shader& fragmentShader,
                                          const PipelineKey& key, std::uint32_t vertexStride,
                                          std::span<const rhi::VertexAttribute> attributes,
-                                         const rhi::DescriptorSetLayout& textureLayout) const;
+                                         const rhi::DescriptorSetLayout& textureLayout,
+                                         const rhi::DescriptorSetLayout& shadowParamsLayout) const;
 
     /// @brief 프레임 공통 uniform의 layout·pool·슬롯을 만든다. 생성자에서만 부른다.
     void createFrameUniforms();

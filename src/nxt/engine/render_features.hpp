@@ -71,6 +71,9 @@ struct RenderFeatures {
 
     /// @brief 그림자 맵 한 변의 픽셀 수이다. 1024/2048/4096 중 하나이다.
     std::uint32_t shadowSize = 2048u;
+
+    /// @brief 그림자 PCF 켤지 여부이다 (4-C2). 기본값은 on.
+    bool shadowPcf = true;
 };
 
 /**

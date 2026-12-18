@@ -1,11 +1,13 @@
 #include <array>
 #include <cstddef>
+#include <cstring>
 #include <memory>
 #include <nxt/core/diagnostics/assert.hpp>
 #include <nxt/core/diagnostics/log.hpp>
 #include <nxt/core/diagnostics/profiler.hpp>
 #include <nxt/renderer/draw_list.hpp>
 #include <nxt/renderer/renderer.hpp>
+#include <nxt/renderer/passes/shadow_pass.hpp>
 #include <nxt/renderer/texture/texture_sampler.hpp>
 #include <utility>
 
@@ -34,6 +36,23 @@ constexpr std::uint32_t kTextureDescriptorCapacity = 256;
 /// @brief 텍스처 없는 오브젝트의 set을 채우는 1x1 흰색 RGBA 픽셀이다.
 constexpr std::array<std::byte, 4> kWhitePixel{std::byte{0xFF}, std::byte{0xFF}, std::byte{0xFF}, std::byte{0xFF}};
 
+/**
+ * @brief 모든 성분이 0인 행렬을 만든다.
+ *
+ * math::Mat4의 기본 생성자는 단위 행렬이므로, 그림자가 꺼진 프레임에
+ * 광원 행렬을 비활성 상태로 두려면 성분을 직접 0으로 채워야 한다.
+ */
+[[nodiscard]]
+math::Mat4 zeroMatrix() noexcept {
+    math::Mat4 matrix{};
+    for (std::uint32_t column = 0; column < 4; ++column) {
+        for (std::uint32_t row = 0; row < 4; ++row) {
+            matrix(row, column) = 0.0f;
+        }
+    }
+    return matrix;
+}
+
 } // namespace
 
 Renderer::Renderer(const rhi::Device& device, jobs::Scheduler& scheduler, const RendererDesc& desc)
@@ -44,13 +63,6 @@ Renderer::Renderer(const rhi::Device& device, jobs::Scheduler& scheduler, const 
           device, rhi::DescriptorPoolDesc{.maxSets = kTextureDescriptorCapacity,
                                           .combinedImageSamplers = kTextureDescriptorCapacity})),
       baseColorSampler_(rhi::createSampler(device, baseColorSamplerDesc())),
-      pass_(device,
-            ScenePassDesc{.colorFormat = desc.colorFormat,
-                          .depthFormat = desc.depthFormat,
-                          .depthEnabled = desc.depthEnabled,
-                          .vertexShader = desc.vertexShader,
-                          .fragmentShader = desc.fragmentShader},
-            textureSetLayout_),
       envPass_(device, EnvironmentPassDesc{.colorFormat = desc.colorFormat,
                                            .depthFormat = desc.depthFormat,
                                            .skyVertexShader = desc.skyVertexShader,
@@ -60,7 +72,8 @@ Renderer::Renderer(const rhi::Device& device, jobs::Scheduler& scheduler, const 
       shadowPass_(device, ShadowPassDesc{.enabled = desc.shadowEnabled,
                                          .size = desc.shadowSize,
                                          .vertexShader = desc.shadowVertexShader,
-                                         .fragmentShader = desc.shadowFragmentShader}),
+                                         .fragmentShader = desc.shadowFragmentShader,
+                                         .pcfEnabled = desc.shadowPcfEnabled}),
       offscreen_(desc.offscreenEnabled),
       device_(device),
       transientPool_{
@@ -95,6 +108,18 @@ Renderer::Renderer(const rhi::Device& device, jobs::Scheduler& scheduler, const 
       uploader_(device),
       textureUploader_(device, textureSetLayout_, texturePool_, baseColorSampler_) {
     createWhiteTexture();
+
+    // 4-C2: ScenePass pipeline layout이 그림자 set 2 layout을 참조하므로 먼저 만든다.
+    createShadowDescriptors();
+
+    pass_ = std::make_unique<ScenePass>(
+        device,
+        ScenePassDesc{.colorFormat = desc.colorFormat,
+                      .depthFormat = desc.depthFormat,
+                      .depthEnabled = desc.depthEnabled,
+                      .vertexShader = desc.vertexShader,
+                      .fragmentShader = desc.fragmentShader},
+        textureSetLayout_, shadowParamsLayout_);
 }
 
 Renderer::~Renderer() {
@@ -118,7 +143,9 @@ Renderer::~Renderer() {
     // 파이프라인의 pipeline layout이 textureSetLayout_을 참조한다. layout을 버리기
     // 전에 파이프라인을 먼저 해제한다. 소멸자에서 한 번 더 불러도 안전하다.
     shadowPass_.destroy();
-    pass_.destroy();
+    if (pass_) {
+        pass_->destroy();
+    }
     transientPool_.destroyAll();
 
     // set을 모두 돌려준 뒤에 pool과 layout을 버린다. sampler는 마지막이다.
@@ -133,6 +160,110 @@ Renderer::~Renderer() {
     if (baseColorSampler_.valid()) {
         rhi::destroySampler(device_, baseColorSampler_);
         baseColorSampler_ = {};
+    }
+
+    // 4-C2: 그림자 샘플링 descriptor 정리 (pipeline이 set layout을 참조하므로 pass_ 이후)
+    if (shadowParamsPool_.valid()) {
+        rhi::destroyDescriptorPool(device_, shadowParamsPool_);
+        shadowParamsPool_ = {};
+    }
+    for (std::size_t slot = 0; slot < kFrameUniformSlots; ++slot) {
+        if (shadowParamsMapped_[slot] != nullptr) {
+            rhi::unmapMemory(device_, shadowParamsBuffers_[slot].memory);
+            shadowParamsMapped_[slot] = nullptr;
+        }
+        if (shadowParamsBuffers_[slot].buffer.valid()) {
+            rhi::destroyBuffer(device_, shadowParamsBuffers_[slot]);
+        }
+        shadowParamsBuffers_[slot] = {};
+    }
+    if (shadowParamsLayout_.valid()) {
+        rhi::destroyDescriptorSetLayout(device_, shadowParamsLayout_);
+        shadowParamsLayout_ = {};
+    }
+    if (fallbackSampler_.valid()) {
+        rhi::destroySampler(device_, fallbackSampler_);
+        fallbackSampler_ = {};
+    }
+    if (fallbackDepthView_.valid()) {
+        rhi::destroyImageView(device_, fallbackDepthView_);
+        fallbackDepthView_ = {};
+    }
+    if (fallbackDepthImage_.image.valid()) {
+        rhi::destroyImage(device_, fallbackDepthImage_);
+        fallbackDepthImage_ = {};
+    }
+}
+
+void Renderer::createShadowDescriptors() {
+    // set 2는 ShadowParams uniform과 그림자 맵 비교 샘플러 두 binding을 쓴다.
+    const std::array<rhi::DescriptorBinding, 2> shadowBindings{{
+        rhi::DescriptorBinding{
+            .binding = kShadowParamsBinding,
+            .type = rhi::DescriptorType::UniformBuffer,
+            .stage = rhi::ShaderStage::Fragment,
+        },
+        rhi::DescriptorBinding{
+            .binding = kShadowMapBinding,
+            .type = rhi::DescriptorType::CombinedImageSampler,
+            .stage = rhi::ShaderStage::Fragment,
+        },
+    }};
+    shadowParamsLayout_ =
+        rhi::createDescriptorSetLayout(device_, rhi::DescriptorSetLayoutDesc{.bindings = shadowBindings});
+    shadowParamsPool_ = rhi::createDescriptorPool(
+        device_, rhi::DescriptorPoolDesc{.maxSets = static_cast<std::uint32_t>(kFrameUniformSlots),
+                                         .combinedImageSamplers = static_cast<std::uint32_t>(kFrameUniformSlots),
+                                         .uniformBuffers = static_cast<std::uint32_t>(kFrameUniformSlots)});
+
+    // 그림자 패스가 꺼져 있으면 샘플링 binding을 채울 fallback 깊이 이미지를 만든다.
+    rhi::ImageView mapView{};
+    rhi::Sampler mapSampler{};
+    if (shadowPass_.valid()) {
+        mapView = shadowPass_.samplerView();
+        mapSampler = shadowPass_.sampler();
+    } else {
+        fallbackDepthImage_ = rhi::createImage(device_, rhi::ImageDesc{
+                                                          .extent = {1, 1},
+                                                          .format = kShadowMapFormat,
+                                                          .usage = rhi::ImageUsage::Sampled,
+                                                          .memoryProperty = rhi::MemoryProperty::DeviceLocal,
+                                                          .mipLevels = 1,
+                                                      });
+        fallbackDepthView_ = rhi::createImageView(device_, rhi::ImageViewDesc{
+                                                             .image = fallbackDepthImage_.image,
+                                                             .format = kShadowMapFormat,
+                                                             .baseMipLevel = 0,
+                                                             .mipLevelCount = 1,
+                                                             .aspect = rhi::ImageAspect::Depth,
+                                                         });
+        fallbackSampler_ = rhi::createSampler(device_, shadowSamplerDesc());
+        mapView = fallbackDepthView_;
+        mapSampler = fallbackSampler_;
+    }
+
+    const bool shadowActive = shadowPass_.valid();
+    const float inverseShadowSize = 1.0f / static_cast<float>(shadowActive ? shadowPass_.size() : 1u);
+    ShadowParams initialParams{};
+    initialParams.lightViewProjection = zeroMatrix();
+    initialParams.shadowTexelSize = math::Vec4{inverseShadowSize, inverseShadowSize, 0.0f, 0.0f};
+    initialParams.biasParams =
+        math::Vec4{kShadowDepthBiasConstantFactor, kShadowDepthBiasSlopeFactor, kShadowDepthBiasClamp,
+                   kShadowNormalOffsetScale};
+    initialParams.pcfParams = math::Vec4{shadowActive && shadowPass_.pcfEnabled() ? 1.0f : 0.0f, 9.0f,
+                                         shadowActive ? 1.0f : 0.0f, 0.0f};
+
+    for (std::size_t slot = 0; slot < kFrameUniformSlots; ++slot) {
+        shadowParamsBuffers_[slot] = rhi::createBuffer(device_, rhi::BufferDesc{
+                                                                    .size = kShadowParamsSize,
+                                                                    .usage = rhi::BufferUsage::Uniform,
+                                                                });
+        shadowParamsMapped_[slot] = rhi::mapMemory(device_, shadowParamsBuffers_[slot].memory, 0, kShadowParamsSize);
+        shadowParamsSets_[slot] = rhi::allocateDescriptorSet(device_, shadowParamsPool_, shadowParamsLayout_);
+        std::memcpy(shadowParamsMapped_[slot], &initialParams, kShadowParamsSize);
+        rhi::updateUniformBuffer(device_, shadowParamsSets_[slot], kShadowParamsBinding,
+                                 shadowParamsBuffers_[slot].buffer, 0, kShadowParamsSize);
+        rhi::updateCombinedImageSampler(device_, shadowParamsSets_[slot], kShadowMapBinding, mapView, mapSampler);
     }
 }
 
@@ -163,6 +294,41 @@ std::uint32_t Renderer::record(rhi::CommandEncoder& encoder, const FrameContext&
             bounds.has_value() ? buildDirectionalShadowMatrix(*bounds, context.lightDirectionWorld, shadowPass_.size())
                                : ShadowMatrix{};
         shadowPass_.record(encoder, world, meshes_, shadowMatrix);
+
+        // 4-C2: 그림자 패스는 깊이 부착물로 끝나므로 본 패스가 읽기 전에 layout을 옮긴다.
+        encoder.imageBarrier(shadowPass_.image(), rhi::ImageBarrier{
+                                                      .oldLayout = rhi::ImageLayout::DepthStencilAttachmentOptimal,
+                                                      .newLayout = rhi::ImageLayout::ShaderReadOnlyOptimal,
+                                                      .sourceStage = rhi::PipelineStage::LateFragmentTests,
+                                                      .sourceAccess = rhi::Access::DepthStencilAttachmentWrite,
+                                                      .destinationStage = rhi::PipelineStage::FragmentShader,
+                                                      .destinationAccess = rhi::Access::ShaderRead,
+                                                      .aspect = rhi::ImageAspect::Depth,
+                                                  });
+
+        // 4-C2: 프레임 슬롯에 광원 행렬과 sampling 파라미터를 복사한다.
+        const std::size_t frameSlot = static_cast<std::size_t>(context.frameIndex) % kFrameUniformSlots;
+        ShadowParams shadowParams{};
+        shadowParams.lightViewProjection = shadowMatrix.viewProjection;
+        shadowParams.shadowTexelSize = math::Vec4{1.0f / static_cast<float>(shadowPass_.size()),
+                                                  1.0f / static_cast<float>(shadowPass_.size()), 0.0f, 0.0f};
+        shadowParams.biasParams =
+            math::Vec4{kShadowDepthBiasConstantFactor, kShadowDepthBiasSlopeFactor, kShadowDepthBiasClamp,
+                       kShadowNormalOffsetScale};
+        shadowParams.pcfParams = math::Vec4{shadowPass_.pcfEnabled() ? 1.0f : 0.0f, 9.0f, 1.0f, 0.0f};
+        std::memcpy(shadowParamsMapped_[frameSlot], &shadowParams, kShadowParamsSize);
+    } else if (!fallbackDepthReadable_) {
+        // 4-C2: shadow off면 scene shader가 읽을 fallback 깊이 이미지를 한 번만 전이한다.
+        encoder.imageBarrier(fallbackDepthImage_.image, rhi::ImageBarrier{
+                                                            .oldLayout = rhi::ImageLayout::Undefined,
+                                                            .newLayout = rhi::ImageLayout::ShaderReadOnlyOptimal,
+                                                            .sourceStage = rhi::PipelineStage::TopOfPipe,
+                                                            .sourceAccess = rhi::Access::None,
+                                                            .destinationStage = rhi::PipelineStage::FragmentShader,
+                                                            .destinationAccess = rhi::Access::ShaderRead,
+                                                            .aspect = rhi::ImageAspect::Depth,
+                                                        });
+        fallbackDepthReadable_ = true;
     }
 
     RenderGraph graph;
@@ -182,16 +348,20 @@ std::uint32_t Renderer::record(rhi::CommandEncoder& encoder, const FrameContext&
     } else {
         NXT_LOG_ERROR(Renderer, Passes, "render graph compile failed: error={} detail={}",
                       static_cast<int>(built.compiled.error), built.compiled.detail);
-        pass_.record(encoder, makeRenderPassDesc(context, kClearColor), context,
-                     ScenePassResources{.meshes = meshes_, .textures = textures_, .fallbackTexture = whiteTexture_});
+        const std::size_t frameSlot = static_cast<std::size_t>(context.frameIndex) % kFrameUniformSlots;
+        pass_->record(encoder, makeRenderPassDesc(context, kClearColor), context,
+                      ScenePassResources{.meshes = meshes_,
+                                         .textures = textures_,
+                                         .fallbackTexture = whiteTexture_,
+                                         .shadowParamsSet = shadowParamsSets_[frameSlot]});
     }
 
     // 4-B2: 프레임 기록 중의 바인딩 수와 지금까지의 descriptor 기록 수를 합쳐 남긴다.
-    const ScenePassStats passStats = pass_.lastStats();
+    const ScenePassStats passStats = pass_->lastStats();
     stats.materialBinds = passStats.materialBinds;
-    stats.pipelineCount = pass_.pipelineCount();
+    stats.pipelineCount = pass_->pipelineCount();
     stats.pipelineCreations = passStats.pipelineCreations;
-    stats.descriptorUpdates = pass_.descriptorUpdates() + textureUploader_.descriptorUpdates();
+    stats.descriptorUpdates = pass_->descriptorUpdates() + textureUploader_.descriptorUpdates();
     stats.transientBytes = transientPool_.cachedBytes();
     lastGraphStats_ = stats;
 
@@ -245,7 +415,7 @@ Renderer::GraphBuildResult Renderer::buildGraph(RenderGraph& graph, const FrameC
 
             const rhi::ImageLayout sceneFinalLayout =
                 (gridOn || useOffscreen) ? rhi::ImageLayout::ColorAttachmentOptimal : rhi::ImageLayout::PresentSrc;
-            (void)pass_.declare(
+            (void)pass_->declare(
                 graph, sceneTarget, *depth,
                 [this, sceneTarget, skyOn, gridOn, sceneFinalLayout](
                     rhi::CommandEncoder& encoder, const FrameContext& frameContext, const PassResources& resources) {
@@ -256,9 +426,13 @@ Renderer::GraphBuildResult Renderer::buildGraph(RenderGraph& graph, const FrameC
                     }
                     target.colorFinalLayout = sceneFinalLayout;
                     target.storeDepth = gridOn;
-                    pass_.record(
+                    const std::size_t frameSlot = static_cast<std::size_t>(frameContext.frameIndex) % kFrameUniformSlots;
+                    pass_->record(
                         encoder, target, frameContext,
-                        ScenePassResources{.meshes = meshes_, .textures = textures_, .fallbackTexture = whiteTexture_});
+                        ScenePassResources{.meshes = meshes_,
+                                           .textures = textures_,
+                                           .fallbackTexture = whiteTexture_,
+                                           .shadowParamsSet = shadowParamsSets_[frameSlot]});
                 });
 
             if (gridOn) {

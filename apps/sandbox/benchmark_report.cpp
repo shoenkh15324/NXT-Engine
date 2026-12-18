@@ -2,6 +2,7 @@
 
 #include <format>
 #include <fstream>
+#include <nxt/renderer/shadow/shadow_params.hpp>
 
 namespace nxt::sandbox {
 
@@ -77,6 +78,7 @@ bool writeBenchmarkReportJson(const std::filesystem::path& path, const Options& 
         "\"settings\":{{\"content\":\"{}\",\"objects\":{},\"meshes\":{},\"materials\":{},\"requestedFrames\":{},"
         "\"warmup\":{},"
         "\"workers\":{},\"loadWorkers\":{},\"uploadBytesPerFrame\":{},\"present\":\"{}\"}},"
+        "\"shadow\":{{\"biasConstant\":{:.3f},\"biasSlope\":{:.3f},\"biasClamp\":{:.3f},\"normalOffset\":{:.3f},\"pcf\":\"{}\"}},"
         "\"result\":{{\"windowClosed\":{},\"frames\":{},\"wallSeconds\":{:.3f},\"fps\":{:.1f},\"fpsUpper\":{:.1f},"
         "\"draws\":{},\"materialBinds\":{},\"descriptorUpdates\":{},\"pipelines\":{},\"pipelineCreates\":{}}},"
         "\"cpuMs\":{{\"p50\":{:.3f},\"p95\":{:.3f}}},"
@@ -95,7 +97,12 @@ bool writeBenchmarkReportJson(const std::filesystem::path& path, const Options& 
         camera.fovYRadians * (180.0f / renderer::kPiRadians), camera.nearPlane, camera.farPlane,
         jsonEscape(options.contentRoot), options.objectsSpecified ? options.objectCount : 0u, meshCount,
         materialCount, options.benchmarkFrames, result.warmupFrames, actualWorkers, options.loadWorkerCount,
-        options.uploadBytesPerFrame, presentModeName(options.presentMode), result.windowClosed ? "true" : "false",
+        options.uploadBytesPerFrame, presentModeName(options.presentMode),
+        // 4-C2: shadow 고정 파라미터 리포트
+        nxt::renderer::kShadowDepthBiasConstantFactor, nxt::renderer::kShadowDepthBiasSlopeFactor,
+        nxt::renderer::kShadowDepthBiasClamp, nxt::renderer::kShadowNormalOffsetScale,
+        options.features.shadowPcf ? "on" : "off",
+        result.windowClosed ? "true" : "false",
         summary.frames, result.wallSeconds, result.fps, result.fpsUpper, summary.drawCalls,
         result.graphStats.materialBinds, result.graphStats.descriptorUpdates, result.graphStats.pipelineCount,
         result.graphStats.pipelineCreations, summary.cpuFrameMs, summary.cpuFrameP95Ms, summary.gpuFrameMs,

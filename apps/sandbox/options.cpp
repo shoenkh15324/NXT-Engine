@@ -185,6 +185,14 @@ bool validateOptions(const Options& options) {
         return false;
     }
 
+    // 4-C2: shadow-fixture는 절차적 월드이므로 다른 월드 선택과 섞을 수 없다.
+    if (options.sceneKind.has_value() && *options.sceneKind == SceneKind::ShadowFixture) {
+        if (options.objectsSpecified || !options.meshPaths.empty()) {
+            std::fprintf(stderr, "--scene shadow-fixture cannot be combined with --objects or --mesh\n");
+            return false;
+        }
+    }
+
     return true;
 }
 
@@ -284,6 +292,8 @@ bool parseArguments(int argc, char* argv[], Options& options) {
                  options.sceneKind = SceneKind::Mesh;
              } else if (text == "objects") {
                  options.sceneKind = SceneKind::Objects;
+             } else if (text == "shadow-fixture") {
+                 options.sceneKind = SceneKind::ShadowFixture;
              } else {
                  std::fprintf(stderr, "invalid --scene: %.*s\n", static_cast<int>(text.size()), text.data());
                  return false;
@@ -328,6 +338,7 @@ bool parseArguments(int argc, char* argv[], Options& options) {
              options.features.shadowSize = parsed;
              return true;
          }},
+        {"--shadow-pcf", 1, featureOnOff("--shadow-pcf", &engine::RenderFeatures::shadowPcf)},
         {"--skybox", 1, featureOnOff("--skybox", &engine::RenderFeatures::skybox)},
         {"--grid", 1, featureOnOff("--grid", &engine::RenderFeatures::grid)},
         {"--env", 1,

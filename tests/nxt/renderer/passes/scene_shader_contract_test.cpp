@@ -3,6 +3,7 @@
 #include <initializer_list>
 #include <nxt/renderer/passes/frame_uniforms.hpp>
 #include <nxt/renderer/passes/scene_shader_contract.hpp>
+#include <nxt/renderer/shadow/shadow_params.hpp>
 #include <nxt/renderer/texture/texture_sampler.hpp>
 #include <vector>
 
@@ -10,6 +11,9 @@ namespace {
 
 using nxt::renderer::kBaseColorTextureBinding;
 using nxt::renderer::kBaseColorTextureSet;
+using nxt::renderer::kShadowMapBinding;
+using nxt::renderer::kShadowParamsBinding;
+using nxt::renderer::kShadowParamsSet;
 using nxt::renderer::validateSceneFragmentShader;
 using nxt::renderer::validateSceneVertexShader;
 
@@ -85,16 +89,39 @@ Words makeVertexModule(std::uint32_t input0Components = 3, std::uint32_t pushVec
 }
 
 [[nodiscard]]
-Words makeFragmentModule(std::uint32_t descriptorSet = kBaseColorTextureSet,
-                         std::uint32_t binding = kBaseColorTextureBinding) {
+Words makeFragmentModule(std::uint32_t baseColorSet = kBaseColorTextureSet,
+                         std::uint32_t baseColorBinding = kBaseColorTextureBinding,
+                         std::uint32_t shadowMapBinding = kShadowMapBinding, bool includeShadowSet = true) {
     Words words = makeHeader();
-    // %sampled=1, %ptr=2, %tex=3, %fn=13
-    appendInstruction(words, 27, {1});                          // OpTypeSampledImage
-    appendInstruction(words, 32, {2, 0, 1});                    // OpTypePointer(uniform constant)
-    appendInstruction(words, 59, {2, 3, 0});                    // OpVariable
-    appendInstruction(words, 71, {3, 34, descriptorSet});       // OpDecorate DescriptorSet
-    appendInstruction(words, 71, {3, 33, binding});             // OpDecorate Binding
-    appendInstruction(words, 15, {4, 13, kMainNameWord, 0, 3}); // OpEntryPoint fragment
+    // %sampledImage=4, %sampledPtr=5, %baseColor=6, %shadowStruct=7, %shadowPtr=8,
+    // %shadowParams=9, %shadowMapImage=10, %shadowMapPtr=11, %shadowMap=12, %fn=13
+    appendInstruction(words, 27, {4});                            // OpTypeSampledImage
+    appendInstruction(words, 32, {5, 0, 4});                      // OpTypePointer(uniform constant)
+    appendInstruction(words, 59, {5, 6, 0});                      // OpVariable
+    appendInstruction(words, 71, {6, 34, baseColorSet});          // OpDecorate DescriptorSet
+    appendInstruction(words, 71, {6, 33, baseColorBinding});      // OpDecorate Binding
+
+    if (includeShadowSet) {
+        // ShadowParams uniform block: mat4 + vec4 * 3 = 112바이트
+        appendInstruction(words, 22, {1, 32});                   // OpTypeFloat
+        appendInstruction(words, 23, {2, 1, 4});                 // OpTypeVector vec4
+        appendInstruction(words, 24, {3, 2, 4});                 // OpTypeMatrix mat4
+        appendInstruction(words, 30, {7, 3, 2, 2, 2});           // OpTypeStruct
+        appendInstruction(words, 32, {8, 2, 7});                 // OpTypePointer(uniform)
+        appendInstruction(words, 59, {8, 9, 2});                 // OpVariable
+        appendInstruction(words, 71, {9, 34, kShadowParamsSet}); // OpDecorate DescriptorSet
+        appendInstruction(words, 71, {9, 33, kShadowParamsBinding}); // OpDecorate Binding
+
+        appendInstruction(words, 27, {10});                      // OpTypeSampledImage
+        appendInstruction(words, 32, {11, 0, 10});               // OpTypePointer(uniform constant)
+        appendInstruction(words, 59, {11, 12, 0});               // OpVariable
+        appendInstruction(words, 71, {12, 34, kShadowParamsSet}); // OpDecorate DescriptorSet
+        appendInstruction(words, 71, {12, 33, shadowMapBinding}); // OpDecorate Binding
+
+        appendInstruction(words, 15, {4, 13, kMainNameWord, 0, 6, 12}); // OpEntryPoint fragment
+    } else {
+        appendInstruction(words, 15, {4, 13, kMainNameWord, 0, 6}); // OpEntryPoint fragment
+    }
     return words;
 }
 
@@ -124,6 +151,13 @@ TEST_CASE("프래그먼트 샘플러 binding이 다르면 거부된다") {
     // base color 텍스처는 set 1, binding 0이다 (4-B2).
     CHECK(validateSceneFragmentShader(makeFragmentModule(0, kBaseColorTextureBinding)).has_value());
     CHECK(validateSceneFragmentShader(makeFragmentModule(kBaseColorTextureSet, 1)).has_value());
+    CHECK(validateSceneFragmentShader(makeFragmentModule(kBaseColorTextureSet, kBaseColorTextureBinding, 2)).has_value());
+}
+
+TEST_CASE("프래그먼트 셰이더에 그림자 set 2가 없으면 거부된다 (4-C2)") {
+    CHECK(validateSceneFragmentShader(
+              makeFragmentModule(kBaseColorTextureSet, kBaseColorTextureBinding, kShadowMapBinding, false))
+              .has_value());
 }
 
 TEST_CASE("프레임 공통 uniform 크기가 계약과 다르면 거부된다 (4-B3)") {
@@ -138,4 +172,8 @@ TEST_CASE("프레임 공통 uniform이 없으면 거부된다 (4-B2)") {
 TEST_CASE("잘못된 SPIR-V는 거부된다") {
     CHECK(validateSceneVertexShader(Words{0x07230203u}).has_value());
     CHECK(validateSceneVertexShader(Words{0xDEADBEEFu, 0, 0, 0, 0}).has_value());
+}
+
+TEST_CASE("프래그먼트 셰이더에 그림자 sampling set 2가 있으면 검증을 통과한다 (4-C2)") {
+    CHECK_FALSE(validateSceneFragmentShader(makeFragmentModule()).has_value());
 }

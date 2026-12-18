@@ -51,6 +51,7 @@ target_sources(nxt_renderer
             passes/copy_pass.hpp
             passes/shadow_pass.hpp
             passes/object_push_constants.hpp
+            shadow/shadow_params.hpp
             passes/scene_shader_contract.hpp
             graph/render_graph.hpp
             graph/transient_pool.hpp

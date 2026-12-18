@@ -19,13 +19,14 @@ TEST_CASE("RenderFeatures defaults are the product defaults (3-D0-1)") {
     CHECK(features.lighting);
     CHECK_FALSE(features.shadow);
     CHECK(features.shadowSize == 2048u);
+    CHECK(features.shadowPcf);  // 4-C2
 }
 
 TEST_CASE("describeRenderFeatures is the single settings line (3-D0-1)") {
     const nxt::engine::RenderFeatures features;
     CHECK(nxt::engine::describeRenderFeatures(features) ==
           "culling=on depth=on transform=on camera=on projection=on view=perspective control=off profiler=on "
-          "multipass=off skybox=on grid=on env=dark gridScale=1 lighting=on shadow=off shadowSize=2048");
+          "multipass=off skybox=on grid=on env=dark gridScale=1 lighting=on shadow=off shadowSize=2048 shadowPcf=on");
 
     nxt::engine::RenderFeatures custom = features;
     custom.culling = false;
@@ -38,6 +39,7 @@ TEST_CASE("describeRenderFeatures is the single settings line (3-D0-1)") {
     custom.lighting = false;
     custom.shadow = true;
     custom.shadowSize = 4096u;
+    custom.shadowPcf = false;
     CHECK(nxt::engine::describeRenderFeatures(custom).find("culling=off") != std::string::npos);
     CHECK(nxt::engine::describeRenderFeatures(custom).find("depth=off") != std::string::npos);
     CHECK(nxt::engine::describeRenderFeatures(custom).find("view=2d") != std::string::npos);
@@ -48,4 +50,5 @@ TEST_CASE("describeRenderFeatures is the single settings line (3-D0-1)") {
     CHECK(nxt::engine::describeRenderFeatures(custom).find("lighting=off") != std::string::npos);
     CHECK(nxt::engine::describeRenderFeatures(custom).find("shadow=on") != std::string::npos);
     CHECK(nxt::engine::describeRenderFeatures(custom).find("shadowSize=4096") != std::string::npos);
+    CHECK(nxt::engine::describeRenderFeatures(custom).find("shadowPcf=off") != std::string::npos);
 }

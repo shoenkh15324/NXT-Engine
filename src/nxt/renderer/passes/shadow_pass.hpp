@@ -6,6 +6,7 @@
 #include <nxt/math/mat4.hpp>
 #include <nxt/renderer/mesh/mesh_registry.hpp>
 #include <nxt/renderer/shadow/shadow_matrix.hpp>
+#include <nxt/renderer/shadow/shadow_params.hpp>
 #include <nxt/renderer/world/world.hpp>
 #include <span>
 
@@ -55,13 +56,17 @@ struct ShadowPassDesc {
 
     /// @brief 그림자 프래그먼트 셰이더 SPIR-V 워드 배열이다.
     std::span<const std::uint32_t> fragmentShader;
+
+    /// @brief 3×3 PCF를 켤지 여부이다 (4-C2).
+    bool pcfEnabled{true};
 };
 
 /**
  * @brief 방향광 그림자 맵과 깊이 전용 패스를 소유한다 (4-C1).
  *
- * 4-C1에서는 깊이만 기록하고 본 패스에서 샘플링하지 않는다. 그림자 맵은 persistent
- * 자원으로 유지하며, 크기 변경 없이 매 프레임 같은 이미지를 clear·렌더링한다.
+ * 그림자 맵은 persistent 자원으로 유지하며, 크기 변경 없이 매 프레임 같은 이미지를
+ * clear·렌더링한다. 4-C2부터 깊이 부착물용 view와 별도로 깊이 측면만 가진 샘플링용
+ * view를 두고, slope-scaled depth bias를 래스터라이저 상태에 넣는다.
  */
 class ShadowPass {
 public:
@@ -79,7 +84,7 @@ public:
     /// @brief 그림자 자원·파이프라인이 활성 상태인지 반환한다.
     [[nodiscard]]
     bool valid() const noexcept {
-        return enabled_ && pipeline_.valid() && view_.valid() && sampler_.valid();
+        return enabled_ && pipeline_.valid() && view_.valid() && samplerView_.valid() && sampler_.valid();
     }
 
     /// @brief 그림자 맵 한 변의 픽셀 수를 반환한다.
@@ -94,16 +99,28 @@ public:
         return image_.image;
     }
 
-    /// @brief 그림자 맵 view이다.
+    /// @brief 그림자 맵 view이다. 깊이 부착물용이다.
     [[nodiscard]]
     rhi::ImageView view() const noexcept {
         return view_;
+    }
+
+    /// @brief 그림자 맵 view이다. 샘플링용이다(Depth 애스펙트만).
+    [[nodiscard]]
+    rhi::ImageView samplerView() const noexcept {
+        return samplerView_;
     }
 
     /// @brief 그림자 비교 샘플러이다.
     [[nodiscard]]
     rhi::Sampler sampler() const noexcept {
         return sampler_;
+    }
+
+    /// @brief PCF 활성 여부이다.
+    [[nodiscard]]
+    bool pcfEnabled() const noexcept {
+        return pcfEnabled_;
     }
 
     /**
@@ -118,12 +135,25 @@ public:
 private:
     const rhi::Device& device_;
     bool enabled_{false};
+    bool pcfEnabled_{true};
     std::uint32_t size_{0};
     rhi::ImageAllocation image_{};
+
+    /// @brief 깊이 부착물용 view이다. Depth+Stencil 측면을 포함한다.
     rhi::ImageView view_{};
+
+    /// @brief 샘플링용 view이다. Depth 측면만 포함한다.
+    rhi::ImageView samplerView_{};
+
     rhi::Sampler sampler_{};
     rhi::GraphicsPipeline pipeline_{};
     mutable std::size_t lastLoggedDraws_{static_cast<std::size_t>(-1)};
+
+    /// @brief 그림자 맵 이미지·뷰·샘플러를 만든다.
+    void createResources(std::uint32_t size);
+
+    /// @brief 깊이 전용 파이프라인을 만든다.
+    void createPipeline(const ShadowPassDesc& desc);
 };
 
 } // namespace nxt::renderer

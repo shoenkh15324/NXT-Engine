@@ -28,9 +28,10 @@ enum class CameraMotion : std::uint8_t {
 
 /// @brief --scene으로 고른 월드 종류이다.
 enum class SceneKind : std::uint8_t {
-    Demo,    ///< 기본 데모 씬이다.
-    Mesh,    ///< --mesh 월드이다.
-    Objects, ///< --objects 클립 공간 월드이다.
+    Demo,           ///< 기본 데모 씬이다.
+    Mesh,           ///< --mesh 월드이다.
+    Objects,        ///< --objects 클립 공간 월드이다.
+    ShadowFixture,  ///< 4-C2: 그림자 바이어스 검증용 절차적 씬 (바닥·상자·얇은 판·비스듬한 광원)
 };
 
 /// @brief 샌드박스 명령행 옵션이다.

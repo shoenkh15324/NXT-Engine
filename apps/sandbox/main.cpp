@@ -89,6 +89,10 @@ int main(int argc, char* argv[]) {
         for (const std::string& texture : options.texturePaths) {
             fixtureFiles.push_back(options.contentRoot / texture);
         }
+    } else if (options.sceneKind.has_value() && *options.sceneKind == nxt::sandbox::SceneKind::ShadowFixture) {
+        // 4-C2: shadow-fixture는 절차적 메시이므로 content 파일이 없지만,
+        // 재현성을 위해 "shadow-fixture" 문자열을 해시 입력으로 사용
+        fixtureFiles.push_back("shadow-fixture");
     } else if (!options.objectsSpecified) {
         for (const std::string& entry : nxt::sandbox::demoContentPaths()) {
             fixtureFiles.push_back(options.contentRoot / entry);
@@ -108,8 +112,14 @@ int main(int argc, char* argv[]) {
     nxt::sandbox::logCameraSettings(options);
 
     if (demoMode) {
-        if (!nxt::sandbox::buildDemoWorld(*engineInstance, sceneOwnership, options.materialCount)) {
-            return 1;
+        if (options.sceneKind.has_value() && *options.sceneKind == nxt::sandbox::SceneKind::ShadowFixture) {
+            if (!nxt::sandbox::buildShadowFixtureWorld(*engineInstance)) {
+                return 1;
+            }
+        } else {
+            if (!nxt::sandbox::buildDemoWorld(*engineInstance, sceneOwnership, options.materialCount)) {
+                return 1;
+            }
         }
     } else if (!options.meshPaths.empty()) {
         if (!nxt::sandbox::buildMeshWorld(*engineInstance, options.contentRoot, options.meshPaths, options.texturePaths,

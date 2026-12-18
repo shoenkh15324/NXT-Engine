@@ -134,6 +134,11 @@ struct ImageViewDesc {
 
     /// @brief 뷰가 포함하는 밉 단계 수이다. 1 이상이어야 한다.
     std::uint32_t mipLevelCount = 1;
+
+    /// @brief 뷰의 애스펙트 마스크이다. Color(기본값)이면 형식에서 유도하고,
+    ///        Depth/Stencil이면 해당 측면만 사용한다. 깊이·스텐실 결합 형식을
+    ///        샘플링용으로 쓸 때 깊이 측면만 지정해야 한다.
+    ImageAspect aspect = ImageAspect::Color;
 };
 
 /**

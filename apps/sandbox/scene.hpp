@@ -89,4 +89,17 @@ bool buildMeshWorld(engine::Engine& engine, const std::filesystem::path& content
                     const std::vector<std::string>& meshPaths, const std::vector<std::string>& texturePaths,
                     assets::AssetOwnership ownership = assets::AssetOwnership::App);
 
+/**
+ * @brief 4-C2 그림자 바이어스 검증용 절차적 씬을 만든다.
+ *
+ * 절차적 평면·박스 메시를 업로드하고 World 공간에 바닥(8×8m), 상자, 얇은 수직 판,
+ * 추가 상자를 배치한다. 광원은 고도 45도·방위각 30도의 비스듬한 방향광이다.
+ * 바닥과 얇은 판의 넓은 면이 acne를, 상자·판의 모서리가 peter-panning을 드러낸다.
+ *
+ * @param[in,out] engine 기하와 방향광을 넣을 엔진.
+ * @return 메시 업로드와 씬 구성이 모두 수락되면 true.
+ */
+[[nodiscard]]
+bool buildShadowFixtureWorld(engine::Engine& engine);
+
 } // namespace nxt::sandbox

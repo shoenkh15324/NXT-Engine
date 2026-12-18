@@ -79,6 +79,18 @@ struct RasterizerState {
 
     /// @brief 정점이 감기는 방향 중 어느 쪽을 앞면으로 볼지 정한다.
     FrontFace frontFace = FrontFace::CounterClockwise;
+
+    /// @brief slope-scaled depth bias를 켤지 여부이다 (4-C2).
+    bool depthBiasEnable = false;
+
+    /// @brief depth bias 상수 배율이다. depthBiasEnable이 false면 쓰이지 않는다.
+    float depthBiasConstantFactor = 0.0f;
+
+    /// @brief 깊이 기울기에 곱하는 bias 배율이다. depthBiasEnable이 false면 쓰이지 않는다.
+    float depthBiasSlopeFactor = 0.0f;
+
+    /// @brief depth bias의 최대 상한이다. 0이면 상한을 적용하지 않는다.
+    float depthBiasClamp = 0.0f;
 };
 
 /**

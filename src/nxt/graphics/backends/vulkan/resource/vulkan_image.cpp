@@ -105,7 +105,14 @@ ImageView createImageView(const Device& device, const ImageViewDesc& desc) {
     createInfo.image = vulkan::toVkHandle<vk::Image>(desc.image);
     createInfo.viewType = vk::ImageViewType::e2D;
     createInfo.format = vulkan::toVulkan(desc.format);
-    createInfo.subresourceRange.aspectMask = vulkan::imageAspectMask(desc.format);
+    // aspect가 Color(기본값)이면 형식에서 유도하고, Depth/Stencil이면 지정한 값을 쓴다.
+    if (desc.aspect == rhi::ImageAspect::Color) {
+        createInfo.subresourceRange.aspectMask = vulkan::imageAspectMask(desc.format);
+    } else if (desc.aspect == rhi::ImageAspect::Depth) {
+        createInfo.subresourceRange.aspectMask = vk::ImageAspectFlagBits::eDepth;
+    } else {
+        createInfo.subresourceRange.aspectMask = vk::ImageAspectFlagBits::eStencil;
+    }
     createInfo.subresourceRange.baseMipLevel = desc.baseMipLevel;
     createInfo.subresourceRange.levelCount = desc.mipLevelCount;
     createInfo.subresourceRange.baseArrayLayer = 0;

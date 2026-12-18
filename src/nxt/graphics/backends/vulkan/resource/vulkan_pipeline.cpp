@@ -289,7 +289,12 @@ void fillFixedStates(PipelineStates& states, const rhi::GraphicsPipelineDesc& de
     states.rasterization.polygonMode = vk::PolygonMode::eFill;
     states.rasterization.cullMode = toVulkan(desc.rasterizer.cullMode);
     states.rasterization.frontFace = toVulkan(desc.rasterizer.frontFace);
-    states.rasterization.depthBiasEnable = vk::False;
+
+    states.rasterization.depthBiasEnable = desc.rasterizer.depthBiasEnable ? vk::True : vk::False;
+    states.rasterization.depthBiasConstantFactor = desc.rasterizer.depthBiasConstantFactor;
+    states.rasterization.depthBiasSlopeFactor = desc.rasterizer.depthBiasSlopeFactor;
+    states.rasterization.depthBiasClamp = desc.rasterizer.depthBiasClamp;
+
     states.rasterization.lineWidth = 1.0f;
 
     states.multisample.rasterizationSamples = vk::SampleCountFlagBits::e1;
