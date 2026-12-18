@@ -332,9 +332,9 @@ void ScenePass::record(rhi::CommandEncoder& encoder, const rhi::RenderPassDesc& 
         // 경로는 이미 clip 좌표이므로 모델 변환만 넘기고 셰이더가 곱하지 않는다.
         const ObjectPushConstants constants{
             .transform = object->model,
-            .color = {object->color.x, object->color.y, object->color.z},
-            .params = {textured ? 1.0f : 0.0f, object->metallic, object->roughness,
-                       (object->space == ObjectSpace::World) ? kObjectSpaceWorld : kObjectSpaceClip},
+            .color = math::Vec4{object->color.x, object->color.y, object->color.z, 1.0f},
+            .params = math::Vec4{textured ? 1.0f : 0.0f, object->metallic, object->roughness,
+                                 (object->space == ObjectSpace::World) ? kObjectSpaceWorld : kObjectSpaceClip},
         };
 
         if (entry != nullptr) {

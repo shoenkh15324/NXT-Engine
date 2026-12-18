@@ -13,6 +13,7 @@ target_sources(nxt_math INTERFACE
     BASE_DIRS "${PROJECT_SOURCE_DIR}/src"
     FILES
         math/vec3.hpp
+        math/vec4.hpp
         math/mat4.hpp
         math/aabb.hpp
         math/frustum.hpp

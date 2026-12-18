@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <nxt/graphics/rhi/rhi.hpp>
 #include <nxt/math/mat4.hpp>
+#include <nxt/math/vec4.hpp>
 #include <nxt/math/vec3.hpp>
 #include <nxt/renderer/frame_context.hpp>
 #include <nxt/renderer/graph/render_graph.hpp>
@@ -39,10 +40,10 @@ const EnvironmentColors& environmentColorsFor(EnvironmentPreset preset) noexcept
  */
 struct alignas(16) SkyPushConstants {
     math::Mat4 inverseViewProjection{};
-    float zenith[4]{};
-    float horizon[4]{};
-    float ground[4]{};
-    float cameraPos[4]{};
+    math::Vec4 zenith{};
+    math::Vec4 horizon{};
+    math::Vec4 ground{};
+    math::Vec4 cameraPos{};
 };
 
 static_assert(offsetof(SkyPushConstants, zenith) == 64);
@@ -59,11 +60,11 @@ inline constexpr std::uint32_t kSkyPushConstantSize = static_cast<std::uint32_t>
 struct alignas(16) GridPushConstants {
     math::Mat4 inverseViewProjection{};
     math::Mat4 viewProjection{};
-    float minor[4]{};
-    float major[4]{};
-    float axisX[4]{};
-    float axisZ[4]{};
-    float cameraPosition[4]{};
+    math::Vec4 minor{};
+    math::Vec4 major{};
+    math::Vec4 axisX{};
+    math::Vec4 axisZ{};
+    math::Vec4 cameraPosition{};
 };
 
 static_assert(offsetof(GridPushConstants, minor) == 128);
