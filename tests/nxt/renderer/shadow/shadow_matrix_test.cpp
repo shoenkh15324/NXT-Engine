@@ -66,6 +66,13 @@ TEST_CASE("방향광 그림자 행렬은 서브텍셀 이동에서 같은 텍셀
     }
 }
 
+TEST_CASE("그림자 맵 메모리 추정은 해상도 제곱 × 8바이트이다 (4-C4)") {
+    CHECK(nxt::renderer::shadowMapMemoryBytes(0u) == 0ull);
+    CHECK(nxt::renderer::shadowMapMemoryBytes(1024u) == 8ull * 1024ull * 1024ull);
+    CHECK(nxt::renderer::shadowMapMemoryBytes(2048u) == 32ull * 1024ull * 1024ull);
+    CHECK(nxt::renderer::shadowMapMemoryBytes(4096u) == 128ull * 1024ull * 1024ull);
+}
+
 TEST_CASE("그림자 비교 샘플러는 clamp-to-edge와 비교 연산을 쓴다 (4-C1)") {
     const auto desc = shadowSamplerDesc();
     CHECK(desc.magFilter == nxt::graphics::rhi::Filter::Nearest);

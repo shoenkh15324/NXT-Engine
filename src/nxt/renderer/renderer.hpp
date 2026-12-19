@@ -122,6 +122,10 @@ public:
         std::size_t pipelineCount{0};
         /// @brief 이번 프레임 기록 중에 만든 파이프라인 수이다. 계약상 0이다 (4-B2).
         std::size_t pipelineCreations{0};
+        /// @brief 그림자 맵 한 변의 픽셀 수이다. 그림자 패스가 꺼져 있으면 0이다 (4-C4).
+        std::uint32_t shadowResolution{0};
+        /// @brief 그림자 맵이 차지하는 예상 GPU 메모리 바이트이다 (4-C4).
+        std::uint64_t shadowMemoryBytes{0};
     };
 
     /**

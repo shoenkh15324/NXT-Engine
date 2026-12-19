@@ -183,6 +183,27 @@ TEST_CASE("GPU 근사치 표본은 gpuApproximate를 켠다.") {
     CHECK(stats.summary().gpuApproximate);
 }
 
+TEST_CASE("그림자 GPU 표본은 shadowTimed 표본만 집계한다 (4-C4)") {
+    engine::FrameStats stats{0};
+
+    engine::FrameSample untimed = makeSample(1);
+    untimed.shadowTimed = false;
+    engine::FrameSample timed = makeSample(1);
+    timed.shadowTimed = true;
+    timed.shadowGpuNs = 2 * kMs;
+    stats.add(untimed);
+    stats.add(timed);
+
+    const engine::FrameSummary summary = stats.summary();
+    CHECK(summary.shadowTimed);
+    CHECK(summary.shadowGpuMs == doctest::Approx(2.0));
+    CHECK(summary.shadowGpuP95Ms == doctest::Approx(2.0));
+
+    engine::FrameStats untimedOnly{0};
+    untimedOnly.add(untimed);
+    CHECK_FALSE(untimedOnly.summary().shadowTimed);
+}
+
 TEST_CASE("draw call 수는 가장 최근 표본을 쓴다.") {
     engine::FrameStats stats{0};
 

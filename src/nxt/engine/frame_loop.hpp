@@ -50,6 +50,9 @@ struct FrameTarget {
 
     /// @brief 지금 사용 중인 프레임 레인 인덱스다. 지연 파괴에 이 값을 넣는다.
     std::uint32_t frameIndex = 0;
+
+    /// @brief 이번 프레임 레인의 timestamp query pool이다 (4-C4).
+    rhi::TimestampQueryPool timestamps{};
 };
 
 /**
@@ -295,9 +298,6 @@ private:
 
     /// @brief 캡처 스테이징 버퍼를 파괴한다.
     void destroyCaptureBuffer() noexcept;
-
-    /// @brief 한 프레임에 찍는 timestamp 수이다. start와 end 둘이다.
-    static constexpr std::uint32_t kTimestampsPerFrame = 2;
 
     /// @brief 한 레인의, 아직 GPU 시간을 못 채운 표본이다.
     struct PendingFrameSample {

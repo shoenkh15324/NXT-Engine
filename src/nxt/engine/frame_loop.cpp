@@ -4,6 +4,7 @@
 #include <nxt/core/diagnostics/assert.hpp>
 #include <nxt/core/diagnostics/log.hpp>
 #include <nxt/engine/frame_loop.hpp>
+#include <nxt/renderer/frame_context.hpp>
 #include <optional>
 #include <span>
 #include <utility>
@@ -81,8 +82,8 @@ FrameLoop::Status FrameLoop::frame() {
     // 3. record. timestamp는 render pass 밖에서 찍는다.
     rhi::beginCommandBuffer(device_, commandBuffer);
     if (timestamps.pool.valid()) {
-        encoder.resetQueryPool(timestamps.pool, 0, kTimestampsPerFrame);
-        encoder.writeTimestamp(timestamps.pool, 0);
+        encoder.resetQueryPool(timestamps.pool, 0, renderer::kFrameTimestampCount);
+        encoder.writeTimestamp(timestamps.pool, renderer::kTimestampFrameBegin);
     }
 
     profiler_.beginFrame();
@@ -96,13 +97,14 @@ FrameLoop::Status FrameLoop::frame() {
                                                                 .depthImage = depthImage_.image,
                                                                 .depthFormat = kDepthFormat,
                                                                 .extent = swapchain_.extent(),
-                                                                .frameIndex = frameIndex});
+                                                                .frameIndex = frameIndex,
+                                                                .timestamps = timestamps});
     }
 
     recordCapture(encoder, imageIndex, frameIndex);
 
     if (timestamps.pool.valid()) {
-        encoder.writeTimestamp(timestamps.pool, 1);
+        encoder.writeTimestamp(timestamps.pool, renderer::kTimestampFrameEnd);
     }
     rhi::endCommandBuffer(device_, commandBuffer);
 
@@ -260,8 +262,8 @@ void FrameLoop::createFrames() {
         acquireSemaphores_.push_back(rhi::createSemaphore(device_));
         presentSemaphores_.push_back(rhi::createSemaphore(device_));
 
-        // 레인마다 start/end 한 쌍이면 충분하다. draw마다 찍으면 측정 대상이 바뀐다 (phase1.md §5.1).
-        timestampPools_.push_back(rhi::createTimestampQueryPool(device_, kTimestampsPerFrame));
+        // 레인마다 프레임 start/end와 그림자 pass start/end timestamp를 담는다 (4-C4).
+        timestampPools_.push_back(rhi::createTimestampQueryPool(device_, renderer::kFrameTimestampCount));
         pendingSamples_.push_back(PendingFrameSample{});
     }
 
@@ -347,14 +349,22 @@ void FrameLoop::completePendingSample(std::uint32_t frameIndex, const rhi::Times
     }
 
     if (timestamps.pool.valid()) {
-        const std::optional<std::uint64_t> gpuNs = rhi::readElapsedNs(device_, timestamps, 0, 1);
+        const std::optional<std::uint64_t> gpuNs =
+            rhi::readElapsedNs(device_, timestamps, renderer::kTimestampFrameBegin, renderer::kTimestampFrameEnd);
         pending.sample.gpuFrameNs = gpuNs.value_or(0);
         pending.sample.gpuApproximate = false;
+
+        const std::optional<std::uint64_t> shadowNs = rhi::readElapsedNs(
+            device_, timestamps, renderer::kTimestampShadowBegin, renderer::kTimestampShadowEnd);
+        pending.sample.shadowGpuNs = shadowNs.value_or(0);
+        pending.sample.shadowTimed = shadowNs.has_value();
     } else {
         // timestamp를 못 쓰는 GPU에서는 fence wait를 GPU 시간의 근사치로 쓴다.
         // (phase1.md §5.1). 로그는 이 값을 "~"로 표시한다.
         pending.sample.gpuFrameNs = pending.sample.fenceWaitNs;
         pending.sample.gpuApproximate = true;
+        pending.sample.shadowGpuNs = 0;
+        pending.sample.shadowTimed = false;
     }
 
     stats_.add(pending.sample);

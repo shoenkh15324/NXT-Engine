@@ -116,6 +116,7 @@ FrameSummary FrameStats::summary() const noexcept {
     WindowValues cpu;
     WindowValues fence;
     WindowValues gpu;
+    WindowValues shadowGpu;
     std::array<WindowValues, core::diag::kMaxSamplesPerFrame> segmentValues{};
 
     for (std::size_t index = 0; index < count_; ++index) {
@@ -130,6 +131,10 @@ FrameSummary FrameStats::summary() const noexcept {
         if (sample.gpuFrameNs > 0) {
             gpu.add(sample.gpuFrameNs);
         }
+        if (sample.shadowTimed) {
+            result.shadowTimed = true;
+            shadowGpu.add(sample.shadowGpuNs);
+        }
 
         for (std::size_t slot = 0; (slot < sample.segmentCount) && (slot < segmentValues.size()); ++slot) {
             segmentValues[slot].add(sample.segments[slot].ns);
@@ -139,6 +144,7 @@ FrameSummary FrameStats::summary() const noexcept {
     cpu.sort();
     fence.sort();
     gpu.sort();
+    shadowGpu.sort();
 
     const std::size_t newestIndex = (next_ + kCapacity - 1) % kCapacity;
     const FrameSample& newest = samples_[newestIndex];
@@ -150,6 +156,8 @@ FrameSummary FrameStats::summary() const noexcept {
     result.fenceWaitP95Ms = p95Ms(fence);
     result.gpuFrameMs = medianMs(gpu);
     result.gpuFrameP95Ms = p95Ms(gpu);
+    result.shadowGpuMs = medianMs(shadowGpu);
+    result.shadowGpuP95Ms = p95Ms(shadowGpu);
     result.drawCalls = newest.drawCalls;
 
     // 구간 순서는 빌드마다 고정이다. 이름은 가장 최근 표본에서 가져와 통계에 붙인다.

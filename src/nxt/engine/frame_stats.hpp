@@ -32,6 +32,12 @@ struct FrameSample {
     /// @brief timestamp 미지원이라 fence wait로 GPU 시간을 대신했는지 여부이다.
     bool gpuApproximate{false};
 
+    /// @brief 그림자 패스 GPU 시간(나노초)이다 (4-C4). shadowTimed가 false면 읽지 않았다.
+    std::uint64_t shadowGpuNs{0};
+
+    /// @brief 이번 표본에서 그림자 패스 timestamp를 읽었는지 여부이다 (4-C4).
+    bool shadowTimed{false};
+
     /// @brief 이 프레임의 CPU 구간 표본이다.
     core::diag::FrameSamples segments{};
 
@@ -97,6 +103,15 @@ struct FrameSummary {
 
     /// @brief GPU 시간이 timestamp가 아니라 fence wait 근사치인지 여부이다.
     bool gpuApproximate{false};
+
+    /// @brief 그림자 패스 GPU 시간 중앙값(밀리초)이다 (4-C4). 읽은 표본이 없으면 0이다.
+    double shadowGpuMs{0.0};
+
+    /// @brief 그림자 패스 GPU 시간 p95(밀리초)이다 (4-C4). 읽은 표본이 없으면 0이다.
+    double shadowGpuP95Ms{0.0};
+
+    /// @brief 그림자 패스 timestamp 표본을 하나 이상 읽었는지 여부이다 (4-C4).
+    bool shadowTimed{false};
 
     /// @brief 구간별 중앙값 · p95이다. 이름은 가장 최근 표본에서 가져온다.
     FrameSegmentSummaries segments{};

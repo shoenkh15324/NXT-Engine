@@ -28,6 +28,13 @@ enum class EnvironmentPreset : std::uint8_t {
 [[nodiscard]]
 const char* environmentPresetName(EnvironmentPreset preset) noexcept;
 
+/// @brief 프레임 레인 timestamp query 배치이다 (4-C4).
+inline constexpr std::uint32_t kTimestampFrameBegin = 0;
+inline constexpr std::uint32_t kTimestampFrameEnd = 1;
+inline constexpr std::uint32_t kTimestampShadowBegin = 2;
+inline constexpr std::uint32_t kTimestampShadowEnd = 3;
+inline constexpr std::uint32_t kFrameTimestampCount = 4;
+
 /**
  * @brief 이번 프레임의 기본 환경 상태이다 (4-A5).
  *
@@ -92,6 +99,9 @@ struct FrameContext {
     /// @brief 이번 프레임의 레인 인덱스이다. FrameTarget::frameIndex와 같다.
     ///        지연 파괴와 후속 패스가 프레임 단위 자원을 고르는 데 쓴다.
     std::uint32_t frameIndex = 0;
+
+    /// @brief 이번 프레임 레인의 timestamp query pool이다 (4-C4). 미지원이면 pool이 무효하다.
+    rhi::TimestampQueryPool timestamps{};
 
     /// @brief 이번 프레임의 월드 -> 뷰 변환이다. World 공간 오브젝트에만 적용한다.
     math::Mat4 view{};
