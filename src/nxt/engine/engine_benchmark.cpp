@@ -86,19 +86,25 @@ BenchmarkResult Engine::runBenchmark(std::size_t warmupFrames, std::size_t frame
     // 리포트 필드는 phase1-profiler-overhead.md §6을 따른다. 설정은 앱이 실행 전에
     // `benchmark: settings` 줄로 남기고, 여기서는 측정 결과만 남긴다.
     const renderer::Renderer::GraphStats graphStats = renderer_->lastGraphStats();
+    const std::string shadowGpuText =
+        (summary.shadowTimed && (graphStats.shadowResolution > 0))
+            ? std::format("p50={:.3f} p95={:.3f}ms", summary.shadowGpuMs, summary.shadowGpuP95Ms)
+            : std::string{"n/a"};
     NXT_LOG_INFO(Engine, FrameLoop,
                  "benchmark: result status={} frames={} warmup={} wall={:.3f}s fps={:.1f} fps*={:.1f} "
                  "throughput={:.2f}M/s draws={} profiler={} graphPasses={} barriers={} transientBytes={} "
-                 "materialBinds={} descriptorUpdates={} pipelines={} pipelineCreates={}",
+                 "materialBinds={} descriptorUpdates={} pipelines={} pipelineCreates={} shadowResolution={} "
+                 "shadowBytes={}",
                  windowClosed ? "window-closed" : "ok", summary.frames, warmupFrames, wallSeconds, fps, fpsUpper,
                  objectsPerSecond / 1.0e6, summary.drawCalls, frameLoop_->profilerEnabled() ? "on" : "off",
                  graphStats.passCount, graphStats.barrierCount, graphStats.transientBytes, graphStats.materialBinds,
-                 graphStats.descriptorUpdates, graphStats.pipelineCount, graphStats.pipelineCreations);
+                 graphStats.descriptorUpdates, graphStats.pipelineCount, graphStats.pipelineCreations,
+                 graphStats.shadowResolution, graphStats.shadowMemoryBytes);
     NXT_LOG_INFO(Engine, FrameLoop,
-                 "benchmark: cpu p50={:.3f} p95={:.3f}ms gpu{} p50={:.3f} p95={:.3f}ms fence p50={:.3f} "
+                 "benchmark: cpu p50={:.3f} p95={:.3f}ms gpu{} p50={:.3f} p95={:.3f}ms shadowGpu {} fence p50={:.3f} "
                  "p95={:.3f}ms",
                  summary.cpuFrameMs, summary.cpuFrameP95Ms, summary.gpuApproximate ? "~" : "", summary.gpuFrameMs,
-                 summary.gpuFrameP95Ms, summary.fenceWaitMs, summary.fenceWaitP95Ms);
+                 summary.gpuFrameP95Ms, shadowGpuText, summary.fenceWaitMs, summary.fenceWaitP95Ms);
 
     // 2-D2: 요청·업로드 총계와 실행 중 최대 생존 자원을 같은 리포트에 남긴다.
     const AssetLoader::AssetTotals& totals = assetLoader_->totals();

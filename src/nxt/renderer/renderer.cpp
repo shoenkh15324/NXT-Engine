@@ -325,6 +325,11 @@ std::uint32_t Renderer::record(rhi::CommandEncoder& encoder, const FrameContext&
     const ResourceRef shadowMapResource = built.shadowMapResource;
 
     if (built.compiled.ok()) {
+        if (!shadowMapResource.valid() && context.timestamps.pool.valid()) {
+            // 4-C4: 그림자가 꺼진 프레임도 shadow 구간 timestamp를 채워 읽기 가능 상태로 둔다.
+            encoder.writeTimestamp(context.timestamps.pool, kTimestampShadowBegin);
+            encoder.writeTimestamp(context.timestamps.pool, kTimestampShadowEnd);
+        }
         graph.execute(encoder, context, built.compiled, transientPool_,
                       [this, &context, swapchainColor, depthResource, shadowMapResource](ResourceRef ref) {
                           if (ref.index == swapchainColor.index) {
@@ -341,6 +346,10 @@ std::uint32_t Renderer::record(rhi::CommandEncoder& encoder, const FrameContext&
     } else {
         NXT_LOG_ERROR(Renderer, Passes, "render graph compile failed: error={} detail={}",
                       static_cast<int>(built.compiled.error), built.compiled.detail);
+        if (context.timestamps.pool.valid()) {
+            encoder.writeTimestamp(context.timestamps.pool, kTimestampShadowBegin);
+            encoder.writeTimestamp(context.timestamps.pool, kTimestampShadowEnd);
+        }
         const std::size_t frameSlot = static_cast<std::size_t>(context.frameIndex) % kFrameUniformSlots;
         pass_->record(encoder, makeRenderPassDesc(context, kClearColor), context,
                       ScenePassResources{.meshes = meshes_,
@@ -356,6 +365,8 @@ std::uint32_t Renderer::record(rhi::CommandEncoder& encoder, const FrameContext&
     stats.pipelineCreations = passStats.pipelineCreations;
     stats.descriptorUpdates = pass_->descriptorUpdates() + textureUploader_.descriptorUpdates();
     stats.transientBytes = transientPool_.cachedBytes();
+    stats.shadowResolution = shadowPass_.valid() ? shadowPass_.size() : 0u;
+    stats.shadowMemoryBytes = shadowPass_.valid() ? shadowPass_.memoryBytes() : 0u;
     lastGraphStats_ = stats;
 
     return static_cast<std::uint32_t>(visibleCount);
@@ -409,8 +420,17 @@ Renderer::GraphBuildResult Renderer::buildGraph(RenderGraph& graph, const FrameC
             if (shadowMap.has_value()) {
                 (void)shadowPass_.declare(graph, *shadowMap,
                                           [this, &world, shadowMatrix](rhi::CommandEncoder& encoder,
-                                                                       const FrameContext&, const PassResources&) {
+                                                                       const FrameContext& frameContext,
+                                                                       const PassResources&) {
+                                              if (frameContext.timestamps.pool.valid()) {
+                                                  encoder.writeTimestamp(frameContext.timestamps.pool,
+                                                                         kTimestampShadowBegin);
+                                              }
                                               shadowPass_.record(encoder, world, meshes_, shadowMatrix);
+                                              if (frameContext.timestamps.pool.valid()) {
+                                                  encoder.writeTimestamp(frameContext.timestamps.pool,
+                                                                         kTimestampShadowEnd);
+                                              }
                                           });
             }
 

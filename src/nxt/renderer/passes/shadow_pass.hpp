@@ -18,6 +18,16 @@ namespace rhi = ::nxt::graphics::rhi;
 /// @brief dzn의 D32Float clear 문제를 피하기 위한 그림자 깊이 형식이다.
 inline constexpr rhi::Format kShadowMapFormat = rhi::Format::D32SFloatS8Uint;
 
+/// @brief 그림자 맵 형식(D32S8)의 텍셀당 바이트 수이다 (4-C4).
+inline constexpr std::uint64_t kShadowMapBytesPerTexel = 8;
+
+/// @brief 그림자 맵 한 변 크기에서 예상 GPU 메모리 바이트를 계산한다 (4-C4).
+[[nodiscard]]
+constexpr std::uint64_t shadowMapMemoryBytes(std::uint32_t size) noexcept {
+    const std::uint64_t edge = size;
+    return edge * edge * kShadowMapBytesPerTexel;
+}
+
 /// @brief 그림자 패스 push constant이다 (64바이트, shadow.vert와 같은 배치).
 struct alignas(16) ShadowPushConstants {
     math::Mat4 lightViewProjection{};
@@ -92,6 +102,12 @@ public:
     [[nodiscard]]
     std::uint32_t size() const noexcept {
         return size_;
+    }
+
+    /// @brief 그림자 맵이 차지하는 예상 GPU 메모리 바이트를 반환한다 (4-C4).
+    [[nodiscard]]
+    std::uint64_t memoryBytes() const noexcept {
+        return shadowMapMemoryBytes(size_);
     }
 
     /// @brief 그림자 맵 이미지이다.

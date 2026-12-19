@@ -343,6 +343,7 @@ std::uint32_t Engine::recordFrame(rhi::CommandEncoder& encoder, const FrameTarge
                                  .depthFormat = target.depthFormat,
                                  .extent = target.extent,
                                  .frameIndex = target.frameIndex,
+                                 .timestamps = target.timestamps,
                                  .view = view,
                                  .projection = projection,
                                  .environment = {skyboxEnabled_, gridEnabled_, environmentPreset_, gridScale_},

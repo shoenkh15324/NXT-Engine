@@ -70,6 +70,12 @@ bool writeBenchmarkReportJson(const std::filesystem::path& path, const Options& 
                                     summary.segments[index].medianMs, summary.segments[index].p95Ms);
     }
 
+    const bool shadowMeasured = summary.shadowTimed && (result.graphStats.shadowResolution > 0);
+    const std::string shadowGpuP50Json =
+        shadowMeasured ? std::format("{:.3f}", summary.shadowGpuMs) : std::string{"null"};
+    const std::string shadowGpuP95Json =
+        shadowMeasured ? std::format("{:.3f}", summary.shadowGpuP95Ms) : std::string{"null"};
+
     const std::string text = std::format(
         "{{\"status\":\"{}\",\"version\":1,\"build\":\"{}\",\"features\":\"{}\",\"fixtureHash\":\"{:016x}\","
         "\"frameHash\":{},"
@@ -78,7 +84,8 @@ bool writeBenchmarkReportJson(const std::filesystem::path& path, const Options& 
         "\"settings\":{{\"content\":\"{}\",\"objects\":{},\"meshes\":{},\"materials\":{},\"requestedFrames\":{},"
         "\"warmup\":{},"
         "\"workers\":{},\"loadWorkers\":{},\"uploadBytesPerFrame\":{},\"present\":\"{}\"}},"
-        "\"shadow\":{{\"biasConstant\":{:.3f},\"biasSlope\":{:.3f},\"biasClamp\":{:.3f},\"normalOffset\":{:.3f},\"pcf\":\"{}\"}},"
+        "\"shadow\":{{\"biasConstant\":{:.3f},\"biasSlope\":{:.3f},\"biasClamp\":{:.3f},\"normalOffset\":{:.3f},"
+        "\"pcf\":\"{}\",\"enabled\":{},\"resolution\":{},\"memoryBytes\":{},\"gpuP50Ms\":{},\"gpuP95Ms\":{}}},"
         "\"result\":{{\"windowClosed\":{},\"frames\":{},\"wallSeconds\":{:.3f},\"fps\":{:.1f},\"fpsUpper\":{:.1f},"
         "\"draws\":{},\"materialBinds\":{},\"descriptorUpdates\":{},\"pipelines\":{},\"pipelineCreates\":{}}},"
         "\"cpuMs\":{{\"p50\":{:.3f},\"p95\":{:.3f}}},"
@@ -102,6 +109,8 @@ bool writeBenchmarkReportJson(const std::filesystem::path& path, const Options& 
         nxt::renderer::kShadowDepthBiasConstantFactor, nxt::renderer::kShadowDepthBiasSlopeFactor,
         nxt::renderer::kShadowDepthBiasClamp, nxt::renderer::kShadowNormalOffsetScale,
         options.features.shadowPcf ? "on" : "off",
+        (result.graphStats.shadowResolution > 0) ? "true" : "false",
+        result.graphStats.shadowResolution, result.graphStats.shadowMemoryBytes, shadowGpuP50Json, shadowGpuP95Json,
         result.windowClosed ? "true" : "false",
         summary.frames, result.wallSeconds, result.fps, result.fpsUpper, summary.drawCalls,
         result.graphStats.materialBinds, result.graphStats.descriptorUpdates, result.graphStats.pipelineCount,
