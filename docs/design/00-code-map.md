@@ -1,0 +1,74 @@
+# 00-code-map — 코드 탐색 지도
+
+> 로드맵 서브스텝을 시작할 때 관련 소스·테스트·빠른 검증 명령을 찾는 진입점이다.
+> 설계의 "왜"는 `01-overview/`, `02-components/`, `03-sequences/`를 보고,
+> 변경 이력과 완료 조건은 `docs/roadmap/phaseN.md`를 본다.
+
+## 1. 빠른 탐색 순서
+
+1. 아래 표에서 해당 영역의 주요 소스와 테스트 타깃을 확인한다.
+2. `docs/roadmap/phaseN.md`에서 요청된 서브스텝의 계약과 완료 조건을 읽는다.
+3. 직전 단계 커밋을 패턴으로 확인한다.
+
+```bash
+git log --oneline --grep "<단계 id>" -n 5
+git show --stat <hash>
+git show <hash> -- <핵심 파일>
+```
+
+예: 4-C3 작업이면 `git log --oneline --grep "4-C" -n 5`로 4-C2·4-C1 커밋을 찾고,
+`git show --stat`과 핵심 파일 diff만 확인해 같은 파일·API·테스트 패턴을 재사용한다.
+
+4. 필요한 파일만 한 번에 읽고, 수정 후에는 해당 모듈 검증 스크립트를 실행한다.
+
+## 2. 모듈별 소스·테스트·검증
+
+| 모듈 | 주요 소스 | 테스트 타깃 | 빠른 검증 |
+|---|---|---|---|
+| core / jobs | `src/nxt/core/` (`jobs/*`, `concurrency/*`, `event/*`, `memory/*`, `diagnostics/*`, `handle/*`, `containers/*`, `time/*`) | `nxt_core_tests`, `nxt_core_stress_tests` (`tests/nxt/core/`) | `tools/linux/verify-module.sh core` (stress: `core-stress`) |
+| math | `src/nxt/math/` | `nxt_math_tests` (`tests/nxt/math/`) | `tools/linux/verify-module.sh math` |
+| platform | `src/nxt/platform/` (`window/*`, `input/*`, `filesystem/*`, `backends/*`) | `nxt_platform_tests` (`tests/nxt/platform/`) | `tools/linux/verify-module.sh platform` |
+| graphics / RHI | `src/nxt/graphics/rhi/`, `src/nxt/graphics/backends/vulkan/` | `nxt_graphics_tests` (`tests/nxt/graphics/`) | `tools/linux/verify-module.sh graphics` |
+| renderer | `src/nxt/renderer/` (`renderer.*`, `graph/*`, `passes/*`, `shadow/*`, `world/*`, `texture/*`, `mesh/*`, `camera/*`) | `nxt_renderer_tests`, `nxt_renderer_stress_tests` (`tests/nxt/renderer/`) | `tools/linux/verify-module.sh renderer` (stress: `renderer-stress`) |
+| engine | `src/nxt/engine/` (`engine.*`, `frame_loop.*`, `frame_stats.*`, `render_features.*`, `material_registry.*`, `scene/*`) | `nxt_engine_tests`, `nxt_engine_stress_tests` (`tests/nxt/engine/`) | `tools/linux/verify-module.sh engine` (stress: `engine-stress`) |
+| assets | `src/nxt/assets/` (`gltf/*`, `loading/*`, `texture/*`, `image/*`, `types/*`) | `nxt_assets_tests` (`tests/nxt/assets/`) | `tools/linux/verify-module.sh assets` |
+| sandbox / app | `apps/sandbox/`, `apps/common/` | `nxt_sandbox_tests` (`tests/nxt/sandbox/`) | `tools/linux/verify-module.sh sandbox` |
+| shaders / content | `shaders/`, `content/` | 관련 모듈 테스트 (`renderer`, `sandbox`) | `tools/linux/verify-module.sh renderer` 또는 `sandbox` |
+
+검증 스크립트는 `cmake --preset gcc`로 구성된 `build/gcc`가 필요하다.
+빌드 디렉터리가 없으면 `cmake --preset gcc`를 먼저 실행한다.
+
+## 3. 로드맵 영역 → 우선 탐색 모듈
+
+| 로드맵 | 주로 보는 모듈 | 관련 설계 문서 |
+|---|---|---|
+| Phase 0 (`0-A`~`0-D`) | core, platform, graphics/RHI, engine, renderer | `01-overview/architecture.md`, `02-components/rhi.md`, `platform.md`, `core.md` |
+| Phase 1 (`1-A`~`1-D`) | core/jobs, platform, engine, sandbox | `02-components/jobs.md`, `core.md`, `engine.md` |
+| Phase 2 (`2-A`~`2-D`) | assets, engine, renderer, sandbox | `02-components/assets.md`, `04-data-flow/*` |
+| Phase 3 (`3-A`~`3-E`) | renderer (`camera/*`, `passes/*`), math, platform, engine | `02-components/renderer.md`, `math.md`, `platform.md` |
+| Phase 4 (`4-A`~`4-D`) | renderer (`graph/*`, `passes/*`, `shadow/*`, `world/*`, `texture/*`), engine (`material_registry.*`) | `02-components/renderer.md`, `03-sequences/rendering.md` |
+| Phase 5 (`5-A`~`5-D`) | renderer, graphics/RHI, `backends/vulkan`, `shaders/` | `02-components/renderer.md`, `rhi.md` |
+| Phase 6 (`6-A`~`6-E`) | graphics/RHI, renderer (`passes/*`), assets, engine | `02-components/renderer.md`, `rhi.md`, `assets.md` |
+| Phase 7 (`7-A`~`7-D`) | platform/input, engine (`scene/*`, `engine.*`), renderer, sandbox | `02-components/platform.md`, `engine.md`, `renderer.md` |
+| Phase 8 (`8-A`~`8-D`) | assets, graphics/RHI, renderer, engine | `02-components/assets.md`, `renderer.md`, `rhi.md` |
+
+현재 물리 모듈은 아직 없다. Phase 7에서 새 모듈을 추가하면 이 표와 검증 스크립트를 함께 갱신한다.
+
+## 4. 검증 스크립트
+
+`tools/linux/verify-module.sh <module>`은 해당 모듈의 테스트 타깃만 빌드하고
+해당 테스트 prefix만 실행한다.
+
+| 인자 | CMake 타깃 | CTest 선택 |
+|---|---|---|
+| `core` / `core-stress` | `nxt_core_tests` / `nxt_core_stress_tests` | `^core::` / `^core_stress::` |
+| `math` | `nxt_math_tests` | `^math::` |
+| `platform` | `nxt_platform_tests` | `^platform::` |
+| `graphics` | `nxt_graphics_tests` | `^graphics::` |
+| `renderer` / `renderer-stress` | `nxt_renderer_tests` / `nxt_renderer_stress_tests` | `^renderer::` / `^renderer_stress::` |
+| `engine` / `engine-stress` | `nxt_engine_tests` / `nxt_engine_stress_tests` | `^engine::` / `^engine_stress::` |
+| `assets` | `nxt_assets_tests` | `^assets::` |
+| `sandbox` | `nxt_sandbox_tests` | `^sandbox::` |
+
+전체 빌드, sanitizer, 벤치마크 루프는 사용자가 요청하거나 해당 서브스텝의
+완료 조건이 명시적으로 요구할 때만 실행한다.
