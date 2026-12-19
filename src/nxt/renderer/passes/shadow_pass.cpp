@@ -101,36 +101,37 @@ void ShadowPass::createPipeline(const ShadowPassDesc& desc) {
     }}};
 
     // 4-C2: slope-scaled depth bias를 그림자 패스 래스터라이저 상태로 적용한다.
-    pipeline_ = rhi::createGraphicsPipeline(device_, rhi::GraphicsPipelineDesc{
-                                                         .vertexShader = vertexShader,
-                                                         .fragmentShader = fragmentShader,
-                                                         .vertexLayout =
-                                                             {
-                                                                 .binding = kShadowVertexBinding,
-                                                                 .stride = kCpuVertexStride,
-                                                                 .attributes = kShadowVertexAttributes,
-                                                             },
-                                                         .rasterizer =
-                                                             {
-                                                                 .cullMode = rhi::CullMode::None,
-                                                                 .frontFace = rhi::FrontFace::CounterClockwise,
-                                                                 .depthBiasEnable = true,
-                                                                 .depthBiasConstantFactor = kShadowDepthBiasConstantFactor,
-                                                                 .depthBiasSlopeFactor = kShadowDepthBiasSlopeFactor,
-                                                                 .depthBiasClamp = kShadowDepthBiasClamp,
-                                                             },
-                                                         .colorFormat = rhi::Format::Undefined,
-                                                         .depthFormat = kShadowMapFormat,
-                                                         .depth =
-                                                             {
-                                                                 .testEnabled = true,
-                                                                 .writeEnabled = true,
-                                                                 .compareOp = rhi::CompareOp::Less,
-                                                             },
-                                                         .blendEnabled = false,
-                                                         .pushConstants = pushRanges,
-                                                         .descriptorSetLayouts = {},
-                                                     });
+    pipeline_ =
+        rhi::createGraphicsPipeline(device_, rhi::GraphicsPipelineDesc{
+                                                 .vertexShader = vertexShader,
+                                                 .fragmentShader = fragmentShader,
+                                                 .vertexLayout =
+                                                     {
+                                                         .binding = kShadowVertexBinding,
+                                                         .stride = kCpuVertexStride,
+                                                         .attributes = kShadowVertexAttributes,
+                                                     },
+                                                 .rasterizer =
+                                                     {
+                                                         .cullMode = rhi::CullMode::None,
+                                                         .frontFace = rhi::FrontFace::CounterClockwise,
+                                                         .depthBiasEnable = true,
+                                                         .depthBiasConstantFactor = kShadowDepthBiasConstantFactor,
+                                                         .depthBiasSlopeFactor = kShadowDepthBiasSlopeFactor,
+                                                         .depthBiasClamp = kShadowDepthBiasClamp,
+                                                     },
+                                                 .colorFormat = rhi::Format::Undefined,
+                                                 .depthFormat = kShadowMapFormat,
+                                                 .depth =
+                                                     {
+                                                         .testEnabled = true,
+                                                         .writeEnabled = true,
+                                                         .compareOp = rhi::CompareOp::Less,
+                                                     },
+                                                 .blendEnabled = false,
+                                                 .pushConstants = pushRanges,
+                                                 .descriptorSetLayouts = {},
+                                             });
 
     rhi::destroyShader(device_, vertexShader);
     rhi::destroyShader(device_, fragmentShader);
@@ -198,6 +199,18 @@ void ShadowPass::record(rhi::CommandEncoder& encoder, const World& world, const 
         NXT_LOG_INFO(Renderer, Passes, "shadow: draws={} size={}", draws, size_);
         lastLoggedDraws_ = draws;
     }
+}
+
+std::size_t ShadowPass::declare(RenderGraph& graph, ResourceRef shadowMap, PassCallback callback) const {
+    return graph.addPass(PassDesc{
+        .name = "shadow",
+        .reads = {},
+        .writes = {ResourceAccess{
+            .resource = shadowMap,
+            .usage = ResourceUsage::DepthWrite,
+        }},
+        .callback = std::move(callback),
+    });
 }
 
 } // namespace nxt::renderer
