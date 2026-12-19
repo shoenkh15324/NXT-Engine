@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <nxt/core/jobs/scheduler.hpp>
 #include <nxt/graphics/rhi/rhi.hpp>
 #include <nxt/math/frustum.hpp>
@@ -18,7 +19,6 @@
 #include <nxt/renderer/texture/texture_sampler.hpp>
 #include <nxt/renderer/texture/texture_upload.hpp>
 #include <nxt/renderer/world/world.hpp>
-#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -304,6 +304,9 @@ private:
         /// @brief 가져온 깊이 자원이다.
         ResourceRef depthResource{};
 
+        /// @brief 가져온 그림자 맵 자원이다. 그림자 패스가 꺼져 있으면 무효 참조이다.
+        ResourceRef shadowMapResource{};
+
         /// @brief 컴파일 결과이다. 자원을 가져오지 못하면 거부 상태로 둔다.
         CompileResult compiled{};
 
@@ -314,11 +317,14 @@ private:
     /**
      * @brief 이번 프레임의 자원을 가져오고 패스를 선언한 뒤 컴파일한다.
      *
-     * 패스 순서는 sky → scene → grid → copy이다. 스카이는 비우고, 씬은
-     * 스카이 결과를 이어받아(Load) 그리고, 그리드는 씬 깊이를 검사해 덮는다.
+     * 패스 순서는 shadow → sky → scene → grid → copy이다. 그림자 패스는
+     * 그림자 맵을 깊이로 쓰고, 씬 패스는 그 맵을 sampled로 읽는다 (4-C3).
+     * 스카이는 비우고, 씬은 스카이 결과를 이어받아(Load) 그리고, 그리드는
+     * 씬 깊이를 검사해 덮는다.
      */
     [[nodiscard]]
-    GraphBuildResult buildGraph(RenderGraph& graph, const FrameContext& context, bool useOffscreen) const;
+    GraphBuildResult buildGraph(RenderGraph& graph, const FrameContext& context, const World& world,
+                                const ShadowMatrix& shadowMatrix, bool useOffscreen) const;
 
     /// @brief 컴파일 통계와 패스 순서를 채우고, 순서가 바뀐 경우에만 로그를 남긴다.
     void logGraphStats(const RenderGraph& graph, const CompileResult& compiled, GraphStats& stats) const;

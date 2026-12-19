@@ -1,6 +1,6 @@
+#include <algorithm>
 #include <doctest/doctest.h>
 #include <nxt/renderer/graph/render_graph.hpp>
-#include <algorithm>
 #include <ostream>
 #include <string_view>
 
@@ -184,11 +184,12 @@ TEST_CASE("자원 등록은 잘못된 서술을 거부한다") {
     CHECK_FALSE(graph.importResource("buffer", rhi::ImageView{}, rhi::Format::R32G32B32Sfloat).has_value());
 
     // 높이가 0이면 거부한다 (너비 검사와 별개인지 확인).
-    CHECK_FALSE(graph.createResource(ResourceDesc{
-                    .name = "flat",
-                    .format = rhi::Format::R32G32B32Sfloat,
-                    .extent = {.width = 64, .height = 0},
-                })
+    CHECK_FALSE(graph
+                    .createResource(ResourceDesc{
+                        .name = "flat",
+                        .format = rhi::Format::R32G32B32Sfloat,
+                        .extent = {.width = 64, .height = 0},
+                    })
                     .has_value());
 }
 
@@ -244,7 +245,8 @@ TEST_CASE("환경 패스처럼 색을 이어 쓰고 그리드는 깊이를 읽�
     RenderGraph graph;
     const ResourceRef color = importColor(graph, "color");
     const ResourceRef depth =
-        graph.importResource("depth", rhi::ImageView{}, rhi::Format::R32G32B32Sfloat, ResourceUsage::DepthWrite).value();
+        graph.importResource("depth", rhi::ImageView{}, rhi::Format::R32G32B32Sfloat, ResourceUsage::DepthWrite)
+            .value();
 
     const std::size_t sky = addPass(graph, "sky", {}, {{color, ResourceUsage::ColorAttachment}});
     const std::size_t scene =
@@ -263,7 +265,8 @@ TEST_CASE("환경 패스처럼 색을 이어 쓰고 그리드는 깊이를 읽�
     CHECK(result.passPlans[2].passIndex == grid);
     bool foundDepthBarrier = false;
     for (const BarrierStep& step : result.passPlans[2].barriers) {
-        if ((step.resource.index == depth.index) && (step.from == std::optional<ResourceUsage>{ResourceUsage::DepthWrite}) &&
+        if ((step.resource.index == depth.index) &&
+            (step.from == std::optional<ResourceUsage>{ResourceUsage::DepthWrite}) &&
             (step.to == ResourceUsage::DepthRead)) {
             foundDepthBarrier = true;
         }
@@ -287,10 +290,10 @@ TEST_CASE("첨부가 아닌 자원의 중복 쓰기와 혼합 쓰기는 거부�
 
 TEST_CASE("다중 패스는 offscreen을 거쳐 swapchain을 present 상태로 돌려준다") {
     RenderGraph graph;
-    const ResourceRef swapchain =
-        graph.importResource("color", rhi::ImageView{}, rhi::Format::R32G32B32Sfloat, ResourceUsage::Present,
-                             ResourceUsage::Present)
-            .value();
+    const ResourceRef swapchain = graph
+                                      .importResource("color", rhi::ImageView{}, rhi::Format::R32G32B32Sfloat,
+                                                      ResourceUsage::Present, ResourceUsage::Present)
+                                      .value();
     const ResourceRef depth =
         graph.importResource("depth", rhi::ImageView{}, rhi::Format::R32G32B32Sfloat, ResourceUsage::DepthWrite)
             .value();
@@ -299,9 +302,8 @@ TEST_CASE("다중 패스는 offscreen을 거쳐 swapchain을 present 상태로 �
     // 카피 패스를 먼저 선언해도 의존성 때문에 씬 패스 뒤에 와야 한다 (4-A4).
     const std::size_t copy =
         addPass(graph, "copy", {{offscreen, ResourceUsage::TransferSrc}}, {{swapchain, ResourceUsage::TransferDst}});
-    const std::size_t scene = addPass(graph, "scene", {},
-                                      {{offscreen, ResourceUsage::ColorAttachment},
-                                       {depth, ResourceUsage::DepthWrite}});
+    const std::size_t scene =
+        addPass(graph, "scene", {}, {{offscreen, ResourceUsage::ColorAttachment}, {depth, ResourceUsage::DepthWrite}});
 
     const CompileResult result = graph.compile();
     REQUIRE(result.ok());
@@ -359,34 +361,92 @@ TEST_CASE("다중 패스는 offscreen을 거쳐 swapchain을 present 상태로 �
 
 TEST_CASE("Present는 패스 접근으로 거부된다") {
     RenderGraph readGraph;
-    const ResourceRef readColor =
-        readGraph
-            .importResource("color", rhi::ImageView{}, rhi::Format::R32G32B32Sfloat, ResourceUsage::Present,
-                            ResourceUsage::Present)
-            .value();
+    const ResourceRef readColor = readGraph
+                                      .importResource("color", rhi::ImageView{}, rhi::Format::R32G32B32Sfloat,
+                                                      ResourceUsage::Present, ResourceUsage::Present)
+                                      .value();
     (void)addPass(readGraph, "badRead", {{readColor, ResourceUsage::Present}}, {});
     CHECK(readGraph.compile().error == GraphError::InvalidUsage);
 
     RenderGraph writeGraph;
-    const ResourceRef writeColor =
-        writeGraph
-            .importResource("color", rhi::ImageView{}, rhi::Format::R32G32B32Sfloat, ResourceUsage::Present,
-                            ResourceUsage::Present)
-            .value();
+    const ResourceRef writeColor = writeGraph
+                                       .importResource("color", rhi::ImageView{}, rhi::Format::R32G32B32Sfloat,
+                                                       ResourceUsage::Present, ResourceUsage::Present)
+                                       .value();
     (void)addPass(writeGraph, "badWrite", {}, {{writeColor, ResourceUsage::Present}});
     CHECK(writeGraph.compile().error == GraphError::InvalidUsage);
 }
 
 TEST_CASE("마지막 사용이 종료 상태와 같으면 마무리 배리어가 없다") {
     RenderGraph graph;
-    const ResourceRef color =
-        graph.importResource("color", rhi::ImageView{}, rhi::Format::R32G32B32Sfloat,
-                             ResourceUsage::ColorAttachment, ResourceUsage::ColorAttachment)
-            .value();
+    const ResourceRef color = graph
+                                  .importResource("color", rhi::ImageView{}, rhi::Format::R32G32B32Sfloat,
+                                                  ResourceUsage::ColorAttachment, ResourceUsage::ColorAttachment)
+                                  .value();
 
     (void)addPass(graph, "scene", {}, {{color, ResourceUsage::ColorAttachment}});
 
     const CompileResult result = graph.compile();
     REQUIRE(result.ok());
     CHECK(result.finalBarriers.empty());
+}
+
+TEST_CASE("그림자 맵은 shadow→scene 순서와 DepthWrite→Sampled 배리어를 만든다") {
+    RenderGraph graph;
+    const ResourceRef shadowMap = graph
+                                      .importResource("shadowMap", rhi::ImageView{}, rhi::Format::D32SFloatS8Uint,
+                                                      ResourceUsage::Sampled, ResourceUsage::Sampled)
+                                      .value();
+    const ResourceRef color = importColor(graph, "color");
+    const ResourceRef depth =
+        graph.importResource("depth", rhi::ImageView{}, rhi::Format::D32SFloatS8Uint, ResourceUsage::DepthWrite)
+            .value();
+
+    // scene을 먼저 선언해도 shadow가 생산자이므로 앞에 온다.
+    const std::size_t scene = addPass(graph, "scene", {{shadowMap, ResourceUsage::Sampled}},
+                                      {{color, ResourceUsage::ColorAttachment}, {depth, ResourceUsage::DepthWrite}});
+    const std::size_t shadow = addPass(graph, "shadow", {}, {{shadowMap, ResourceUsage::DepthWrite}});
+
+    const CompileResult result = graph.compile();
+    REQUIRE(result.ok());
+    REQUIRE(result.passOrder.size() == 2);
+    CHECK(result.passOrder[0] == shadow);
+    CHECK(result.passOrder[1] == scene);
+
+    REQUIRE(result.passPlans.size() == 2);
+    CHECK(result.passPlans[0].passIndex == shadow);
+    CHECK(result.passPlans[1].passIndex == scene);
+
+    const auto findBarrier = [](const nxt::renderer::PassBarrierPlan& plan, ResourceRef resource) {
+        for (const BarrierStep& step : plan.barriers) {
+            if (step.resource.index == resource.index) {
+                return &step;
+            }
+        }
+        return static_cast<const BarrierStep*>(nullptr);
+    };
+
+    // 그림자 패스 앞 전이는 렌더 패스 시작(DepthWrite 목적지)이 맡도록 계획만 된다.
+    const BarrierStep* shadowWrite = findBarrier(result.passPlans[0], shadowMap);
+    REQUIRE(shadowWrite != nullptr);
+    CHECK(shadowWrite->from == std::optional<ResourceUsage>{ResourceUsage::Sampled});
+    CHECK(shadowWrite->to == ResourceUsage::DepthWrite);
+
+    // 씬 패스 앞에서 DepthWrite → Sampled 배리어가 계획된다.
+    const BarrierStep* sceneRead = findBarrier(result.passPlans[1], shadowMap);
+    REQUIRE(sceneRead != nullptr);
+    CHECK(sceneRead->from == std::optional<ResourceUsage>{ResourceUsage::DepthWrite});
+    CHECK(sceneRead->to == ResourceUsage::Sampled);
+
+    // 마지막 사용이 종료 상태(Sampled)와 같아 마무리 배리어는 없다.
+    CHECK(result.finalBarriers.empty());
+
+    const auto lifetimeIt = std::find_if(result.lifetimes.begin(), result.lifetimes.end(),
+                                         [shadowMap](const nxt::renderer::ResourceLifetime& lifetime) {
+                                             return lifetime.resource.index == shadowMap.index;
+                                         });
+    REQUIRE(lifetimeIt != result.lifetimes.end());
+    CHECK_FALSE(lifetimeIt->transient);
+    CHECK(lifetimeIt->firstPass == shadow);
+    CHECK(lifetimeIt->lastPass == scene);
 }

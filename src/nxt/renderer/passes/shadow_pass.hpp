@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <nxt/graphics/rhi/rhi.hpp>
 #include <nxt/math/mat4.hpp>
+#include <nxt/renderer/graph/render_graph.hpp>
 #include <nxt/renderer/mesh/mesh_registry.hpp>
 #include <nxt/renderer/shadow/shadow_matrix.hpp>
 #include <nxt/renderer/shadow/shadow_params.hpp>
@@ -131,6 +132,19 @@ public:
      */
     void record(rhi::CommandEncoder& encoder, const World& world, const MeshRegistry& meshes,
                 const ShadowMatrix& matrix) const;
+
+    /**
+     * @brief 그림자 패스를 그래프 노드로 선언한다 (4-C3).
+     *
+     * 그림자 맵을 DepthWrite로 쓴다. 본 패스가 이 자원을 Sampled로 읽으면
+     * 그래프가 shadow → scene 순서와 두 패스 사이의 배리어를 만든다.
+     *
+     * @param[in] shadowMap 그래프에 가져온 그림자 맵 자원이다.
+     * @param[in] callback  실행 때 호출할 기록 콜백이다.
+     * @return 선언된 패스 인덱스이다.
+     */
+    [[nodiscard]]
+    std::size_t declare(RenderGraph& graph, ResourceRef shadowMap, PassCallback callback) const;
 
 private:
     const rhi::Device& device_;

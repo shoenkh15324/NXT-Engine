@@ -13,6 +13,7 @@
 #include <nxt/renderer/shadow/shadow_params.hpp>
 #include <span>
 #include <utility>
+#include <vector>
 
 namespace nxt::renderer {
 
@@ -424,14 +425,28 @@ void ScenePass::record(rhi::CommandEncoder& encoder, const rhi::RenderPassDesc& 
 }
 
 std::size_t ScenePass::declare(RenderGraph& graph, ResourceRef colorAttachment, ResourceRef depthAttachment,
-                               PassCallback callback) const {
+                               std::optional<ResourceRef> shadowMap, PassCallback callback) const {
+    std::vector<ResourceAccess> reads;
+    if (shadowMap.has_value()) {
+        reads.push_back(ResourceAccess{
+            .resource = *shadowMap,
+            .usage = ResourceUsage::Sampled,
+        });
+    }
+
     return graph.addPass(PassDesc{
         .name = "scene",
-        .reads = {},
+        .reads = std::move(reads),
         .writes =
             {
-                ResourceAccess{.resource = colorAttachment, .usage = ResourceUsage::ColorAttachment},
-                ResourceAccess{.resource = depthAttachment, .usage = ResourceUsage::DepthWrite},
+                ResourceAccess{
+                    .resource = colorAttachment,
+                    .usage = ResourceUsage::ColorAttachment,
+                },
+                ResourceAccess{
+                    .resource = depthAttachment,
+                    .usage = ResourceUsage::DepthWrite,
+                },
             },
         .callback = std::move(callback),
     });

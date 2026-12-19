@@ -6,8 +6,8 @@
 #include <nxt/core/diagnostics/log.hpp>
 #include <nxt/core/diagnostics/profiler.hpp>
 #include <nxt/renderer/draw_list.hpp>
-#include <nxt/renderer/renderer.hpp>
 #include <nxt/renderer/passes/shadow_pass.hpp>
+#include <nxt/renderer/renderer.hpp>
 #include <nxt/renderer/texture/texture_sampler.hpp>
 #include <utility>
 
@@ -112,14 +112,13 @@ Renderer::Renderer(const rhi::Device& device, jobs::Scheduler& scheduler, const 
     // 4-C2: ScenePass pipeline layout이 그림자 set 2 layout을 참조하므로 먼저 만든다.
     createShadowDescriptors();
 
-    pass_ = std::make_unique<ScenePass>(
-        device,
-        ScenePassDesc{.colorFormat = desc.colorFormat,
-                      .depthFormat = desc.depthFormat,
-                      .depthEnabled = desc.depthEnabled,
-                      .vertexShader = desc.vertexShader,
-                      .fragmentShader = desc.fragmentShader},
-        textureSetLayout_, shadowParamsLayout_);
+    pass_ = std::make_unique<ScenePass>(device,
+                                        ScenePassDesc{.colorFormat = desc.colorFormat,
+                                                      .depthFormat = desc.depthFormat,
+                                                      .depthEnabled = desc.depthEnabled,
+                                                      .vertexShader = desc.vertexShader,
+                                                      .fragmentShader = desc.fragmentShader},
+                                        textureSetLayout_, shadowParamsLayout_);
 }
 
 Renderer::~Renderer() {
@@ -224,19 +223,19 @@ void Renderer::createShadowDescriptors() {
         mapSampler = shadowPass_.sampler();
     } else {
         fallbackDepthImage_ = rhi::createImage(device_, rhi::ImageDesc{
-                                                          .extent = {1, 1},
-                                                          .format = kShadowMapFormat,
-                                                          .usage = rhi::ImageUsage::Sampled,
-                                                          .memoryProperty = rhi::MemoryProperty::DeviceLocal,
-                                                          .mipLevels = 1,
-                                                      });
+                                                            .extent = {1, 1},
+                                                            .format = kShadowMapFormat,
+                                                            .usage = rhi::ImageUsage::Sampled,
+                                                            .memoryProperty = rhi::MemoryProperty::DeviceLocal,
+                                                            .mipLevels = 1,
+                                                        });
         fallbackDepthView_ = rhi::createImageView(device_, rhi::ImageViewDesc{
-                                                             .image = fallbackDepthImage_.image,
-                                                             .format = kShadowMapFormat,
-                                                             .baseMipLevel = 0,
-                                                             .mipLevelCount = 1,
-                                                             .aspect = rhi::ImageAspect::Depth,
-                                                         });
+                                                               .image = fallbackDepthImage_.image,
+                                                               .format = kShadowMapFormat,
+                                                               .baseMipLevel = 0,
+                                                               .mipLevelCount = 1,
+                                                               .aspect = rhi::ImageAspect::Depth,
+                                                           });
         fallbackSampler_ = rhi::createSampler(device_, shadowSamplerDesc());
         mapView = fallbackDepthView_;
         mapSampler = fallbackSampler_;
@@ -247,11 +246,10 @@ void Renderer::createShadowDescriptors() {
     ShadowParams initialParams{};
     initialParams.lightViewProjection = zeroMatrix();
     initialParams.shadowTexelSize = math::Vec4{inverseShadowSize, inverseShadowSize, 0.0f, 0.0f};
-    initialParams.biasParams =
-        math::Vec4{kShadowDepthBiasConstantFactor, kShadowDepthBiasSlopeFactor, kShadowDepthBiasClamp,
-                   kShadowNormalOffsetScale};
-    initialParams.pcfParams = math::Vec4{shadowActive && shadowPass_.pcfEnabled() ? 1.0f : 0.0f, 9.0f,
-                                         shadowActive ? 1.0f : 0.0f, 0.0f};
+    initialParams.biasParams = math::Vec4{kShadowDepthBiasConstantFactor, kShadowDepthBiasSlopeFactor,
+                                          kShadowDepthBiasClamp, kShadowNormalOffsetScale};
+    initialParams.pcfParams =
+        math::Vec4{shadowActive && shadowPass_.pcfEnabled() ? 1.0f : 0.0f, 9.0f, shadowActive ? 1.0f : 0.0f, 0.0f};
 
     for (std::size_t slot = 0; slot < kFrameUniformSlots; ++slot) {
         shadowParamsBuffers_[slot] = rhi::createBuffer(device_, rhi::BufferDesc{
@@ -288,37 +286,25 @@ std::uint32_t Renderer::record(rhi::CommandEncoder& encoder, const FrameContext&
     // 검사는 컨텍스트가 이미지를 싣지 않는 호출자를 위한 것이다.
     const bool useOffscreen = offscreen_ && context.colorImage.valid();
 
+    ShadowMatrix shadowMatrix{};
     if (shadowPass_.valid()) {
         const std::optional<math::Aabb> bounds = sceneWorldBounds(world);
-        const ShadowMatrix shadowMatrix =
-            bounds.has_value() ? buildDirectionalShadowMatrix(*bounds, context.lightDirectionWorld, shadowPass_.size())
-                               : ShadowMatrix{};
-        shadowPass_.record(encoder, world, meshes_, shadowMatrix);
+        if (bounds.has_value()) {
+            shadowMatrix = buildDirectionalShadowMatrix(*bounds, context.lightDirectionWorld, shadowPass_.size());
+        }
 
-        // 4-C2: 그림자 패스는 깊이 부착물로 끝나므로 본 패스가 읽기 전에 layout을 옮긴다.
-        encoder.imageBarrier(shadowPass_.image(), rhi::ImageBarrier{
-                                                      .oldLayout = rhi::ImageLayout::DepthStencilAttachmentOptimal,
-                                                      .newLayout = rhi::ImageLayout::ShaderReadOnlyOptimal,
-                                                      .sourceStage = rhi::PipelineStage::LateFragmentTests,
-                                                      .sourceAccess = rhi::Access::DepthStencilAttachmentWrite,
-                                                      .destinationStage = rhi::PipelineStage::FragmentShader,
-                                                      .destinationAccess = rhi::Access::ShaderRead,
-                                                      .aspect = rhi::ImageAspect::Depth,
-                                                  });
-
-        // 4-C2: 프레임 슬롯에 광원 행렬과 sampling 파라미터를 복사한다.
+        // 프레임 슬롯에 광원 행렬과 sampling 파라미터를 복사한다.
         const std::size_t frameSlot = static_cast<std::size_t>(context.frameIndex) % kFrameUniformSlots;
         ShadowParams shadowParams{};
         shadowParams.lightViewProjection = shadowMatrix.viewProjection;
         shadowParams.shadowTexelSize = math::Vec4{1.0f / static_cast<float>(shadowPass_.size()),
                                                   1.0f / static_cast<float>(shadowPass_.size()), 0.0f, 0.0f};
-        shadowParams.biasParams =
-            math::Vec4{kShadowDepthBiasConstantFactor, kShadowDepthBiasSlopeFactor, kShadowDepthBiasClamp,
-                       kShadowNormalOffsetScale};
+        shadowParams.biasParams = math::Vec4{kShadowDepthBiasConstantFactor, kShadowDepthBiasSlopeFactor,
+                                             kShadowDepthBiasClamp, kShadowNormalOffsetScale};
         shadowParams.pcfParams = math::Vec4{shadowPass_.pcfEnabled() ? 1.0f : 0.0f, 9.0f, 1.0f, 0.0f};
         std::memcpy(shadowParamsMapped_[frameSlot], &shadowParams, kShadowParamsSize);
     } else if (!fallbackDepthReadable_) {
-        // 4-C2: shadow off면 scene shader가 읽을 fallback 깊이 이미지를 한 번만 전이한다.
+        // shadow off면 scene shader가 읽을 fallback 깊이 이미지를 한 번만 전이한다.
         encoder.imageBarrier(fallbackDepthImage_.image, rhi::ImageBarrier{
                                                             .oldLayout = rhi::ImageLayout::Undefined,
                                                             .newLayout = rhi::ImageLayout::ShaderReadOnlyOptimal,
@@ -332,18 +318,25 @@ std::uint32_t Renderer::record(rhi::CommandEncoder& encoder, const FrameContext&
     }
 
     RenderGraph graph;
-    const GraphBuildResult built = buildGraph(graph, context, useOffscreen);
+    const GraphBuildResult built = buildGraph(graph, context, world, shadowMatrix, useOffscreen);
     GraphStats stats = built.stats;
     const ResourceRef swapchainColor = built.swapchainColor;
     const ResourceRef depthResource = built.depthResource;
+    const ResourceRef shadowMapResource = built.shadowMapResource;
 
     if (built.compiled.ok()) {
         graph.execute(encoder, context, built.compiled, transientPool_,
-                      [&context, swapchainColor, depthResource](ResourceRef ref) {
+                      [this, &context, swapchainColor, depthResource, shadowMapResource](ResourceRef ref) {
                           if (ref.index == swapchainColor.index) {
                               return context.colorImage;
                           }
-                          return (ref.index == depthResource.index) ? context.depthImage : rhi::Image{};
+                          if (ref.index == depthResource.index) {
+                              return context.depthImage;
+                          }
+                          if (shadowMapResource.valid() && (ref.index == shadowMapResource.index)) {
+                              return shadowPass_.image();
+                          }
+                          return rhi::Image{};
                       });
     } else {
         NXT_LOG_ERROR(Renderer, Passes, "render graph compile failed: error={} detail={}",
@@ -368,8 +361,8 @@ std::uint32_t Renderer::record(rhi::CommandEncoder& encoder, const FrameContext&
     return static_cast<std::uint32_t>(visibleCount);
 }
 
-Renderer::GraphBuildResult Renderer::buildGraph(RenderGraph& graph, const FrameContext& context,
-                                                bool useOffscreen) const {
+Renderer::GraphBuildResult Renderer::buildGraph(RenderGraph& graph, const FrameContext& context, const World& world,
+                                                const ShadowMatrix& shadowMatrix, bool useOffscreen) const {
     GraphBuildResult result{};
     result.compiled.error = GraphError::UnknownResource;
     result.compiled.detail = "graph resources were not imported";
@@ -380,8 +373,18 @@ Renderer::GraphBuildResult Renderer::buildGraph(RenderGraph& graph, const FrameC
     {
         NXT_PROFILE_SCOPE("graph");
 
-        // 4-A5 패스 순서: sky → scene → grid → copy. 스카이는 비우고, 씬은
-        // 스카이 결과를 이어받아(Load) 그리고, 그리드는 씬 깊이를 검사해 덮는다.
+        // 4-C3 패스 순서: shadow → sky → scene → grid → copy. 그림자 패스는 그림자
+        // 맵을 깊이로 쓰고, 씬 패스는 그 맵을 sampled로 읽어 배리어를 받는다.
+        // 4-A5: 스카이는 비우고, 씬은 스카이 결과를 이어받아(Load) 그리고,
+        // 그리드는 씬 깊이를 검사해 덮는다.
+        std::optional<ResourceRef> shadowMap;
+        if (shadowPass_.valid()) {
+            // 그림자 맵은 ShadowPass가 소유하는 persistent 자원이다. 프레임 시작과
+            // 끝 모두 sampled 상태로 두고, 렌더 패스 시작이 DepthWrite 전이를 맡는다.
+            shadowMap = graph.importResource("shadowMap", shadowPass_.samplerView(), kShadowMapFormat,
+                                             ResourceUsage::Sampled, ResourceUsage::Sampled);
+        }
+
         std::optional<ResourceRef> color;
         std::optional<ResourceRef> offscreen;
         if (useOffscreen) {
@@ -394,10 +397,22 @@ Renderer::GraphBuildResult Renderer::buildGraph(RenderGraph& graph, const FrameC
         }
         const auto depth = graph.importResource("depth", context.depth, context.depthFormat, ResourceUsage::DepthWrite);
 
-        if (color.has_value() && depth.has_value() && (!useOffscreen || offscreen.has_value())) {
+        const bool shadowReady = !shadowPass_.valid() || shadowMap.has_value();
+        if (color.has_value() && depth.has_value() && shadowReady && (!useOffscreen || offscreen.has_value())) {
             result.swapchainColor = *color;
             result.depthResource = *depth;
+            if (shadowMap.has_value()) {
+                result.shadowMapResource = *shadowMap;
+            }
             const ResourceRef sceneTarget = useOffscreen ? *offscreen : *color;
+
+            if (shadowMap.has_value()) {
+                (void)shadowPass_.declare(graph, *shadowMap,
+                                          [this, &world, shadowMatrix](rhi::CommandEncoder& encoder,
+                                                                       const FrameContext&, const PassResources&) {
+                                              shadowPass_.record(encoder, world, meshes_, shadowMatrix);
+                                          });
+            }
 
             if (skyOn) {
                 (void)envPass_.declareSky(
@@ -415,25 +430,25 @@ Renderer::GraphBuildResult Renderer::buildGraph(RenderGraph& graph, const FrameC
 
             const rhi::ImageLayout sceneFinalLayout =
                 (gridOn || useOffscreen) ? rhi::ImageLayout::ColorAttachmentOptimal : rhi::ImageLayout::PresentSrc;
-            (void)pass_->declare(
-                graph, sceneTarget, *depth,
-                [this, sceneTarget, skyOn, gridOn, sceneFinalLayout](
-                    rhi::CommandEncoder& encoder, const FrameContext& frameContext, const PassResources& resources) {
-                    rhi::RenderPassDesc target = makeRenderPassDesc(frameContext, kClearColor);
-                    target.color = resources.view(sceneTarget);
-                    if (skyOn) {
-                        target.colorLoadOp = rhi::AttachmentLoadOp::Load;
-                    }
-                    target.colorFinalLayout = sceneFinalLayout;
-                    target.storeDepth = gridOn;
-                    const std::size_t frameSlot = static_cast<std::size_t>(frameContext.frameIndex) % kFrameUniformSlots;
-                    pass_->record(
-                        encoder, target, frameContext,
-                        ScenePassResources{.meshes = meshes_,
-                                           .textures = textures_,
-                                           .fallbackTexture = whiteTexture_,
-                                           .shadowParamsSet = shadowParamsSets_[frameSlot]});
-                });
+            (void)pass_->declare(graph, sceneTarget, *depth, shadowMap,
+                                 [this, sceneTarget, skyOn, gridOn, sceneFinalLayout](rhi::CommandEncoder& encoder,
+                                                                                      const FrameContext& frameContext,
+                                                                                      const PassResources& resources) {
+                                     rhi::RenderPassDesc target = makeRenderPassDesc(frameContext, kClearColor);
+                                     target.color = resources.view(sceneTarget);
+                                     if (skyOn) {
+                                         target.colorLoadOp = rhi::AttachmentLoadOp::Load;
+                                     }
+                                     target.colorFinalLayout = sceneFinalLayout;
+                                     target.storeDepth = gridOn;
+                                     const std::size_t frameSlot =
+                                         static_cast<std::size_t>(frameContext.frameIndex) % kFrameUniformSlots;
+                                     pass_->record(encoder, target, frameContext,
+                                                   ScenePassResources{.meshes = meshes_,
+                                                                      .textures = textures_,
+                                                                      .fallbackTexture = whiteTexture_,
+                                                                      .shadowParamsSet = shadowParamsSets_[frameSlot]});
+                                 });
 
             if (gridOn) {
                 (void)envPass_.declareGrid(
