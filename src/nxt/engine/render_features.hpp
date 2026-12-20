@@ -74,6 +74,9 @@ struct RenderFeatures {
 
     /// @brief 그림자 PCF 켤지 여부이다 (4-C2). 기본값은 on.
     bool shadowPcf = true;
+
+    /// @brief visible 목록을 배치로 묶을지 여부이다. 기본값은 off이다.
+    bool instancing = false;
 };
 
 /**

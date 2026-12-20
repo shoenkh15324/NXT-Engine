@@ -19,6 +19,7 @@
 #include <nxt/engine/scene/scene.hpp>
 #include <nxt/graphics/rhi/rhi.hpp>
 #include <nxt/platform/window/window.hpp>
+#include <nxt/renderer/batch_list.hpp>
 #include <nxt/renderer/camera/camera.hpp>
 #include <nxt/renderer/camera/camera_controller.hpp>
 #include <nxt/renderer/draw_list.hpp>
@@ -656,6 +657,9 @@ private:
 
     /// @brief 이번 프레임에 그릴 visible 목록이다. 프레임 루프가 참조한다.
     renderer::DrawList drawList_;
+
+    /// @brief 이번 프레임의 visible 목록으로 만든 배치 목록이다.
+    renderer::BatchList batchList_;
 
     /// @brief 프레임마다 카메라 행렬을 다시 계산할지 여부이다 (3-A4)
     ///        false면 리사이즈 때도 aspect를 갱신하지 않는다 - 생성 시점 값이 측정 기준이다.

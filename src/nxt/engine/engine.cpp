@@ -313,6 +313,11 @@ std::uint32_t Engine::recordFrame(rhi::CommandEncoder& encoder, const FrameTarge
         renderer_->cull(world_, cameraFrustum, cullingEnabled_, drawList_);
     }
 
+    if (features_.instancing) {
+        NXT_PROFILE_SCOPE("batch");
+        renderer::buildBatches(drawList_.objects(), batchList_);
+    }
+
     // 카메라 월드 위치 계산 (view 행렬의 역변환 원점)
     const math::Vec3 cameraPos = math::transformPoint(math::inverse(view), math::Vec3{});
     const math::Vec3 rawLightDirection = directionalLight_.direction;
@@ -348,6 +353,7 @@ std::uint32_t Engine::recordFrame(rhi::CommandEncoder& encoder, const FrameTarge
                                  .projection = projection,
                                  .environment = {skyboxEnabled_, gridEnabled_, environmentPreset_, gridScale_},
                                  .drawList = drawList_.objects(),
+                                 .batchList = features_.instancing ? &batchList_ : nullptr,
                                  .lightDirection = lightDirView,
                                  .lightDirectionWorld = lightDirWorld,
                                  .lightColor = lightColorFinal,

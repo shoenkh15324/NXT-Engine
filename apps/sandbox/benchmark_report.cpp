@@ -83,11 +83,12 @@ bool writeBenchmarkReportJson(const std::filesystem::path& path, const Options& 
         "\"fovDeg\":{:.1f},\"near\":{:.3f},\"far\":{:.1f}}},"
         "\"settings\":{{\"content\":\"{}\",\"objects\":{},\"meshes\":{},\"materials\":{},\"requestedFrames\":{},"
         "\"warmup\":{},"
-        "\"workers\":{},\"loadWorkers\":{},\"uploadBytesPerFrame\":{},\"present\":\"{}\"}},"
+        "\"workers\":{},\"loadWorkers\":{},\"uploadBytesPerFrame\":{},\"present\":\"{}\",\"instancing\":\"{}\"}},"
         "\"shadow\":{{\"biasConstant\":{:.3f},\"biasSlope\":{:.3f},\"biasClamp\":{:.3f},\"normalOffset\":{:.3f},"
         "\"pcf\":\"{}\",\"enabled\":{},\"resolution\":{},\"memoryBytes\":{},\"gpuP50Ms\":{},\"gpuP95Ms\":{}}},"
         "\"result\":{{\"windowClosed\":{},\"frames\":{},\"wallSeconds\":{:.3f},\"fps\":{:.1f},\"fpsUpper\":{:.1f},"
-        "\"draws\":{},\"materialBinds\":{},\"descriptorUpdates\":{},\"pipelines\":{},\"pipelineCreates\":{}}},"
+        "\"draws\":{},\"batches\":{},\"instancesPerDraw\":{:.2},\"materialBinds\":{},\"descriptorUpdates\":{},"
+        "\"pipelines\":{},\"pipelineCreates\":{}}},"
         "\"cpuMs\":{{\"p50\":{:.3f},\"p95\":{:.3f}}},"
         "\"gpuMs\":{{\"p50\":{:.3f},\"p95\":{:.3f},\"approximate\":{}}},"
         "\"fenceMs\":{{\"p50\":{:.3f},\"p95\":{:.3f}}},"
@@ -102,26 +103,23 @@ bool writeBenchmarkReportJson(const std::filesystem::path& path, const Options& 
         frameHash.empty() ? "null" : std::format("\"{}\"", frameHash), camera.eye.x, camera.eye.y, camera.eye.z,
         camera.target.x, camera.target.y, camera.target.z, camera.up.x, camera.up.y, camera.up.z,
         camera.fovYRadians * (180.0f / renderer::kPiRadians), camera.nearPlane, camera.farPlane,
-        jsonEscape(options.contentRoot), options.objectsSpecified ? options.objectCount : 0u, meshCount,
-        materialCount, options.benchmarkFrames, result.warmupFrames, actualWorkers, options.loadWorkerCount,
-        options.uploadBytesPerFrame, presentModeName(options.presentMode),
-        // 4-C2: shadow 고정 파라미터 리포트
+        jsonEscape(options.contentRoot), options.objectsSpecified ? options.objectCount : 0u, meshCount, materialCount,
+        options.benchmarkFrames, result.warmupFrames, actualWorkers, options.loadWorkerCount,
+        options.uploadBytesPerFrame, presentModeName(options.presentMode), options.features.instancing ? "on" : "off",
         nxt::renderer::kShadowDepthBiasConstantFactor, nxt::renderer::kShadowDepthBiasSlopeFactor,
         nxt::renderer::kShadowDepthBiasClamp, nxt::renderer::kShadowNormalOffsetScale,
-        options.features.shadowPcf ? "on" : "off",
-        (result.graphStats.shadowResolution > 0) ? "true" : "false",
+        options.features.shadowPcf ? "on" : "off", (result.graphStats.shadowResolution > 0) ? "true" : "false",
         result.graphStats.shadowResolution, result.graphStats.shadowMemoryBytes, shadowGpuP50Json, shadowGpuP95Json,
-        result.windowClosed ? "true" : "false",
-        summary.frames, result.wallSeconds, result.fps, result.fpsUpper, summary.drawCalls,
+        result.windowClosed ? "true" : "false", summary.frames, result.wallSeconds, result.fps, result.fpsUpper,
+        summary.drawCalls, result.graphStats.batches, result.graphStats.instancesPerDraw,
         result.graphStats.materialBinds, result.graphStats.descriptorUpdates, result.graphStats.pipelineCount,
-        result.graphStats.pipelineCreations, summary.cpuFrameMs, summary.cpuFrameP95Ms, summary.gpuFrameMs,
-        summary.gpuFrameP95Ms, summary.gpuApproximate ? "true" : "false", summary.fenceWaitMs,
-        summary.fenceWaitP95Ms, segmentsJson, totals.loadEvents, totals.loadCompleted,
-        totals.loadFailed, totals.loadStale, totals.meshCompleted, totals.textureCompleted, totals.meshFailed,
-        totals.textureFailed, totals.textureUnreferenced, totals.uploads, totals.meshUploads, totals.textureUploads,
-        totals.uploadBytes, totals.uploadDeferred, totals.uploadDropped, result.peakCpuBytes, result.peakGpuBytes,
-        result.peakMeshes, result.peakTextures, result.peakReservedTextures, result.peakSceneObjects,
-        result.peakWorldObjects);
+        result.graphStats.pipelineCreations, summary.cpuFrameMs, summary.cpuFrameP95Ms,
+        summary.gpuFrameMs, summary.gpuFrameP95Ms, summary.gpuApproximate ? "true" : "false", summary.fenceWaitMs,
+        summary.fenceWaitP95Ms, segmentsJson, totals.loadEvents, totals.loadCompleted, totals.loadFailed,
+        totals.loadStale, totals.meshCompleted, totals.textureCompleted, totals.meshFailed, totals.textureFailed,
+        totals.textureUnreferenced, totals.uploads, totals.meshUploads, totals.textureUploads, totals.uploadBytes,
+        totals.uploadDeferred, totals.uploadDropped, result.peakCpuBytes, result.peakGpuBytes, result.peakMeshes,
+        result.peakTextures, result.peakReservedTextures, result.peakSceneObjects, result.peakWorldObjects);
 
     std::ofstream output(path, std::ios::binary | std::ios::trunc);
     if (!output) {
