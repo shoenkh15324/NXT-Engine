@@ -36,6 +36,7 @@ TEST_CASE("sandbox options default to the product features (3-D0-1)") {
     CHECK(options.features.lighting);
     CHECK_FALSE(options.features.shadow);
     CHECK(options.features.shadowSize == 2048u);
+    CHECK_FALSE(options.features.instancing);
 }
 
 TEST_CASE("sandbox feature switches share one definition (3-D0-1)") {
@@ -351,5 +352,26 @@ TEST_CASE("sandbox shadow-fixture scene is parsed (4-C2)") {
         nxt::sandbox::Options options;
         CHECK_FALSE(parse(storage, {"sandbox", "--scene", "shadow-fixture", "--objects", "10", "--shadow", "on"},
                           options));
+    }
+}
+
+TEST_CASE("sandbox instancing option is parsed (4-D1)") {
+    std::vector<std::string> storage;
+
+    {
+        nxt::sandbox::Options options;
+        REQUIRE(parse(storage, {"sandbox", "--instancing", "on"}, options));
+        CHECK(options.features.instancing);
+    }
+
+    {
+        nxt::sandbox::Options options;
+        REQUIRE(parse(storage, {"sandbox", "--instancing", "off"}, options));
+        CHECK_FALSE(options.features.instancing);
+    }
+
+    {
+        nxt::sandbox::Options options;
+        CHECK_FALSE(parse(storage, {"sandbox", "--instancing", "maybe"}, options));
     }
 }

@@ -16,6 +16,7 @@ namespace nxt::renderer {
 namespace rhi = ::nxt::graphics::rhi;
 
 struct SceneProxy;
+class BatchList;
 
 /// @brief 환경 프리셋이다 (4-A5). F3 키가 순환한다.
 enum class EnvironmentPreset : std::uint8_t {
@@ -122,6 +123,16 @@ struct FrameContext {
      *       프레임 동안만 유효하다.
      */
     std::span<const SceneProxy* const> drawList{};
+
+    /**
+     * @brief 이번 프레임에 만든 배치 목록이다 (4-D1).
+     *
+     * 컬링 결과에서 만든 배치 목록을 가리킨다. 인스턴싱이 꺼져 있으면 nullptr이다.
+     * 4-D1에서는 지표 집계에만 쓰고, 4-D3에서 instanced draw 기록이 소비한다.
+     *
+     * @note Engine이 소유한 BatchList를 가리킨다. 이번 프레임 동안만 유효하다.
+     */
+    const BatchList* batchList{nullptr};
 
     /// @brief 뷰 공간에서 표면 -> 광원 방향 단위 벡터이다.
     math::Vec3 lightDirection{0.408f, 0.816f, 0.408f};

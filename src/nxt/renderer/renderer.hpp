@@ -126,6 +126,10 @@ public:
         std::uint32_t shadowResolution{0};
         /// @brief 그림자 맵이 차지하는 예상 GPU 메모리 바이트이다 (4-C4).
         std::uint64_t shadowMemoryBytes{0};
+        /// @brief 이번 프레임에 만든 배치 수이다. 인스턴싱이 꺼져 있으면 0이다.
+        std::size_t batches{0};
+        /// @brief 배치당 인스턴스 수의 중앙값이다. 배치가 없으면 0이다.
+        double instancesPerDraw{0.0};
     };
 
     /**

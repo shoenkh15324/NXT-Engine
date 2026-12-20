@@ -5,6 +5,7 @@
 #include <nxt/core/diagnostics/assert.hpp>
 #include <nxt/core/diagnostics/log.hpp>
 #include <nxt/core/diagnostics/profiler.hpp>
+#include <nxt/renderer/batch_list.hpp>
 #include <nxt/renderer/draw_list.hpp>
 #include <nxt/renderer/passes/shadow_pass.hpp>
 #include <nxt/renderer/renderer.hpp>
@@ -367,6 +368,10 @@ std::uint32_t Renderer::record(rhi::CommandEncoder& encoder, const FrameContext&
     stats.transientBytes = transientPool_.cachedBytes();
     stats.shadowResolution = shadowPass_.valid() ? shadowPass_.size() : 0u;
     stats.shadowMemoryBytes = shadowPass_.valid() ? shadowPass_.memoryBytes() : 0u;
+    if (context.batchList != nullptr) {
+        stats.batches = context.batchList->batchCount();
+        stats.instancesPerDraw = context.batchList->medianInstancesPerDraw();
+    }
     lastGraphStats_ = stats;
 
     return static_cast<std::uint32_t>(visibleCount);
@@ -418,20 +423,18 @@ Renderer::GraphBuildResult Renderer::buildGraph(RenderGraph& graph, const FrameC
             const ResourceRef sceneTarget = useOffscreen ? *offscreen : *color;
 
             if (shadowMap.has_value()) {
-                (void)shadowPass_.declare(graph, *shadowMap,
-                                          [this, &world, shadowMatrix](rhi::CommandEncoder& encoder,
-                                                                       const FrameContext& frameContext,
-                                                                       const PassResources&) {
-                                              if (frameContext.timestamps.pool.valid()) {
-                                                  encoder.writeTimestamp(frameContext.timestamps.pool,
-                                                                         kTimestampShadowBegin);
-                                              }
-                                              shadowPass_.record(encoder, world, meshes_, shadowMatrix);
-                                              if (frameContext.timestamps.pool.valid()) {
-                                                  encoder.writeTimestamp(frameContext.timestamps.pool,
-                                                                         kTimestampShadowEnd);
-                                              }
-                                          });
+                (void)shadowPass_.declare(
+                    graph, *shadowMap,
+                    [this, &world, shadowMatrix](rhi::CommandEncoder& encoder, const FrameContext& frameContext,
+                                                 const PassResources&) {
+                        if (frameContext.timestamps.pool.valid()) {
+                            encoder.writeTimestamp(frameContext.timestamps.pool, kTimestampShadowBegin);
+                        }
+                        shadowPass_.record(encoder, world, meshes_, shadowMatrix);
+                        if (frameContext.timestamps.pool.valid()) {
+                            encoder.writeTimestamp(frameContext.timestamps.pool, kTimestampShadowEnd);
+                        }
+                    });
             }
 
             if (skyOn) {
