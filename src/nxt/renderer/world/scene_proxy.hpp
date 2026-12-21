@@ -51,6 +51,10 @@ struct SceneProxy {
 
     /// @brief 거칠기이다.
     float roughness{1.0f};
+
+    /// @brief 그림자 맵 캐스터와 그림자 행렬 경계에 포함할지 여부이다.
+    ///        바닥면처럼 그림자를 받기만 하는 물체는 false로 둔다.
+    bool castsShadow{true};
 };
 
 } // namespace nxt::renderer

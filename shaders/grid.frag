@@ -35,8 +35,8 @@ void main() {
         discard;
     }
 
-    // 카메라 광선과 XZ 평면(Y=-0.02)의 교점이다. 평면을 메시보다 살짝 아래에 둔다.
-    float t = (-0.02 - rayOrigin.y) / dir.y;
+    // 카메라 광선과 XZ 평면(Y=+0.02)의 교점이다. 바닥면보다 살짝 위에 둔다.
+    float t = (0.02 - rayOrigin.y) / dir.y;
     if (t <= 0.0) {
         discard;
     }

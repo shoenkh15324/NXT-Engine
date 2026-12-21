@@ -164,7 +164,7 @@ void ShadowPass::record(rhi::CommandEncoder& encoder, const World& world, const 
     if (matrix.valid) {
         const GpuMeshEntry* boundEntry = nullptr;
         for (const SceneProxy& object : world.objects()) {
-            if (object.space != ObjectSpace::World) {
+            if ((object.space != ObjectSpace::World) || !object.castsShadow) {
                 continue;
             }
 

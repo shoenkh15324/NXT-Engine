@@ -162,11 +162,13 @@ assets::TextureHandle requestTexture(engine::Engine& engine, const char* path, a
     return texture;
 }
 
+bool addDemoFloor(engine::Engine& engine);
+
 } // namespace
 
 std::size_t demoObjectCount(std::uint32_t materialCount) noexcept {
     if (materialCount == 0) {
-        return kDemoMeshCount;
+        return kDefaultDemoObjectCount;
     }
     return std::max<std::size_t>(materialCount, kDemoMaterialSceneObjects);
 }
@@ -177,36 +179,48 @@ std::size_t demoMaterialCount(std::uint32_t materialCount) noexcept {
 
 bool buildDemoWorld(engine::Engine& engine, assets::AssetOwnership ownership, std::uint32_t materialCount) {
     if (materialCount == 0) {
+        struct DemoMaterial {
+            assets::TextureHandle texture;
+            assets::MaterialHandle material;
+        };
+        std::array<DemoMaterial, std::size(kDemoPlacements)> materials{};
         std::size_t textured = 0;
-        for (const DemoPlacement& placement : kDemoPlacements) {
+        for (std::size_t index = 0; index < std::size(kDemoPlacements); ++index) {
+            const DemoPlacement& placement = kDemoPlacements[index];
             const assets::TextureHandle texture = requestTexture(engine, placement.texturePath, ownership);
             if (texture.valid()) {
                 ++textured;
             }
-
-            const assets::MaterialHandle material =
-                engine.createMaterial(assets::MaterialDesc{
-                    .name = placement.name,
-                    .baseColorFactor = {1.0f, 1.0f, 1.0f, 1.0f},
-                    .metallic = placement.metallic,
-                    .roughness = placement.roughness,
-                    .baseColorTexture = texture,
-                });
-
-            const math::Transform placementTransform{
-                .translation = placement.position,
-                .rotationRadians = placement.rotationRadians,
-                .scale = math::Vec3{placement.scale},
+            materials[index] = DemoMaterial{
+                .texture = texture,
+                .material =
+                    engine.createMaterial(assets::MaterialDesc{
+                        .name = placement.name,
+                        .baseColorFactor = {1.0f, 1.0f, 1.0f, 1.0f},
+                        .metallic = placement.metallic,
+                        .roughness = placement.roughness,
+                        .baseColorTexture = texture,
+                    }),
             };
-            const math::Mat4 model = placementTransform.matrix();
+        }
 
+        const std::size_t objectCount = demoObjectCount(0);
+        for (std::size_t objectIndex = 0; objectIndex < objectCount; ++objectIndex) {
+            const std::size_t placementIndex = objectIndex % std::size(kDemoPlacements);
+            const DemoPlacement& placement = kDemoPlacements[placementIndex];
+            const DemoLayout layout = demoLayoutAt(objectIndex);
+            const math::Transform placementTransform{
+                .translation = layout.position,
+                .rotationRadians = layout.rotationRadians,
+                .scale = math::Vec3{layout.scale},
+            };
             const assets::MeshHandle handle =
                 engine.requestMesh(placement.meshPath,
                                    engine::SceneObject{
-                                       .transform = model,
+                                       .transform = placementTransform.matrix(),
                                        .color = {1.0f, 1.0f, 1.0f},
-                                       .texture = texture,
-                                       .material = material,
+                                       .texture = materials[placementIndex].texture,
+                                       .material = materials[placementIndex].material,
                                        .space = engine::SceneSpace::World,
                                    },
                                    ownership);
@@ -216,8 +230,12 @@ bool buildDemoWorld(engine::Engine& engine, assets::AssetOwnership ownership, st
             }
         }
 
-        NXT_LOG_INFO(Assets, Loaders, "demo scene requested: meshes={} textures={} materials={}",
-                     std::size(kDemoPlacements), textured, kDefaultDemoMaterialCount);
+        if (!addDemoFloor(engine)) {
+            return false;
+        }
+
+        NXT_LOG_INFO(Assets, Loaders, "demo scene requested: meshes={} objects={} textures={} materials={}", objectCount,
+                     objectCount + 1u, textured, kDefaultDemoMaterialCount);
         return true;
     }
 
@@ -429,6 +447,41 @@ constexpr std::array<FixtureVertex, 4> kPlaneVertices{{
 }};
 
 constexpr std::array<std::uint32_t, 6> kPlaneIndices{0, 1, 2, 2, 3, 0};
+
+bool addDemoFloor(engine::Engine& engine) {
+    using namespace nxt::math;
+    using namespace nxt::renderer;
+
+    const MeshHandle floorMesh = engine.createMesh(MeshUploadData{
+        .vertices = std::as_bytes(std::span{kPlaneVertices}),
+        .vertexStride = kCpuVertexStride,
+        .indices = kPlaneIndices,
+    });
+    if (!floorMesh.valid()) {
+        NXT_LOG_ERROR(Assets, Loaders, "failed to create demo floor mesh");
+        return false;
+    }
+
+    // 기본 far 평면(100)보다 훨씬 큰 평면이라 화면에서 가장자리가 보이지 않는다.
+    constexpr float kFloorHalfExtent = 5000.0f;
+    const Transform floorTransform{
+        .translation = {0.0f, 0.0f, 0.0f},
+        .rotationRadians = {0.0f, 0.0f, 0.0f},
+        .scale = {kFloorHalfExtent * 2.0f, 1.0f, kFloorHalfExtent * 2.0f},
+    };
+    engine.world().add(SceneProxy{
+        .model = floorTransform.matrix(),
+        .bounds = Aabb{{-kFloorHalfExtent, 0.0f, -kFloorHalfExtent}, {kFloorHalfExtent, 0.02f, kFloorHalfExtent}},
+        .color = {0.28f, 0.29f, 0.32f},
+        .texture = {},
+        .mesh = floorMesh,
+        .space = ObjectSpace::World,
+        .metallic = 0.0f,
+        .roughness = 0.9f,
+        .castsShadow = false,
+    });
+    return true;
+}
 
 } // namespace
 

@@ -65,6 +65,10 @@ float sampleShadow(vec3 worldPos, vec3 worldNormal) {
     if (shadowUV.x < 0.0 || shadowUV.x > 1.0 || shadowUV.y < 0.0 || shadowUV.y > 1.0) {
         return 1.0;
     }
+    // 그림자 맵의 깊이 범위 밖은 그림자가 아니라 유효한 가시로 처리한다.
+    if (lightPos.z < 0.0 || lightPos.z > 1.0) {
+        return 1.0;
+    }
 
     if (shadow.uPcfParams.x > 0.5) {
         float shadowSum = 0.0;
