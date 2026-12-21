@@ -163,6 +163,7 @@ ResourceSnapshot Engine::resourceSnapshot() const noexcept {
     const assets::AssetManagerStats cpu = assetLoader_->assetStats();
     const renderer::MeshRegistryStats meshes = renderer_->meshStats();
     const renderer::TextureRegistryStats textures = renderer_->textureStats();
+    const renderer::Renderer::GraphStats graph = renderer_->lastGraphStats();
 
     return ResourceSnapshot{
         .liveMeshRequests = cpu.liveRequests,
@@ -178,6 +179,15 @@ ResourceSnapshot Engine::resourceSnapshot() const noexcept {
         .gpuTextureBytes = textures.gpuBytes,
         .sceneObjects = scene_.objectCount(),
         .worldObjects = world_.objectCount(),
+        .transientBytes = graph.transientBytes,
+        .descriptorUpdates = graph.descriptorUpdates,
+        .pipelineCount = graph.pipelineCount,
+        .pipelineCreations = graph.pipelineCreations,
+        .shadowResolution = graph.shadowResolution,
+        .shadowMemoryBytes = graph.shadowMemoryBytes,
+        .instanceBufferCount = graph.instanceBufferCount,
+        .instanceBufferBytes = graph.instanceBufferBytes,
+        .instanceAllocationCount = graph.instanceAllocationCount,
     };
 }
 

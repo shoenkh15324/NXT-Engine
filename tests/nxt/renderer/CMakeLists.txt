@@ -56,6 +56,9 @@ nxt_discover_tests_by_source(nxt_renderer_tests
 add_executable(nxt_renderer_stress_tests
     main.cpp
     draw_list_test.cpp
+    instance_upload_test.cpp
+    graph/render_graph_test.cpp
+    graph/transient_pool_test.cpp
 )
 
 target_link_libraries(nxt_renderer_stress_tests PRIVATE
@@ -67,5 +70,9 @@ nxt_discover_tests_by_source(nxt_renderer_stress_tests
     PREFIX "renderer_stress"
     TIMEOUT 120
     LABELS stress
-    SOURCES draw_list_test.cpp
+    SOURCES
+        draw_list_test.cpp
+        instance_upload_test.cpp
+        graph/render_graph_test.cpp
+        graph/transient_pool_test.cpp
 )

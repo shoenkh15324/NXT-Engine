@@ -45,4 +45,17 @@ bool runTransitionStress(engine::Engine& engine, const Options& options);
 [[nodiscard]]
 bool runShutdownStress(const engine::EngineDesc& desc);
 
+/**
+ * @brief 300프레임 렌더 수명 stress를 실행한다 (4-D5).
+ *
+ * 인스턴스 월드를 만든 뒤 워밍업 프레임에서 기준 스냅샷을 찍고,
+ * 300프레임 동안 transient·descriptor·pipeline·shadow·인스턴스 자원이
+ * 기준선에서 변하지 않고 프레임 중 파이프라인이 생성되지 않는지 확인한다.
+ *
+ * @param[in,out] engine 비어 있는 엔진. 인스턴스 월드를 여기에 채운다.
+ * @return 모든 프레임에서 자원 기준선이 유지되면 true.
+ */
+[[nodiscard]]
+bool runFrameLifetimeStress(engine::Engine& engine);
+
 } // namespace nxt::sandbox

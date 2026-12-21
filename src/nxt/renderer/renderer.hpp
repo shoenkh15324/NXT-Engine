@@ -210,13 +210,6 @@ public:
     [[nodiscard]]
     GraphStats lastGraphStats() const noexcept;
 
-    /// @brief 마지막 프레임에 올린 인스턴스 데이터의 뷰이다 (4-D2).
-    ///        4-D3의 instanced draw가 버퍼·stride·count를 여기서 받는다.
-    [[nodiscard]]
-    InstanceUploadView lastInstanceUpload() const noexcept {
-        return lastInstanceUpload_;
-    }
-
     /**
      * @brief 이번 프레임의 visible 목록을 기록한다.
      *

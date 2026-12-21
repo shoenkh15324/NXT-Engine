@@ -1,5 +1,7 @@
 #include "stress.hpp"
 
+#include "scene.hpp"
+
 #include <cstdint>
 #include <nxt/assets/types/asset_type.hpp>
 #include <nxt/core/diagnostics/log.hpp>
@@ -28,6 +30,15 @@ constexpr std::uint32_t kSharedWarmupFrames = 120;
 
 /// @brief 종료 주입을 시점별로 반복하는 횟수이다.
 constexpr std::uint32_t kShutdownRepeats = 2;
+
+/// @brief 프레임 수명 stress의 워밍업 프레임 수이다.
+constexpr std::uint32_t kFrameLifetimeWarmupFrames = 8;
+
+/// @brief 프레임 수명 stress의 측정 프레임 수이다.
+constexpr std::uint32_t kFrameLifetimeFrames = 300;
+
+/// @brief 프레임 수명 stress 월드의 인스턴스 수이다.
+constexpr std::uint32_t kFrameLifetimeInstances = 64;
 
 [[nodiscard]]
 math::Mat4 placementTransform(std::uint32_t index) noexcept {
@@ -98,6 +109,32 @@ void logSnapshot(const char* label, const eng::ResourceSnapshot& snapshot) {
                  snapshot.liveTextureRequests, snapshot.cpuReadyTextures, snapshot.textureCpuBytes,
                  snapshot.gpuMeshes, snapshot.gpuMeshBytes, snapshot.gpuTextures, snapshot.reservedGpuTextures,
                  snapshot.gpuTextureBytes, snapshot.sceneObjects, snapshot.worldObjects);
+}
+
+[[nodiscard]]
+bool sameFrameResources(const eng::ResourceSnapshot& lhs, const eng::ResourceSnapshot& rhs) noexcept {
+    return (lhs.liveMeshRequests == rhs.liveMeshRequests) && (lhs.cpuReadyMeshes == rhs.cpuReadyMeshes) &&
+           (lhs.meshCpuBytes == rhs.meshCpuBytes) && (lhs.liveTextureRequests == rhs.liveTextureRequests) &&
+           (lhs.cpuReadyTextures == rhs.cpuReadyTextures) && (lhs.textureCpuBytes == rhs.textureCpuBytes) &&
+           (lhs.gpuMeshes == rhs.gpuMeshes) && (lhs.gpuMeshBytes == rhs.gpuMeshBytes) &&
+           (lhs.gpuTextures == rhs.gpuTextures) && (lhs.reservedGpuTextures == rhs.reservedGpuTextures) &&
+           (lhs.gpuTextureBytes == rhs.gpuTextureBytes) && (lhs.sceneObjects == rhs.sceneObjects) &&
+           (lhs.worldObjects == rhs.worldObjects) && (lhs.transientBytes == rhs.transientBytes) &&
+           (lhs.descriptorUpdates == rhs.descriptorUpdates) && (lhs.pipelineCount == rhs.pipelineCount) &&
+           (lhs.pipelineCreations == rhs.pipelineCreations) && (lhs.shadowResolution == rhs.shadowResolution) &&
+           (lhs.shadowMemoryBytes == rhs.shadowMemoryBytes) &&
+           (lhs.instanceBufferCount == rhs.instanceBufferCount) &&
+           (lhs.instanceBufferBytes == rhs.instanceBufferBytes) &&
+           (lhs.instanceAllocationCount == rhs.instanceAllocationCount);
+}
+
+void logFrameSnapshot(const char* label, const eng::ResourceSnapshot& snapshot) {
+    NXT_LOG_INFO(Engine, None,
+                 "stress: {} render(transient={}B descriptors={} pipelines={} creates={} shadow={}px={}B "
+                 "instances(buffers={} bytes={} allocations={}))",
+                 label, snapshot.transientBytes, snapshot.descriptorUpdates, snapshot.pipelineCount,
+                 snapshot.pipelineCreations, snapshot.shadowResolution, snapshot.shadowMemoryBytes,
+                 snapshot.instanceBufferCount, snapshot.instanceBufferBytes, snapshot.instanceAllocationCount);
 }
 
 const char* phaseName(int phase) noexcept {
@@ -190,6 +227,46 @@ bool runTransitionStress(eng::Engine& engine, const Options& options) {
     NXT_LOG_INFO(Engine, None,
                  "stress: transitions={} corrupt={} interrupted={} baselineRestored=true",
                  summary.transitions, summary.corruptScenes, summary.interruptedTransitions);
+    return true;
+}
+
+bool runFrameLifetimeStress(eng::Engine& engine) {
+    if (!buildInstancedWorld(engine, kFrameLifetimeInstances)) {
+        NXT_LOG_ERROR(Engine, None, "stress: failed to build frame-lifetime world");
+        return false;
+    }
+
+    if (engine.runFrames(kFrameLifetimeWarmupFrames) != kFrameLifetimeWarmupFrames) {
+        NXT_LOG_ERROR(Engine, None, "stress: frame-lifetime warmup interrupted");
+        return false;
+    }
+
+    const eng::ResourceSnapshot baseline = engine.resourceSnapshot();
+    logFrameSnapshot("frame-baseline", baseline);
+
+    for (std::uint32_t frame = 0; frame < kFrameLifetimeFrames; ++frame) {
+        if (engine.runFrames(1) != 1) {
+            NXT_LOG_ERROR(Engine, None, "stress: frame-lifetime frame interrupted: frame={}", frame);
+            return false;
+        }
+
+        const eng::ResourceSnapshot snapshot = engine.resourceSnapshot();
+        if (snapshot.pipelineCreations != 0) {
+            NXT_LOG_ERROR(Engine, None, "stress: pipeline created during frame-lifetime frame={}", frame);
+            logFrameSnapshot("frame-current", snapshot);
+            return false;
+        }
+        if (!sameFrameResources(snapshot, baseline)) {
+            NXT_LOG_ERROR(Engine, None, "stress: frame resources drifted at frame={}", frame);
+            logFrameSnapshot("frame-current", snapshot);
+            logFrameSnapshot("frame-expected", baseline);
+            return false;
+        }
+    }
+
+    NXT_LOG_INFO(Engine, None,
+                 "stress: frame-lifetime warmup={} frames={} pipelineCreations=0 baselineRestored=true",
+                 kFrameLifetimeWarmupFrames, kFrameLifetimeFrames);
     return true;
 }
 

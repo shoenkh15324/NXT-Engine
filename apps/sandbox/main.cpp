@@ -63,6 +63,14 @@ int main(int argc, char* argv[]) {
             ok = nxt::sandbox::runShutdownStress(desc);
         }
 
+        if (ok) {
+            auto engineInstance = nxt::engine::Engine::create(desc);
+            if (!engineInstance) {
+                return 1;
+            }
+            ok = nxt::sandbox::runFrameLifetimeStress(*engineInstance);
+        }
+
         NXT_LOG_INFO(Engine, None, "stress: result status={}", ok ? "pass" : "fail");
         return ok ? 0 : 1;
     }
