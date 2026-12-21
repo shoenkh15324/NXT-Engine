@@ -91,6 +91,27 @@ sequenceDiagram
 - **순서 보존**: 청크는 월드 순서의 연속 구간.
   병합 시 `chunk 0 → chunk 1 → ...` 순서로 합치므로 draw 순서 = 월드 순서.
 
+### 3.1 컬링 이후의 메인 스레드 작업
+
+컬링은 worker에서 병렬로 돌지만, 그 뒤 렌더링 준비와 기록은 메인 스레드에서 순서대로 진행됩니다.
+
+| 단계 | 실행 스레드 | 설명 |
+|---|---|---|
+| `Renderer::cull()` 청크 검사 | 프레임 worker | 청크마다 AABB-프러스텀 검사, 청크별 `DrawListChunk` 작성 |
+| 청크 합치기 | 메인 스레드 | `waitIdle()` 뒤 청크 순서대로 `DrawList`에 병합, 월드 순서 유지 |
+| `buildBatches()` | 메인 스레드 | visible 목록을 `BatchList`로 묶음. 현재 병렬화하지 않음 |
+| `FrameContext` 구성 | 메인 스레드 | 방향광 뷰 공간 변환, 환경·배치·카메라 정보 채움 |
+| `InstanceUploader::upload()` | 메인 스레드 | 프레임 슬롯에 인스턴스 데이터 memcpy |
+| `RenderGraph` 선언·컴파일 | 메인 스레드 | 패스 의존성 정렬, 배리어·수명 계획 |
+| 패스 기록과 제출 | 메인 스레드 | `CommandEncoder`에 명령 기록 후 submit |
+
+컬링 worker의 수는 `Scheduler`가 정하고, 청크 수는 `min(items, max(workers,1) × 4)`입니다.
+컬링은 `batch`, `graph`, `record`처럼 렌더링 준비 비용을 별도 Profiler 구간으로 남겨, 병렬 컬링 뒤 어느 단계가 병목인지 로그에서 구분할 수 있습니다.
+
+로딩 worker는 프레임용 `Scheduler`와 **별도 `Scheduler`** 를 씁니다.
+로딩 파싱이 길어져도 프레임 컬링의 `waitIdle()`을 막지 않게 하기 위해서입니다.
+로딩 완료는 `EventQueue`를 거쳐 메인 스레드의 `AssetLoader::pump()`에서 소비됩니다.
+
 ---
 
 ## 4. 계약과 불변식
@@ -117,3 +138,5 @@ sequenceDiagram
 - 테스트 라벨 분리: `default`(기본, `setarch` 불필요) / `stress,tsan`(스트레스, `setarch` 필요)
 
 핵심 코드: [`src/nxt/core/jobs/scheduler.hpp`](../../../src/nxt/core/jobs/scheduler.hpp), [`src/nxt/core/jobs/scheduler.cpp`](../../../src/nxt/core/jobs/scheduler.cpp), [`src/nxt/core/jobs/worker.hpp`](../../../src/nxt/core/jobs/worker.hpp), [`src/nxt/core/jobs/worker.cpp`](../../../src/nxt/core/jobs/worker.cpp), [`src/nxt/core/jobs/parallel.hpp`](../../../src/nxt/core/jobs/parallel.hpp), [`src/nxt/renderer/draw_list.cpp`](../../../src/nxt/renderer/draw_list.cpp), [`src/nxt/engine/engine.cpp`](../../../src/nxt/engine/engine.cpp).
+
+관련 문서: [batching-instancing.md](batching-instancing.md), [render-graph.md](render-graph.md), [async-asset-loading.md](async-asset-loading.md).

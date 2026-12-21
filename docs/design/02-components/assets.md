@@ -114,7 +114,7 @@ sequenceDiagram
 
 `Engine::requestTexture()`는 `Renderer::reserveTexture()`로 GPU 핸들 슬롯을 먼저 예약하고 `AsyncAssetLoader::requestTexture()`에 디코딩을 맡깁니다.
 디코딩이 끝나면 `AssetLoader::pump()`가 `Renderer::fillTexture()`로 같은 슬롯을 채웁니다.
-실패하면 예약 슬롯을 파괴하고 `WorldObject`의 핸들은 stale이 되어 1x1 흰색 fallback을 유지합니다.
+실패하면 예약 슬롯을 파괴하고 `SceneProxy`의 핸들은 stale이 되어 1x1 흰색 fallback을 유지합니다.
 
 ---
 

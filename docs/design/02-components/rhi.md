@@ -65,9 +65,38 @@ layout은 주소록의 양식(몇 번에 무엇을 넣을지)이고, set은 양�
 
 Vulkan 백엔드는 `VulkanDevice`에 pipeline별 `VkPipelineLayout`을 기억해 두고 `bindDescriptorSet()`에서 해당 layout으로 `vkCmdBindDescriptorSets`를 호출합니다.
 
+현재 ScenePass는 set 0에 프레임 공통 uniform, set 1에 base color 텍스처, set 2에 그림자 파라미터와 그림자 맵을 둡니다.
+set별 수명과 실제 bind 순서는 [passes/scene-pass.md](../03-sequences/passes/scene-pass.md), 텍스처 업로드 시 set 기록은 [async-asset-loading.md](../03-sequences/async-asset-loading.md)를 보세요.
+
 ---
 
-## 4. Vulkan 백엔드
+## 4. 정점 입력과 인스턴싱 (4-D3)
+
+RHI의 `VertexLayout`은 정점 버퍼 binding 여러 개를 한 파이프라인에 묶을 수 있습니다.
+
+| 구조체 | 역할 |
+|---|---|
+| `VertexBufferBinding` | binding 번호, stride, 입력 보폭(`VertexInputRate::Vertex` 또는 `Instance`)을 정합니다. |
+| `VertexAttribute` | shader location, binding 번호, offset, format을 정합니다. |
+| `VertexLayout` | 파이프라인이 사용하는 binding 목록과 attribute 목록을 가집니다. |
+
+Vulkan 백엔드의 `fillVertexInput()`은 이 목록을 `vk::VertexInputBindingDescription`과 `vk::VertexInputAttributeDescription`으로 옮깁니다.
+`VertexInputRate::Instance`인 binding은 `vk::VertexInputRate::eInstance`가 되어, 정점마다가 아니라 인스턴스마다 다음 데이터로 넘어갑니다.
+
+현재 `ScenePass`의 인스턴스 파이프라인은 binding 두 개를 씁니다.
+
+- binding 0: 메시 정점 또는 단위 삼각형 정점, `VertexInputRate::Vertex`
+- binding 1: 인스턴스 버퍼, `VertexInputRate::Instance`, stride 80바이트
+
+인스턴스 버퍼는 `InstanceData` 배열을 그대로 담습니다.
+`InstanceData`는 변환 행렬 `Mat4` 64바이트와 색 `Vec4` 16바이트, 모두 80바이트입니다.
+`scene_instanced.vert`는 이 데이터를 location 3~6(변환 행렬의 네 열)과 location 7(색)으로 받습니다.
+그래서 draw 호출에 `instanceCount`와 `firstInstance`를 넘기면, GPU가 인스턴스마다 다른 변환과 색으로 같은 메시를 그립니다.
+슬롯 업로드와 배치별 draw 기록은 [batching-instancing.md](../03-sequences/batching-instancing.md)에 있습니다.
+
+---
+
+## 5. Vulkan 백엔드
 
 실제 Vulkan 호출은 `src/nxt/graphics/backends/vulkan/`에 있습니다.
 
@@ -79,7 +108,7 @@ Vulkan 백엔드는 `VulkanDevice`에 pipeline별 `VkPipelineLayout`을 기억�
 
 ---
 
-## 5. 검증 레이어 (Validation Layer)
+## 6. 검증 레이어 (Validation Layer)
 
 개발 시 `VK_LAYER_KHRONOS_validation`을 활성화합니다.
 
@@ -89,16 +118,16 @@ Vulkan 백엔드는 `VulkanDevice`에 pipeline별 `VkPipelineLayout`을 기억�
 
 ---
 
-## 6. 장치 손실·OOM 정리 정책 (4-D5)
+## 7. 장치 손실·OOM 정리 정책 (4-D5)
 
-### 6.1 생성·할당 실패
+### 7.1 생성·할당 실패
 
 - RHI factory는 Vulkan 생성·할당 실패를 `VK_CHECK`/assert로 즉시 실패시킨다.
   factory 안에서 부분 생성한 layout·render pass 같은 자원은 실패 경로에서 정리한다.
 - `InstanceUploader`처럼 선택 경로가 실패를 값으로 돌려주는 곳은 빈 뷰를 반환하고,
   렌더러는 per-object 경로로 폴백한다. 실패한 슬롯 버퍼는 즉시 해제한다.
 
-### 6.2 런타임 장치 손실·OOM
+### 7.2 런타임 장치 손실·OOM
 
 - Phase 4에서는 `VK_ERROR_DEVICE_LOST`·`VK_ERROR_OUT_OF_*`를 복구하지 않는다.
   새 프레임 제출·업로드·캡처 요청을 중단하고 오류를 로그로 남긴 뒤 프로세스를 종료한다.
@@ -106,7 +135,7 @@ Vulkan 백엔드는 `VulkanDevice`에 pipeline별 `VkPipelineLayout`을 기억�
   `waitIdle()`·fence 대기 같은 GPU 호출이 실패할 수 있으므로 정상 종료용 GPU 호출에 의존하지 않는다.
 - 호스트 메모리와 컨테이너 소유권은 각 객체의 소멸자로 정리하고, GPU 자원은 드라이버가 회수한다.
 
-### 6.3 정상 종료 순서
+### 7.3 정상 종료 순서
 
 1. AssetLoader를 정지해 비동기 로딩·업로드와 예약 GPU 슬롯 정리를 멈춘다.
 2. FrameLoop를 파괴해 fence를 기다리고 `device.waitIdle()` 뒤 지연 삭제 목록을 flush한다.
@@ -119,7 +148,7 @@ Vulkan 백엔드는 `VulkanDevice`에 pipeline별 `VkPipelineLayout`을 기억�
 
 ---
 
-## 7. 코드 위치
+## 8. 코드 위치
 
 | 파일 | 역할 |
 |---|---|

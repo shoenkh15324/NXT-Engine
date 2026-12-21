@@ -9,7 +9,7 @@
 | 문서 | 설명 |
 |---|---|
 | [engine.md](engine.md) | Engine, FrameLoop, World — 엔진 조립과 프레임 루프 |
-| [renderer.md](renderer.md) | Renderer, Camera, MeshRegistry, MeshUploader, TextureRegistry, TextureUploader, ScenePass — 렌더링 파이프라인 |
+| [renderer.md](renderer.md) | Renderer, RenderGraph, TransientPool, ScenePass, EnvironmentPass, ShadowPass, CopyPass, BatchList, InstanceUploader, Camera, Mesh/Texture Registry — 렌더링 파이프라인 |
 | [assets.md](assets.md) | AssetManager, AsyncAssetLoader, glTF 로더, 이미지 디코더 — 메시·텍스처 비동기 로딩 |
 | [rhi.md](rhi.md) | RHI, Vulkan 백엔드 — 그래픽스 하드웨어 인터페이스 |
 | [platform.md](platform.md) | Window, InputState, 파일 시스템 — 운영체제 창과 입력 |

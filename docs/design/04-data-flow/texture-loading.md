@@ -4,6 +4,7 @@ glTF의 base color 이미지가 어떻게 읽혀서 GPU 텍스처가 되고, 어
 
 - 입력 계약: [texture-contract.md](../../assets/texture-contract.md)
 - 관련 로드맵: [phase2.md](../../roadmap/phase2.md) §5 (2-B1 ~ 2-B4)
+- 시간 순서·취소·종료: [03-sequences/async-asset-loading.md](../03-sequences/async-asset-loading.md)
 
 ---
 
@@ -31,8 +32,8 @@ flowchart LR
         R1["GpuTexture + TextureHandle"]
     end
     subgraph Draw["그리기 (renderer/ScenePass)"]
-        G1["WorldObject.texture 조회"]
-        G2["set 0 binding 0 bind"]
+        G1["SceneProxy.texture 조회"]
+        G2["set 1 binding 0 bind"]
         G3["scene.frag가 sampler2D sampling"]
     end
 
@@ -73,7 +74,7 @@ flowchart LR
 
 - 앱이 `--texture`로 glTF 경로를 넘기면 `Engine::requestTexture()`가 호출됩니다.
 - `Engine::requestTexture()`는 `Renderer::reserveTexture()`로 GPU 핸들 슬롯을 먼저 예약해 즉시 반환하고, `AsyncAssetLoader::requestTexture()`에 디코딩 잡을 제출합니다.
-- 반환된 예약 핸들은 바로 `WorldObject.texture`에 넣을 수 있습니다.
+- 반환된 예약 핸들은 바로 `SceneProxy.texture`에 넣을 수 있습니다.
   `fillTexture()` 전에는 `TextureRegistry::find()`가 `nullptr`이므로 `ScenePass`가 1x1 흰색 fallback으로 그립니다.
 - 경로는 `EngineDesc::contentRoot` 기준 상대 경로입니다.
 
@@ -103,16 +104,17 @@ flowchart LR
 
 - `Renderer::reserveTexture()`가 핸들 슬롯만 예약하고, 업로드가 끝나면 `Renderer::fillTexture()`가 `TextureRegistry::fill()`로 예약 슬롯을 채웁니다.
 - `GpuTexture`(image, view, descriptor set, format, 크기, 밉 수)를 핸들과 함께 보관합니다.
-- `WorldObject`는 image를 직접 가지지 않고 `TextureHandle`만 가집니다.
+- `SceneProxy`는 image를 직접 가지지 않고 `TextureHandle`만 가집니다.
 - 해제 시 descriptor set을 pool로 돌려준 뒤 image view와 image를 파괴합니다.
   아직 채워지지 않은 예약 슬롯은 예약만 취소합니다.
 
 ### 단계 5: 그리기 (renderer/ScenePass)
 
-- 오브젝트마다 `WorldObject.texture`를 조회해 descriptor set을 고릅니다.
+- 오브젝트마다 `SceneProxy.texture`를 조회해 descriptor set을 고릅니다.
 - 텍스처가 없거나 레지스트리에 없으면 Renderer가 만든 1x1 흰색 텍스처의 set을 묶고 `useTexture = 0`을 push constant로 넘깁니다.
 - `scene.vert`는 `TEXCOORD_0`를 flat이 아닌 varying으로 넘기고, `params.x`(useTexture)만 flat으로 넘깁니다.
 - `scene.frag`는 `useTexture > 0.5`일 때만 `texture(baseColorTexture, fragTexCoord)`를 호출해 `baseColorFactor`에 곱합니다.
+- 인스턴스 경로에서도 배치 키의 텍스처로 같은 set 1을 bind하며, 텍스처가 없거나 예약 상태면 같은 fallback과 `useTexture = 0`을 씁니다.
 
 ---
 

@@ -112,16 +112,23 @@ ctest --preset gcc -R '^core::'
 
 ### 4. 샌드박스 실행
 
+인자 없이 실행하면 Phase 4 기본 데모 씬이 열립니다.
+기본 데모는 콘텐츠 오브젝트 8개와 바닥면으로 구성되고, `multipass`, `shadow`, `lighting`, `instancing`, `skybox`, `grid`가 기본으로 켜져 있습니다.
+
 ```bash
-# 기본 실행 (10만 오브젝트, 컬링 켬, 자동 워커)
+# 기본 3D 데모 씬 실행 (8개 콘텐츠 오브젝트 + 바닥면)
 ./build/gcc/apps/sandbox/sandbox --log-level info
 
-# 베이스라인 측정 (컬링 끔)
-./build/gcc/apps/sandbox/sandbox --objects 100000 --culling off --present immediate --log-level info
+# Phase 1 방식의 10만 삼각형 Clip 공간 회귀 벤치마크
+./build/gcc/apps/sandbox/sandbox --scene objects --objects 100000 --culling on --workers 4 --present immediate --log-level info
 
-# 베이스라인 측정 (컬링 켬, 4 워커)
-./build/gcc/apps/sandbox/sandbox --objects 100000 --culling on --workers 4 --present immediate --log-level info
+# Phase 4 기본 기능을 끄고 비교하기
+./build/gcc/apps/sandbox/sandbox --instancing off --log-level info
+./build/gcc/apps/sandbox/sandbox --shadow off --log-level info
+./build/gcc/apps/sandbox/sandbox --materials 8 --log-level info
 ```
+
+Phase 4 기능을 포함한 전체 구조를 이해하려면 [NXT Engine 아키텍처](design/01-overview/architecture.md)를 먼저 보는 것을 추천합니다.
 
 ---
 
@@ -131,7 +138,8 @@ ctest --preset gcc -R '^core::'
 |--------|--------|------|--------|-----------|------|
 | `gcc` | Ninja | Debug | ✅ | ❌ | 일상 개발 |
 | `gcc-release` | Ninja | RelWithDebInfo | ✅ | ❌ | 성능 테스트 |
-| `gcc-tsan` | Ninja | Debug | ✅ | ✅ | 데이터 레이스 탐지 |
+| `gcc-asan` | Ninja | Debug | ✅ | ✅ (ASan/UBSan) | 메모리 오류·정의되지 않은 동작 탐지 |
+| `gcc-tsan` | Ninja | Debug | ✅ | ✅ (TSan) | 데이터 레이스 탐지 |
 | `gcc-bench` | Ninja | RelWithDebInfo | ❌ | ❌ | 벤치마크 |
 | `msvc` | Ninja | Debug | ✅ | ❌ | Windows 개발 |
 | `msvc-release` | Ninja | Release | ✅ | ❌ | Windows 성능 |
@@ -159,10 +167,12 @@ cmake --build build/custom
 ./sandbox [options]
 
 Options:
-  --objects N           오브젝트 수 (기본: 100000, 최소: 1)
+  --objects N           Clip 공간 단위 삼각형 오브젝트 수 (기본: 100000, 최소: 1, --scene objects)
   --instances N         --scene instances 월드에 배치할 인스턴스 수 (기본: 100000, 최소: 1, 4-D2)
+  --materials N         기본 데모 재질 수 (미지정 시 기본 4개, 4-B4)
   --culling on|off      프러스텀 컬링 (기본: on)
-  --workers N           워커 스레드 수, 0 = 자동 (기본: 0)
+  --workers N           프레임 worker 스레드 수, 0 = 자동 (기본: 0)
+  --load-workers N      로딩 worker 스레드 수 (기본: 1)
   --present MODE        fifo | mailbox | immediate (기본: fifo)
   --log-level LEVEL     trace | debug | info | warn | error | fatal
   --profiler on|off     CPU 스코프 프로파일링 활성화 (기본: on)
@@ -172,47 +182,90 @@ Options:
   --content DIR         glTF·이미지 경로 기준 디렉터리 (기본: content)
   --mesh PATH           그릴 glTF 경로 (반복 가능, content 기준)
   --texture PATH        --mesh와 같은 인덱스에 붙일 base color glTF 경로 (반복 가능)
-  --camera-speed X      WASD 이동 속도, 월드 단위/초 (기본: 3, 3-A5)
-  --camera-sensitivity X 마우스 회전 감도, 라디안/논리 픽셀 (기본: 0.003, 3-A5)
-  --scene KIND         demo | mesh | objects | shadow-fixture | instances (월드 종류 명시, 실제 선택과 일치해야 함, 3-D1)
-  --camera-eye X Y Z   절대 카메라 위치 (기본: 0 0 4, eye 미지정 시 시작 자세는 기준면 위 y=2, 4-A5)
-  --camera-target X Y Z 바라보는 점 (기본: 0 0 0, 3-D1)
-  --camera-up X Y Z    위쪽 벡터 (기본: 0 1 0, 3-D1)
-  --upload-bytes N     프레임당 GPU 업로드 예산 바이트, 0 = 기본 16MiB (3-D1)
-  --report-json PATH   벤치마크 전체 결과 JSON (3-D2, --benchmark 필요)
-  --view 2d|3d         정사영(2d) / 원근(3d) 투영 (기본: 3d, 3-D3)
-  --multipass on|off   transient offscreen 경유 다중 패스 (기본: on, 4-A4; dzn은 issues/0002 참고)
-  --skybox on|off      절차적 하늘 표시 (기본: on, 4-A5)
-  --grid on|off        기준면 그리드 표시 (기본: on, 4-A5)
-  --env PRESET         환경 프리셋 dark|neutral|scientific (기본: dark, 4-A5)
-  --grid-scale X       그리드 minor 칸 크기, 미터 (기본: 1, 4-A5)
-  --lighting on|off    방향광·Lambert/GGX 셰이딩 (기본: on, 4-B3)
-  --shadow on|off      방향광 그림자 깊이 패스 (기본: on, --objects clip 월드는 자동 off, 4-C1)
-  --shadow-size N      그림자 맵 크기: 1024 | 2048 | 4096 (기본: 2048, 4-C1)
-  --shadow-pcf on|off  3×3 PCF 필터 (기본: on, 4-C2)
-  --instancing on|off  배치 기반 인스턴싱 경로 (기본: on, 4-D1)
-  --materials N        기본 데모 재질 수 (미지정 시 기존 4개, 4-B4)
+  --scene KIND          demo | mesh | objects | shadow-fixture | instances (월드 종류 명시, 실제 선택과 일치해야 함)
+  --camera-eye X Y Z    절대 카메라 위치 (기본: 0 0 4, eye 미지정 시 시작 자세는 기준면 위 y=2, 4-A5)
+  --camera-target X Y Z 바라보는 점 (기본: 0 0 0)
+  --camera-up X Y Z     위쪽 벡터 (기본: 0 1 0)
+  --camera-speed X      이동 속도, 월드 단위/초 (기본: 3)
+  --camera-sensitivity X 마우스 회전 감도, 라디안/논리 픽셀 (기본: 0.003)
+  --camera-motion KIND  benchmark 측정 프레임마다 카메라 동작 주입: none | move | rotate | zoom
+  --fov X               세로 시야각, 도 (기본: 60)
+  --near X              가까운 평면 거리 (기본: 0.1)
+  --far X               먼 평면 거리 (기본: 100)
+  --view 2d|3d          정사영(2d) / 원근(3d) 투영 (기본: 3d)
+  --upload-bytes N      프레임당 GPU 업로드 예산 바이트, 0 = 기본 16MiB
+  --multipass on|off    transient offscreen 경유 다중 패스 (기본: on, 4-A4; dzn은 issues/0002 참고)
+  --skybox on|off       절차적 하늘 표시 (기본: on, 4-A5)
+  --grid on|off         기준면 그리드 표시 (기본: on, 4-A5)
+  --env PRESET          환경 프리셋 dark|neutral|scientific (기본: dark, 4-A5)
+  --grid-scale X        그리드 minor 칸 크기, 미터 (기본: 1, 4-A5)
+  --lighting on|off     방향광·Lambert/GGX 셰이딩 (기본: on, 4-B3)
+  --shadow on|off       방향광 그림자 깊이 패스 (기본: on, --objects Clip 월드는 자동 off)
+  --shadow-size N       그림자 맵 크기: 1024 | 2048 | 4096 (기본: 2048)
+  --shadow-pcf on|off   3×3 PCF 필터 (기본: on)
+  --instancing on|off   배치 기반 인스턴싱 draw 경로 (기본: on, 4-D3)
+  --report-json PATH    벤치마크 전체 결과 JSON (--benchmark 필요)
+  --capture-frame N     캡처할 제시 프레임 번호
+  --capture PATH        캡처 PPM 출력 경로
+  --capture-json PATH   캡처 정보 JSON 출력 경로
+  --frame-hash          캡처 프레임 해시만 출력
+  --stress              전환·종료·300프레임 수명 stress 실행
+  --transitions N       전환 stress 횟수 (기본: 100, --stress 필요)
 ```
 
 `--frames`와 `--warmup`은 `--benchmark`와 함께 쓸 때만 유효합니다.
+`--present`의 기본값은 `fifo`입니다.
+`immediate`를 요청해도 드라이버가 지원하지 않으면 엔진이 `fifo`로 폴백하며, WSLg dzn에서는 실제로 이 폴백이 일어납니다.
+따라서 WSL에서 60fps 근처로 보이는 것은 엔진의 프레임 제한이 아니라 VSync(FIFO) 폴백 때문입니다.
+
+### Phase 4 기능 빠른 둘러보기
+
+Phase 4의 전체 설명은 [NXT Engine 아키텍처](design/01-overview/architecture.md)의 Phase 4 렌더링 아키텍처에 있고, 아래 명령으로 기능별 차이를 직접 확인할 수 있습니다.
+
+```bash
+# 기본 데모: multipass, shadow, lighting, instancing 모두 켜짐
+./build/gcc/apps/sandbox/sandbox --log-level info
+
+# 그림자 켜기/끄기
+./build/gcc/apps/sandbox/sandbox --shadow off --log-level info
+./build/gcc/apps/sandbox/sandbox --shadow on --log-level info
+
+# 인스턴싱 끄기/켜기
+./build/gcc/apps/sandbox/sandbox --instancing off --log-level info
+./build/gcc/apps/sandbox/sandbox --instancing on --log-level info
+
+# 재질 1개와 8개 비교
+./build/gcc/apps/sandbox/sandbox --scene demo --materials 1 --log-level info
+./build/gcc/apps/sandbox/sandbox --scene demo --materials 8 --log-level info
+
+# 그림자 bias/PCF 품질 확인용 절차적 fixture
+./build/gcc/apps/sandbox/sandbox --scene shadow-fixture --shadow on --log-level info
+
+# 10만 인스턴스 벤치마크 (아래 리포트 표본과 같은 그림자 off 조건)
+./build/gcc/apps/sandbox/sandbox --benchmark --scene instances --instances 100000 --instancing on --shadow off --report-json /tmp/instances.json --log-level info
+
+# 전환·종료·300프레임 수명 stress
+./build/gcc/apps/sandbox/sandbox --stress --transitions 100 --log-level info
+```
 
 ### 프리셋 예시
 
 ```bash
-# 최소 실행 확인
-./sandbox --objects 1000 --log-level warn
+# 기본 3D 데모 실행
+./build/gcc/apps/sandbox/sandbox --log-level info
 
-# 개발: 프레임 세부 내역 확인
-./sandbox --objects 50000 --culling on --workers 4 --log-level info
-
-# 벤치마크: 일관된 측정
-./sandbox --objects 100000 --culling on --workers 4 --present immediate --log-level info
+# Phase 1 10만 삼각형 Clip 공간 회귀 확인
+./sandbox --scene objects --objects 1000 --log-level warn
+./sandbox --scene objects --objects 100000 --culling on --workers 4 --present immediate --log-level info
 
 # 벤치마크 모드: 고정 프레임, 리포트 1회, 자동 종료
-./sandbox --benchmark --objects 100000 --frames 1200 --warmup 120 --present immediate
+./sandbox --benchmark --scene objects --objects 100000 --frames 1200 --warmup 120 --present immediate
 
-# 4-D2: World 공간 동일 메시 10만 인스턴스 업로드 벤치마크
-./sandbox --benchmark --scene instances --instances 100000 --report-json instances.json
+# Phase 4: World 공간 동일 메시 10만 인스턴스 벤치마크
+./sandbox --benchmark --scene instances --instances 100000 --report-json instances.json --log-level info
+
+# Phase 4: 300프레임 수명 stress
+./sandbox --stress --transitions 100 --log-level info
 ```
 
 ### 텍스처 예시 (2-B3)
@@ -262,35 +315,63 @@ Debug 빌드는 검증 레이어를 자동으로 켭니다.
 ### 출력 이해하기
 
 ```
-frame: n=60 cpu p50=2.89 p95=3.12ms gpu p50=0.68 p95=0.74ms fence p50=0.01 p95=0.02ms draws=65025
-cpu : record p50=2.10 p95=2.45ms cull p50=0.39 p95=0.51ms submit p50=0.04 p95=0.05ms
+benchmark: result status=ok frames=10 warmup=5 wall=0.165s fps=60.4 fps*=165.0 throughput=0.06M/s draws=1 batches=1 instancesPerDraw=1e+03 profiler=on graphPasses=5 barriers=10 transientBytes=3686400 materialBinds=1 descriptorUpdates=17 pipelines=8 pipelineCreates=0 shadowResolution=2048 shadowBytes=33554432 instanceUploadBytes=79680 instanceBuffers=16 instanceBufferBytes=343040 instanceAllocations=20
+benchmark: cpu p50=6.061 p95=7.003ms gpu p50=2.004 p95=2.781ms shadowGpu p50=0.257 p95=0.906ms fence p50=0.295 p95=0.391ms
+benchmark: segments record p50=4.789 p95=5.496ms camera p50=0.006 p95=0.008ms cull p50=1.071 p95=1.242ms batch p50=0.095 p95=0.124ms graph p50=0.060 p95=0.070ms submit p50=0.090 p95=0.120ms
 ```
 
 | 필드 | 의미 |
 |------|------|
-| `n` | 이 요약 윈도우의 프레임 수 |
 | `cpu p50/p95` | CPU 프레임 시간 (중앙값 / 95백분위수) |
 | `gpu p50/p95` | GPU 프레임 시간 (타임스탬프 쿼리 기준) |
-| `fence p50/p95` | CPU가 GPU를 기다린 시간 (0에 가까워야 함) |
-| `draws` | 제출된 드로우 콜 수 |
+| `fence p50/p95` | CPU가 GPU를 기다린 시간 |
+| `draws` | 이번 프레임에 기록한 씬 draw 수 |
+| `batches` | 배치 수. 인스턴싱이 켜져 있으면 `draws`와 같아야 함 |
+| `instancesPerDraw` | 배치당 인스턴스 수의 중앙값 |
+| `graphPasses` / `barriers` | 렌더 그래프의 패스 수와 배리어 수 |
+| `materialBinds` | base color descriptor set을 bind한 횟수 |
+| `descriptorUpdates` | descriptor를 기록한 누적 수. 프레임 중에는 늘어나지 않아야 함 |
+| `pipelines` / `pipelineCreates` | 씬 파이프라인 수와 프레임 중 생성 수. 생성 수는 0이어야 함 |
+| `shadowResolution` / `shadowBytes` | 그림자 맵 해상도와 메모리 |
+| `instanceUploadBytes` / `instanceBuffers` / `instanceBufferBytes` / `instanceAllocations` | 인스턴스 업로드와 슬롯 버퍼 통계 |
+| `transientBytes` | transient 자원 풀의 캐시 바이트 |
 | `record` | 명령 기록 총 시간 |
-| `cull` | 병렬 컬링 시간 (record의 부분집합) |
-| `submit` | Vulkan 제출 + present 시간 |
+| `cull` | 병렬 컬링 시간 |
+| `batch` | 배치 목록을 만드는 시간 |
+| `graph` | 렌더 그래프를 만들고 컴파일하는 시간 |
+| `submit` | Vulkan 제출 시간 |
 
 ### 벤치마크 리포트
 
 `--benchmark`는 중간 요약 대신 마지막에 `benchmark:` 리포트를 한 번 남기고 스스로 종료합니다.
+`--report-json PATH`를 함께 주면 같은 값을 JSON 파일로도 저장합니다.
+아래 출력은 10만 인스턴스 + `--shadow off` 기준 예시입니다. 그림자를 켜면 `graphPasses`와 `shadow*` 값이 달라집니다.
 
 ```
-[INFO][Engine] benchmark: settings objects=100000 frames=1200 warmup=120 workers=16 culling=on profiler=on present=immediate build=RelWithDebInfo
-[INFO][Engine][FrameLoop] benchmark: result status=ok frames=1200 warmup=120 wall=3.650s fps=328.8 fps*=345.0 throughput=32.88M/s draws=65025 profiler=on
-[INFO][Engine][FrameLoop] benchmark: cpu p50=2.899 p95=3.721ms gpu p50=0.678 p95=0.683ms fence p50=0.001 p95=0.002ms
-[INFO][Engine][FrameLoop] benchmark: segments record p50=2.861 p95=3.675ms cull p50=0.407 p95=0.436ms submit p50=0.017 p95=0.033ms
+[INFO][Engine] benchmark: settings scene=instances objects=0 instances=100000 meshes=1 materials=0 content=content frames=60 warmup=30 workers=22 ... present=immediate build=RelWithDebInfo
+[INFO][Engine][FrameLoop] benchmark: result status=ok frames=60 warmup=30 wall=1.216s fps=49.3 fps*=125.5 throughput=6.21M/s draws=1 batches=1 instancesPerDraw=9.9e+04 profiler=on graphPasses=4 barriers=8 transientBytes=3686400 materialBinds=1 descriptorUpdates=17 pipelines=8 pipelineCreates=0 shadowResolution=0 shadowBytes=0 instanceUploadBytes=7912800 instanceBuffers=16 instanceBufferBytes=41958400 instanceAllocations=20
+[INFO][Engine][FrameLoop] benchmark: cpu p50=7.965 p95=10.088ms gpu p50=8.632 p95=11.528ms shadowGpu n/a fence p50=0.159 p95=0.235ms
+[INFO][Engine][FrameLoop] benchmark: segments record p50=7.082 p95=8.774ms cull p50=1.360 p95=1.900ms batch p50=4.148 p95=4.700ms graph p50=0.020 p95=0.026ms submit p50=0.037 p95=0.056ms
 ```
 
 `wall`은 워밍업을 뺀 측정 구간이고, `fps`는 그 구간의 실제 프레임률입니다.
 `fps*`는 `1000 / cpu p50` 상한입니다.
-설정 비교는 `tools/win32/measure-benchmark.ps1`이 로그를 파싱해 표로 만듭니다.
+WSLg dzn은 `present=immediate`를 요청해도 FIFO로 폴백되므로 `fps`는 참고값으로 보고, `cpu record`, `gpu frame`, `p50/p95`를 중심으로 비교합니다.
+Phase 4 측정 결과는 [phase4-baseline.md](benchmarks/phase4-baseline.md)와 [phase4-maintenance.md](benchmarks/phase4-maintenance.md)에 있습니다.
+
+---
+
+## ASan/UBSan으로 실행하기 (Linux/WSL2)
+
+```bash
+cmake --preset gcc-asan
+cmake --build build/gcc-asan -j 8
+
+ctest --preset gcc-asan -L default --output-on-failure
+ctest --preset gcc-asan -L stress --output-on-failure
+```
+
+Phase 4 유지보수 게이트 기준으로 `default` 563개와 `stress` 45개 테스트가 모두 통과했습니다.
 
 ---
 
@@ -323,8 +404,8 @@ ctest --preset gcc-tsan -L stress
 ### 기대 결과
 
 - **모든 테스트 통과** — `nxt::` 코드에 데이터 레이스 없음
-- **TSan 리포트 0건** — 모든 `default` 테스트 케이스
-- **타임아웃** — `core_stress/*` 180초, `renderer_stress/*` 120초
+- **TSan 리포트 0건** — Phase 4 유지보수 게이트 기준 `stress` 45개 테스트 통과
+- **타임아웃** — `core_stress/*` 180초, `renderer_stress/*` 120초, `engine_stress/*` 180초
 
 ---
 
@@ -555,7 +636,7 @@ NXT-Engine/
 
 ### Vulkan: "No suitable GPU found"
 
-3 호환 GPU/드라이버가 없음.
+Vulkan 1.3을 지원하는 호환 GPU나 드라이버가 없는 상태입니다.
 
 **해결:**
 
@@ -617,10 +698,11 @@ add_executable(nxt_core_stress_tests
 
 ## 다음 단계
 
-1. **아키텍처 탐색** → [docs/design/README.md](docs/design/README.md)
-2. **로드맵 읽기** → [docs/roadmap/phase1.md](docs/roadmap/phase1.md)
-3. **베이스라인 실행** → [docs/benchmarks/phase1-baseline.md](docs/benchmarks/phase1-baseline.md)
-4. **기여하기** → README의 [CONTRIBUTING](README.md#contributing) 참고
+1. **전체 구조와 Phase 4 렌더링 아키텍처** → [design/01-overview/architecture.md](design/01-overview/architecture.md)
+2. **컴포넌트 설계** → [design/02-components/renderer.md](design/02-components/renderer.md)
+3. **로드맵 읽기** → [roadmap/phase4.md](roadmap/phase4.md)
+4. **Phase 4 기준선 실행** → [benchmarks/phase4-baseline.md](benchmarks/phase4-baseline.md)
+5. **기여하기** → README의 [CONTRIBUTING](../README.md#contributing) 참고
 
 ---
 
@@ -632,4 +714,4 @@ add_executable(nxt_core_stress_tests
 
 ---
 
-_마지막 업데이트: 2026-11-29_
+_마지막 업데이트: 2026-12-21_
