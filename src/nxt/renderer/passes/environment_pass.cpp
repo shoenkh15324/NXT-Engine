@@ -31,16 +31,11 @@ const EnvironmentColors& environmentColorsFor(EnvironmentPreset preset) noexcept
 }
 
 EnvironmentPass::EnvironmentPass(const rhi::Device& device, const EnvironmentPassDesc& desc)
-    : device_{device}, colorFormat_{desc.colorFormat}, depthFormat_{desc.depthFormat} {
+    : device_{device}, depthFormat_{desc.depthFormat} {
     const rhi::Shader skyVertex = rhi::createShader(device_, desc.skyVertexShader);
     const rhi::Shader skyFragment = rhi::createShader(device_, desc.skyFragmentShader);
     const rhi::Shader gridVertex = rhi::createShader(device_, desc.gridVertexShader);
     const rhi::Shader gridFragment = rhi::createShader(device_, desc.gridFragmentShader);
-
-    const std::array<rhi::PushConstantRange, 1> skyRanges{
-        {rhi::PushConstantRange{.stage = rhi::ShaderStage::Fragment, .offset = 0, .size = kSkyPushConstantSize}}};
-    skyPipeline_ = makePipeline(skyVertex, skyFragment,
-                                rhi::DepthState{.testEnabled = false, .writeEnabled = false}, false, skyRanges, {});
 
     // 그리드는 push constant 대신 uniform buffer로 행렬과 색을 넘긴다.
     const std::array<rhi::DescriptorBinding, 1> gridBindings{rhi::DescriptorBinding{
@@ -58,12 +53,29 @@ EnvironmentPass::EnvironmentPass(const rhi::Device& device, const EnvironmentPas
                                  kGridPushConstantSize);
     }
 
+    const std::array<rhi::PushConstantRange, 1> skyRanges{
+        {rhi::PushConstantRange{.stage = rhi::ShaderStage::Fragment, .offset = 0, .size = kSkyPushConstantSize}}};
     const std::array<rhi::DescriptorSetLayout, 1> gridSetLayouts{gridUniformLayout_};
-    gridPipeline_ = makePipeline(gridVertex, gridFragment,
-                                 rhi::DepthState{.testEnabled = true,
-                                                  .writeEnabled = false,
-                                                  .compareOp = rhi::CompareOp::LessOrEqual},
-                                 true, {}, gridSetLayouts);
+
+    // 직접 경로(swapchain 형식)와 offscreen 경로(회피 형식)의 파이프라인을 모두
+    // 생성 때 만들어 둔다. record 시에는 target.colorFormat으로 고르기만 한다.
+    const std::array<rhi::Format, 2> colorFormats{desc.colorFormat, desc.offscreenColorFormat};
+    for (std::size_t index = 0; index < colorFormats.size(); ++index) {
+        const rhi::Format colorFormat = colorFormats[index];
+        if ((colorFormat == rhi::Format::Undefined) ||
+            ((index == 1) && (colorFormat == desc.colorFormat))) {
+            continue;
+        }
+        skyPipelines_[colorFormat] =
+            makePipeline(skyVertex, skyFragment, colorFormat,
+                         rhi::DepthState{.testEnabled = false, .writeEnabled = false}, false, skyRanges, {});
+        gridPipelines_[colorFormat] =
+            makePipeline(gridVertex, gridFragment, colorFormat,
+                         rhi::DepthState{.testEnabled = true,
+                                         .writeEnabled = false,
+                                         .compareOp = rhi::CompareOp::LessOrEqual},
+                         true, {}, gridSetLayouts);
+    }
 
     rhi::destroyShader(device_, skyVertex);
     rhi::destroyShader(device_, skyFragment);
@@ -76,14 +88,20 @@ EnvironmentPass::~EnvironmentPass() {
 }
 
 void EnvironmentPass::destroy() noexcept {
-    if (skyPipeline_.valid()) {
-        rhi::destroyGraphicsPipeline(device_, skyPipeline_);
-        skyPipeline_ = {};
+    for (auto& entry : skyPipelines_) {
+        if (entry.second.valid()) {
+            rhi::destroyGraphicsPipeline(device_, entry.second);
+            entry.second = {};
+        }
     }
-    if (gridPipeline_.valid()) {
-        rhi::destroyGraphicsPipeline(device_, gridPipeline_);
-        gridPipeline_ = {};
+    skyPipelines_.clear();
+    for (auto& entry : gridPipelines_) {
+        if (entry.second.valid()) {
+            rhi::destroyGraphicsPipeline(device_, entry.second);
+            entry.second = {};
+        }
     }
+    gridPipelines_.clear();
     if (gridUniformPool_.valid()) {
         rhi::destroyDescriptorPool(device_, gridUniformPool_);
         gridUniformPool_ = {};
@@ -105,7 +123,8 @@ void EnvironmentPass::destroy() noexcept {
 }
 
 rhi::GraphicsPipeline EnvironmentPass::makePipeline(const rhi::Shader& vertexShader, const rhi::Shader& fragmentShader,
-                                                    const rhi::DepthState& depth, bool blendEnabled,
+                                                    rhi::Format colorFormat, const rhi::DepthState& depth,
+                                                    bool blendEnabled,
                                                     std::span<const rhi::PushConstantRange> pushRanges,
                                                     std::span<const rhi::DescriptorSetLayout> setLayouts) const {
     const rhi::GraphicsPipelineDesc desc{
@@ -113,7 +132,7 @@ rhi::GraphicsPipeline EnvironmentPass::makePipeline(const rhi::Shader& vertexSha
         .fragmentShader = fragmentShader,
         .vertexLayout = {.binding = 0, .stride = 0, .attributes = {}},
         .rasterizer = {.cullMode = rhi::CullMode::None, .frontFace = rhi::FrontFace::CounterClockwise},
-        .colorFormat = colorFormat_,
+        .colorFormat = colorFormat,
         .depthFormat = depthFormat_,
         .depth = depth,
         .blendEnabled = blendEnabled,
@@ -144,21 +163,23 @@ std::size_t EnvironmentPass::declareGrid(RenderGraph& graph, ResourceRef colorAt
 
 void EnvironmentPass::recordSky(rhi::CommandEncoder& encoder, const rhi::RenderPassDesc& target,
                                 const FrameContext& context) const {
-    NXT_ASSERT_MSG(skyPipeline_.valid(), "스카이 파이프라인이 없다.");
+    const auto pipelineIt = skyPipelines_.find(target.colorFormat);
+    NXT_ASSERT_MSG((pipelineIt != skyPipelines_.end()) && pipelineIt->second.valid(), "스카이 파이프라인이 없다.");
 
     encoder.beginRenderPass(target);
     encoder.setViewport(target.extent);
     encoder.setScissor(target.extent);
-    encoder.setPipeline(skyPipeline_);
+    encoder.setPipeline(pipelineIt->second);
 
     const EnvironmentColors& colors = environmentColorsFor(context.environment.preset);
     const math::Vec3 cameraPos = math::transformPoint(math::inverse(context.view), math::Vec3{});
+    const float swapRb = (target.colorFormat != context.colorFormat) ? 1.0f : 0.0f;
     const SkyPushConstants constants{
         .inverseViewProjection = math::inverse(context.projection * context.view),
         .zenith = math::Vec4{colors.zenith.x, colors.zenith.y, colors.zenith.z, 0.0f},
         .horizon = math::Vec4{colors.horizon.x, colors.horizon.y, colors.horizon.z, 0.0f},
         .ground = math::Vec4{colors.ground.x, colors.ground.y, colors.ground.z, 0.0f},
-        .cameraPos = math::Vec4{cameraPos.x, cameraPos.y, cameraPos.z, 0.0f},
+        .cameraPos = math::Vec4{cameraPos.x, cameraPos.y, cameraPos.z, swapRb},
     };
     encoder.pushConstants(rhi::ShaderStage::Fragment, std::as_bytes(std::span{&constants, 1}));
 
@@ -168,19 +189,21 @@ void EnvironmentPass::recordSky(rhi::CommandEncoder& encoder, const rhi::RenderP
 
 void EnvironmentPass::recordGrid(rhi::CommandEncoder& encoder, const rhi::RenderPassDesc& target,
                                  const FrameContext& context) const {
-    NXT_ASSERT_MSG(gridPipeline_.valid(), "그리드 파이프라인이 없다.");
+    const auto pipelineIt = gridPipelines_.find(target.colorFormat);
+    NXT_ASSERT_MSG((pipelineIt != gridPipelines_.end()) && pipelineIt->second.valid(), "그리드 파이프라인이 없다.");
 
     encoder.beginRenderPass(target);
     encoder.setViewport(target.extent);
     encoder.setScissor(target.extent);
-    encoder.setPipeline(gridPipeline_);
+    encoder.setPipeline(pipelineIt->second);
 
     const EnvironmentColors& colors = environmentColorsFor(context.environment.preset);
     const math::Vec3 cameraPos = math::transformPoint(math::inverse(context.view), math::Vec3{});
+    const float swapRb = (target.colorFormat != context.colorFormat) ? 1.0f : 0.0f;
     const GridPushConstants constants{
         .inverseViewProjection = math::inverse(context.projection * context.view),
         .viewProjection = context.projection * context.view,
-        .minor = math::Vec4{colors.gridMinor.x, colors.gridMinor.y, colors.gridMinor.z, 0.0f},
+        .minor = math::Vec4{colors.gridMinor.x, colors.gridMinor.y, colors.gridMinor.z, swapRb},
         .major = math::Vec4{colors.gridMajor.x, colors.gridMajor.y, colors.gridMajor.z, context.environment.gridScale},
         .axisX = math::Vec4{colors.axisX.x, colors.axisX.y, colors.axisX.z, 0.0f},
         .axisZ = math::Vec4{colors.axisZ.x, colors.axisZ.y, colors.axisZ.z, 0.0f},

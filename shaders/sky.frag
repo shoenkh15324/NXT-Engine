@@ -64,5 +64,5 @@ void main() {
     // 지평선 헤이즈: 수평 근처를 지평선 색으로 녹인다.
     col = mix(col, sky.horizon.rgb * 1.05, exp(-abs(h) * 9.0) * 0.65);
 
-    outColor = vec4(col, 1.0);
+    outColor = vec4((sky.cameraPos.w > 0.5) ? col.bgr : col, 1.0);
 }

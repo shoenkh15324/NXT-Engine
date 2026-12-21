@@ -58,7 +58,7 @@ struct alignas(16) FrameUniforms {
     /// @brief xyz는 월드 공간 카메라 위치, w는 예약이다.
     math::Vec4 cameraPosition{};
 
-    /// @brief rgb는 선형 ambient 조도, w는 예약.
+    /// @brief rgb는 선형 ambient 조도, w는 offscreen R/B 스왑 플래그.
     math::Vec4 ambient{};
 };
 

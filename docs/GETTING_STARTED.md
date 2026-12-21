@@ -160,6 +160,7 @@ cmake --build build/custom
 
 Options:
   --objects N           오브젝트 수 (기본: 100000, 최소: 1)
+  --instances N         --scene instances 월드에 배치할 인스턴스 수 (기본: 100000, 최소: 1, 4-D2)
   --culling on|off      프러스텀 컬링 (기본: on)
   --workers N           워커 스레드 수, 0 = 자동 (기본: 0)
   --present MODE        fifo | mailbox | immediate (기본: fifo)
@@ -173,21 +174,23 @@ Options:
   --texture PATH        --mesh와 같은 인덱스에 붙일 base color glTF 경로 (반복 가능)
   --camera-speed X      WASD 이동 속도, 월드 단위/초 (기본: 3, 3-A5)
   --camera-sensitivity X 마우스 회전 감도, 라디안/논리 픽셀 (기본: 0.003, 3-A5)
-  --scene KIND         demo | mesh | objects (월드 종류 명시, 실제 선택과 일치해야 함, 3-D1)
+  --scene KIND         demo | mesh | objects | shadow-fixture | instances (월드 종류 명시, 실제 선택과 일치해야 함, 3-D1)
   --camera-eye X Y Z   절대 카메라 위치 (기본: 0 0 4, eye 미지정 시 시작 자세는 기준면 위 y=2, 4-A5)
   --camera-target X Y Z 바라보는 점 (기본: 0 0 0, 3-D1)
   --camera-up X Y Z    위쪽 벡터 (기본: 0 1 0, 3-D1)
   --upload-bytes N     프레임당 GPU 업로드 예산 바이트, 0 = 기본 16MiB (3-D1)
   --report-json PATH   벤치마크 전체 결과 JSON (3-D2, --benchmark 필요)
   --view 2d|3d         정사영(2d) / 원근(3d) 투영 (기본: 3d, 3-D3)
-  --multipass on|off   transient offscreen 경유 다중 패스 (기본: off, 4-A4)
+  --multipass on|off   transient offscreen 경유 다중 패스 (기본: on, 4-A4; dzn은 issues/0002 참고)
   --skybox on|off      절차적 하늘 표시 (기본: on, 4-A5)
   --grid on|off        기준면 그리드 표시 (기본: on, 4-A5)
   --env PRESET         환경 프리셋 dark|neutral|scientific (기본: dark, 4-A5)
   --grid-scale X       그리드 minor 칸 크기, 미터 (기본: 1, 4-A5)
   --lighting on|off    방향광·Lambert/GGX 셰이딩 (기본: on, 4-B3)
-  --shadow on|off      방향광 그림자 깊이 패스 (기본: off, 4-C1)
+  --shadow on|off      방향광 그림자 깊이 패스 (기본: on, --objects clip 월드는 자동 off, 4-C1)
   --shadow-size N      그림자 맵 크기: 1024 | 2048 | 4096 (기본: 2048, 4-C1)
+  --shadow-pcf on|off  3×3 PCF 필터 (기본: on, 4-C2)
+  --instancing on|off  배치 기반 인스턴싱 경로 (기본: on, 4-D1)
   --materials N        기본 데모 재질 수 (미지정 시 기존 4개, 4-B4)
 ```
 
@@ -207,6 +210,9 @@ Options:
 
 # 벤치마크 모드: 고정 프레임, 리포트 1회, 자동 종료
 ./sandbox --benchmark --objects 100000 --frames 1200 --warmup 120 --present immediate
+
+# 4-D2: World 공간 동일 메시 10만 인스턴스 업로드 벤치마크
+./sandbox --benchmark --scene instances --instances 100000 --report-json instances.json
 ```
 
 ### 텍스처 예시 (2-B3)

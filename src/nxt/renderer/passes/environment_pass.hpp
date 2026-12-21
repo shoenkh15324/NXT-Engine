@@ -9,6 +9,7 @@
 #include <nxt/math/vec3.hpp>
 #include <nxt/renderer/frame_context.hpp>
 #include <nxt/renderer/graph/render_graph.hpp>
+#include <map>
 #include <span>
 
 namespace nxt::renderer {
@@ -55,7 +56,7 @@ inline constexpr std::uint32_t kSkyPushConstantSize = static_cast<std::uint32_t>
  * @brief 그리드 셰이더에 넘기는 uniform block 내용이다 (grid.frag와 같은 배치, 208바이트).
  *
  * inverseViewProjection으로 광선을 만들고 viewProjection으로 깊이를 구한다.
- * minor.w는 쓰지 않고(major.w가 칸 크기), 나머지 w는 0이다.
+ * minor.w는 offscreen R/B 스왑 플래그, major.w는 칸 크기이고 나머지 w는 0이다.
  */
 struct alignas(16) GridPushConstants {
     math::Mat4 inverseViewProjection{};
@@ -79,6 +80,9 @@ inline constexpr std::uint32_t kGridPushConstantSize = static_cast<std::uint32_t
 struct EnvironmentPassDesc {
     /// @brief 색 부착물의 형식.
     rhi::Format colorFormat{rhi::Format::Undefined};
+
+    /// @brief offscreen 색 부착물의 형식이다. 다르면 그 형식의 파이프라인도 만든다.
+    rhi::Format offscreenColorFormat{rhi::Format::Undefined};
 
     /// @brief 깊이 부착물의 형식.
     rhi::Format depthFormat{rhi::Format::Undefined};
@@ -144,7 +148,7 @@ public:
 private:
     [[nodiscard]]
     rhi::GraphicsPipeline makePipeline(const rhi::Shader& vertexShader, const rhi::Shader& fragmentShader,
-                                       const rhi::DepthState& depth, bool blendEnabled,
+                                       rhi::Format colorFormat, const rhi::DepthState& depth, bool blendEnabled,
                                        std::span<const rhi::PushConstantRange> pushRanges,
                                        std::span<const rhi::DescriptorSetLayout> setLayouts) const;
 
@@ -152,10 +156,9 @@ private:
     static constexpr std::size_t kGridUniformSlots = 16;
 
     const rhi::Device& device_;
-    rhi::Format colorFormat_{rhi::Format::Undefined};
     rhi::Format depthFormat_{rhi::Format::Undefined};
-    rhi::GraphicsPipeline skyPipeline_{};
-    rhi::GraphicsPipeline gridPipeline_{};
+    std::map<rhi::Format, rhi::GraphicsPipeline> skyPipelines_;
+    std::map<rhi::Format, rhi::GraphicsPipeline> gridPipelines_;
 
     /// @brief 그리드 uniform buffer의 descriptor layout이다.
     rhi::DescriptorSetLayout gridUniformLayout_{};

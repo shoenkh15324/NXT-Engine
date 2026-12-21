@@ -99,6 +99,11 @@ vec3 fresnelSchlick(float cosTheta, vec3 f0) {
     return f0 + (1.0 - f0) * pow(1.0 - cosTheta, 5.0);
 }
 
+vec3 encodeOutputColor(vec3 color) {
+    // offscreen RGBA→swapchain BGRA raw copy에서 채널 순서를 맞춘다.
+    return (frame.uAmbient.w > 0.5) ? color.bgr : color;
+}
+
 void main() {
     // Base color 구성
     vec3 baseColor = fragColor;
@@ -109,7 +114,7 @@ void main() {
 
     // Clip 공간 회귀 경로(10만 삼각형)는 조명 이전의 단색 출력을 유지한다 (4-B3).
     if (fragClipSpace > 0.5) {
-        outColor = vec4(baseColor, 1.0);
+        outColor = vec4(encodeOutputColor(baseColor), 1.0);
         return;
     }
 
@@ -164,5 +169,5 @@ void main() {
     radiance += baseColor * frame.uAmbient.rgb;
 
     // Tone mapping은 swapchain sRGB가 하드웨어 처리하므로 생략
-    outColor = vec4(radiance, 1.0);
+    outColor = vec4(encodeOutputColor(radiance), 1.0);
 }

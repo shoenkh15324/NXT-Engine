@@ -26,6 +26,9 @@ struct ScenePassDesc {
     /// @brief 색 부착물의 형식.
     rhi::Format colorFormat{rhi::Format::Undefined};
 
+    /// @brief offscreen 색 부착물의 형식이다. 다르면 그 형식의 파이프라인도 만들어 둔다.
+    rhi::Format offscreenColorFormat{rhi::Format::Undefined};
+
     /// @brief 깊이 부착물의 형식. RenderPassDesc::depthFormat과 같아야 한다.
     rhi::Format depthFormat{rhi::Format::Undefined};
 
@@ -197,6 +200,15 @@ private:
             return depthEnabled < other.depthEnabled;
         }
     };
+
+    /// @brief 형식별 파이프라인 키를 만든다. record()에서는 target 형식으로 고른다.
+    [[nodiscard]]
+    PipelineKey keyFor(PipelineKind kind, rhi::Format colorFormat) const noexcept {
+        const PipelineKey& base = (kind == PipelineKind::UnitTriangle) ? unitKey_ : indexedKey_;
+        PipelineKey key = base;
+        key.colorFormat = colorFormat;
+        return key;
+    }
 
     /// @brief 키에 맞는 파이프라인을 만들거나 캐시에서 꺼낸다. 기록 중에는 부르지 않는다.
     [[nodiscard]]

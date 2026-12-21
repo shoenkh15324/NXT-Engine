@@ -392,7 +392,9 @@ graphics/backends/vulkan        이미지·버퍼·배리어·제출
   `shadow gpu`, `gpu frame`, `cpu record`, 그림자 메모리, 시각적 차이를 기록한다.
 - **완료 조건:** 비교 표와 기본값이 정해지고, 기본 설정이 프레임 예산 안에 있다.
 - **측정 결과:** [phase4-c4.md](../benchmarks/phase4-c4.md) — shadow off/on, 1024/2048/4096, PCF on/off를 3회씩 비교했다.
-  기본값은 해상도 2048·PCF on(그림자 토글은 기존대로 옵트인 off)이며, 기본 on 설정은
+  기본값은 해상도 2048·PCF on이며, 샌드박스 기본 실행은 4-D2부터 shadow·instancing·multipass를 켠다.
+  offscreen은 dzn의 B8G8R8A8Srgb 문제([issues/0002](../issues/0002-dzn-b8g8r8a8srgb-offscreen-device-lost.md))를
+  피하도록 RGBA 회피 형식을 쓰고, 인스턴스 슬롯은 첫 프레임 전에 준비한다.
   `shadow gpu` p50 0.061ms, `gpu frame` p50 0.390ms, `cpu record` p50 0.254ms, 그림자 메모리 32MiB로 16.7ms 예산 안이다.
   Debug 검증 레이어 실행에서 검증 오류 0건이다.
 
@@ -439,7 +441,7 @@ graphics/backends/vulkan        이미지·버퍼·배리어·제출
   샌드박스에 `--instancing on|off`를 두어 per-object 경로와 같은 빌드에서 비교한다.
 - **완료 조건:** 배치 전후 visible 집합이 같고, 같은 입력에서 배치 수·순서가 결정적이며, `batches` · `instances / draw`가 리포트에 남는다.
 
-### 4-D2 — 인스턴스 데이터 업로드
+### 4-D2 — 인스턴스 데이터 업로드 (완료)
 
 - **목표:** 10만 인스턴스를 매 프레임 끊김 없이 넘긴다.
 - **작업 내용:** 기준 콘텐츠는 World 공간에서 같은 메시를 대량 배치하는 모드로 둔다 (clip 공간 10만 삼각형 모드와 분리해 잰다).

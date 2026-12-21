@@ -79,5 +79,5 @@ void main() {
     alpha *= exp(-t * 0.02);
     alpha *= clamp(abs(dir.y) * 6.0, 0.0, 1.0);
 
-    outColor = vec4(color, alpha);
+    outColor = vec4((grid.minor.w > 0.5) ? color.bgr : color, alpha);
 }
