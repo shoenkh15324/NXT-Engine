@@ -250,6 +250,14 @@ void Win32Window::updateKeyState(std::uintptr_t virtualKey, bool down) noexcept 
         case 'D':
             setKeyState(input::Key::D, down);
             break;
+        case VK_SPACE:
+            setKeyState(input::Key::Space, down);
+            break;
+        case VK_SHIFT:
+        case VK_LSHIFT:
+        case VK_RSHIFT:
+            setKeyState(input::Key::Shift, down);
+            break;
         case 'C':
             setKeyState(input::Key::C, down);
             break;

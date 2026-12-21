@@ -55,12 +55,13 @@ CameraError CameraController::update(const CameraInput& input, float deltaSecond
     const float upLengthSquared = math::lengthSquared(camera_.up);
     bool basisOk = (viewLengthSquared > kMinDirectionLengthSquared) && (upLengthSquared > kMinDirectionLengthSquared);
 
+    math::Vec3 upUnit{};
     math::Vec3 forward{};
     math::Vec3 right{};
     math::Vec3 trueUp{};
     if (basisOk) {
+        upUnit = camera_.up / std::sqrt(upLengthSquared);
         forward = viewOffset / std::sqrt(viewLengthSquared);
-        const math::Vec3 upUnit = camera_.up / std::sqrt(upLengthSquared);
         const math::Vec3 rightRaw = math::cross(forward, upUnit);
         const float rightLengthSquared = math::lengthSquared(rightRaw);
         if (rightLengthSquared > kMinDirectionLengthSquared) {
@@ -93,12 +94,15 @@ CameraError CameraController::update(const CameraInput& input, float deltaSecond
         record(camera_.move(forward * (input.dollyDelta * effectiveSpeed * kWheelMoveSeconds)));
     }
 
-    // 4. WASD 이동. 실제 시선 방향과 그 오른쪽 축을 쓴다.
+    // 4. WASD·Space/Shift 이동. 실제 시선 방향, 오른쪽 축, 카메라 up 축을 쓴다.
     const float moveDelta = (std::isfinite(deltaSeconds) && (deltaSeconds > 0.0f)) ? deltaSeconds : 0.0f;
     const float forwardAmount = (input.forward ? 1.0f : 0.0f) - (input.backward ? 1.0f : 0.0f);
     const float rightAmount = (input.right ? 1.0f : 0.0f) - (input.left ? 1.0f : 0.0f);
-    if (basisOk && (moveDelta > 0.0f) && ((forwardAmount != 0.0f) || (rightAmount != 0.0f))) {
-        const math::Vec3 direction = (forward * forwardAmount) + (right * rightAmount);
+    const float verticalAmount = (input.ascend ? 1.0f : 0.0f) - (input.descend ? 1.0f : 0.0f);
+    if (basisOk && (moveDelta > 0.0f) &&
+        ((forwardAmount != 0.0f) || (rightAmount != 0.0f) || (verticalAmount != 0.0f))) {
+        const math::Vec3 direction =
+            (forward * forwardAmount) + (right * rightAmount) + (upUnit * verticalAmount);
         const float directionLengthSquared = math::lengthSquared(direction);
         if (directionLengthSquared > kMinDirectionLengthSquared) {
             const float distance = effectiveSpeed * moveDelta / std::sqrt(directionLengthSquared);
