@@ -309,6 +309,8 @@ Options:
 | ------------------ | ------------------------------------------------------------ |
 | `C` / `Esc`        | Capture / release cursor (capture-mode look; Esc releases immediately) |
 | `WASD`             | Move camera                                                  |
+| `Space`            | Move camera up                                               |
+| `Shift`            | Move camera down                                             |
 | Right-click drag   | Free-fly look                                                |
 | Middle-click drag  | Pan                                                          |
 | Wheel              | Dolly                                                        |

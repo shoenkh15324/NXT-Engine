@@ -14,13 +14,15 @@ namespace nxt::platform::input {
  * @brief 카메라 입력이 읽는 키이다.
  *
  * 물리 키 위치를 기준으로 한다. 플랫폼별 키 매핑을 따로 두면 레이아웃에 따라
- * WASD가 달라지므로, 지금은 이 여섯 개만 고정한다.
+ * WASD가 달라지므로, 지금은 이 키 집합만 고정한다.
  */
 enum class Key : std::uint8_t {
     W,
     A,
     S,
     D,
+    Space,
+    Shift,
     C,
     Escape,
     F1,

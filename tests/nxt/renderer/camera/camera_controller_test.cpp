@@ -62,6 +62,54 @@ TEST_CASE("W는 피치만큼 상승하며 시선 방향으로 전진한다.") {
     CHECK(camera.validate().ok());
 }
 
+TEST_CASE("Space/Shift는 카메라 up 축으로 상승·하강한다.") {
+    renderer::Camera camera = makeCamera();
+    REQUIRE(camera.rotate(0.0f, 0.5f) == renderer::CameraError::None);
+    renderer::CameraController controller{camera, 2.0f};
+
+    const math::Vec3 ascendTargetBefore = camera.target;
+    CHECK(controller.update(renderer::CameraInput{.ascend = true}, 1.0f) == renderer::CameraError::None);
+    checkSameFloat(camera.eye.y, 2.0f);
+    checkSameFloat(camera.eye.z, 4.0f);
+    checkSameFloat(camera.target.y, ascendTargetBefore.y + 2.0f);
+    CHECK(camera.validate().ok());
+
+    camera = makeCamera();
+    REQUIRE(camera.rotate(0.0f, 0.5f) == renderer::CameraError::None);
+    const math::Vec3 descendTargetBefore = camera.target;
+    CHECK(controller.update(renderer::CameraInput{.descend = true}, 1.0f) == renderer::CameraError::None);
+    checkSameFloat(camera.eye.y, -2.0f);
+    checkSameFloat(camera.eye.z, 4.0f);
+    checkSameFloat(camera.target.y, descendTargetBefore.y - 2.0f);
+    CHECK(camera.validate().ok());
+}
+
+TEST_CASE("수직 이동도 대각 이동 정규화에 포함된다.") {
+    renderer::Camera camera = makeCamera();
+    renderer::CameraController controller{camera, 2.0f};
+
+    CHECK(controller.update(renderer::CameraInput{.forward = true, .ascend = true}, 1.0f) ==
+          renderer::CameraError::None);
+
+    const math::Vec3 moved = camera.eye - math::Vec3{0.0f, 0.0f, 4.0f};
+    CHECK(math::length(moved) == doctest::Approx(2.0f).epsilon(kEpsilon));
+    CHECK(moved.y > 0.0f);
+    CHECK(moved.z < 0.0f);
+    CHECK(camera.validate().ok());
+}
+
+TEST_CASE("Space와 Shift를 함께 누르면 수직 이동이 상쇄된다.") {
+    renderer::Camera camera = makeCamera();
+    renderer::CameraController controller{camera, 2.0f};
+
+    CHECK(controller.update(renderer::CameraInput{.ascend = true, .descend = true}, 1.0f) ==
+          renderer::CameraError::None);
+    checkSameFloat(camera.eye.x, 0.0f);
+    checkSameFloat(camera.eye.y, 0.0f);
+    checkSameFloat(camera.eye.z, 4.0f);
+    CHECK(camera.validate().ok());
+}
+
 TEST_CASE("피치 중에도 A/D는 수평 오른쪽 축으로 평행 이동한다.") {
     renderer::Camera camera = makeCamera();
     REQUIRE(camera.rotate(0.0f, 0.5f) == renderer::CameraError::None);

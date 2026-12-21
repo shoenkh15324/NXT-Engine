@@ -110,8 +110,8 @@ void logCameraSettings(const Options& options) {
 
     if (options.features.cameraControl) {
         NXT_LOG_INFO(Renderer, None,
-                     "camera input: WASD move, mouse look, wheel zoom, C capture, Esc release "
-                     "(speed={} units/s, sensitivity={} rad/px)",
+                     "camera input: WASD move, Space/Shift up/down, mouse look, wheel zoom, "
+                     "C capture, Esc release (speed={} units/s, sensitivity={} rad/px)",
                      options.cameraSpeed, options.cameraSensitivity);
     }
 }

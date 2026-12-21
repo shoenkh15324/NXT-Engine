@@ -32,12 +32,15 @@ namespace {
 /// @brief wl_keyboard.key의 xkb 키코드에서 evdev 키코드를 빼는 값이다.
 constexpr std::uint32_t kXkbKeycodeOffset = 8;
 
-/// @brief WASD·C·Esc의 evdev 키코드이다.
+/// @brief WASD·상하 이동·C·Esc 등의 evdev 키코드이다.
 constexpr std::uint32_t kEvdevKeyEscape = 1;
 constexpr std::uint32_t kEvdevKeyW = 17;
 constexpr std::uint32_t kEvdevKeyA = 30;
 constexpr std::uint32_t kEvdevKeyS = 31;
 constexpr std::uint32_t kEvdevKeyD = 32;
+constexpr std::uint32_t kEvdevKeyLeftShift = 42;
+constexpr std::uint32_t kEvdevKeyRightShift = 54;
+constexpr std::uint32_t kEvdevKeySpace = 57;
 constexpr std::uint32_t kEvdevKeyC = 46;
 constexpr std::uint32_t kEvdevKeyR = 19;
 constexpr std::uint32_t kEvdevKeyF1 = 59;
@@ -130,6 +133,18 @@ void WaylandWindow::applyKeyState(std::uint32_t rawKey, bool down) noexcept {
             case kEvdevKeyD:
                 out = input::Key::D;
                 name = "D";
+                return true;
+            case kEvdevKeySpace:
+                out = input::Key::Space;
+                name = "Space";
+                return true;
+            case kEvdevKeyLeftShift:
+                out = input::Key::Shift;
+                name = "LeftShift";
+                return true;
+            case kEvdevKeyRightShift:
+                out = input::Key::Shift;
+                name = "RightShift";
                 return true;
             case kEvdevKeyC:
                 out = input::Key::C;

@@ -18,6 +18,8 @@ struct CameraInput {
     bool backward{false};         ///< S. 시선 방향 후진.
     bool left{false};             ///< A. 카메라 기준 왼쪽.
     bool right{false};            ///< D. 카메라 기준 오른쪽.
+    bool ascend{false};           ///< Space. 카메라 up 방향 상승.
+    bool descend{false};          ///< Shift. 카메라 up 방향 하강.
     float lookDeltaX{0.0f};       ///< 회전용 마우스 가로 이동. 논리 픽셀. 오른쪽이 양수.
     float lookDeltaY{0.0f};       ///< 회전용 마우스 세로 이동. 논리 픽셀. 아래가 양수.
     float panDeltaX{0.0f};        ///< 팬용 마우스 가로 이동. 논리 픽셀. 오른쪽이 양수.
@@ -30,10 +32,10 @@ struct CameraInput {
  * @brief 키보드·마우스 입력을 Free Fly 카메라 조작으로 옮긴다.
  *
  * W/S는 수평면이 아닌 실제 시선 방향으로 움직인다. A/D는 시선과 up에서 만든
- * 오른쪽 축으로 움직인다. 회전은 따라오는 Mouse Delta에 감도를 곱하고,
- * pitch는 Camera::rotate()의 ±89° 제한을 그대로 쓰며 Roll은 고정된다
- * (up 필드는 건드리지 않는다). 이동은 deltaSeconds에 비례하고, 대각선 이동은
- * 정규화해 축 이동과 같은 속도를 유지한다.
+ * 오른쪽 축으로, Space/Shift는 카메라 up 축으로 상승·하강한다. 회전은 따라오는
+ * Mouse Delta에 감도를 곱하고, pitch는 Camera::rotate()의 ±89° 제한을 그대로
+ * 쓰며 Roll은 고정된다(up 필드는 건드리지 않는다). 이동은 deltaSeconds에
+ * 비례하고, 대각선 이동은 정규화해 축 이동과 같은 속도를 유지한다.
  *
  * 입력 충돌 규칙은 update()가 보장한다. 회전 델타가 있는 프레임에는 팬을
  * 적용하지 않고, 속도 조정 델타가 있는 프레임에는 돌리 이동을 적용하지 않는다.
@@ -87,7 +89,7 @@ public:
      *
      * 회전은 deltaSeconds와 무관하게 적용하고, 이동·돌리는 deltaSeconds와 각각의
      * 델타에 비례한다. 팬은 픽셀 델타에 비례한다. deltaSeconds가 0 이하이거나
-     * 비유한 값이면 WASD 이동만 건너뛴다(회전·팬·돌리·속도 조정은 적용한다).
+     * 비유한 값이면 WASD·Space/Shift 이동만 건너뛴다(회전·팬·돌리·속도 조정은 적용한다).
      *
      * @param[in] input         이번 프레임 입력.
      * @param[in] deltaSeconds  이전 프레임과의 간격. 초.
