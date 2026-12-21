@@ -51,7 +51,7 @@ std::optional<math::Aabb> sceneWorldBounds(const World& world) noexcept {
     math::Aabb result{};
 
     for (const SceneProxy& object : world.objects()) {
-        if (object.space != ObjectSpace::World) {
+        if ((object.space != ObjectSpace::World) || !object.castsShadow) {
             continue;
         }
         if (!found) {
