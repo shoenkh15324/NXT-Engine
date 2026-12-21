@@ -470,12 +470,12 @@ graphics/backends/vulkan        이미지·버퍼·배리어·제출
   10만 오브젝트에서 per-object와 instanced를 같은 조건으로 3회 이상 비교하고, 재질·조명·그림자 on/off도 함께 잰다.
   환경·콘텐츠 해시·해상도·present를 기록한다.
   Phase 5 후보(bindless, indirect/GPU driven, async compute, CSM, IBL, 후처리)를 측정 근거와 함께 남긴다.
-- **완료 조건:** draw 수·`cpu record`·`cpu submit`·`gpu frame`·p50/p95·메모리 표와 게이트 판정이 문서에 있고, 기존 10만 삼각형 모드의 회귀 결과가 같은 빌드에 있다.
+- **완료 조건:** draw 수·`cpu record`·`cpu submit`·`gpu frame`·p50/p95·메모리 표와 게이트 판정이  문서에 있고, 기존 10만 삼각형 모드의 회귀 결과가 같은 빌드에 있다.
 - **측정 결과:** [phase4-baseline.md](../benchmarks/phase4-baseline.md) — 10만 오브젝트 8조합 × 3회, 재질 1/8 × 조명 on/off, `objects 100000` 회귀를 같은 빌드에서 측정했다.
   instanced 경로는 `draws=98,910 → 1`, `cpu record` 12.643→7.082ms, `gpu frame` 14.378→8.632ms(그림자 off)를 보였다.
   shadow on에서는 그림자 패스가 100,000 draw를 기록해 `cpu record` 18.073ms·`shadow gpu` 11.099ms가 남았고, Phase 5-B indirect/GPU driven을 최우선 후보로 정했다.
 
-### 4-D5 — 유지보수 게이트
+### 4-D5 — 유지보수 게이트 (완료)
 
 - **목표:** Phase 4에서 늘어난 패스·재질·그림자·인스턴스 경로의 부채를 닫고 Phase 5로 넘긴다.
 - **작업 내용:** ASan/UBSan과 TSan stress를 패스·그래프·인스턴스 경로에 적용한다.
@@ -483,6 +483,8 @@ graphics/backends/vulkan        이미지·버퍼·배리어·제출
   파일·함수 크기, 모듈 경계, 벤치마크 회귀 임계값을 점검하고 남은 항목을 부채 등록부에 넣는다.
   장치 손실·OOM 시 자원 정리 정책을 문서화한다.
 - **완료 조건:** sanitizer 오류 0, 수명 stress 통과, 프레임 중 파이프라인 생성 0, 기준선 대비 p50/p95 회귀가 임계값 이내, 부채 등록부 갱신.
+- **검증 결과:** [phase4-maintenance.md](../benchmarks/phase4-maintenance.md) — ASan/UBSan default 563/563·stress 45/45, TSan stress 45/45, 300프레임 수명 stress(`pipelineCreations=0`) 통과.
+  10만 오브젝트 주요 지표 p50/p95는 기준선 대비 ±10% 이내이고, Phase 3 승계·Phase 4 신규 부채와 장치 손실/OOM 정책을 기록했다.
 
 **Phase 4 완료 정의**
 
@@ -493,8 +495,8 @@ graphics/backends/vulkan        이미지·버퍼·배리어·제출
 - [ ] 재질·노멀·색 공간이 맞고, 재질이 늘어도 프레임 중 파이프라인 생성이 0이다.
 - [ ] 방향광과 그림자가 동작하고, bias·PCF·해상도 정책이 문서에 있다.
 - [x] instancing이 draw 수를 줄이면서 visible 집합과 출력을 유지한다.
-- [ ] Debug 검증 레이어 VUID/ERROR가 0건이다.
-- [ ] ASan/UBSan 오류 0, TSan stress 통과, 300프레임 수명 stress 통과
+- [x] Debug 검증 레이어 VUID/ERROR가 0건이다.
+- [x] ASan/UBSan 오류 0, TSan stress 통과, 300프레임 수명 stress 통과
 - [x] Release/RelWithDebInfo 기준선과 기존 모드 회귀 결과가 있다.
 - [x] Phase 5가 쓸 병목 판정과 지원 제한이 문서에 있다.
 - [ ] Phase 7-A가 쓸 편집 가능한 씬·변환 갱신 계약이 문서에 있다.

@@ -128,7 +128,7 @@ struct FrameContext {
      * @brief 이번 프레임에 만든 배치 목록이다 (4-D1).
      *
      * 컬링 결과에서 만든 배치 목록을 가리킨다. 인스턴싱이 꺼져 있으면 nullptr이다.
-     * 4-D1에서는 지표 집계에만 쓰고, 4-D3에서 instanced draw 기록이 소비한다.
+     * 4-D3부터 instanced draw 기록이 이 목록을 소비한다.
      *
      * @note Engine이 소유한 BatchList를 가리킨다. 이번 프레임 동안만 유효하다.
      */

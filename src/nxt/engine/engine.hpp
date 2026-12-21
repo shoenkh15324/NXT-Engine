@@ -83,6 +83,33 @@ struct ResourceSnapshot {
 
     /// @brief 렌더 월드 물체 수이다.
     std::size_t worldObjects{0};
+
+    /// @brief 프레임 그래프 transient 캐시 바이트이다 (4-D5).
+    std::uint64_t transientBytes{0};
+
+    /// @brief 프레임 공통·텍스처 descriptor 누적 갱신 수이다 (4-D5).
+    std::size_t descriptorUpdates{0};
+
+    /// @brief 씬 패스가 보유한 파이프라인 수이다 (4-D5).
+    std::size_t pipelineCount{0};
+
+    /// @brief 마지막 프레임 기록 중 만든 파이프라인 수이다 (4-D5).
+    std::size_t pipelineCreations{0};
+
+    /// @brief 그림자 맵 한 변의 픽셀 수이다 (4-D5).
+    std::uint32_t shadowResolution{0};
+
+    /// @brief 그림자 맵 메모리 바이트이다 (4-D5).
+    std::uint64_t shadowMemoryBytes{0};
+
+    /// @brief 살아 있는 인스턴스 슬롯 버퍼 수이다 (4-D5).
+    std::size_t instanceBufferCount{0};
+
+    /// @brief 인스턴스 슬롯 버퍼 전체 바이트이다 (4-D5).
+    std::uint64_t instanceBufferBytes{0};
+
+    /// @brief 인스턴스 슬롯 버퍼를 할당한 누적 횟수이다 (4-D5).
+    std::uint64_t instanceAllocationCount{0};
 };
 
 /**
@@ -302,7 +329,7 @@ public:
     std::size_t runFrames(std::size_t frames);
 
     /**
-     * @brief 제시 프ㅔ임 번호(0부터 셈)에 캡처를 예약한다 (3-D0-2).
+     * @brief 제시 프레임 번호(0부터 셈)에 캡처를 예약한다 (3-D0-2).
      *
      * @param[in] presentedFrame 제시 완료로 센 프레임 번호. run() 시작부터 센다.
      */

@@ -89,7 +89,37 @@ Vulkan 백엔드는 `VulkanDevice`에 pipeline별 `VkPipelineLayout`을 기억�
 
 ---
 
-## 6. 코드 위치
+## 6. 장치 손실·OOM 정리 정책 (4-D5)
+
+### 6.1 생성·할당 실패
+
+- RHI factory는 Vulkan 생성·할당 실패를 `VK_CHECK`/assert로 즉시 실패시킨다.
+  factory 안에서 부분 생성한 layout·render pass 같은 자원은 실패 경로에서 정리한다.
+- `InstanceUploader`처럼 선택 경로가 실패를 값으로 돌려주는 곳은 빈 뷰를 반환하고,
+  렌더러는 per-object 경로로 폴백한다. 실패한 슬롯 버퍼는 즉시 해제한다.
+
+### 6.2 런타임 장치 손실·OOM
+
+- Phase 4에서는 `VK_ERROR_DEVICE_LOST`·`VK_ERROR_OUT_OF_*`를 복구하지 않는다.
+  새 프레임 제출·업로드·캡처 요청을 중단하고 오류를 로그로 남긴 뒤 프로세스를 종료한다.
+- device를 재생성하거나 GPU 자원을 재업로드하지 않는다. device lost 상태에서는
+  `waitIdle()`·fence 대기 같은 GPU 호출이 실패할 수 있으므로 정상 종료용 GPU 호출에 의존하지 않는다.
+- 호스트 메모리와 컨테이너 소유권은 각 객체의 소멸자로 정리하고, GPU 자원은 드라이버가 회수한다.
+
+### 6.3 정상 종료 순서
+
+1. AssetLoader를 정지해 비동기 로딩·업로드와 예약 GPU 슬롯 정리를 멈춘다.
+2. FrameLoop를 파괴해 fence를 기다리고 `device.waitIdle()` 뒤 지연 삭제 목록을 flush한다.
+3. Scheduler worker를 정지·join한다.
+4. Renderer를 파괴해 mesh·texture·pass pipeline·descriptor·instance slot·shadow 자원을 해제한다.
+5. Swapchain → Device → Instance/Surface → Window 순으로 파괴한다.
+
+`Renderer`는 디바이스보다 먼저, `FrameLoop`은 swapchain과 디바이스보다 먼저 파괴되어야 한다.
+자세한 4-D5 검증 결과는 [phase4-maintenance.md](../../benchmarks/phase4-maintenance.md)에 있다.
+
+---
+
+## 7. 코드 위치
 
 | 파일 | 역할 |
 |---|---|

@@ -401,8 +401,8 @@ GraphicsPipeline createGraphicsPipeline(const Device& device, const GraphicsPipe
     NXT_ASSERT_MSG(desc.depthFormat != Format::Undefined, "깊이 부착물의 형식이 정해지지 않았다.");
     NXT_ASSERT_MSG(desc.vertexLayout.attributes.empty() || !desc.vertexLayout.bindings.empty(),
                    "속성이 있는데 vertex binding이 없는 layout으로 pipeline을 만들 수 없다.");
-    for (const rhi::VertexBufferBinding& binding : desc.vertexLayout.bindings) {
-        NXT_ASSERT_MSG(binding.stride > 0, "vertex binding의 stride는 0일 수 없다.");
+    for (std::size_t index = 0; index < desc.vertexLayout.bindings.size(); ++index) {
+        NXT_ASSERT_MSG(desc.vertexLayout.bindings[index].stride > 0, "vertex binding의 stride는 0일 수 없다.");
     }
 
     const vk::Device vkDevice = vulkan::toVulkanDevice(device).device();

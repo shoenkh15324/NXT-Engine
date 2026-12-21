@@ -35,7 +35,7 @@ inline constexpr std::size_t kFrameUniformSlots = 16;
  * std140 배치여야 한다. mat4 세 개가 offset 0/64/128(16바이트 정렬 64바이트)을
  * 차지하고 vec4 네 개가 192/208/224/240에 온다.
  *
- * 조명 값은 4-B2에서는 자리표시자이고 4-B3이 engine의 방향광 서술로 채운다.
+ * 조명 값은 engine의 방향광 서술과 ambient로 채운다.
  *
  * @note 값 타입이다. ScenePass가 프레임마다 하나를 만들어 레인 슬롯에 복사한다.
  */
@@ -82,7 +82,7 @@ struct FrameContext;
  * @brief 이번 프레임의 카메라 값으로 uniform 내용을 만든다 (4-B2).
  *
  * viewProjection을 한 번만 곱해 두고, 카메라 위치는 inverse(view)의 원점 변환으로
- * 구한다. 조명은 4-B3이 engine의 방향광 서술로 채울 때까지 자리표시자를 넣는다.
+ * 구한다. 조명과 ambient는 FrameContext 값을 그대로 옮긴다.
  *
  * @param[in] context 이번 프레임의 뷰·투영 행렬.
  * @return 채운 프레임 공통 uniform.
