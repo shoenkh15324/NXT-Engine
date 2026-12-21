@@ -215,6 +215,7 @@ Engine::Engine(const EngineDesc& desc, std::unique_ptr<platform::window::Window>
                                .instancingEnabled = desc.features.instancing,
                                .vertexShader = desc.vertexShader,
                                .fragmentShader = desc.fragmentShader,
+                               .instancedVertexShader = desc.instancedVertexShader,
                                .skyVertexShader = desc.skyVertexShader,
                                .skyFragmentShader = desc.skyFragmentShader,
                                .gridVertexShader = desc.gridVertexShader,

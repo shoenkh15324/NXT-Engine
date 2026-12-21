@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -19,8 +20,11 @@ namespace nxt::renderer {
 
 namespace {
 
-/// @brief 정점 버퍼를 묶는 번호이다. 지금은 버퍼 하나만 쓴다.
+/// @brief per-vertex 정점 버퍼를 묶는 번호이다.
 constexpr std::uint32_t kVertexBinding = 0;
+
+/// @brief per-instance 인스턴스 버퍼 binding이다.
+constexpr std::uint32_t kInstanceBinding = 1;
 
 /// @brief 단위 삼각형의 정점 수이다. draw마다 이 수만큼 그린다.
 constexpr std::uint32_t kUnitTriangleVertexCount = 3;
@@ -55,6 +59,14 @@ constexpr std::array<rhi::VertexAttribute, 3> kIndexedVertexAttributes{{
     {.location = 2, .offset = 20, .format = rhi::Format::R32G32B32Sfloat},
 }};
 
+constexpr std::array<rhi::VertexAttribute, 5> kInstanceAttributes{{
+    {.location = 3, .offset = 0, .format = rhi::Format::R32G32B32A32Sfloat, .binding = kInstanceBinding},
+    {.location = 4, .offset = 16, .format = rhi::Format::R32G32B32A32Sfloat, .binding = kInstanceBinding},
+    {.location = 5, .offset = 32, .format = rhi::Format::R32G32B32A32Sfloat, .binding = kInstanceBinding},
+    {.location = 6, .offset = 48, .format = rhi::Format::R32G32B32A32Sfloat, .binding = kInstanceBinding},
+    {.location = 7, .offset = 64, .format = rhi::Format::R32G32B32A32Sfloat, .binding = kInstanceBinding},
+}};
+
 /// @brief 모든 오브젝트가 공유하는 단위 삼각형 정점이다.
 constexpr std::array<MeshVertex, 3> kUnitTriangleVertices{{
     {
@@ -82,18 +94,20 @@ constexpr std::array<MeshVertex, 3> kUnitTriangleVertices{{
 ScenePass::ScenePass(const rhi::Device& device, const ScenePassDesc& desc,
                      const rhi::DescriptorSetLayout& textureLayout, const rhi::DescriptorSetLayout& shadowParamsLayout)
     : device_{device},
-      unitKey_{.kind = PipelineKind::UnitTriangle,
+      baseKey_{.kind = PipelineKind::UnitTriangle,
                .colorFormat = desc.colorFormat,
                .depthFormat = desc.depthFormat,
-               .depthEnabled = desc.depthEnabled},
-      indexedKey_{.kind = PipelineKind::IndexedMesh,
-                  .colorFormat = desc.colorFormat,
-                  .depthFormat = desc.depthFormat,
-                  .depthEnabled = desc.depthEnabled} {
+               .depthEnabled = desc.depthEnabled} {
     // 셰이더 인터페이스가 파이프라인 기술자와 어긋나면 시작 시점에 명시적으로 실패시킨다.
-    if (const auto error = validateSceneVertexShader(desc.vertexShader)) {
+    if (const auto error = validateSceneVertexShader(desc.vertexShader, false)) {
         NXT_LOG_ERROR(Renderer, Passes, "scene vertex shader contract violated: {}", *error);
         NXT_ASSERT_MSG(false, "scene vertex shader contract violated");
+    }
+    if (!desc.instancedVertexShader.empty()) {
+        if (const auto error = validateSceneVertexShader(desc.instancedVertexShader, true)) {
+            NXT_LOG_ERROR(Renderer, Passes, "instanced scene vertex shader contract violated: {}", *error);
+            NXT_ASSERT_MSG(false, "instanced scene vertex shader contract violated");
+        }
     }
     if (const auto error = validateSceneFragmentShader(desc.fragmentShader)) {
         NXT_LOG_ERROR(Renderer, Passes, "scene fragment shader contract violated: {}", *error);
@@ -105,6 +119,11 @@ ScenePass::ScenePass(const rhi::Device& device, const ScenePassDesc& desc,
 
     const rhi::Shader vertex = rhi::createShader(device_, desc.vertexShader);
     const rhi::Shader fragment = rhi::createShader(device_, desc.fragmentShader);
+    const bool hasInstanced = !desc.instancedVertexShader.empty();
+    rhi::Shader instancedVertex{};
+    if (hasInstanced) {
+        instancedVertex = rhi::createShader(device_, desc.instancedVertexShader);
+    }
 
     // 직접 경로(swapchain 형식)와 offscreen 경로(회피 형식)의 파이프라인을 모두
     // 생성 때 만들어 둔다. record() 중에는 형식별로 캐시에서 고르기만 한다.
@@ -119,11 +138,21 @@ ScenePass::ScenePass(const rhi::Device& device, const ScenePassDesc& desc,
                                   shadowParamsLayout);
         (void)getOrCreatePipeline(keyFor(PipelineKind::IndexedMesh, colorFormat), vertex, fragment, textureLayout,
                                   shadowParamsLayout);
+
+        if (hasInstanced) {
+            (void)getOrCreatePipeline(keyFor(PipelineKind::InstancedUnitTriangle, colorFormat), instancedVertex,
+                                      fragment, textureLayout, shadowParamsLayout);
+            (void)getOrCreatePipeline(keyFor(PipelineKind::InstancedIndexedMesh, colorFormat), instancedVertex,
+                                      fragment, textureLayout, shadowParamsLayout);
+        }
     }
 
     // 파이프라인이 모듈을 다 읽었으므로 바로 해제한다.
     rhi::destroyShader(device_, vertex);
     rhi::destroyShader(device_, fragment);
+    if (hasInstanced) {
+        rhi::destroyShader(device_, instancedVertex);
+    }
 
     createUnitTriangle();
 
@@ -194,18 +223,46 @@ rhi::GraphicsPipeline ScenePass::getOrCreatePipeline(const PipelineKey& key, con
         return cachedIt->second;
     }
 
-    std::uint32_t vertexStride = 0;
-    std::span<const rhi::VertexAttribute> attributes;
-    if (key.kind == PipelineKind::UnitTriangle) {
-        vertexStride = static_cast<std::uint32_t>(sizeof(MeshVertex));
-        attributes = kVertexAttributes;
+    const bool instanced =
+        (key.kind == PipelineKind::InstancedUnitTriangle) || (key.kind == PipelineKind::InstancedIndexedMesh);
+    const bool indexed = (key.kind == PipelineKind::IndexedMesh) || (key.kind == PipelineKind::InstancedIndexedMesh);
+
+    std::uint32_t vertexStride = indexed ? kCpuVertexStride : static_cast<std::uint32_t>(sizeof(MeshVertex));
+    std::span<const rhi::VertexAttribute> baseAttribute;
+    if (indexed) {
+        baseAttribute = kIndexedVertexAttributes;
     } else {
-        vertexStride = kCpuVertexStride;
-        attributes = kIndexedVertexAttributes;
+        baseAttribute = kVertexAttributes;
     }
 
-    const rhi::GraphicsPipeline pipeline =
-        createPipeline(vertexShader, fragmentShader, key, vertexStride, attributes, textureLayout, shadowParamsLayout);
+    rhi::GraphicsPipeline pipeline{};
+    if (!instanced) {
+        const std::array<rhi::VertexBufferBinding, 1> bindings{{
+            {.binding = kVertexBinding, .stride = vertexStride, .inputRate = rhi::VertexInputRate::Vertex},
+        }};
+        const rhi::VertexLayout vertexLayout{.bindings = bindings, .attributes = baseAttribute};
+        pipeline = createPipeline(vertexShader, fragmentShader, key, vertexLayout, textureLayout, shadowParamsLayout);
+    } else {
+        const std::array<rhi::VertexBufferBinding, 2> bindings{{{
+                                                                    .binding = kVertexBinding,
+                                                                    .stride = vertexStride,
+                                                                    .inputRate = rhi::VertexInputRate::Vertex,
+                                                                },
+                                                                {
+                                                                    .binding = kInstanceBinding,
+                                                                    .stride = kInstanceUploadStride,
+                                                                    .inputRate = rhi::VertexInputRate::Instance,
+                                                                }}};
+
+        std::array<rhi::VertexAttribute, 8> attributes{};
+        std::copy(baseAttribute.begin(), baseAttribute.end(), attributes.begin());
+        std::copy(kInstanceAttributes.begin(), kInstanceAttributes.end(),
+                  attributes.begin() + static_cast<std::ptrdiff_t>(baseAttribute.size()));
+
+        const rhi::VertexLayout vertexLayout{.bindings = bindings, .attributes = attributes};
+        pipeline = createPipeline(vertexShader, fragmentShader, key, vertexLayout, textureLayout, shadowParamsLayout);
+    }
+
     pipelines_.emplace(key, pipeline);
     ++pipelineCreations_;
     return pipeline;
@@ -217,16 +274,9 @@ const rhi::GraphicsPipeline* ScenePass::findPipeline(const PipelineKey& key) con
 }
 
 rhi::GraphicsPipeline ScenePass::createPipeline(const rhi::Shader& vertexShader, const rhi::Shader& fragmentShader,
-                                                const PipelineKey& key, std::uint32_t vertexStride,
-                                                std::span<const rhi::VertexAttribute> attributes,
+                                                const PipelineKey& key, const rhi::VertexLayout& vertexLayout,
                                                 const rhi::DescriptorSetLayout& textureLayout,
                                                 const rhi::DescriptorSetLayout& shadowParamsLayout) const {
-    const rhi::VertexLayout vertexLayout{
-        .binding = kVertexBinding,
-        .stride = vertexStride,
-        .attributes = attributes,
-    };
-
     // set 0: 프레임 공통 uniform, set 1: base color 텍스처, set 2: shadow sampling (4-C2)
     const std::array<rhi::DescriptorSetLayout, 3> setLayouts{frameUniformLayout_, textureLayout, shadowParamsLayout};
     const std::array<rhi::PushConstantRange, 1> pushRanges{{rhi::PushConstantRange{
@@ -294,6 +344,109 @@ void ScenePass::createUnitTriangle() {
     NXT_LOG_DEBUG(Renderer, Passes, "unit triangle uploaded: vertices={}", kUnitTriangleVertexCount);
 }
 
+void ScenePass::recordInstanced(rhi::CommandEncoder& encoder, const rhi::RenderPassDesc& target,
+                                const FrameContext& context, const ScenePassResources& resources,
+                                const rhi::DescriptorSet& frameSet, const rhi::DescriptorSet& fallbackSet) const {
+    const rhi::GraphicsPipeline* const unitPipeline =
+        findPipeline(keyFor(PipelineKind::InstancedUnitTriangle, target.colorFormat));
+    const rhi::GraphicsPipeline* const indexedPipeline =
+        findPipeline(keyFor(PipelineKind::InstancedIndexedMesh, target.colorFormat));
+    NXT_ASSERT_MSG(unitPipeline != nullptr, "instanced 단위 삼각형 파이프라인이 없다.");
+    NXT_ASSERT_MSG(indexedPipeline != nullptr, "instanced 메시 파이프라인이 없다.");
+
+    const MeshRegistry& meshes = resources.meshes;
+    const TextureRegistry& textures = resources.textures;
+
+    const rhi::GraphicsPipeline* boundPipeline = nullptr;
+    const GpuMeshEntry* boundEntry = nullptr;
+    rhi::DescriptorSet boundSet{};
+    bool frameSetBound = false;
+    bool shadowSetBound = false;
+    bool instanceBufferBound = false;
+    bool unitVertexBound = false;
+
+    for (const Batch& batch : context.batchList->batches()) {
+        const GpuMeshEntry* entry =
+            (batch.key.pipeline == BatchPipelineKind::IndexedMesh) ? meshes.find(batch.key.mesh) : nullptr;
+        const bool useIndexed = (entry != nullptr);
+        const rhi::GraphicsPipeline* pipeline = useIndexed ? indexedPipeline : unitPipeline;
+
+        if (boundPipeline != pipeline) {
+            encoder.setPipeline(*pipeline);
+            boundPipeline = pipeline;
+            boundEntry = nullptr;
+            boundSet = {};
+            frameSetBound = false;
+            shadowSetBound = false;
+            instanceBufferBound = false;
+            unitVertexBound = false;
+        }
+
+        if (!frameSetBound) {
+            encoder.bindDescriptorSet(frameSet, kFrameUniformSet);
+            frameSetBound = true;
+            ++lastStats_.frameSetBinds;
+        }
+
+        if (!shadowSetBound) {
+            encoder.bindDescriptorSet(resources.shadowParamsSet, kShadowParamsSet);
+            shadowSetBound = true;
+        }
+
+        if (useIndexed) {
+            if (boundEntry != entry) {
+                encoder.setVertexBuffer(kVertexBinding, entry->mesh.vertexBuffer.buffer);
+                if (entry->draw.indexed()) {
+                    encoder.setIndexBuffer(entry->mesh.indexBuffer.buffer, 0, rhi::IndexType::U32);
+                }
+                boundEntry = entry;
+                unitVertexBound = false;
+            }
+        } else if (!unitVertexBound) {
+            encoder.setVertexBuffer(kVertexBinding, vertexBuffer_.buffer);
+            unitVertexBound = true;
+            boundEntry = nullptr;
+        }
+
+        if (!instanceBufferBound) {
+            encoder.setVertexBuffer(kInstanceBinding, resources.instanceUpload.buffer);
+            instanceBufferBound = true;
+        }
+
+        const GpuTexture* texture = batch.key.texture.valid() ? textures.find(batch.key.texture) : nullptr;
+        const bool textured = texture != nullptr;
+        const rhi::DescriptorSet descriptorSet = textured ? texture->descriptorSet : fallbackSet;
+        if (boundSet != descriptorSet) {
+            encoder.bindDescriptorSet(descriptorSet, kBaseColorTextureSet);
+            boundSet = descriptorSet;
+            ++lastStats_.materialBinds;
+        }
+
+        const ObjectPushConstants constants{
+            .transform = math::Mat4{},
+            .color = math::Vec4{1.0f, 1.0f, 1.0f, 1.0f},
+            .params = math::Vec4{textured ? 1.0f : 0.0f, batch.key.metallic, batch.key.roughness,
+                                 (batch.key.space == ObjectSpace::World) ? kObjectSpaceWorld : kObjectSpaceClip},
+        };
+        encoder.pushConstants(rhi::ShaderStage::VertexFragment, std::as_bytes(std::span{&constants, 1}));
+
+        const std::uint32_t instanceCount = static_cast<std::uint32_t>(batch.instanceCount);
+        const std::uint32_t firstInstance = static_cast<std::uint32_t>(batch.firstInstance);
+
+        if (useIndexed) {
+            if (entry->draw.indexed()) {
+                encoder.drawIndexed(entry->draw.indexCount, instanceCount, entry->draw.firstIndex,
+                                    entry->draw.vertexOffset, firstInstance);
+            } else {
+                encoder.draw(entry->draw.vertexCount, instanceCount, entry->draw.firstVertex, firstInstance);
+            }
+        } else {
+            encoder.draw(kUnitTriangleVertexCount, instanceCount, 0, firstInstance);
+        }
+        ++lastStats_.draws;
+    }
+}
+
 void ScenePass::record(rhi::CommandEncoder& encoder, const rhi::RenderPassDesc& target, const FrameContext& context,
                        const ScenePassResources& resources) const {
     lastStats_ = ScenePassStats{};
@@ -305,17 +458,17 @@ void ScenePass::record(rhi::CommandEncoder& encoder, const rhi::RenderPassDesc& 
     encoder.beginRenderPass(target);
 
     const std::span<const WorldObject* const> objects = context.drawList;
-    if (!objects.empty()) {
+    const bool hasInstancedPipelines =
+        (findPipeline(keyFor(PipelineKind::InstancedUnitTriangle, target.colorFormat)) != nullptr) &&
+        (findPipeline(keyFor(PipelineKind::InstancedIndexedMesh, target.colorFormat)) != nullptr);
+    const bool useInstanced = (context.batchList != nullptr) && resources.instanceUpload.valid() &&
+                              (resources.instanceUpload.count == context.batchList->instanceCount()) &&
+                              !context.batchList->batches().empty() && hasInstancedPipelines;
+
+    if (!objects.empty() || useInstanced) {
         encoder.setViewport(target.extent);
         encoder.setScissor(target.extent);
     }
-
-    const rhi::GraphicsPipeline* const unitPipeline =
-        findPipeline(keyFor(PipelineKind::UnitTriangle, target.colorFormat));
-    const rhi::GraphicsPipeline* const indexedPipeline =
-        findPipeline(keyFor(PipelineKind::IndexedMesh, target.colorFormat));
-    NXT_ASSERT_MSG(unitPipeline != nullptr, "씬 패스의 단위 삼각형 파이프라인이 없다.");
-    NXT_ASSERT_MSG(indexedPipeline != nullptr, "씬 패스의 메시 파이프라인이 없다.");
 
     // 바인딩을 채우는 1x1 흰색 텍스처이다. 텍스처가 없는 오브젝트는 useTexture=0으로
     // 넘어가므로 이 값은 결과에 쓰이지 않는다.
@@ -330,6 +483,20 @@ void ScenePass::record(rhi::CommandEncoder& encoder, const rhi::RenderPassDesc& 
     frameUniforms.ambient.w = (target.colorFormat != context.colorFormat) ? 1.0f : 0.0f;
     std::memcpy(frameUniformMapped_[frameSlot], &frameUniforms, sizeof(frameUniforms));
     const rhi::DescriptorSet frameSet = frameUniformSets_[frameSlot];
+
+    if (useInstanced) {
+        recordInstanced(encoder, target, context, resources, frameSet, fallbackSet);
+        lastStats_.pipelineCreations = pipelineCreations_ - pipelineCreationsAtStart;
+        encoder.endRenderPass();
+        return;
+    }
+
+    const rhi::GraphicsPipeline* const unitPipeline =
+        findPipeline(keyFor(PipelineKind::UnitTriangle, target.colorFormat));
+    const rhi::GraphicsPipeline* const indexedPipeline =
+        findPipeline(keyFor(PipelineKind::IndexedMesh, target.colorFormat));
+    NXT_ASSERT_MSG(unitPipeline != nullptr, "씬 패스의 단위 삼각형 파이프라인이 없다.");
+    NXT_ASSERT_MSG(indexedPipeline != nullptr, "씬 패스의 메시 파이프라인이 없다.");
 
     bool unitPipelineBound = false;
     bool meshPipelineBound = false;

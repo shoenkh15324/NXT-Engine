@@ -160,6 +160,9 @@ struct EngineDesc {
     /// @brief 프래그먼트 단계 SPIR-V 워드 배열이다.
     std::span<const std::uint32_t> fragmentShader;
 
+    /// @brief 인스턴스 드로우용 버텍스 단계 SPIR-V 워드 배열이다 (4-D3).
+    std::span<const std::uint32_t> instancedVertexShader;
+
     /// @brief 스카이 버텍스 단계 SPIR-V 워드 배열이다 (4-A5).
     std::span<const std::uint32_t> skyVertexShader;
 

@@ -169,7 +169,7 @@ vk::PipelineLayout createPipelineLayout(vk::Device device, std::span<const rhi::
  */
 struct PipelineStates {
     std::array<vk::PipelineShaderStageCreateInfo, 2> stages{};
-    vk::VertexInputBindingDescription binding{};
+    std::vector<vk::VertexInputBindingDescription> bindings;
     std::vector<vk::VertexInputAttributeDescription> attributes;
     vk::PipelineVertexInputStateCreateInfo vertexInput{};
     vk::PipelineInputAssemblyStateCreateInfo inputAssembly{};
@@ -246,22 +246,28 @@ void fillVertexInput(PipelineStates& states, const rhi::VertexLayout& layout) {
         return;
     }
 
-    states.binding.binding = layout.binding;
-    states.binding.stride = layout.stride;
-    states.binding.inputRate = vk::VertexInputRate::eVertex;
+    states.bindings.resize(layout.bindings.size());
+    for (std::size_t index = 0; index < states.bindings.size(); ++index) {
+        const rhi::VertexBufferBinding& source = layout.bindings[index];
+        vk::VertexInputBindingDescription& target = states.bindings[index];
+        target.binding = source.binding;
+        target.stride = source.stride;
+        target.inputRate = (source.inputRate == rhi::VertexInputRate::Instance) ? vk::VertexInputRate::eInstance
+                                                                                : vk::VertexInputRate::eVertex;
+    }
 
     states.attributes.resize(layout.attributes.size());
     for (std::size_t index = 0; index < states.attributes.size(); ++index) {
         const rhi::VertexAttribute& source = layout.attributes[index];
         vk::VertexInputAttributeDescription& target = states.attributes[index];
         target.location = source.location;
-        target.binding = layout.binding;
+        target.binding = source.binding;
         target.format = toVulkan(source.format);
         target.offset = source.offset;
     }
 
-    states.vertexInput.vertexBindingDescriptionCount = 1;
-    states.vertexInput.pVertexBindingDescriptions = &states.binding;
+    states.vertexInput.vertexBindingDescriptionCount = static_cast<std::uint32_t>(states.bindings.size());
+    states.vertexInput.pVertexBindingDescriptions = states.bindings.empty() ? nullptr : states.bindings.data();
     states.vertexInput.vertexAttributeDescriptionCount = static_cast<std::uint32_t>(states.attributes.size());
     states.vertexInput.pVertexAttributeDescriptions = states.attributes.data();
 }
@@ -393,8 +399,11 @@ GraphicsPipeline createGraphicsPipeline(const Device& device, const GraphicsPipe
     NXT_ASSERT_MSG(desc.vertexShader.valid(), "유효하지 않은 vertex shader로 pipeline을 만들려 했다.");
     NXT_ASSERT_MSG(desc.fragmentShader.valid(), "유효하지 않은 fragment shader로 pipeline을 만들려 했다.");
     NXT_ASSERT_MSG(desc.depthFormat != Format::Undefined, "깊이 부착물의 형식이 정해지지 않았다.");
-    NXT_ASSERT_MSG(desc.vertexLayout.attributes.empty() || (desc.vertexLayout.stride > 0),
-                   "속성이 있는데 stride가 0인 layout으로 pipeline을 만들 수 없다.");
+    NXT_ASSERT_MSG(desc.vertexLayout.attributes.empty() || !desc.vertexLayout.bindings.empty(),
+                   "속성이 있는데 vertex binding이 없는 layout으로 pipeline을 만들 수 없다.");
+    for (const rhi::VertexBufferBinding& binding : desc.vertexLayout.bindings) {
+        NXT_ASSERT_MSG(binding.stride > 0, "vertex binding의 stride는 0일 수 없다.");
+    }
 
     const vk::Device vkDevice = vulkan::toVulkanDevice(device).device();
     const auto created = vulkan::createGraphicsPipelineHandle(vkDevice, desc);

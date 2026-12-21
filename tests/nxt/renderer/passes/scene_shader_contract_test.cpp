@@ -39,11 +39,12 @@ constexpr std::uint32_t kMainNameWord = 0x6e69616du;
 
 [[nodiscard]]
 Words makeVertexModule(std::uint32_t input0Components = 3, std::uint32_t pushVec4Count = 2, bool includePush = true,
-                       std::uint32_t frameVec4Count = 4, bool includeFrame = true) {
+                       std::uint32_t frameVec4Count = 4, bool includeFrame = true, bool instanced = false) {
     Words words = makeHeader();
     // %float=1, %in0Vec=2, %uvVec=3, %mat4=4, %vec4=5, %push=6,
     // %ptrPush=7, %ptrIn=8, %ptrInUv=9, %in0=10, %in1=11, %pushVar=12, %fn=13, %in2=14,
-    // %frame=15, %ptrFrame=16, %frameVar=17
+    // %frame=15, %ptrFrame=16, %frameVar=17,
+    // instanced일 때 %ptrInVec4=18, %instance0..4=19..23
     appendInstruction(words, 22, {1, 32});                  // OpTypeFloat
     appendInstruction(words, 23, {2, 1, input0Components}); // OpTypeVector
     appendInstruction(words, 23, {3, 1, 2});                // OpTypeVector
@@ -66,9 +67,19 @@ Words makeVertexModule(std::uint32_t input0Components = 3, std::uint32_t pushVec
     appendInstruction(words, 32, {8, 1, 2});   // OpTypePointer(input)
     appendInstruction(words, 32, {9, 1, 3});   // OpTypePointer(input)
     appendInstruction(words, 32, {16, 2, 15}); // OpTypePointer(Uniform)
+    if (instanced) {
+        appendInstruction(words, 32, {18, 1, 5}); // OpTypePointer(input) to vec4
+    }
     appendInstruction(words, 59, {8, 10, 1});  // OpVariable in0
     appendInstruction(words, 59, {9, 11, 1});  // OpVariable in1
     appendInstruction(words, 59, {8, 14, 1});  // OpVariable in2 (normal)
+    if (instanced) {
+        appendInstruction(words, 59, {18, 19, 1}); // OpVariable instance transform column 0
+        appendInstruction(words, 59, {18, 20, 1}); // OpVariable instance transform column 1
+        appendInstruction(words, 59, {18, 21, 1}); // OpVariable instance transform column 2
+        appendInstruction(words, 59, {18, 22, 1}); // OpVariable instance transform column 3
+        appendInstruction(words, 59, {18, 23, 1}); // OpVariable instance color
+    }
     if (includePush) {
         appendInstruction(words, 59, {7, 12, 9}); // OpVariable push
     }
@@ -80,11 +91,21 @@ Words makeVertexModule(std::uint32_t input0Components = 3, std::uint32_t pushVec
     appendInstruction(words, 71, {10, 30, 0}); // Location 0
     appendInstruction(words, 71, {11, 30, 1}); // Location 1
     appendInstruction(words, 71, {14, 30, 2}); // Location 2
-    if (includePush) {
-        appendInstruction(words, 15, {0, 13, kMainNameWord, 0, 10, 11, 14, 12}); // OpEntryPoint vertex
-    } else {
-        appendInstruction(words, 15, {0, 13, kMainNameWord, 0, 10, 11, 14});
+    if (instanced) {
+        appendInstruction(words, 71, {19, 30, 3}); // Location 3
+        appendInstruction(words, 71, {20, 30, 4}); // Location 4
+        appendInstruction(words, 71, {21, 30, 5}); // Location 5
+        appendInstruction(words, 71, {22, 30, 6}); // Location 6
+        appendInstruction(words, 71, {23, 30, 7}); // Location 7
     }
+    Words entryPoint{0, 13, kMainNameWord, 0, 10, 11, 14};
+    if (includePush) {
+        entryPoint.push_back(12);
+    }
+    if (instanced) {
+        entryPoint.insert(entryPoint.end(), {19, 20, 21, 22, 23});
+    }
+    appendInstruction(words, 15, entryPoint); // OpEntryPoint vertex
     return words;
 }
 
@@ -176,4 +197,10 @@ TEST_CASE("잘못된 SPIR-V는 거부된다") {
 
 TEST_CASE("프래그먼트 셰이더에 그림자 sampling set 2가 있으면 검증을 통과한다 (4-C2)") {
     CHECK_FALSE(validateSceneFragmentShader(makeFragmentModule()).has_value());
+}
+
+TEST_CASE("instanced 씬 정점 셰이더 계약을 검증한다 (4-D3)") {
+    CHECK_FALSE(validateSceneVertexShader(makeVertexModule(3, 2, true, 4, true, true), true).has_value());
+    CHECK(validateSceneVertexShader(makeVertexModule(3, 2, true, 4, true, false), true).has_value());
+    CHECK(validateSceneVertexShader(makeVertexModule(3, 2, true, 4, true, true), false).has_value());
 }

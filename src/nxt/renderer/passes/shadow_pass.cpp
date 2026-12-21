@@ -16,6 +16,12 @@ constexpr std::array<rhi::VertexAttribute, 1> kShadowVertexAttributes{
     },
 };
 
+constexpr std::array<rhi::VertexBufferBinding, 1> kShadowVertexBindings{
+    {
+        {.binding = kShadowVertexBinding, .stride = kCpuVertexStride, .inputRate = rhi::VertexInputRate::Vertex},
+    },
+};
+
 } // namespace
 
 ShadowPass::ShadowPass(const rhi::Device& device, const ShadowPassDesc& desc)
@@ -107,8 +113,7 @@ void ShadowPass::createPipeline(const ShadowPassDesc& desc) {
                                                  .fragmentShader = fragmentShader,
                                                  .vertexLayout =
                                                      {
-                                                         .binding = kShadowVertexBinding,
-                                                         .stride = kCpuVertexStride,
+                                                         .bindings = kShadowVertexBindings,
                                                          .attributes = kShadowVertexAttributes,
                                                      },
                                                  .rasterizer =

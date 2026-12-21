@@ -80,6 +80,9 @@ struct RendererDesc {
     /// @brief 씬 패스 프래그먼트 단계 SPIR-V 워드 배열.
     std::span<const std::uint32_t> fragmentShader;
 
+    /// @brief 인스턴스 드로우용 버텍스 단계 SPIR-V 워드 배열이다 (4-D3).
+    std::span<const std::uint32_t> instancedVertexShader;
+
     /// @brief 스카이 버텍스 단계 SPIR-V 워드 배열.
     std::span<const std::uint32_t> skyVertexShader;
 
@@ -225,7 +228,8 @@ public:
      * @param[in]     context 이번 프레임의 부착물 · 크기 · visible 목록.
      * @param[in]     world   전체 오브젝트 수를 로그로 남기기 위한 렌더 월드.
      *
-     * @return 이번 프레임에 기록한 draw call 수. context.drawList.size()와 같다.
+     * @return 이번 프레임에 기록한 씬 draw call 수이다. 인스턴싱이 켜져 있으면
+     *         배치 수와 같다. context.drawList.size()와 다를 수 있다.
      */
     std::uint32_t record(rhi::CommandEncoder& encoder, const FrameContext& context, const World& world) const;
 

@@ -8,6 +8,7 @@
 #include <nxt/math/mat4.hpp>
 #include <nxt/renderer/frame_context.hpp>
 #include <nxt/renderer/graph/render_graph.hpp>
+#include <nxt/renderer/instance_upload.hpp>
 #include <nxt/renderer/mesh/mesh_registry.hpp>
 #include <nxt/renderer/passes/frame_uniforms.hpp>
 #include <nxt/renderer/texture/texture_registry.hpp>
@@ -40,6 +41,9 @@ struct ScenePassDesc {
 
     /// @brief 프래그먼트 단계 SPIR-V 워드 배열. 계약 검증에 실패하면 assert한다.
     std::span<const std::uint32_t> fragmentShader;
+
+    /// @brief 인스턴스 드로우용 버텍스 셰이더이다. 비어 있으면 instanced 경로를 만들지 않는다.
+    std::span<const std::uint32_t> instancedVertexShader;
 };
 
 /**
@@ -59,13 +63,16 @@ struct ScenePassResources {
 
     /// @brief 그림자 샘플링 descriptor set이다 (set 2).
     rhi::DescriptorSet shadowParamsSet{};
+
+    /// @brief 이번 프레임의 인스턴스 버퍼 뷰이다. 무효면 per-object 경로를 쓴다.
+    InstanceUploadView instanceUpload{};
 };
 
 /**
  * @brief 씬 패스가 마지막 record()에서 한 바인딩·생성 횟수이다 (4-B2).
  */
 struct ScenePassStats {
-    /// @brief 그린 오브젝트 수이다.
+    /// @brief 이번 프레임에 기록한 draw call 수이다.
     std::size_t draws{0};
 
     /// @brief 재질(base color 텍스처) set을 bind한 횟수이다. set이 바뀔 때만 센다.
@@ -86,11 +93,15 @@ struct ScenePassStats {
  * 텍스처 한 장이다. 텍스처 set은 업로드 직후 한 번만 기록하므로 프레임 중에는
  * bind만 한다. 재질 스칼라(색·metallic·roughness)는 push constant로 넘긴다.
  *
- * 오브젝트별 변환·색은 push constant로 넘기고, GPU 메시는 indexed draw를, 메시가
- * 없는 오브젝트는 공유 단위 삼각형 폴백을 쓴다.
+ * 오브젝트별 변환·색은 per-object 경로에서는 push constant로 넘기고, GPU 메시는
+ * indexed draw를, 메시가 없는 오브젝트는 공유 단위 삼각형 폴백을 쓴다.
  *
- * 파이프라인은 상태 키로 캐시한다. 생성자에서 두 종류(UnitTriangle,
- * IndexedMesh)를 한 번씩 만들고, 기록 중에는 만들지 않는다.
+ * 4-D3부터 배치 목록과 인스턴스 버퍼가 유효하면 배치마다 per-instance vertex
+ * attribute를 사용하는 instanced draw 하나를 기록한다. per-object 파이프라인은
+ * `--instancing off` 비교와 인스턴스 업로드 실패 시 폴백으로 남긴다.
+ *
+ * 파이프라인은 상태 키/형식별로 캐시한다. 생성자에서 한 번 만들고, 기록 중에는
+ * 만들지 않는다.
  *
  * @note 수명을 가진 객체다. 디바이스보다 먼저 만들어지고 디바이스보다 먼저
  *       파괴되어야 한다.
@@ -177,6 +188,8 @@ private:
     enum class PipelineKind : std::uint8_t {
         UnitTriangle,
         IndexedMesh,
+        InstancedUnitTriangle,
+        InstancedIndexedMesh,
     };
 
     /// @brief 파이프라인 캐시 키이다. 재질 변형이 생기면 여기에 키를 더한다.
@@ -204,8 +217,8 @@ private:
     /// @brief 형식별 파이프라인 키를 만든다. record()에서는 target 형식으로 고른다.
     [[nodiscard]]
     PipelineKey keyFor(PipelineKind kind, rhi::Format colorFormat) const noexcept {
-        const PipelineKey& base = (kind == PipelineKind::UnitTriangle) ? unitKey_ : indexedKey_;
-        PipelineKey key = base;
+        PipelineKey key = baseKey_;
+        key.kind = kind;
         key.colorFormat = colorFormat;
         return key;
     }
@@ -224,10 +237,13 @@ private:
     /// @brief 정점 stride와 속성 배치, descriptor layout으로 파이프라인을 만든다.
     [[nodiscard]]
     rhi::GraphicsPipeline createPipeline(const rhi::Shader& vertexShader, const rhi::Shader& fragmentShader,
-                                         const PipelineKey& key, std::uint32_t vertexStride,
-                                         std::span<const rhi::VertexAttribute> attributes,
+                                         const PipelineKey& key, const rhi::VertexLayout& vertexLayout,
                                          const rhi::DescriptorSetLayout& textureLayout,
                                          const rhi::DescriptorSetLayout& shadowParamsLayout) const;
+
+    void recordInstanced(rhi::CommandEncoder& encoder, const rhi::RenderPassDesc& target, const FrameContext& context,
+                         const ScenePassResources& resources, const rhi::DescriptorSet& frameSet,
+                         const rhi::DescriptorSet& fallbackSet) const;
 
     /// @brief 프레임 공통 uniform의 layout·pool·슬롯을 만든다. 생성자에서만 부른다.
     void createFrameUniforms();
@@ -238,11 +254,8 @@ private:
     /// @brief 파이프라인과 버퍼를 만들 디바이스. 이 객체보다 오래 산다.
     const rhi::Device& device_;
 
-    /// @brief 메시 없는 오브젝트가 쓰는 파이프라인 키이다.
-    PipelineKey unitKey_;
-
-    /// @brief 업로드 메시가 쓰는 파이프라인 키이다.
-    PipelineKey indexedKey_;
+    /// @brief 모든 파이프라인 키의 기본값이다.
+    PipelineKey baseKey_;
 
     /// @brief 상태 키로 만든 파이프라인이다. 생성자에서만 채운다.
     std::map<PipelineKey, rhi::GraphicsPipeline> pipelines_;
