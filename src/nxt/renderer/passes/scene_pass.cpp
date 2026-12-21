@@ -106,8 +106,20 @@ ScenePass::ScenePass(const rhi::Device& device, const ScenePassDesc& desc,
     const rhi::Shader vertex = rhi::createShader(device_, desc.vertexShader);
     const rhi::Shader fragment = rhi::createShader(device_, desc.fragmentShader);
 
-    (void)getOrCreatePipeline(unitKey_, vertex, fragment, textureLayout, shadowParamsLayout);
-    (void)getOrCreatePipeline(indexedKey_, vertex, fragment, textureLayout, shadowParamsLayout);
+    // 직접 경로(swapchain 형식)와 offscreen 경로(회피 형식)의 파이프라인을 모두
+    // 생성 때 만들어 둔다. record() 중에는 형식별로 캐시에서 고르기만 한다.
+    const std::array<rhi::Format, 2> colorFormats{desc.colorFormat, desc.offscreenColorFormat};
+    for (std::size_t index = 0; index < colorFormats.size(); ++index) {
+        const rhi::Format colorFormat = colorFormats[index];
+        if ((colorFormat == rhi::Format::Undefined) ||
+            ((index == 1) && (colorFormat == desc.colorFormat))) {
+            continue;
+        }
+        (void)getOrCreatePipeline(keyFor(PipelineKind::UnitTriangle, colorFormat), vertex, fragment, textureLayout,
+                                  shadowParamsLayout);
+        (void)getOrCreatePipeline(keyFor(PipelineKind::IndexedMesh, colorFormat), vertex, fragment, textureLayout,
+                                  shadowParamsLayout);
+    }
 
     // 파이프라인이 모듈을 다 읽었으므로 바로 해제한다.
     rhi::destroyShader(device_, vertex);
@@ -298,8 +310,10 @@ void ScenePass::record(rhi::CommandEncoder& encoder, const rhi::RenderPassDesc& 
         encoder.setScissor(target.extent);
     }
 
-    const rhi::GraphicsPipeline* const unitPipeline = findPipeline(unitKey_);
-    const rhi::GraphicsPipeline* const indexedPipeline = findPipeline(indexedKey_);
+    const rhi::GraphicsPipeline* const unitPipeline =
+        findPipeline(keyFor(PipelineKind::UnitTriangle, target.colorFormat));
+    const rhi::GraphicsPipeline* const indexedPipeline =
+        findPipeline(keyFor(PipelineKind::IndexedMesh, target.colorFormat));
     NXT_ASSERT_MSG(unitPipeline != nullptr, "씬 패스의 단위 삼각형 파이프라인이 없다.");
     NXT_ASSERT_MSG(indexedPipeline != nullptr, "씬 패스의 메시 파이프라인이 없다.");
 
@@ -312,7 +326,8 @@ void ScenePass::record(rhi::CommandEncoder& encoder, const rhi::RenderPassDesc& 
     // 프레임 공통 uniform은 레인 슬롯에 한 번만 쓴다. 슬롯을 다시 쓰는 시점에는 그 레인의
     // 이전 제출이 fence로 끝나 있으므로 in-flight 제출과 경쟁하지 않는다.
     const std::size_t frameSlot = static_cast<std::size_t>(context.frameIndex) % kFrameUniformSlots;
-    const FrameUniforms frameUniforms = makeFrameUniforms(context);
+    FrameUniforms frameUniforms = makeFrameUniforms(context);
+    frameUniforms.ambient.w = (target.colorFormat != context.colorFormat) ? 1.0f : 0.0f;
     std::memcpy(frameUniformMapped_[frameSlot], &frameUniforms, sizeof(frameUniforms));
     const rhi::DescriptorSet frameSet = frameUniformSets_[frameSlot];
 

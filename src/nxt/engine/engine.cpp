@@ -212,6 +212,7 @@ Engine::Engine(const EngineDesc& desc, std::unique_ptr<platform::window::Window>
                                .depthFormat = FrameLoop::kDepthFormat,
                                .depthEnabled = desc.features.depthEnabled,
                                .offscreenEnabled = desc.features.multipass && multipassSupported,
+                               .instancingEnabled = desc.features.instancing,
                                .vertexShader = desc.vertexShader,
                                .fragmentShader = desc.fragmentShader,
                                .skyVertexShader = desc.skyVertexShader,

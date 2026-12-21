@@ -31,6 +31,25 @@ namespace rhi = ::nxt::graphics::rhi;
 namespace jobs = ::nxt::core::jobs;
 
 /**
+ * @brief offscreen 색 부착물에 쓸 형식을 고른다.
+ *
+ * dzn은 B8G8R8A8_SRGB 일반 이미지를 render pass 색 부착물로 쓰면 디바이스를
+ * 잃는다(docs/issues/0002). swapchain이 BGRA여도 offscreen은 같은 U/SRGB
+ * 성질을 유지한 RGBA를 써서 그 형식을 피한다. swapchain이 이미 RGBA면 그대로 쓴다.
+ */
+[[nodiscard]]
+constexpr rhi::Format offscreenColorFormatFor(rhi::Format swapchainFormat) noexcept {
+    switch (swapchainFormat) {
+        case rhi::Format::B8G8R8A8Srgb:
+            return rhi::Format::R8G8B8A8Srgb;
+        case rhi::Format::B8G8R8A8Unorm:
+            return rhi::Format::R8G8B8A8Unorm;
+        default:
+            return swapchainFormat;
+    }
+}
+
+/**
  * @brief 렌더러 생성 설정이다.
  *
  * 파이프라인은 부착물의 형식을 알아야 하므로 두 형식을 받는다. 값은
@@ -51,6 +70,9 @@ struct RendererDesc {
     ///        offscreen 경로를 쓸지 여부이다 (4-A4). 호출자는 swapchain이 transfer dst를
     ///        지원할 때만 켜야 한다.
     bool offscreenEnabled{false};
+
+    /// @brief 인스턴스 업로드 슬롯을 미리 준비할지 여부이다 (4-D2).
+    bool instancingEnabled{false};
 
     /// @brief 씬 패스 버텍스 단계 SPIR-V 워드 배열.
     std::span<const std::uint32_t> vertexShader;
@@ -426,6 +448,9 @@ private:
 
     /// @brief 마지막으로 로그한 그래프 패스 순서이다. 패스 구성이 바뀔 때만 로그한다.
     mutable std::string lastGraphOrder_{};
+
+    /// @brief offscreen 색 부착물의 형식이다. dzn BGRA 회피를 위해 swapchain과 다를 수 있다.
+    rhi::Format offscreenColorFormat_{rhi::Format::Undefined};
 
     /// @brief 씬을 transient offscreen에 그리고 swapchain으로 복사하는 경로를 쓸지 여부이다.
     ///        지원하지 않는 surface에서는 만들 때부터 끈다.

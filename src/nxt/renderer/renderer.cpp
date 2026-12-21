@@ -23,6 +23,12 @@ namespace {
  */
 constexpr rhi::ClearColor kClearColor{0.10f, 0.20f, 0.30f, 1.0f};
 
+/// @brief offscreen RGBA→swapchain BGRA raw copy에 맞춰 clear 색의 R/B를 바꾼다.
+[[nodiscard]]
+constexpr rhi::ClearColor swappedClearColor(rhi::ClearColor color) noexcept {
+    return {.red = color.blue, .green = color.green, .blue = color.red, .alpha = color.alpha};
+}
+
 /// @brief base color 텍스처가 쓰는 descriptor binding이다. scene.frag와 같아야 한다.
 constexpr std::array<rhi::DescriptorBinding, 1> kTextureBindings{{baseColorTextureBinding()}};
 
@@ -65,6 +71,7 @@ Renderer::Renderer(const rhi::Device& device, jobs::Scheduler& scheduler, const 
                                           .combinedImageSamplers = kTextureDescriptorCapacity})),
       baseColorSampler_(rhi::createSampler(device, baseColorSamplerDesc())),
       envPass_(device, EnvironmentPassDesc{.colorFormat = desc.colorFormat,
+                                           .offscreenColorFormat = offscreenColorFormatFor(desc.colorFormat),
                                            .depthFormat = desc.depthFormat,
                                            .skyVertexShader = desc.skyVertexShader,
                                            .skyFragmentShader = desc.skyFragmentShader,
@@ -75,6 +82,7 @@ Renderer::Renderer(const rhi::Device& device, jobs::Scheduler& scheduler, const 
                                          .vertexShader = desc.shadowVertexShader,
                                          .fragmentShader = desc.shadowFragmentShader,
                                          .pcfEnabled = desc.shadowPcfEnabled}),
+      offscreenColorFormat_(offscreenColorFormatFor(desc.colorFormat)),
       offscreen_(desc.offscreenEnabled),
       device_(device),
       instanceUploader_(device),
@@ -114,8 +122,14 @@ Renderer::Renderer(const rhi::Device& device, jobs::Scheduler& scheduler, const 
     // 4-C2: ScenePass pipeline layout이 그림자 set 2 layout을 참조하므로 먼저 만든다.
     createShadowDescriptors();
 
+    // dzn에서 렌더 루프 중 인스턴스 버퍼 할당이 장치 손실을 부르는 문제를 피한다.
+    if (desc.instancingEnabled) {
+        instanceUploader_.reserveAll(kInstanceUploadInitialCapacity);
+    }
+
     pass_ = std::make_unique<ScenePass>(device,
                                         ScenePassDesc{.colorFormat = desc.colorFormat,
+                                                      .offscreenColorFormat = offscreenColorFormatFor(desc.colorFormat),
                                                       .depthFormat = desc.depthFormat,
                                                       .depthEnabled = desc.depthEnabled,
                                                       .vertexShader = desc.vertexShader,
@@ -438,7 +452,7 @@ Renderer::GraphBuildResult Renderer::buildGraph(RenderGraph& graph, const FrameC
             color = graph.importResource("color", context.color, context.colorFormat, ResourceUsage::Present,
                                          ResourceUsage::Present);
             offscreen = graph.createResource(ResourceDesc{
-                .name = "sceneColor", .format = context.colorFormat, .extent = context.extent, .mipLevels = 1});
+                .name = "sceneColor", .format = offscreenColorFormat_, .extent = context.extent, .mipLevels = 1});
         } else {
             color = graph.importResource("color", context.color, context.colorFormat);
         }
@@ -452,6 +466,11 @@ Renderer::GraphBuildResult Renderer::buildGraph(RenderGraph& graph, const FrameC
                 result.shadowMapResource = *shadowMap;
             }
             const ResourceRef sceneTarget = useOffscreen ? *offscreen : *color;
+            // offscreen 대상은 다른 형식일 수 있다. render pass와 파이프라인 선택이
+            // 실제 부착물 형식과 같아야 한다.
+            const rhi::Format sceneTargetFormat = useOffscreen ? offscreenColorFormat_ : context.colorFormat;
+            const bool swapColorChannels = sceneTargetFormat != context.colorFormat;
+            const rhi::ClearColor clearColor = swapColorChannels ? swappedClearColor(kClearColor) : kClearColor;
 
             if (shadowMap.has_value()) {
                 (void)shadowPass_.declare(
@@ -471,10 +490,12 @@ Renderer::GraphBuildResult Renderer::buildGraph(RenderGraph& graph, const FrameC
             if (skyOn) {
                 (void)envPass_.declareSky(
                     graph, sceneTarget,
-                    [this, sceneTarget](rhi::CommandEncoder& encoder, const FrameContext& frameContext,
-                                        const PassResources& resources) {
-                        rhi::RenderPassDesc target = makeRenderPassDesc(frameContext, kClearColor);
+                    [this, sceneTarget, sceneTargetFormat, clearColor](rhi::CommandEncoder& encoder,
+                                                                       const FrameContext& frameContext,
+                                                                       const PassResources& resources) {
+                        rhi::RenderPassDesc target = makeRenderPassDesc(frameContext, clearColor);
                         target.color = resources.view(sceneTarget);
+                        target.colorFormat = sceneTargetFormat;
                         target.colorLoadOp = rhi::AttachmentLoadOp::Clear;
                         target.depthLoadOp = rhi::AttachmentLoadOp::DontCare;
                         target.colorFinalLayout = rhi::ImageLayout::ColorAttachmentOptimal;
@@ -485,11 +506,12 @@ Renderer::GraphBuildResult Renderer::buildGraph(RenderGraph& graph, const FrameC
             const rhi::ImageLayout sceneFinalLayout =
                 (gridOn || useOffscreen) ? rhi::ImageLayout::ColorAttachmentOptimal : rhi::ImageLayout::PresentSrc;
             (void)pass_->declare(graph, sceneTarget, *depth, shadowMap,
-                                 [this, sceneTarget, skyOn, gridOn, sceneFinalLayout](rhi::CommandEncoder& encoder,
-                                                                                      const FrameContext& frameContext,
-                                                                                      const PassResources& resources) {
-                                     rhi::RenderPassDesc target = makeRenderPassDesc(frameContext, kClearColor);
+                                 [this, sceneTarget, sceneTargetFormat, skyOn, gridOn, sceneFinalLayout,
+                                  clearColor](rhi::CommandEncoder& encoder, const FrameContext& frameContext,
+                                              const PassResources& resources) {
+                                     rhi::RenderPassDesc target = makeRenderPassDesc(frameContext, clearColor);
                                      target.color = resources.view(sceneTarget);
+                                     target.colorFormat = sceneTargetFormat;
                                      if (skyOn) {
                                          target.colorLoadOp = rhi::AttachmentLoadOp::Load;
                                      }
@@ -507,10 +529,12 @@ Renderer::GraphBuildResult Renderer::buildGraph(RenderGraph& graph, const FrameC
             if (gridOn) {
                 (void)envPass_.declareGrid(
                     graph, sceneTarget, *depth,
-                    [this, sceneTarget, useOffscreen](rhi::CommandEncoder& encoder, const FrameContext& frameContext,
-                                                      const PassResources& resources) {
-                        rhi::RenderPassDesc target = makeRenderPassDesc(frameContext, kClearColor);
+                    [this, sceneTarget, sceneTargetFormat, useOffscreen,
+                     clearColor](rhi::CommandEncoder& encoder, const FrameContext& frameContext,
+                                 const PassResources& resources) {
+                        rhi::RenderPassDesc target = makeRenderPassDesc(frameContext, clearColor);
                         target.color = resources.view(sceneTarget);
+                        target.colorFormat = sceneTargetFormat;
                         target.colorLoadOp = rhi::AttachmentLoadOp::Load;
                         target.depthLoadOp = rhi::AttachmentLoadOp::Load;
                         target.colorFinalLayout =

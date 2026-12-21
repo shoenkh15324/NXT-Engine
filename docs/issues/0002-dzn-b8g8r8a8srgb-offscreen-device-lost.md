@@ -1,9 +1,12 @@
 # dzn이 B8G8R8A8_SRGB offscreen 렌더 패스에서 디바이스를 잃는 문제
 
-> 발견일: 2026-12-15  상태: 미해결. 엔진 회피는 적용하지 않았다.
+> 발견일: 2026-12-15  상태: 엔진 회피 적용 (2026-12-21, dzn 26.3.1·26.3.2 재현)
 > 영향 범위: WSLg의 기본 Vulkan ICD `dzn`(Mesa Dozen, Vulkan-on-D3D12)에서
-> `--multipass on`(4-A4) 경로만. 직접 그리는 기본 경로는 같은 드라이버에서 정상이다.
+> `--multipass on`(4-A4) 경로. 직접 그리는 기본 경로는 같은 드라이버에서 정상이다.
 > lavapipe(llvmpipe)에서는 재현하지 않는다.
+> 엔진은 offscreen을 RGBA 회피 형식으로 고르고 형식별 파이프라인을 만들며,
+> dzn에서 렌더 루프 중 인스턴스 버퍼를 할당할 때 생기는 추가 장치 손실은
+> 첫 프레임 전 슬롯 사전 할당으로 피한다. 샌드박스 기본값은 `--multipass on`이다.
 > 관련 이슈: [0001](0001-dzn-d32-sfloat-depth-clear.md) — 같은 드라이버에서 특정 형식의
 > render pass clear만 실패한 사례.
 
@@ -97,28 +100,40 @@ validation layer도 오류를 보고하지 않으므로, dzn의 D3D12 변환 경
 
 ## 5. 회피
 
-이 환경에서는 다중 패스 확인에 llvmpipe ICD를 쓴다.
+엔진이 실제로 적용한 회피는 다음과 같다 (2026-12-21).
+
+- `offscreenColorFormatFor()`가 swapchain이 BGRA U/SRGB이면 offscreen 색 부착물을
+  같은 U/SRGB 성질의 RGBA 형식으로 고른다. `ScenePass`·`EnvironmentPass`는
+  swapchain 형식과 offscreen 형식의 파이프라인을 각각 만들어 기록 시
+  `target.colorFormat`으로 고른다.
+- `CopyPass`는 `copyImage`를 유지한다. 대신 offscreen으로 그리는 scene·sky·grid
+  셰이더가 최종 출력의 R/B를 맞바꾸고 clear 색도 맞바꿔, raw copy 결과가 BGRA
+  swapchain에 올바르게 표시되도록 한다. dzn에서 `blitImage`로 같은 변환을 하려는
+  경로는 같은 device lost를 재현했다.
+- dzn에서 렌더 루프 중 4-D2 인스턴스 버퍼를 새로 할당하면 장치가 제거되는 사례가
+  추가로 확인됐다. `InstanceUploader::reserveAll()`로 인스턴싱이 켜진 렌더러는
+  첫 프레임 전에 슬롯 버퍼를 미리 준비한다.
+- 샌드박스 기본 실행은 `--multipass on`으로 되돌렸다.
+
+Mesa 26.3.1과 26.3.2 모두에서 같은 증상이 재현됐다. 따라서 현재 환경에서는 위
+회피가 필요하다.
+
+llvmpipe에서 다중 패스를 비교할 때는 다음 ICD를 쓴다.
 
 ```bash
 VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json \
   ./build/gcc/apps/sandbox/sandbox ... --multipass on
 ```
 
-엔진 쪽 우회(offscreen 형식을 `R8G8B8A8Srgb`로 고정)는 적용하지 않았다.
-씬 파이프라인은 swapchain 형식으로 만들므로 형식이 다른 offscreen에 그리려면
-파이프라인을 형식별로 여는 확장이 필요하고, 그 비용을 이 드라이버 하나를 위해
-들이는 것은 맞지 않다고 판단했다. 기본 경로(직접 그림)는 이 드라이버에서도 정상이다.
-
 ## 6. 검증
 
-llvmpipe, Debug + validation ON에서 확인했다.
+llvmpipe와 dzn, Debug + validation ON에서 확인했다.
 
 | 실행 | 결과 |
 |---|---|
-| `--multipass off` 캡처 | 해시 `fabfefa8b3733c9e`, validation 오류 0 |
-| `--multipass on` 캡처 | 해시 `fabfefa8b3733c9e`, validation 오류 0 |
-| 두 PPM 비교 (`compare_frames.py`) | maxDiff=0, 차이 픽셀 0/921600, exit 0 |
-| `ctest -L default` | 497개 통과 |
+| llvmpipe `--multipass off/on` 캡처 비교 | 해시 `e027870bfbe3b281`, PPM identical, validation 오류 0 |
+| dzn 26.3.2, 기본 데모(8개+바닥), `--multipass on` | `result status=ok`, device lost 없음 |
+| `ctest -L default` | 통과 |
 
 ## 7. 후속
 
