@@ -43,9 +43,9 @@ int main(int argc, char* argv[]) {
         return 1;
     }
 
-    // 인자 없이 실행하면 3D 데모(정육면체·정사면체·구)를 보여 준다. --mesh가 있으면
-    // 그 목록을, --objects가 있으면 Phase 1의 clip 공간 10만 삼각형 회귀 월드를 만든다.
-    const bool demoMode = options.meshPaths.empty() && !options.objectsSpecified;
+    // 인자 없이 실행하면 3D 데모 씬을 보여 준다. --mesh·--objects·--instances·
+    // --scene 선택은 모두 resolveSceneKind()가 하나의 씬 종류로 해석한다.
+    const nxt::sandbox::SceneKind sceneKind = nxt::sandbox::resolveSceneKind(options);
     const nxt::engine::EngineDesc desc = nxt::sandbox::makeEngineDesc(options, *shaders);
 
     // 2-C5: 정상·손상 씬 100회 전환과 로딩·업로드·전환 시점 종료 주입.
@@ -82,21 +82,31 @@ int main(int argc, char* argv[]) {
     }
 
     std::vector<std::filesystem::path> fixtureFiles;
-    if (!options.meshPaths.empty()) {
-        for (const std::string& mesh : options.meshPaths) {
-            fixtureFiles.push_back(options.contentRoot / mesh);
-        }
-        for (const std::string& texture : options.texturePaths) {
-            fixtureFiles.push_back(options.contentRoot / texture);
-        }
-    } else if (options.sceneKind.has_value() && *options.sceneKind == nxt::sandbox::SceneKind::ShadowFixture) {
-        // 4-C2: shadow-fixture는 절차적 메시이므로 content 파일이 없지만,
-        // 재현성을 위해 "shadow-fixture" 문자열을 해시 입력으로 사용
-        fixtureFiles.push_back("shadow-fixture");
-    } else if (!options.objectsSpecified) {
-        for (const std::string& entry : nxt::sandbox::demoContentPaths()) {
-            fixtureFiles.push_back(options.contentRoot / entry);
-        }
+    switch (sceneKind) {
+        case nxt::sandbox::SceneKind::Mesh:
+            for (const std::string& mesh : options.meshPaths) {
+                fixtureFiles.push_back(options.contentRoot / mesh);
+            }
+            for (const std::string& texture : options.texturePaths) {
+                fixtureFiles.push_back(options.contentRoot / texture);
+            }
+            break;
+        case nxt::sandbox::SceneKind::Demo:
+            for (const std::string& entry : nxt::sandbox::demoContentPaths()) {
+                fixtureFiles.push_back(options.contentRoot / entry);
+            }
+            break;
+        case nxt::sandbox::SceneKind::ShadowFixture:
+            // 4-C2: shadow-fixture는 절차적 메시이므로 content 파일이 없지만,
+            // 재현성을 위해 "shadow-fixture" 문자열을 해시 입력으로 사용한다.
+            fixtureFiles.emplace_back("shadow-fixture");
+            break;
+        case nxt::sandbox::SceneKind::Instances:
+            // 4-D2: 절차적 큐브를 배치하는 월드임을 해시 입력으로 구분한다.
+            fixtureFiles.emplace_back("instances");
+            break;
+        case nxt::sandbox::SceneKind::Objects:
+            break;
     }
     const std::uint64_t fixtureHash = nxt::app::hashFiles(fixtureFiles);
     NXT_LOG_INFO(Engine, None, "fixture hash: {:016x} files={}", fixtureHash, fixtureFiles.size());
@@ -111,30 +121,10 @@ int main(int argc, char* argv[]) {
     }
     nxt::sandbox::logCameraSettings(options);
 
-    if (demoMode) {
-        if (options.sceneKind.has_value() && *options.sceneKind == nxt::sandbox::SceneKind::ShadowFixture) {
-            if (!nxt::sandbox::buildShadowFixtureWorld(*engineInstance)) {
-                return 1;
-            }
-        } else {
-            if (!nxt::sandbox::buildDemoWorld(*engineInstance, sceneOwnership, options.materialCount)) {
-                return 1;
-            }
-        }
-    } else if (!options.meshPaths.empty()) {
-        if (!nxt::sandbox::buildMeshWorld(*engineInstance, options.contentRoot, options.meshPaths, options.texturePaths,
-                                          sceneOwnership)) {
-            return 1;
-        }
+    if (!nxt::sandbox::buildSceneWorld(*engineInstance, options, sceneKind, sceneOwnership)) {
+        return 1;
     }
 
-    if (options.objectsSpecified) {
-        nxt::sandbox::buildBenchmarkWorld(*engineInstance, options.objectCount);
-        NXT_LOG_INFO(Renderer, World, "world built: objects={} culling={} present={} profiler={}",
-                     engineInstance->world().objectCount(), options.features.culling ? "on" : "off",
-                     nxt::sandbox::presentModeName(options.presentMode), options.features.profiler ? "on" : "off");
-    }
-
-    const nxt::sandbox::RunContext context{*engineInstance, options, demoMode, fixtureHash};
+    const nxt::sandbox::RunContext context{*engineInstance, options, sceneKind, fixtureHash};
     return options.benchmark ? nxt::sandbox::runBenchmarkMode(context) : nxt::sandbox::runInteractiveMode(context);
 }

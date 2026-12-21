@@ -94,13 +94,15 @@ BenchmarkResult Engine::runBenchmark(std::size_t warmupFrames, std::size_t frame
                  "benchmark: result status={} frames={} warmup={} wall={:.3f}s fps={:.1f} fps*={:.1f} "
                  "throughput={:.2f}M/s draws={} batches={} instancesPerDraw={:.2} profiler={} graphPasses={} "
                  "barriers={} transientBytes={} materialBinds={} descriptorUpdates={} pipelines={} "
-                 "pipelineCreates={} shadowResolution={} shadowBytes={}",
+                 "pipelineCreates={} shadowResolution={} shadowBytes={} instanceUploadBytes={} instanceBuffers={} "
+                 "instanceBufferBytes={} instanceAllocations={}",
                  windowClosed ? "window-closed" : "ok", summary.frames, warmupFrames, wallSeconds, fps, fpsUpper,
                  objectsPerSecond / 1.0e6, summary.drawCalls, graphStats.batches, graphStats.instancesPerDraw,
                  frameLoop_->profilerEnabled() ? "on" : "off", graphStats.passCount, graphStats.barrierCount,
                  graphStats.transientBytes, graphStats.materialBinds, graphStats.descriptorUpdates,
                  graphStats.pipelineCount, graphStats.pipelineCreations, graphStats.shadowResolution,
-                 graphStats.shadowMemoryBytes);
+                 graphStats.shadowMemoryBytes, graphStats.instanceUploadBytes, graphStats.instanceBufferCount,
+                 graphStats.instanceBufferBytes, graphStats.instanceAllocationCount);
     NXT_LOG_INFO(Engine, FrameLoop,
                  "benchmark: cpu p50={:.3f} p95={:.3f}ms gpu{} p50={:.3f} p95={:.3f}ms shadowGpu {} fence p50={:.3f} "
                  "p95={:.3f}ms",
@@ -221,13 +223,15 @@ void Engine::logFrameSummary() {
     NXT_LOG_INFO(Engine, FrameLoop,
                  "frame: n={} cpu p50={:.2f} p95={:.2f}ms gpu{} p50={:.2f} p95={:.2f}ms fence p50={:.2f} "
                  "p95={:.2f}ms draws={} batches={} instancesPerDraw={:.2} profiler={} graphPasses={} barriers={} "
-                 "transientBytes={} materialBinds={} descriptorUpdates={} pipelines={} pipelineCreates={}",
+                 "transientBytes={} materialBinds={} descriptorUpdates={} pipelines={} pipelineCreates={} "
+                 "instanceUploadBytes={} instanceBuffers={} instanceBufferBytes={} instanceAllocations={}",
                  summary.frames, summary.cpuFrameMs, summary.cpuFrameP95Ms, summary.gpuApproximate ? "~" : "",
                  summary.gpuFrameMs, summary.gpuFrameP95Ms, summary.fenceWaitMs, summary.fenceWaitP95Ms,
                  summary.drawCalls, graphStats.batches, graphStats.instancesPerDraw,
                  frameLoop_->profilerEnabled() ? "on" : "off", graphStats.passCount, graphStats.barrierCount,
                  graphStats.transientBytes, graphStats.materialBinds, graphStats.descriptorUpdates,
-                 graphStats.pipelineCount, graphStats.pipelineCreations);
+                 graphStats.pipelineCount, graphStats.pipelineCreations, graphStats.instanceUploadBytes,
+                 graphStats.instanceBufferCount, graphStats.instanceBufferBytes, graphStats.instanceAllocationCount);
 
     if (summary.segmentCount == 0) {
         return;

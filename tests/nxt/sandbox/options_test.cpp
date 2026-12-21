@@ -2,6 +2,8 @@
 #include "options.hpp"
 
 #include <doctest/doctest.h>
+#include <filesystem>
+#include <fstream>
 #include <string>
 #include <vector>
 
@@ -18,7 +20,7 @@ bool parse(std::vector<std::string>& storage, const std::vector<const char*>& ar
 
 } // namespace
 
-TEST_CASE("sandbox options default to the product features (3-D0-1)") {
+TEST_CASE("sandbox options default to the latest product features (3-D0-1)") {
     std::vector<std::string> storage;
     nxt::sandbox::Options options;
     REQUIRE(parse(storage, {"sandbox"}, options));
@@ -29,14 +31,15 @@ TEST_CASE("sandbox options default to the product features (3-D0-1)") {
     CHECK(options.features.projectionEnabled);
     CHECK_FALSE(options.features.cameraControl);
     CHECK(options.features.profiler);
-    CHECK_FALSE(options.features.multipass);
+    CHECK(options.features.multipass);
     CHECK(options.features.skybox);
     CHECK(options.features.grid);
     CHECK(options.features.gridScale == doctest::Approx(1.0f));
     CHECK(options.features.lighting);
-    CHECK_FALSE(options.features.shadow);
+    CHECK(options.features.shadow);
     CHECK(options.features.shadowSize == 2048u);
-    CHECK_FALSE(options.features.instancing);
+    CHECK(options.features.shadowPcf);
+    CHECK(options.features.instancing);
 }
 
 TEST_CASE("sandbox feature switches share one definition (3-D0-1)") {
@@ -253,7 +256,15 @@ TEST_CASE("sandbox materials count is parsed (4-B4)") {
         CHECK_FALSE(parse(storage, {"sandbox", "--materials", "abc"}, options));
         CHECK_FALSE(parse(storage, {"sandbox", "--materials", "8", "--mesh", "a.gltf"}, options));
         CHECK_FALSE(parse(storage, {"sandbox", "--materials", "8", "--objects", "4"}, options));
+        CHECK_FALSE(parse(storage, {"sandbox", "--materials", "8", "--instances", "4"}, options));
+        CHECK_FALSE(parse(storage, {"sandbox", "--materials", "8", "--scene", "instances"}, options));
+        CHECK_FALSE(parse(storage, {"sandbox", "--materials", "8", "--scene", "shadow-fixture"}, options));
         CHECK_FALSE(parse(storage, {"sandbox", "--materials", "8", "--stress"}, options));
+    }
+    {
+        nxt::sandbox::Options options;
+        REQUIRE(parse(storage, {"sandbox", "--materials", "8", "--scene", "demo"}, options));
+        CHECK(options.materialCount == 8);
     }
 }
 
@@ -374,4 +385,134 @@ TEST_CASE("sandbox instancing option is parsed (4-D1)") {
         nxt::sandbox::Options options;
         CHECK_FALSE(parse(storage, {"sandbox", "--instancing", "maybe"}, options));
     }
+}
+
+TEST_CASE("sandbox instances world and count are parsed (4-D2)") {
+    std::vector<std::string> storage;
+
+    {
+        nxt::sandbox::Options options;
+        REQUIRE(parse(storage, {"sandbox", "--instances", "100000"}, options));
+        CHECK(options.instancesSpecified);
+        CHECK(options.instanceCount == 100000u);
+        CHECK(nxt::sandbox::resolveSceneKind(options) == nxt::sandbox::SceneKind::Instances);
+    }
+    {
+        nxt::sandbox::Options options;
+        REQUIRE(parse(storage, {"sandbox", "--scene", "instances"}, options));
+        CHECK_FALSE(options.instancesSpecified);
+        CHECK(options.instanceCount == nxt::sandbox::kDefaultObjectCount);
+        CHECK(nxt::sandbox::resolveSceneKind(options) == nxt::sandbox::SceneKind::Instances);
+    }
+    {
+        nxt::sandbox::Options options;
+        REQUIRE(parse(storage, {"sandbox", "--scene", "instances", "--instances", "4096"}, options));
+        CHECK(options.instanceCount == 4096u);
+    }
+    {
+        nxt::sandbox::Options options;
+        CHECK_FALSE(parse(storage, {"sandbox", "--instances", "0"}, options));
+        CHECK_FALSE(parse(storage, {"sandbox", "--instances", "abc"}, options));
+        CHECK_FALSE(parse(storage, {"sandbox", "--instances", "10", "--objects", "10"}, options));
+        CHECK_FALSE(parse(storage, {"sandbox", "--instances", "10", "--mesh", "a.gltf"}, options));
+        CHECK_FALSE(parse(storage, {"sandbox", "--scene", "demo", "--instances", "10"}, options));
+        CHECK_FALSE(parse(storage, {"sandbox", "--scene", "mesh", "--instances", "10"}, options));
+        CHECK_FALSE(parse(storage, {"sandbox", "--instances", "10", "--stress"}, options));
+    }
+}
+
+TEST_CASE("sandbox scene kind resolves selection and names (4-D2)") {
+    std::vector<std::string> storage;
+    {
+        nxt::sandbox::Options options;
+        REQUIRE(parse(storage, {"sandbox"}, options));
+        CHECK(nxt::sandbox::resolveSceneKind(options) == nxt::sandbox::SceneKind::Demo);
+        CHECK(std::string(nxt::sandbox::sceneKindName(nxt::sandbox::SceneKind::Demo)) == "demo");
+    }
+    {
+        nxt::sandbox::Options options;
+        REQUIRE(parse(storage, {"sandbox", "--mesh", "a.gltf"}, options));
+        CHECK(nxt::sandbox::resolveSceneKind(options) == nxt::sandbox::SceneKind::Mesh);
+        CHECK(std::string(nxt::sandbox::sceneKindName(nxt::sandbox::SceneKind::Mesh)) == "mesh");
+    }
+    {
+        nxt::sandbox::Options options;
+        REQUIRE(parse(storage, {"sandbox", "--objects", "10"}, options));
+        CHECK(nxt::sandbox::resolveSceneKind(options) == nxt::sandbox::SceneKind::Objects);
+        CHECK(std::string(nxt::sandbox::sceneKindName(nxt::sandbox::SceneKind::Objects)) == "objects");
+    }
+    {
+        nxt::sandbox::Options options;
+        REQUIRE(parse(storage, {"sandbox", "--scene", "shadow-fixture"}, options));
+        CHECK(nxt::sandbox::resolveSceneKind(options) == nxt::sandbox::SceneKind::ShadowFixture);
+        CHECK(std::string(nxt::sandbox::sceneKindName(nxt::sandbox::SceneKind::ShadowFixture)) == "shadow-fixture");
+    }
+    {
+        nxt::sandbox::Options options;
+        REQUIRE(parse(storage, {"sandbox", "--scene", "instances"}, options));
+        CHECK(nxt::sandbox::resolveSceneKind(options) == nxt::sandbox::SceneKind::Instances);
+        CHECK(std::string(nxt::sandbox::sceneKindName(nxt::sandbox::SceneKind::Instances)) == "instances");
+    }
+}
+
+TEST_CASE("sandbox clip world disables default shadow unless explicitly set (4-D2)") {
+    std::vector<std::string> storage;
+    {
+        nxt::sandbox::Options options;
+        REQUIRE(parse(storage, {"sandbox", "--objects", "1000"}, options));
+        CHECK_FALSE(options.features.shadow);
+        CHECK_FALSE(options.shadowSpecified);
+    }
+    {
+        nxt::sandbox::Options options;
+        REQUIRE(parse(storage, {"sandbox", "--objects", "1000", "--shadow", "off"}, options));
+        CHECK_FALSE(options.features.shadow);
+        CHECK(options.shadowSpecified);
+    }
+    {
+        nxt::sandbox::Options options;
+        CHECK_FALSE(parse(storage, {"sandbox", "--objects", "1000", "--shadow", "on"}, options));
+    }
+}
+
+TEST_CASE("sandbox benchmark report json includes instance upload fields (4-D2)") {
+    std::vector<std::string> storage;
+    nxt::sandbox::Options options;
+    REQUIRE(parse(storage, {"sandbox", "--benchmark", "--scene", "instances", "--instances", "100000"}, options));
+
+    nxt::engine::BenchmarkResult result;
+    result.warmupFrames = 60;
+    result.graphStats.batches = 7;
+    result.graphStats.instancesPerDraw = 123.45;
+    result.graphStats.instanceUploadBytes = 8'000'000;
+    result.graphStats.instanceBufferCount = 2;
+    result.graphStats.instanceBufferBytes = 20'971'520;
+    result.graphStats.instanceAllocationCount = 2;
+
+    nxt::sandbox::BenchmarkReportInfo info;
+    info.fixtureHash = 0x1234abcdULL;
+    info.actualWorkers = 4;
+    info.meshCount = 1;
+    const nxt::renderer::Camera camera;
+
+    const std::filesystem::path path =
+        std::filesystem::temp_directory_path() / "nxt_sandbox_report_4d2_test.json";
+    REQUIRE(nxt::sandbox::writeBenchmarkReportJson(path, options, result, info, camera));
+
+    std::ifstream input(path, std::ios::binary);
+    REQUIRE(input.good());
+    const std::string json((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
+    input.close();
+    std::filesystem::remove(path);
+
+    CHECK(json.starts_with("{\"status\":\"ok\""));
+    CHECK(json.find("\"scene\":\"instances\"") != std::string::npos);
+    CHECK(json.find("\"instances\":100000") != std::string::npos);
+    CHECK(json.find("\"warmup\":60") != std::string::npos);
+    CHECK(json.find("\"batches\":7") != std::string::npos);
+    CHECK(json.find("\"instanceUploadBytes\":8000000") != std::string::npos);
+    CHECK(json.find("\"instanceBuffers\":2") != std::string::npos);
+    CHECK(json.find("\"instanceBufferBytes\":20971520") != std::string::npos);
+    CHECK(json.find("\"instanceAllocations\":2") != std::string::npos);
+    CHECK(json.ends_with("}\n"));
 }

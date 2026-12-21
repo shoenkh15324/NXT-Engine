@@ -521,4 +521,87 @@ bool buildShadowFixtureWorld(engine::Engine& engine) {
     return true;
 }
 
+bool buildInstancedWorld(engine::Engine& engine, std::uint32_t instanceCount) {
+    using namespace nxt::math;
+    using namespace nxt::renderer;
+
+    if (instanceCount == 0) {
+        NXT_LOG_ERROR(Renderer, World, "instanced world rejected: instanceCount=0");
+        return false;
+    }
+
+    const MeshHandle cubeMesh = engine.createMesh(MeshUploadData{
+        .vertices = std::as_bytes(std::span{kCubeVertices}),
+        .vertexStride = kCpuVertexStride,
+        .indices = kCubeIndices,
+    });
+    if (!cubeMesh.valid()) {
+        NXT_LOG_ERROR(Assets, Loaders, "failed to create instanced world mesh");
+        return false;
+    }
+
+    // 카메라 앞 평면에 촘촘한 그리드를 만든다. 기본 카메라(eye 0,2,4 -> target 0,0,0)의
+    // 시야 안에 들어오도록 폭 8m, 높이 4.5m로 잡는다.
+    constexpr float kGridWidth = 8.0f;
+    constexpr float kGridHeight = 4.5f;
+    const auto columns = static_cast<std::uint32_t>(
+        std::ceil(std::sqrt(static_cast<float>(instanceCount) * (kGridWidth / kGridHeight))));
+    const std::uint32_t rows = (instanceCount + columns - 1u) / columns;
+    const float spacingX = kGridWidth / static_cast<float>(columns);
+    const float spacingY = kGridHeight / static_cast<float>(rows);
+    const float cellSize = std::min(spacingX, spacingY) * 0.8f;
+    const float halfCell = cellSize * 0.5f;
+
+    for (std::uint32_t index = 0; index < instanceCount; ++index) {
+        const std::uint32_t column = index % columns;
+        const std::uint32_t row = index / columns;
+        const float x = (-0.5f * kGridWidth) + ((static_cast<float>(column) + 0.5f) * spacingX);
+        const float y = (0.5f * kGridHeight) - ((static_cast<float>(row) + 0.5f) * spacingY);
+
+        const Mat4 model = translation(Vec3{x, y, 0.0f}) * scale(cellSize);
+        const Aabb bounds{
+            .min = {x - halfCell, y - halfCell, -halfCell},
+            .max = {x + halfCell, y + halfCell, halfCell},
+        };
+        const float u = static_cast<float>(column) / static_cast<float>(std::max(columns - 1u, 1u));
+        const float v = static_cast<float>(row) / static_cast<float>(std::max(rows - 1u, 1u));
+
+        engine.world().add(SceneProxy{
+            .model = model,
+            .bounds = bounds,
+            .color = {0.25f + (0.75f * u), 0.25f + (0.75f * v), 0.55f},
+            .texture = {},
+            .mesh = cubeMesh,
+            .space = ObjectSpace::World,
+            .metallic = 0.0f,
+            .roughness = 0.8f,
+        });
+    }
+
+    NXT_LOG_INFO(Renderer, World, "instanced world built: instances={} mesh={} grid={}x{} cell={:.4f}",
+                 instanceCount, cubeMesh.index(), columns, rows, cellSize);
+    return true;
+}
+
+bool buildSceneWorld(engine::Engine& engine, const Options& options, SceneKind sceneKind,
+                     assets::AssetOwnership ownership) {
+    switch (sceneKind) {
+        case SceneKind::Demo:
+            return buildDemoWorld(engine, ownership, options.materialCount);
+        case SceneKind::Mesh:
+            return buildMeshWorld(engine, options.contentRoot, options.meshPaths, options.texturePaths, ownership);
+        case SceneKind::Objects:
+            buildBenchmarkWorld(engine, options.objectCount);
+            NXT_LOG_INFO(Renderer, World, "world built: objects={} culling={} present={} profiler={}",
+                         engine.world().objectCount(), options.features.culling ? "on" : "off",
+                         presentModeName(options.presentMode), options.features.profiler ? "on" : "off");
+            return true;
+        case SceneKind::ShadowFixture:
+            return buildShadowFixtureWorld(engine);
+        case SceneKind::Instances:
+            return buildInstancedWorld(engine, options.instanceCount);
+    }
+    return false;
+}
+
 } // namespace nxt::sandbox

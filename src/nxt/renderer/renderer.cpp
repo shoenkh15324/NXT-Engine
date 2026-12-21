@@ -77,6 +77,7 @@ Renderer::Renderer(const rhi::Device& device, jobs::Scheduler& scheduler, const 
                                          .pcfEnabled = desc.shadowPcfEnabled}),
       offscreen_(desc.offscreenEnabled),
       device_(device),
+      instanceUploader_(device),
       transientPool_{
           [this](const TransientPoolKey& key) {
               rhi::ImageAllocation allocation =
@@ -139,6 +140,13 @@ Renderer::~Renderer() {
     NXT_LOG_INFO(Renderer, Mesh, "gpu meshes cleared: count={} bytes={}", meshStats.count, meshStats.gpuBytes);
     NXT_LOG_INFO(Renderer, Texture, "gpu textures cleared: count={} reserved={} bytes={}", textureStats.count,
                  textureStats.reserved, textureStats.gpuBytes);
+
+    // 인스턴스 슬롯 버퍼를 해제한다. 프레임 루프가 waitIdle을 마친 뒤다.
+    const InstanceUploadStats instanceUploadStats = instanceUploader_.stats();
+    instanceUploader_.destroy();
+    NXT_LOG_INFO(Renderer, Passes, "instance upload buffers cleared: buffers={} bytes={} allocations={}",
+                 instanceUploadStats.bufferCount, instanceUploadStats.allocatedBytes,
+                 instanceUploadStats.allocationCount);
 
     // 파이프라인의 pipeline layout이 textureSetLayout_을 참조한다. layout을 버리기
     // 전에 파이프라인을 먼저 해제한다. 소멸자에서 한 번 더 불러도 안전하다.
@@ -282,6 +290,22 @@ std::uint32_t Renderer::record(rhi::CommandEncoder& encoder, const FrameContext&
         recordedVisibleCount_ = visibleCount;
     }
 
+    // 4-D2: 배치 목록이 있으면 이번 프레임 인스턴스를 프레임 슬롯에 복사한다.
+    // 슬롯은 frameIndex로 정해지고 FrameLoop이 그 레인의 fence를 이미 기다렸으므로
+    // 이전 제출을 덮어쓰지 않는다. 배치가 없으면 통계만 0으로 맞춘다.
+    InstanceUploadView instanceView{};
+    if (context.batchList != nullptr) {
+        const std::span<const InstanceData> instances = context.batchList->instances();
+        if (!instances.empty()) {
+            instanceView = instanceUploader_.upload(context.frameIndex, instances);
+        } else {
+            instanceUploader_.clearFrame(context.frameIndex);
+        }
+    } else {
+        instanceUploader_.clearFrame(context.frameIndex);
+    }
+    lastInstanceUpload_ = instanceView;
+
     // offscreen 경로는 카피 대상 이미지가 있을 때만 성립한다. 없으면 직접 그리는
     // 경로로 남는다 — 스위치는 만들 때 지원 여부로 이미 걸렀으므로 여기서의
     // 검사는 컨텍스트가 이미지를 싣지 않는 호출자를 위한 것이다.
@@ -372,6 +396,13 @@ std::uint32_t Renderer::record(rhi::CommandEncoder& encoder, const FrameContext&
         stats.batches = context.batchList->batchCount();
         stats.instancesPerDraw = context.batchList->medianInstancesPerDraw();
     }
+
+    const InstanceUploadStats uploadStats = instanceUploader_.stats();
+    stats.instanceUploadBytes = uploadStats.uploadedBytes;
+    stats.instanceBufferCount = uploadStats.bufferCount;
+    stats.instanceBufferBytes = uploadStats.allocatedBytes;
+    stats.instanceAllocationCount = uploadStats.allocationCount;
+
     lastGraphStats_ = stats;
 
     return static_cast<std::uint32_t>(visibleCount);

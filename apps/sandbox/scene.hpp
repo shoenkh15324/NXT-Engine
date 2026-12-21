@@ -1,5 +1,7 @@
 #pragma once
 
+#include "options.hpp"
+
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -101,5 +103,34 @@ bool buildMeshWorld(engine::Engine& engine, const std::filesystem::path& content
  */
 [[nodiscard]]
 bool buildShadowFixtureWorld(engine::Engine& engine);
+
+/**
+ * @brief World 공간에서 같은 메시를 대량 배치하는 4-D2 인스턴스 월드를 만든다.
+ *
+ * 절차적 큐브 메시 하나를 GPU에 올리고, 카메라 앞 그리드에 instanceCount개의
+ * World 공간 오브젝트를 배치한다. 모두 같은 메시·재질 키를 써서 배치 목록이
+ * 소수 배치로 묶이고 인스턴스 버퍼 업로드 경로를 측정할 수 있다.
+ *
+ * @param[in,out] engine        메시를 만들고 월드 오브젝트를 채울 엔진.
+ * @param[in]     instanceCount 배치할 인스턴스 수. 1 이상이어야 한다.
+ * @return 메시 생성과 월드 구성이 모두 수락되면 true.
+ */
+[[nodiscard]]
+bool buildInstancedWorld(engine::Engine& engine, std::uint32_t instanceCount);
+
+/**
+ * @brief 해석된 씬 종류에 맞는 월드를 만든다.
+ *
+ * main의 초기 구성과 벤치마크 전환 재구성이 같은 분기를 공유한다.
+ *
+ * @param[in,out] engine      월드를 채울 엔진.
+ * @param[in]     options     씬 선택과 개수 옵션.
+ * @param[in]     sceneKind   resolveSceneKind() 결과.
+ * @param[in]     ownership   비동기 자산 요청 소유권.
+ * @return 모든 구성이 수락되면 true.
+ */
+[[nodiscard]]
+bool buildSceneWorld(engine::Engine& engine, const Options& options, SceneKind sceneKind,
+                     assets::AssetOwnership ownership);
 
 } // namespace nxt::sandbox
