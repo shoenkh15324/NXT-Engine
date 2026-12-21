@@ -24,6 +24,7 @@ add_library(nxt_renderer STATIC
     graph/render_graph.cpp
     graph/transient_pool.cpp
     shadow/shadow_matrix.cpp
+    instance_upload.cpp
 )
 
 target_sources(nxt_renderer
@@ -35,6 +36,7 @@ target_sources(nxt_renderer
             frame_context.hpp
             draw_list.hpp
             batch_list.hpp
+            instance_upload.hpp
             camera/camera.hpp
             camera/camera_controller.hpp
             camera/projection.hpp

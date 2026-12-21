@@ -86,20 +86,28 @@ bool validateOptions(const Options& options) {
     }
 
     // 4-B4: --materials는 기본 데모 월드의 재질 수만 바꾼다.
-    if (options.materialCount != 0 && (options.stress || options.objectsSpecified || !options.meshPaths.empty())) {
+    if (options.materialCount != 0 && (options.stress || (resolveSceneKind(options) != SceneKind::Demo))) {
         std::fprintf(stderr, "--materials requires the default demo scene\n");
+        return false;
+    }
+
+    // 서로 다른 월드를 동시에 고르면 어느 쪽을 만들지 모호하다.
+    const std::size_t worldSelections = (!options.meshPaths.empty() ? 1u : 0u) + (options.objectsSpecified ? 1u : 0u) +
+                                        (options.instancesSpecified ? 1u : 0u);
+    if (worldSelections > 1u) {
+        std::fprintf(stderr, "--mesh, --objects, and --instances are mutually exclusive\n");
         return false;
     }
 
     // 모드를 섞으면 어떤 월드를 먼저 만들지 모호해진다. 스트레스는 자기가 씬을
     // 만들고 전환하므로 다른 월드 옵션과 함께 쓸 수 없다.
     if (options.stress &&
-        (!options.meshPaths.empty() || options.objectsSpecified || options.benchmark || options.transitionSpecified ||
-         options.cameraMoveSpecified || !options.features.cameraEnabled || options.cameraMotionSpecified ||
-         options.fovSpecified || options.nearSpecified || options.farSpecified || options.transformSpecified ||
-         options.sceneKind.has_value() || options.cameraEyeSpecified || options.cameraTargetSpecified ||
-         options.cameraUpSpecified)) {
-        std::fprintf(stderr, "--stress cannot be combined with --mesh, --texture, --objects, --benchmark, "
+        (!options.meshPaths.empty() || options.objectsSpecified || options.instancesSpecified || options.benchmark ||
+         options.transitionSpecified || options.cameraMoveSpecified || !options.features.cameraEnabled ||
+         options.cameraMotionSpecified || options.fovSpecified || options.nearSpecified || options.farSpecified ||
+         options.transformSpecified || options.sceneKind.has_value() || options.cameraEyeSpecified ||
+         options.cameraTargetSpecified || options.cameraUpSpecified)) {
+        std::fprintf(stderr, "--stress cannot be combined with --mesh, --texture, --objects, --instances, --benchmark, "
                              "--transition-at, --camera-move, --camera, --camera-motion, --fov, --near, --far, "
                              "--scene, --camera-eye/target/up, or --transform\n");
         return false;
@@ -135,13 +143,29 @@ bool validateOptions(const Options& options) {
 
     // 3-D1: --scene은 실제 월드 선택과 어긋나면 거부한다.
     if (options.sceneKind.has_value()) {
-        const bool isObjects = options.objectsSpecified;
-        const bool isMesh = !options.meshPaths.empty();
-        const bool mismatch = ((*options.sceneKind == SceneKind::Objects) != isObjects) ||
-                              ((*options.sceneKind == SceneKind::Mesh) != isMesh) ||
-                              ((*options.sceneKind == SceneKind::Demo) && (isObjects || isMesh));
+        const bool meshSelected = !options.meshPaths.empty();
+        const bool objectsSelected = options.objectsSpecified;
+        const bool instancesSelected = options.instancesSpecified;
+        bool mismatch = false;
+        switch (*options.sceneKind) {
+            case SceneKind::Demo:
+                mismatch = meshSelected || objectsSelected || instancesSelected;
+                break;
+            case SceneKind::Mesh:
+                mismatch = !meshSelected || objectsSelected || instancesSelected;
+                break;
+            case SceneKind::Objects:
+                mismatch = !objectsSelected || meshSelected || instancesSelected;
+                break;
+            case SceneKind::ShadowFixture:
+                mismatch = meshSelected || objectsSelected || instancesSelected;
+                break;
+            case SceneKind::Instances:
+                mismatch = meshSelected || objectsSelected;
+                break;
+        }
         if (mismatch) {
-            std::fprintf(stderr, "--scene does not match --objects/--mesh selection\n");
+            std::fprintf(stderr, "--scene does not match --objects/--mesh/--instances selection\n");
             return false;
         }
     }
@@ -180,17 +204,10 @@ bool validateOptions(const Options& options) {
     }
 
     // 4-C1: 그림자 패스는 World 공간 캐스터가 필요하다. clip 공간 회귀 월드는 대상이 아니다.
+    // 기본값으로 켜진 그림자는 clip 월드에서 자동으로 끄고, 명시적 on만 거부한다.
     if (options.features.shadow && options.objectsSpecified) {
         std::fprintf(stderr, "--shadow requires --mesh or the default demo scene\n");
         return false;
-    }
-
-    // 4-C2: shadow-fixture는 절차적 월드이므로 다른 월드 선택과 섞을 수 없다.
-    if (options.sceneKind.has_value() && *options.sceneKind == SceneKind::ShadowFixture) {
-        if (options.objectsSpecified || !options.meshPaths.empty()) {
-            std::fprintf(stderr, "--scene shadow-fixture cannot be combined with --objects or --mesh\n");
-            return false;
-        }
     }
 
     return true;
@@ -271,6 +288,7 @@ bool parseArguments(int argc, char* argv[], Options& options) {
 
     const std::vector<cli::ArgumentSpec<Options>> kSpecs{
         {"--objects", 1, countOpt("--objects", &Options::objectCount, &Options::objectsSpecified)},
+        {"--instances", 1, countOpt("--instances", &Options::instanceCount, &Options::instancesSpecified)},
         {"--materials", 1, countOpt("--materials", &Options::materialCount, nullptr)},
         {"--workers", 1, countOpt("--workers", &Options::workerCount, nullptr)},
         {"--load-workers", 1, countOpt("--load-workers", &Options::loadWorkerCount, nullptr)},
@@ -294,6 +312,8 @@ bool parseArguments(int argc, char* argv[], Options& options) {
                  options.sceneKind = SceneKind::Objects;
              } else if (text == "shadow-fixture") {
                  options.sceneKind = SceneKind::ShadowFixture;
+             } else if (text == "instances") {
+                 options.sceneKind = SceneKind::Instances;
              } else {
                  std::fprintf(stderr, "invalid --scene: %.*s\n", static_cast<int>(text.size()), text.data());
                  return false;
@@ -324,7 +344,14 @@ bool parseArguments(int argc, char* argv[], Options& options) {
         {"--profiler", 1, featureOnOff("--profiler", &engine::RenderFeatures::profiler)},
         {"--multipass", 1, featureOnOff("--multipass", &engine::RenderFeatures::multipass)},
         {"--lighting", 1, featureOnOff("--lighting", &engine::RenderFeatures::lighting)},
-        {"--shadow", 1, featureOnOff("--shadow", &engine::RenderFeatures::shadow)},
+        {"--shadow", 1,
+         [](Options& options, const std::vector<std::string_view>& values) {
+             if (!cli::parseOnOff(values[0], "--shadow", options.features.shadow)) {
+                 return false;
+             }
+             options.shadowSpecified = true;
+             return true;
+         }},
         {"--shadow-size", 1,
          [](Options& options, const std::vector<std::string_view>& values) {
              std::uint32_t parsed = 0;
@@ -518,7 +545,29 @@ bool parseArguments(int argc, char* argv[], Options& options) {
         return false;
     }
 
+    // 기본 그림자는 World 공간 월드에만 의미가 있다. clip 공간 회귀 월드에서는
+    // 명시하지 않은 경우 자동으로 끄고, 명시한 on은 validateOptions가 거부한다.
+    if (options.objectsSpecified && !options.shadowSpecified) {
+        options.features.shadow = false;
+    }
+
     return validateOptions(options);
+}
+
+SceneKind resolveSceneKind(const Options& options) noexcept {
+    if (options.sceneKind.has_value()) {
+        return *options.sceneKind;
+    }
+    if (!options.meshPaths.empty()) {
+        return SceneKind::Mesh;
+    }
+    if (options.objectsSpecified) {
+        return SceneKind::Objects;
+    }
+    if (options.instancesSpecified) {
+        return SceneKind::Instances;
+    }
+    return SceneKind::Demo;
 }
 
 const char* presentModeName(graphics::rhi::PresentMode mode) noexcept {
@@ -546,6 +595,22 @@ const char* cameraMotionName(CameraMotion motion) noexcept {
             return "rotate";
         case CameraMotion::Zoom:
             return "zoom";
+    }
+    return "unknown";
+}
+
+const char* sceneKindName(SceneKind kind) noexcept {
+    switch (kind) {
+        case SceneKind::Demo:
+            return "demo";
+        case SceneKind::Mesh:
+            return "mesh";
+        case SceneKind::Objects:
+            return "objects";
+        case SceneKind::ShadowFixture:
+            return "shadow-fixture";
+        case SceneKind::Instances:
+            return "instances";
     }
     return "unknown";
 }

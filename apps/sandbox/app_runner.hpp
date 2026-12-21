@@ -12,7 +12,7 @@ namespace nxt::sandbox {
 struct RunContext {
     engine::Engine& engine;
     const Options& options;
-    bool demoMode = false;
+    SceneKind sceneKind = SceneKind::Demo;
     std::uint64_t fixtureHash = 0;
 };
 

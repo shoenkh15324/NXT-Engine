@@ -46,19 +46,25 @@ int runBenchmarkMode(const RunContext& context) {
     // 벤치마크 헤더는 측정 전에 적용된 설정을 그대로 남긴다. 이 줄과 결과 줄만
     // 있으면 나중에 같은 조건을 재현할 수 있다. workers는 자동(0)이 아니라 실제
     // 만들어진 수를 찍는다.
+    const SceneKind sceneKind = context.sceneKind;
+    const std::uint32_t objectCount = (sceneKind == SceneKind::Objects) ? options.objectCount : 0u;
+    const std::uint32_t instanceCount = (sceneKind == SceneKind::Instances) ? options.instanceCount : 0u;
+    const std::size_t meshCount = (sceneKind == SceneKind::Demo)    ? demoObjectCount(options.materialCount)
+                                  : (sceneKind == SceneKind::Mesh) ? options.meshPaths.size()
+                                  : (sceneKind == SceneKind::Instances) ? 1u
+                                                                        : 0u;
+    const std::size_t materialCount =
+        (sceneKind == SceneKind::Demo) ? demoMaterialCount(options.materialCount) : 0u;
     {
-        const std::uint32_t objectCount = options.objectsSpecified ? options.objectCount : 0;
-        const std::size_t meshCount =
-            context.demoMode ? demoObjectCount(options.materialCount) : options.meshPaths.size();
-        const std::size_t materialCount = context.demoMode ? demoMaterialCount(options.materialCount) : 0;
         const std::string transitionAt =
             options.transitionSpecified ? std::to_string(options.transitionAt) : std::string{"none"};
         NXT_LOG_INFO(Engine, None,
-                     "benchmark: settings objects={} meshes={} materials={} content={} frames={} warmup={} workers={} "
-                     "loadWorkers={} transitionAt={} motion={} fov={:.1f} near={} far={} "
-                     "features={} present={} build={}",
-                     objectCount, meshCount, materialCount, options.contentRoot.string(), options.benchmarkFrames,
-                     options.benchmarkWarmup, engine.workerCount(), options.loadWorkerCount, transitionAt,
+                     "benchmark: settings scene={} objects={} instances={} meshes={} materials={} content={} "
+                     "frames={} warmup={} workers={} loadWorkers={} transitionAt={} motion={} fov={:.1f} near={} "
+                     "far={} features={} present={} build={}",
+                     sceneKindName(sceneKind), objectCount, instanceCount, meshCount, materialCount,
+                     options.contentRoot.string(), options.benchmarkFrames, options.benchmarkWarmup,
+                     engine.workerCount(), options.loadWorkerCount, transitionAt,
                      cameraMotionName(options.cameraMotion), options.fovYRadians * kRadiansToDegrees,
                      options.nearPlane, options.farPlane, engine::describeRenderFeatures(options.features),
                      presentModeName(options.presentMode), NXT_BUILD_TYPE);
@@ -81,17 +87,8 @@ int runBenchmarkMode(const RunContext& context) {
             }
 
             const std::uint32_t generation = context.engine.switchScene();
-            bool rebuilt = false;
-            if (context.demoMode) {
-                rebuilt = buildDemoWorld(context.engine, assets::AssetOwnership::Scene,
-                                         transitionOptions.materialCount);
-            } else if (!transitionOptions.meshPaths.empty()) {
-                rebuilt = buildMeshWorld(context.engine, transitionOptions.contentRoot, transitionOptions.meshPaths,
-                                         transitionOptions.texturePaths, assets::AssetOwnership::Scene);
-            } else if (transitionOptions.objectsSpecified) {
-                buildBenchmarkWorld(context.engine, transitionOptions.objectCount);
-                rebuilt = true;
-            }
+            const bool rebuilt = buildSceneWorld(context.engine, transitionOptions, context.sceneKind,
+                                                 assets::AssetOwnership::Scene);
 
             NXT_LOG_INFO(Engine, None, "benchmark: transition injected measuredFrame={} generation={} rebuilt={}",
                          measuredFrame, generation, rebuilt ? "yes" : "no");
@@ -122,12 +119,8 @@ int runBenchmarkMode(const RunContext& context) {
                                   BenchmarkReportInfo{.fixtureHash = context.fixtureHash,
                                                       .frameHash = frameHash,
                                                       .actualWorkers = engine.workerCount(),
-                                                      .meshCount = context.demoMode
-                                                                       ? demoObjectCount(options.materialCount)
-                                                                       : options.meshPaths.size(),
-                                                      .materialCount = context.demoMode
-                                                                           ? demoMaterialCount(options.materialCount)
-                                                                           : 0},
+                                                      .meshCount = meshCount,
+                                                      .materialCount = materialCount},
                                   engine.camera())) {
         NXT_LOG_ERROR(Engine, None, "benchmark report write failed: {}", options.reportPath.string());
         exitCode = 1;

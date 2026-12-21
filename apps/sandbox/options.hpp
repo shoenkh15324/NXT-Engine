@@ -28,10 +28,11 @@ enum class CameraMotion : std::uint8_t {
 
 /// @brief --scene으로 고른 월드 종류이다.
 enum class SceneKind : std::uint8_t {
-    Demo,           ///< 기본 데모 씬이다.
-    Mesh,           ///< --mesh 월드이다.
-    Objects,        ///< --objects 클립 공간 월드이다.
-    ShadowFixture,  ///< 4-C2: 그림자 바이어스 검증용 절차적 씬 (바닥·상자·얇은 판·비스듬한 광원)
+    Demo,          ///< 기본 데모 씬이다.
+    Mesh,          ///< --mesh 월드이다.
+    Objects,       ///< --objects 클립 공간 월드이다.
+    ShadowFixture, ///< 4-C2: 그림자 바이어스 검증용 절차적 씬 (바닥·상자·얇은 판·비스듬한 광원)
+    Instances,     ///< 4-D2: World 공간 같은 메시 대량 배치(인스턴스 업로드) 월드이다.
 };
 
 /// @brief 샌드박스 명령행 옵션이다.
@@ -39,11 +40,22 @@ struct Options {
     /// @brief 만들 오브젝트 수이다. --objects를 줬을 때만 Phase 1 모드로 쓴다.
     std::uint32_t objectCount = kDefaultObjectCount;
 
+    /// @brief --scene instances 월드에 배치할 인스턴스 수이다.
+    std::uint32_t instanceCount = kDefaultObjectCount;
+
+    /// @brief --instances를 명시했는지 여부이다.
+    bool instancesSpecified = false;
+
     /// @brief --materials로 바꾼 기본 데모 재질 수이다 (4-B4). 0이면 기존 4개 오브젝트 기본 데모다.
     std::uint32_t materialCount = 0;
 
-    /// @brief 측정 스위치 묶음이다 (3-D0-1). CLI·로그·엔진이 그대로 쓴다.
-    engine::RenderFeatures features{};
+    /// @brief 샌드박스 기본 측정 스위치이다 (3-D0-1).
+    ///        기본 실행이 최신 렌더 기능(멀티패스·그림자·인스턴싱)을 쓰도록 켠다.
+    engine::RenderFeatures features{
+        .multipass = true,
+        .shadow = true,
+        .instancing = true,
+    };
 
     /// @brief --capture-frame으로 준 캡처 제시 프레임 번호이다
     std::optional<std::size_t> captureFrame{};
@@ -65,6 +77,9 @@ struct Options {
 
     /// @brief --transform을 명시했는지 여부이다.
     bool transformSpecified = false;
+
+    /// @brief --shadow를 명시했는지 여부이다. clip 공간 월드의 기본 그림자 비활성과 구분한다.
+    bool shadowSpecified = false;
 
     /// @brief --camera-move로 준 월드 축 이동량이다.
     math::Vec3 cameraMove{};
@@ -198,6 +213,15 @@ struct Options {
 };
 
 /**
+ * @brief 실제로 만들 월드 종류를 반환한다.
+ *
+ * --scene을 명시했으면 그 값을 쓰고, 아니면 --mesh·--objects·--instances 선택에서
+ * 유추한다. 명시 값은 파싱 단계에서 실제 선택과 일치하는지 검증한다.
+ */
+[[nodiscard]]
+SceneKind resolveSceneKind(const Options& options) noexcept;
+
+/**
  * @brief 명령행 인자를 읽는다.
  *
  * 잘못된 값이나 모르는 인자는 오류로 처리해, 벤치마크가 조용히 다른 설정으로
@@ -228,5 +252,11 @@ const char* presentModeName(graphics::rhi::PresentMode mode) noexcept;
  */
 [[nodiscard]]
 const char* cameraMotionName(CameraMotion motion) noexcept;
+
+/**
+ * @brief 씬 종류를 로그·리포트에 쓸 이름으로 바꾼다.
+ */
+[[nodiscard]]
+const char* sceneKindName(SceneKind kind) noexcept;
 
 } // namespace nxt::sandbox

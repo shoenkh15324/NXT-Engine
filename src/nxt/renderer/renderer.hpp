@@ -9,6 +9,7 @@
 #include <nxt/renderer/draw_list.hpp>
 #include <nxt/renderer/frame_context.hpp>
 #include <nxt/renderer/graph/transient_pool.hpp>
+#include <nxt/renderer/instance_upload.hpp>
 #include <nxt/renderer/mesh/mesh_registry.hpp>
 #include <nxt/renderer/mesh/mesh_upload.hpp>
 #include <nxt/renderer/passes/copy_pass.hpp>
@@ -130,6 +131,16 @@ public:
         std::size_t batches{0};
         /// @brief 배치당 인스턴스 수의 중앙값이다. 배치가 없으면 0이다.
         double instancesPerDraw{0.0};
+        /// @brief 이번 프레임에 인스턴스 버퍼로 복사한 바이트이다 (4-D2).
+        ///        인스턴싱이 꺼져 있거나 배치할 인스턴스가 없으면 0이다.
+        std::uint64_t instanceUploadBytes{0};
+        /// @brief 현재 살아 있는 인스턴스 슬롯 버퍼 수이다 (4-D2).
+        std::size_t instanceBufferCount{0};
+        /// @brief 현재 살아 있는 인스턴스 슬롯 버퍼의 총 바이트이다 (4-D2).
+        std::uint64_t instanceBufferBytes{0};
+        /// @brief 인스턴스 버퍼를 (재)할당한 누적 횟수이다 (4-D2).
+        ///        워밍업 뒤에는 늘어나지 않아야 한다.
+        std::uint64_t instanceAllocationCount{0};
     };
 
     /**
@@ -173,6 +184,13 @@ public:
     /// @brief 마지막으로 실행한 그래프 통계를 반환한다.
     [[nodiscard]]
     GraphStats lastGraphStats() const noexcept;
+
+    /// @brief 마지막 프레임에 올린 인스턴스 데이터의 뷰이다 (4-D2).
+    ///        4-D3의 instanced draw가 버퍼·stride·count를 여기서 받는다.
+    [[nodiscard]]
+    InstanceUploadView lastInstanceUpload() const noexcept {
+        return lastInstanceUpload_;
+    }
 
     /**
      * @brief 이번 프레임의 visible 목록을 기록한다.
@@ -337,6 +355,9 @@ private:
     /// @brief 컴파일 통계와 패스 순서를 채우고, 순서가 바뀐 경우에만 로그를 남긴다.
     void logGraphStats(const RenderGraph& graph, const CompileResult& compiled, GraphStats& stats) const;
 
+    /// @brief 그림자 샘플링 descriptor layout·pool·set과 fallback 자원을 만든다.
+    void createShadowDescriptors();
+
     /// @brief 컬링 잡을 제출할 스케줄러이다. 이 객체보다 오래 산다.
     jobs::Scheduler& scheduler_;
 
@@ -394,7 +415,7 @@ private:
     /// @brief 방향광 그림자 맵과 깊이 전용 패스이다.
     ShadowPass shadowPass_;
 
-    /// @brief offscreen 색을 swapchain 이미지로 옮기는 카피 패스이다 (4-A4). 상태를 소유하지 않는다.
+    /// @brief offscreen 색을 swapchain 이미지로 옮기는 카피 패스이다 (4-A4).
     CopyPass copyPass_;
 
     /// @brief 마지막으로 기록한 오브젝트 수이다. 같은 수를 매 프레임 로그하지 않으려고 둔다.
@@ -413,11 +434,18 @@ private:
     /// @brief 버퍼를 만들고 메시를 해제할 디바이스이다. 이 객체보다 오래 산다.
     const rhi::Device& device_;
 
+    /// @brief 프레임 슬롯별 persistent mapped 인스턴스 버퍼 링이다 (4-D2).
+    ///        record()가 const라 mutable이다.
+    mutable InstanceUploader instanceUploader_;
+
     /// @brief transient 풀이다. record()가 const라 꺼내고 돌려주는 상태는 mutable이다.
     mutable TransientPool transientPool_;
 
     /// @brief 마지막 그래프 실행 통계이다. record()가 const라 mutable이다.
     mutable GraphStats lastGraphStats_{};
+
+    /// @brief 마지막 프레임에 올린 인스턴스 데이터의 뷰이다 (4-D2).
+    mutable InstanceUploadView lastInstanceUpload_{};
 
     /// @brief staging → device-local 복사를 수행한다.
     MeshUploader uploader_;
@@ -436,9 +464,6 @@ private:
 
     /// @brief 지연 파괴 목록이다. 소유하지 않으며 FrameLoop보다 오래 살지 않는다.
     rhi::ResourceDeletion* deletion_{nullptr};
-
-    /// @brief 그림자 샘플링 descriptor layout·pool·set과 fallback 자원을 만든다.
-    void createShadowDescriptors();
 };
 
 } // namespace nxt::renderer
