@@ -1,0 +1,316 @@
+# ScenePass 상세
+
+이 문서는 `ScenePass`가 그래프 안에서 어떤 자원을 쓰고, 어떤 파이프라인과 descriptor set을 준비하며, 오브젝트별 경로와 인스턴스 경로를 어떻게 나누어 기록하는지 설명합니다.
+
+그래프 전체 구조는 [../render-graph.md](../render-graph.md), 배칭과 업로드 흐름은 [../batching-instancing.md](../batching-instancing.md)를 함께 보세요.
+
+---
+
+## 1. ScenePass의 역할
+
+`ScenePass`는 이번 프레임에 보이는 오브젝트를 색 부착물과 깊이 부착물에 그리는 메인 패스입니다.
+다음 두 가지 그리기 경로를 가집니다.
+
+- **일반 경로**: `DrawList`의 `SceneProxy`를 하나씩 돌며 draw를 기록합니다.
+- **인스턴스 경로**: `BatchList`의 배치 하나를 instanced draw 하나로 기록합니다.
+
+두 경로 모두 같은 `scene.frag`를 공유하고, `scene.vert` 또는 `scene_instanced.vert`로 정점 위치와 노멀·색을 넘깁니다.
+그림자·재질·조명 계산은 프래그먼트 셰이더 한 곳에 모여 있습니다.
+
+---
+
+## 2. 그래프 선언과 자원 접근
+
+`ScenePass::declare()`는 그래프에 `scene` 패스를 추가합니다.
+
+| 구분 | 자원 | usage | 조건 |
+|---|---|---|---|
+| 읽기 | `shadowMap` | `Sampled` | 그림자가 켜져 그래프에 그림자 맵이 있을 때만 |
+| 쓰기 | `sceneTarget` | `ColorAttachment` | 항상 |
+| 쓰기 | `depth` | `DepthWrite` | 항상 |
+
+여기서 `sceneTarget`은 멀티패스면 transient `sceneColor`, 직접 그리기면 swapchain `color`입니다.
+색·깊이 부착물의 최종 layout, `Load`/`Clear` 선택, `storeDepth`는 `Renderer::buildGraph()`가 `RenderPassDesc`를 만들어 콜백에 넘깁니다.
+
+프레임 공통 uniform, base color 텍스처, 그림자 파라미터 descriptor는 `Renderer`나 텍스처 업로더가 오래 소유하는 persistent 자원입니다.
+그래서 그래프의 읽기·쓰기 선언에는 넣지 않습니다.
+그래프가 관리하는 것은 프레임 안에서 layout 전이가 필요한 부착물 이미지와 그림자 맵뿐입니다.
+
+---
+
+## 3. descriptor set과 push constant
+
+ScenePass는 set 0, set 1, set 2를 사용합니다.
+
+| set | binding | 자원 | 크기·형식 | 갱신 시점 |
+|---|---|---|---|---|
+| 0 | 0 | `FrameUniforms` uniform buffer | 256바이트 | 슬롯마다 descriptor는 생성 시 1회 기록, 내용은 프레임마다 memcpy |
+| 1 | 0 | base color `sampler2D` | combined image sampler | 텍스처 업로드 시 1회 기록 |
+| 2 | 0 | `ShadowParams` uniform buffer | 112바이트 | 슬롯마다 descriptor는 생성 시 1회 기록, 내용은 프레임마다 memcpy |
+| 2 | 1 | `uShadowMap` 비교 샘플러 | `sampler2DShadow` | Renderer 생성 시 1회 기록 |
+
+set 0은 프레임 레인마다 하나씩 쓰도록 `kFrameUniformSlots = 16`개 슬롯을 둡니다.
+descriptor set은 슬롯마다 생성 시 한 번만 기록하고, 프레임 기록 중에는 해당 슬롯의 상시 매핑 메모리에 `FrameUniforms`를 복사합니다.
+slot은 `context.frameIndex % 16`으로 고릅니다.
+같은 슬롯을 다시 쓰는 시점에는 그 레인의 이전 제출이 fence로 끝나 있으므로 in-flight 제출과 경쟁하지 않습니다.
+
+`FrameUniforms`의 256바이트 배치는 다음과 같습니다.
+
+| 필드 | 바이트 | 내용 |
+|---|---:|---|
+| `view` | 64 | 월드→뷰 행렬 |
+| `projection` | 64 | 뷰→clip 행렬 |
+| `viewProjection` | 64 | projection × view |
+| `lightDirection` | 16 | xyz는 뷰 공간 표면→광원 방향, w는 예약 |
+| `lightColor` | 16 | rgb는 선형 광원 색 × 세기, w는 예약 |
+| `cameraPosition` | 16 | 월드 공간 카메라 위치 |
+| `ambient` | 16 | rgb는 선형 ambient, w는 offscreen R/B 스왑 플래그 |
+
+`lightDirection`은 엔진이 월드 공간 방향을 `view`의 회전으로 뷰 공간으로 옮긴 값입니다.
+`lightColor`가 모두 0이면 셰이더는 직접광을 끄고 ambient만 적용합니다.
+`ambient.w`는 현재 대상 색 형식이 `FrameContext::colorFormat`과 다를 때, 즉 offscreen RGBA에 그릴 때 1.0이 됩니다.
+
+push constant는 `ObjectPushConstants` 96바이트입니다.
+
+| 필드 | 바이트 | 일반 경로 | 인스턴스 경로 |
+|---|---:|---|---|
+| `transform` | 64 | 오브젝트 모델 행렬 또는 Clip 변환 | 사용하지 않고 0 행렬을 넣음 |
+| `color` | 16 | 오브젝트 base color | 사용하지 않고 흰색을 넣음 |
+| `params` | 16 | x=텍스처 사용, y=metallic, z=roughness, w=공간(0=World, 1=Clip) | x=텍스처 사용, y=metallic, z=roughness, w=공간 |
+
+인스턴스 경로에서도 push constant 블록 크기와 layout은 그대로 유지합니다.
+`params`만 배치 공통 값으로 채우고, 인스턴스마다 다른 변환과 색은 정점 속성에서 읽습니다.
+
+### 3.1 텍스처가 없거나 아직 로딩 중일 때
+
+ScenePass는 텍스처 핸들이 무효이거나 `TextureRegistry::find()`가 nullptr이면 Renderer가 만든 1x1 흰색 텍스처의 descriptor set을 bind합니다.
+동시에 `params.x = 0`을 넘겨 `scene.frag`가 base color texture를 샘플링하지 않게 합니다.
+그래서 예약만 된 텍스처 슬롯이나 단색 오브젝트도 같은 파이프라인으로 그릴 수 있습니다.
+1x1 흰색 텍스처는 binding filler이며 실제 실패 대체 텍스처가 아닙니다.
+
+---
+
+## 4. 파이프라인 캐시와 셰이더 계약
+
+### 4.1 PipelineKey
+
+ScenePass는 파이프라인을 다음 키로 캐시합니다.
+
+```text
+PipelineKey = { kind, colorFormat, depthFormat, depthEnabled }
+```
+
+`kind`는 네 가지입니다.
+
+| kind | 정점 입력 | draw 방식 |
+|---|---|---|
+| `UnitTriangle` | binding 0, `MeshVertex` 3속성 | `draw(3, 1)` |
+| `IndexedMesh` | binding 0, 업로드 메시 3속성 | `drawIndexed` 또는 `draw` |
+| `InstancedUnitTriangle` | binding 0 정점 + binding 1 인스턴스 | `draw(3, instanceCount, firstInstance)` |
+| `InstancedIndexedMesh` | binding 0 정점 + binding 1 인스턴스 | `drawIndexed` 또는 `draw(..., instanceCount, ..., firstInstance)` |
+
+색 형식은 swapchain 형식과 offscreen 회피 형식 최대 두 가지입니다.
+두 형식이 다르고 인스턴스 셰이더도 있으면 파이프라인은 4종 × 2형식 = 8개가 만들어집니다.
+기본 설정의 `pipelines=8` 통계가 이 값입니다.
+렌더 패스의 실제 `target.colorFormat`으로 캐시에서 고르기만 하므로 프레임 중 생성은 0이어야 합니다.
+
+파이프라인 상태는 다음과 같습니다.
+
+- 래스터라이저: 컬링 없음, front face counter-clockwise
+- 깊이: `depthEnabled`에 따라 테스트·쓰기를 함께 켜거나 끔, compare op `Less`
+- 블렌딩: 없음
+- descriptor set layout: set 0 frame uniform, set 1 texture, set 2 shadow
+- push constant: vertex+fragment, offset 0, 크기 96바이트
+
+### 4.2 SPIR-V 계약 검증
+
+ScenePass 생성자는 파이프라인을 만들기 전에 `scene_shader_contract`로 셰이더 인터페이스를 검사합니다.
+외부 리플렉션 라이브러리 없이 SPIR-V 명령을 직접 읽어 다음을 확인합니다.
+
+정점 셰이더:
+
+- entry point가 vertex model인지
+- 입력 location 0=vec3, 1=vec2, 2=vec3인지 (인스턴스 셰이더는 3~7 각각 vec4도 추가)
+- 그 밖의 예상하지 않은 입력이 없는지
+- push constant 블록 크기가 96바이트인지
+- frame uniform 블록이 set 0, binding 0에 있고 크기가 256바이트인지
+
+프래그먼트 셰이더:
+
+- entry point가 fragment model인지
+- base color 샘플러가 set 1, binding 0에 있는지
+- `ShadowParams` uniform이 set 2, binding 0에 있고 크기가 112바이트인지
+- 그림자 맵 샘플러가 set 2, binding 1에 있는지
+- 그 밖의 예상하지 않은 샘플러가 없는지
+
+어긋나면 첫 불일치를 오류 로그로 남기고 assert로 시작 단계에서 실패합니다.
+셰이더와 C++ layout 상수가 조용히 어긋난 채 그려지는 일을 막기 위한 장치입니다.
+
+---
+
+## 5. record 공통 준비
+
+`ScenePass::record()`는 먼저 `beginRenderPass(target)`를 기록합니다.
+`target`에는 색·깊이 부착물, 크기, 부착물 형식, clear 값, `Load`/`Store` 정책, 최종 layout이 들어 있습니다.
+
+그다음 프레임 공통 uniform을 슬롯에 복사합니다.
+
+```cpp
+const std::size_t frameSlot = context.frameIndex % kFrameUniformSlots;
+FrameUniforms frameUniforms = makeFrameUniforms(context);
+frameUniforms.ambient.w = (target.colorFormat != context.colorFormat) ? 1.0f : 0.0f;
+std::memcpy(frameUniformMapped_[frameSlot], &frameUniforms, sizeof(frameUniforms));
+```
+
+`target.colorFormat != context.colorFormat`이면 offscreen에 그리는 중입니다.
+이 플래그는 프래그먼트 셰이더가 출력 채널 R/B를 바꿀지 결정합니다.
+
+그리고 `DrawList`나 인스턴스 경로 중 하나를 선택합니다.
+오브젝트가 있거나 인스턴스 경로를 쓸 때만 viewport와 scissor를 설정하고, 목록이 비어 있으면 clear만 하고 draw는 기록하지 않습니다.
+swapchain 이미지 내용은 acquire마다 보장되지 않으므로 빈 씬도 최소한 clear는 해야 합니다.
+
+---
+
+## 6. 일반 경로
+
+일반 경로는 다음 순서로 `DrawList`의 포인터를 순회합니다.
+
+1. 오브젝트의 `mesh` 핸들로 `MeshRegistry::find()`를 조회합니다.
+2. 오브젝트의 `texture` 핸들로 `TextureRegistry::find()`를 조회합니다.
+3. 메시가 있으면 `IndexedMesh` 파이프라인, 없으면 `UnitTriangle` 파이프라인을 고릅니다.
+4. 파이프라인이 바뀌면 `setPipeline()`을 기록하고 set 0·set 2·정점 버퍼 캐시를 초기화합니다.
+5. 파이프라인마다 set 0과 set 2를 한 번씩 bind합니다.
+6. 메시가 바뀌면 정점 버퍼 binding 0을, 인덱스 메시면 인덱스 버퍼도 묶습니다.
+7. base color texture set이 바뀌면 set 1을 bind합니다.
+8. push constant에 모델 행렬·색·재질·공간을 기록합니다.
+9. 메시 있으면 `drawIndexed(indexCount, 1, ...)` 또는 `draw(vertexCount, 1, ...)`, 메시 없으면 `draw(3, 1, 0, 0)`을 기록합니다.
+
+`SceneProxy`가 World 공간이면 `transform = object.model`, `params.w = 0`입니다.
+셰이더는 `viewProjection * transform * position`으로 최종 clip 위치를 만듭니다.
+Clip 공간 회귀 모드면 `params.w = 1`이고, 셰이더는 프레임 행렬을 곱하지 않고 `transform` 결과를 그대로 clip 좌표로 씁니다.
+그래서 `--scene objects` 10만 삼각형 모드가 Phase 1과 같은 경로를 유지합니다.
+
+`ScenePassStats`는 이번 호출에서 기록한 `draws`, `materialBinds`, `frameSetBinds`, `pipelineCreations`를 남깁니다.
+`materialBinds`는 set 1을 실제로 bind한 횟수이고, 같은 descriptor set이 연속이면 bind하지 않습니다.
+`frameSetBinds`는 파이프라인이 바뀐 뒤 set 0을 다시 bind한 횟수입니다.
+`pipelineCreations`는 record 시작 시점과 끝 시점의 누적 생성 수 차이이며 0이어야 합니다.
+
+### 6.1 정점 입력 배치
+
+| 경로 | binding 0 stride | attribute |
+|---|---:|---|
+| 단위 삼각형 | `sizeof(MeshVertex)` | location 0 offset 0 vec3, 1 offset 12 vec2, 2 offset 20 vec3 |
+| 업로드 메시 | `kCpuVertexStride = 32` | location 0 offset 0 vec3, 1 offset 12 vec2, 2 offset 20 vec3 |
+
+단위 삼각형은 위치 `(-0.5,-0.5,0)`, `(0.5,-0.5,0)`, `(0,0.5,0)`이고 노멀은 +Z입니다.
+공유 정점 버퍼 하나를 모든 단위 삼각형 draw에 씁니다.
+
+---
+
+## 7. 인스턴스 경로
+
+인스턴스 경로는 다음 조건을 모두 만족할 때 선택됩니다.
+
+- `context.batchList != nullptr`
+- `resources.instanceUpload.valid()` (버퍼가 유효하고 count > 0)
+- 업로드한 인스턴스 수가 `batchList->instanceCount()`와 같음
+- 배치가 하나 이상 있음
+- 현재 색 형식의 인스턴스 파이프라인 두 종류가 캐시에 있음
+
+하나라도 어긋나면 일반 경로로 폴백합니다.
+예를 들어 인스턴스 버퍼 할당·매핑이 실패하면 `InstanceUploadView`가 무효가 되고 per-object 경로로 그려집니다.
+
+인스턴스 경로는 배치마다 다음을 기록합니다.
+
+1. `batch.key.pipeline`이 `IndexedMesh`이면 `MeshRegistry`에서 메시를 찾습니다. 찾지 못하면 단위 삼각형으로 그립니다.
+2. 메시가 있으면 `InstancedIndexedMesh`, 없으면 `InstancedUnitTriangle` 파이프라인을 고릅니다.
+3. 파이프라인이 바뀌면 `setPipeline()` 후 bind 캐시를 초기화합니다.
+4. set 0, set 2를 파이프라인당 한 번 bind합니다.
+5. 정점 버퍼 binding 0에 메시 버퍼 또는 단위 삼각형 버퍼를 묶습니다.
+6. 인스턴스 버퍼 binding 1에 이번 프레임 `instanceUpload.buffer`를 한 번 묶습니다.
+7. 배치 texture의 descriptor set이 바뀌면 set 1을 bind합니다.
+8. push constant에는 identity 행렬, 흰색, 배치의 `useTexture`·metallic·roughness·공간을 넣습니다.
+9. draw 호출에 `batch.instanceCount`와 `batch.firstInstance`를 넘깁니다.
+
+draw 호출은 `firstInstance`부터 `instanceCount`개 인스턴스를 그리라는 뜻입니다.
+GPU는 binding 1의 stride 80바이트 버퍼에서 인스턴스마다 데이터를 읽습니다.
+
+### 7.1 인스턴스 속성
+
+인스턴스 파이프라인의 정점 입력은 binding 두 개입니다.
+
+| binding | 입력 보폭 | stride | attribute |
+|---|---|---|---|
+| 0 | `Vertex` | 32 또는 `MeshVertex` | location 0~2 정점 위치·UV·노멀 |
+| 1 | `Instance` | 80 | location 3~6 변환 행렬 네 열 vec4, location 7 색 vec4 |
+
+`InstanceData`는 `Mat4`(64바이트) + `Vec4`(16바이트) = 80바이트이고 `alignas(16)`입니다.
+`scene_instanced.vert`는 location 3~6을 `mat4(transform0, transform1, transform2, transform3)`의 열로 만들고 location 7을 `fragColor`로 넘깁니다.
+그 뒤 계산은 일반 경로와 동일합니다.
+
+---
+
+## 8. 셰이더 내부 계산
+
+### 8.1 정점 셰이더
+
+`scene.vert`와 `scene_instanced.vert`는 같은 출력을 만듭니다.
+
+- `fragColor`: 오브젝트 또는 인스턴스 base color factor
+- `fragTexCoord`: UV
+- `fragUseTexture`: flat float, 텍스처 사용 여부
+- `fragNormal`: 뷰 공간 노멀
+- `fragViewPos`: 뷰 공간 위치
+- `fragClipSpace`: flat float, Clip 공간 회귀 경로 여부
+- `fragWorldPos`: 월드 공간 위치 (그림자 샘플링용)
+- `fragWorldNormal`: 월드 공간 노멀 (normal offset용)
+
+World 공간이면 `gl_Position = uViewProjection * worldPos`이고, Clip 공간이면 `gl_Position = worldPos`입니다.
+노멀은 `transpose(inverse(mat3(transform)))`로 법선 변환을 하고, 뷰 공간 행렬은 `uView * transform`에서 계산합니다.
+
+### 8.2 프래그먼트 셰이더
+
+`scene.frag`는 다음 순서로 색을 계산합니다.
+
+1. `baseColor = fragColor`에서 시작해 `fragUseTexture > 0.5`일 때 `baseColorTexture`를 곱합니다. sRGB 이미지는 하드웨어가 선형화하며 UV를 뒤집지 않습니다.
+2. Clip 공간 경로(`fragClipSpace > 0.5`)면 조명 없이 `baseColor`를 그대로 출력하고 끝냅니다.
+3. 재질 파라미터로 `metallic`과 `roughness = max(params.z, 0.04)`를 읽고, `F0 = mix(0.04, baseColor, metallic)`를 만듭니다.
+4. `lightColor` 합이 0보다 크면 방향광을 계산합니다.
+   - Lambert 확산: `baseColor * (1 - metallic) / PI * N·L * lightColor`
+   - GGX specular: `D * G * F / (4 * N·V * N·L + 1e-5) * N·L * lightColor`
+   - 그림자 계층이 켜져 있으면 `sampleShadow()` 결과를 직접광에 곱합니다.
+5. 상수 ambient로 `baseColor * ambient.rgb`를 더합니다.
+6. offscreen R/B 스왑 플래그가 켜져 있으면 출력 rgb를 뒤집어 BGR 순서로 바꿉니다.
+
+그림자 샘플링은 월드 위치를 월드 노멀 방향으로 `normalOffset`만큼 옮긴 뒤 광원 clip 공간으로 변환합니다.
+UV와 깊이가 그림자 맵 범위 밖이면 그림자가 아닌 유효 조명으로 봅니다.
+3×3 PCF가 켜져 있으면 9개 텍셀 비교 샘플을 평균 내고, 꺼져 있으면 한 번만 비교 샘플합니다.
+
+톤 매핑은 하지 않습니다.
+swapchain이 sRGB 형식이므로 최종 출력 인코딩은 하드웨어가 맡습니다.
+
+---
+
+## 9. 한계와 확장 지점
+
+현재 ScenePass의 한계는 다음과 같습니다.
+
+- 재질은 base color factor, base color texture, metallic, roughness만 지원합니다. normal map·emissive·transparency·OIT는 없습니다.
+- 스칼라 재질 값은 push constant로 넘기므로 재질 수가 늘어도 파이프라인 수는 늘지 않지만, 재질마다 texture descriptor set은 하나씩 필요합니다.
+- 그림자 샘플러는 `ShadowPass`가 만든 단일 방향광 맵 하나만 바라봅니다.
+- 투명 오브젝트 정렬이나 별도 투명 패스가 없어 모두 불투명 경로로 그립니다.
+- 인스턴스 경로는 ShadowPass가 아직 사용하지 않습니다. 그림자 패스는 여전히 오브젝트마다 draw를 기록합니다.
+
+---
+
+## 10. 핵심 코드
+
+| 파일 | 역할 |
+|---|---|
+| [`src/nxt/renderer/passes/scene_pass.hpp`](../../../../src/nxt/renderer/passes/scene_pass.hpp) | 공개 API, `ScenePassResources`, `ScenePassStats`, 파이프라인 키 |
+| [`src/nxt/renderer/passes/scene_pass.cpp`](../../../../src/nxt/renderer/passes/scene_pass.cpp) | 파이프라인 생성, 일반·인스턴스 기록, 그래프 선언 |
+| [`src/nxt/renderer/passes/frame_uniforms.hpp`](../../../../src/nxt/renderer/passes/frame_uniforms.hpp) | set 0 `FrameUniforms` 배치 |
+| [`src/nxt/renderer/passes/object_push_constants.hpp`](../../../../src/nxt/renderer/passes/object_push_constants.hpp) | 96바이트 push constant 배치 |
+| [`src/nxt/renderer/passes/scene_shader_contract.cpp`](../../../../src/nxt/renderer/passes/scene_shader_contract.cpp) | SPIR-V 계약 검증 |
+| [`shaders/scene.vert`](../../../../shaders/scene.vert), [`shaders/scene_instanced.vert`](../../../../shaders/scene_instanced.vert) | 정점 변환과 인스턴스 속성 |
+| [`shaders/scene.frag`](../../../../shaders/scene.frag) | 재질·조명·그림자 계산과 채널 스왑 |

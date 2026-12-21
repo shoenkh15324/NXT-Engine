@@ -106,4 +106,30 @@ Acquire 반환은 이미지 인덱스를 얻었다는 뜻이다.
 `submit()`과 `present()`의 성공 반환은 GPU 작업이나 실제 화면 표시가 끝났다는 뜻이 아니다.
 Fence는 present 완료를 보장하지 않는다.
 
-핵심 코드: [`src/nxt/engine/frame_loop.cpp`](../../../src/nxt/engine/frame_loop.cpp), [`src/nxt/graphics/backends/vulkan/frame/vulkan_command_buffer.cpp`](../../../src/nxt/graphics/backends/vulkan/frame/vulkan_command_buffer.cpp), [`src/nxt/graphics/backends/vulkan/frame/vulkan_swapchain.cpp`](../../../src/nxt/graphics/backends/vulkan/frame/vulkan_swapchain.cpp).
+`recordFrame` 콜백은 Phase 4부터 카메라 계산, 컬링, 배칭, 인스턴스 업로드, 렌더 그래프 패스 기록을 거칩니다.
+전체 순서는 [rendering.md](rendering.md)와 [engine-overview.md](engine-overview.md)에 있고, 각 단계는 [render-graph.md](render-graph.md), [batching-instancing.md](batching-instancing.md), [passes/](passes/) 문서로 이어집니다.
+입력이 카메라·환경 상태로 바뀌어 `recordFrame`에 들어오는 과정은 [camera-and-input.md](camera-and-input.md)를 보세요.
+
+---
+
+## 3. present mode와 VSync
+
+엔진은 프레임 속도를 60fps로 제한하는 별도 sleep이나 카운터를 두지 않습니다.
+프레임 간격은 GPU 작업과 present 동작이 결정합니다.
+
+샌드박스의 `--present` 기본값은 `fifo`입니다.
+FIFO는 VSync처럼 디스플레이 주사율에 맞춰 present를 제한하므로, 60Hz 환경에서는 보통 60fps 상한이 걸립니다.
+`--present immediate`를 주면 주사율 제한을 피할 수 있지만, surface와 드라이버가 immediate를 지원해야 합니다.
+
+드라이버가 요청한 present mode를 지원하지 않으면 `choosePresentMode()`가 경고를 남기고 FIFO로 폴백합니다.
+WSLg의 dzn 드라이버는 immediate를 지원하지 않아, `--present immediate`를 요청해도 로그에 아래처럼 남고 FIFO로 동작합니다.
+
+```text
+present mode not supported, falling back to fifo, requested=Immediate
+swapchain created: images=4 extent=1280x720 format=B8G8R8A8Srgb present=Fifo
+```
+
+그래서 WSL 환경에서 60fps 근처로 맞춰지는 것은 엔진의 하드코딩된 제한이 아니라 FIFO(VSync) 폴백 때문입니다.
+벤치마크에서는 `cpu record`, `gpu frame`, `p50/p95`를 보고, `fps`는 참고값으로 봅니다.
+
+핵심 코드: [`src/nxt/engine/frame_loop.cpp`](../../../src/nxt/engine/frame_loop.cpp), [`src/nxt/graphics/backends/vulkan/frame/vulkan_command_buffer.cpp`](../../../src/nxt/graphics/backends/vulkan/frame/vulkan_command_buffer.cpp), [`src/nxt/graphics/backends/vulkan/frame/vulkan_swapchain.cpp`](../../../src/nxt/graphics/backends/vulkan/frame/vulkan_swapchain.cpp), [`apps/sandbox/options.cpp`](../../../apps/sandbox/options.cpp).

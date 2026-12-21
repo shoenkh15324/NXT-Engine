@@ -1,6 +1,6 @@
 # 엔진 초기화 시퀀스
 
-Sandbox의 초기화부터 서브시스템 조립까지의 흐름을 설명합니다.
+Sandbox의 셰이더 로딩부터 Engine 서브시스템 조립, Renderer 패스·descriptor·인스턴스 슬롯 준비까지의 흐름을 설명합니다.
 
 ---
 
@@ -8,29 +8,32 @@ Sandbox의 초기화부터 서브시스템 조립까지의 흐름을 설명합�
 
 ```mermaid
 flowchart TD
-    A["main()"] --> A1["셰이더 SPIR-V 파일 읽기"]
+    A["main()"] --> A1["SPIR-V 9개 읽기<br/>scene, scene_instanced, sky, grid, shadow"]
     A --> B["Engine::create()"]
     B --> B1["Window 생성"]
     B --> B2["Engine 생성자"]
-    B2 --> B2a["StdThreadSource 생성"]
-    B2 --> B2b["Scheduler(worker 수, 큐 용량) 생성"]
-    B2 --> B2c["Instance → Surface → Device → Swapchain 생성"]
-    B2 --> B2d["Renderer(device, scheduler, ...) 생성 → sampler·descriptor layout/pool → ScenePass(셰이더 검증·파이프라인 캐시) → 1x1 흰색 텍스처"]
-    B2 --> B2e["Scheduler::start(threadSource) - worker 스레드 시작"]
-    B2 --> B2e1["AsyncAssetLoader 생성·start() - 로딩 전용 worker 시작"]
-    B2 --> B2f["FrameLoop 생성 및 recordFrame 콜백 등록"]
-    A --> C["씬 구성: addObject(메시 없음) 또는 requestMesh(glTF) → 변환·경계·색상 저장"]
-    A --> D["Engine::run()"]
+    B2 --> B2a["StdThreadSource·Scheduler 생성"]
+    B2 --> B2b["Instance → Surface → Device → Swapchain 생성"]
+    B2 --> B2c["프레임 Scheduler start"]
+    B2 --> B2d["multipass 지원 확인"]
+    B2 --> B2e["Renderer 생성"]
+    B2e --> B2e1["texture descriptor layout·pool·sampler<br/>EnvironmentPass·ShadowPass·TransientPool·InstanceUploader"]
+    B2e --> B2e2["1x1 흰색 fallback, set 2 shadow descriptor<br/>instance slot 16개 예약, ScenePass 생성"]
+    B2 --> B2f["AssetLoader 생성·start, 첫 씬 세대 설정"]
+    B2 --> B2g["카메라 초기화, FrameLoop 생성·콜백 등록"]
+    B2 --> B2h["Renderer에 지연 파괴 큐 연결"]
+    A --> C["씬 구성: demo/mesh/objects/shadow-fixture/instances"]
+    A --> D["Engine::run() 또는 runBenchmark()"]
     D --> D1["pumpFrame() 반복"]
     A --> E["Engine 소멸 및 자원 해제"]
 
     classDef root fill:#e1f5fe,stroke:#01579b
     classDef node fill:#e8f5e9,stroke:#1b5e20
     class A root
-    class A1,B,B1,B2,B2a,B2b,B2c,B2d,B2e,B2e1,B2f,C,D,D1,E node
+    class A1,B,B1,B2,B2a,B2b,B2c,B2d,B2e,B2e1,B2e2,B2f,B2g,B2h,C,D,D1,E node
 ```
 
-핵심 코드: [`apps/sandbox/main.cpp`](../../../apps/sandbox/main.cpp), [`src/nxt/engine/engine.cpp`](../../../src/nxt/engine/engine.cpp).
+핵심 코드: [`apps/sandbox/main.cpp`](../../../apps/sandbox/main.cpp), [`apps/sandbox/engine_factory.cpp`](../../../apps/sandbox/engine_factory.cpp), [`src/nxt/engine/engine.cpp`](../../../src/nxt/engine/engine.cpp), [`src/nxt/renderer/renderer.cpp`](../../../src/nxt/renderer/renderer.cpp).
 
 ---
 
@@ -43,56 +46,189 @@ sequenceDiagram
     participant Window
     participant RHI
     participant Renderer
-    participant Pass as ScenePass
+    participant Passes as Environment/Shadow/ScenePass
+    participant Assets as AssetLoader
     participant FrameRunner as FrameLoop
     participant Jobs as Scheduler
-    Main->>Main: loadSpirv(vertex, fragment)
+
+    Main->>Main: loadEngineShaders() — 9개 SPIR-V
     Main->>Engine: Engine::create(desc)
-    Engine->>Window: createWindow(desc.window)
-    Window-->>Engine: Window
+    Engine->>Window: createWindow()
     Engine->>Engine: Engine(desc, window)
-    Engine->>Engine: StdThreadSource 생성 (threadSource_)
-    Engine->>Jobs: Scheduler(workerCount, 64) 생성 (scheduler_)
-    Engine->>RHI: Instance::create()
-    Engine->>RHI: instance.createSurface(window.native())
-    Engine->>RHI: instance.createDevice(surface)
-    Note over RHI: GPU와 graphics·present 지원 큐 패밀리 선택
-    Engine->>RHI: Swapchain::create(device, surface)
+    Engine->>Engine: StdThreadSource, Scheduler(workerCount, 64)
+    Engine->>RHI: Instance → Surface → Device → Swapchain
+    Note over RHI: Swapchain::create가 present mode 지원을 확인하고<br/>미지원이면 FIFO로 폴백
+    Engine->>Jobs: scheduler_.start(threadSource_)
+    Engine->>Engine: swapchain.supportsTransferDst() 확인
     Engine->>Renderer: Renderer(device, scheduler, RendererDesc)
-    Renderer->>RHI: createDescriptorSetLayout(base color set 0)
-    Renderer->>RHI: createDescriptorPool(256 sets)
-    Renderer->>RHI: createSampler(base color)
-    Renderer->>Pass: 멤버 pass_ 생성 (set layout 전달)
-    Pass->>Pass: 셰이더 계약 검증, 파이프라인 캐시 생성 및 단위 삼각형 폴백 버퍼 생성
-    Renderer->>Renderer: createWhiteTexture() - 1x1 binding filler
-    Engine->>Jobs: scheduler_.start(threadSource_)  ← worker 스레드 시작
+    Renderer->>RHI: texture set layout, pool(256), sampler
+    Renderer->>Passes: envPass_ 생성 — sky/grid 파이프라인(형식별), grid uniform 16슬롯
+    Renderer->>Passes: shadowPass_ 생성 — 켜져 있으면 map/view 2개/sampler/깊이 파이프라인
+    Renderer->>Renderer: TransientPool 생성 팩토리, MeshUploader, TextureUploader
+    Renderer->>Renderer: createWhiteTexture() — 1x1 흰색 fallback
+    Renderer->>Renderer: createShadowDescriptors() — set 2 layout/pool/16슬롯, fallback depth
+    Renderer->>Renderer: instancing이면 instanceUploader.reserveAll(16)
+    Renderer->>Passes: ScenePass 생성 — 셰이더 계약 검증, 프레임 uniform 16슬롯, 파이프라인 캐시, 단위 삼각형
+    Engine->>Assets: AssetLoader 생성 (AssetManager, AsyncAssetLoader, MaterialRegistry)
+    Engine->>Assets: start() — 로딩 전용 worker 시작
+    Engine->>Assets: setSceneGeneration(sceneGeneration_)
+    Engine->>Engine: 카메라 aspect·캐시 행렬·CameraController 준비
     Engine->>FrameRunner: FrameLoop::create(device, swapchain, recordFrame 콜백)
-    FrameRunner->>FrameRunner: createDepthTarget()
-    FrameRunner->>FrameRunner: createFrames()
+    FrameRunner->>FrameRunner: createDepthTarget(), createFrames()
+    Engine->>FrameRunner: setProfilerEnabled(), deletion() 연결
     Engine-->>Main: Engine
-    Main->>Main: buildDemoWorld / buildMeshWorld / buildBenchmarkWorld(engine)
-    Main->>Engine: run()
+    Main->>Main: buildSceneWorld() — requestTexture/requestMesh/addObject
+    Main->>Engine: run() / runBenchmark()
 ```
 
 ---
 
-## 3. 컴포넌트 설명
+## 3. 셰이더 로딩
 
-| 컴포넌트 | 설명 |
+Sandbox의 `loadEngineShaders()`는 다음 9개 SPIR-V를 읽습니다.
+
+| 셰이더 | 사용처 |
 |---|---|
-| **StdThreadSource** | 실제 `std::thread`를 만들어 worker에 넘김. 테스트용 `FakeThreadSource`와 교체 가능. |
-| **Scheduler** | `WorkerPool`을 소유하고 라운드 로빈 제출·`waitIdle()`을 제공. `workerCount=0`이면 `hardware_concurrency()`(0→1 보정)를 사용. |
-| **Instance** | Vulkan 사용의 시작점. |
-| **Surface** | 운영체제 창과 Vulkan의 화면 표시 경로를 연결. |
-| **Device** | 선택한 GPU를 사용하기 위한 논리 장치. |
-| **Swapchain** | 표시할 이미지들을 관리. |
-| **FrameLoop** | 공유 깊이 이미지와 프레임 슬롯별 command buffer, encoder, fence, acquire semaphore, timestamp query pool을 준비. Present용 semaphore는 Swapchain 이미지별로 사용. |
-| **Sampler · descriptor** | base color 텍스처용 set layout·pool·sampler를 Renderer가 만들고, 텍스처 없는 오브젝트를 위한 1x1 흰색 binding filler를 미리 등록. |
+| `scene.vert.spv`, `scene.frag.spv` | ScenePass 일반 경로·공통 프래그먼트 |
+| `scene_instanced.vert.spv` | ScenePass 인스턴스 경로 |
+| `sky.vert.spv`, `sky.frag.spv` | EnvironmentPass sky |
+| `grid.vert.spv`, `grid.frag.spv` | EnvironmentPass grid |
+| `shadow.vert.spv`, `shadow.frag.spv` | ShadowPass 깊이 전용 |
+
+하나라도 비어 있으면 Engine을 만들기 전에 오류를 로그로 남기고 종료합니다.
+셰이더 SPIR-V 배열은 `Engine::create()`가 끝날 때까지만 유효하면 됩니다.
+각 패스가 생성자에서 셰이더 모듈을 만들고 파이프라인을 만든 뒤 모듈을 해제합니다.
 
 ---
 
-## 4. 참고 사항
+## 4. Renderer 생성 순서
 
-- `record` 람다는 등록할 때 실행되지 않습니다.
-  `FrameLoop::frame()`이 나중에 호출합니다.
-- 캡처한 Renderer·World·DrawList 포인터는 객체를 복사하지 않으므로, 참조 대상은 프레임 루프보다 오래 살아야 합니다.
+Renderer 생성자는 멤버 초기화 목록에서 먼저 RHI 자원 일부와 패스 객체를 만들고, 생성자 본문에서 나머지를 마저 준비합니다.
+순서를 요약하면 다음과 같습니다.
+
+### 4.1 멤버 초기화 단계
+
+1. **texture descriptor 자원**
+   - base color 텍스처용 set layout
+   - descriptor pool (`maxSets = 256`, `combinedImageSamplers = 256`)
+   - 공유 `baseColorSampler` (Linear/Linear/Linear, Repeat)
+2. **EnvironmentPass**
+   - swapchain 색 형식과 offscreen 회피 형식에 대한 sky·grid 파이프라인 생성
+   - grid uniform buffer·descriptor set 16슬롯 생성과 매핑
+3. **ShadowPass**
+   - `shadowEnabled`가 켜져 있으면 그림자 맵 image, 부착물 view, 샘플링 view, 비교 샘플러, 깊이 전용 파이프라인 생성
+   - 꺼져 있으면 자원을 만들지 않고 비활성 상태로 둠
+4. **offscreen 형식·플래그**
+   - `offscreenColorFormatFor(desc.colorFormat)`
+   - `offscreen_ = desc.offscreenEnabled`
+5. **TransientPool**
+   - 실제 이미지 생성·파괴를 Renderer의 RHI 호출로 주입하는 팩토리와 함께 생성
+6. **InstanceUploader**
+   - 아직 슬롯 버퍼는 만들지 않고 디바이스 참조만 보관
+7. **MeshUploader·TextureUploader**
+   - 각각 업로드 예산과 texture descriptor layout·pool·sampler를 받아 생성
+
+### 4.2 생성자 본문
+
+1. `createWhiteTexture()`로 1x1 흰색 sRGB 텍스처를 만들어 `TextureRegistry`에 등록합니다.
+   — 텍스처 없는 오브젝트의 binding filler입니다.
+2. `createShadowDescriptors()`로 set 2 layout·pool·16슬롯을 만듭니다.
+   - 각 슬롯에 `ShadowParams` uniform buffer(112바이트)와 매핑 주소를 준비합니다.
+   - 그림자 패스가 켜져 있으면 `ShadowPass`의 샘플링 view와 샘플러를 binding에 기록합니다.
+   - 꺼져 있으면 1×1 fallback 깊이 image·view·비교 샘플러를 만들고 이를 binding에 기록합니다.
+   - 초기 `ShadowParams`는 광원 행렬 0, texel 크기 1, bias 상수, PCF/활성 플래그를 채워 복사합니다.
+3. `desc.instancingEnabled`가 켜져 있으면 `instanceUploader_.reserveAll(kInstanceUploadInitialCapacity = 16)`으로 16개 슬롯 버퍼를 미리 할당합니다.
+   — 렌더 루프 중 첫 할당이 dzn 장치 손실을 일으키는 문제를 피하기 위해서입니다.
+4. `ScenePass`를 생성합니다.
+   - 정점·프래그먼트·인스턴스 셰이더의 SPIR-V 계약을 검증합니다.
+   - frame uniform set layout·pool·16슬롯을 만듭니다.
+   - swapchain/offscreen 색 형식별로 단위 삼각형·메시·인스턴스 파이프라인을 미리 만듭니다(최대 8개).
+   - 공유 단위 삼각형 정점 버퍼를 만듭니다.
+
+이 시점에는 아직 프레임을 그리지 않았고, 이후 `ScenePass::record()`에서 파이프라인을 새로 만들지 않는 상태가 됩니다.
+
+---
+
+## 5. AssetLoader와 로딩 worker
+
+Renderer 생성 뒤 Engine 생성자는 `AssetLoader`를 만듭니다.
+
+- `AssetManager` (CPU 요청·데이터 소유)
+- `MaterialRegistry` (CPU 재질 서술)
+- `AsyncAssetLoader` — 별도 `StdThreadSource`와 전용 `Scheduler`를 가진 로딩 worker, 완료 이벤트 큐와 `Dispatcher`
+
+`AssetLoaderDesc`에는 `contentRoot`, `loadWorkerCount`, `transformEnabled`, `uploadBytesPerFrame`가 들어갑니다.
+`AssetLoader::start()`가 로딩 worker를 시작하고, Engine은 첫 씬 세대를 `setSceneGeneration(sceneGeneration_)`으로 전달합니다.
+세대를 전달하지 않으면 첫 씬의 Scene 소유 완료가 stale로 폐기되므로 생성 직후 반드시 설정합니다.
+
+프레임 컬링용 `Scheduler`는 이미 `desc.workerCount`로 시작되어 있고, 로딩 worker는 이와 분리되어 있습니다.
+그래서 긴 파싱이 컬링의 `waitIdle()`을 막지 않습니다.
+자세한 흐름은 [async-asset-loading.md](async-asset-loading.md)에 있습니다.
+
+---
+
+## 6. FrameLoop와 지연 파괴 연결
+
+`FrameLoop::create()`는 다음을 만듭니다.
+
+- 공유 깊이 이미지와 view (`D32SFloatS8Uint`, swapchain 크기)
+- swapchain 이미지 수만큼 프레임 레인
+  - command buffer와 encoder
+  - fence, acquire semaphore, present semaphore
+  - GPU timestamp query pool (frame begin/end, shadow begin/end 4개)
+  - 슬롯별 pending sample
+
+그리고 `renderer_->setResourceDeletion(&frameLoop_->deletion())`로 Renderer가 씬 소유 GPU 자원을 마지막 사용 프레임 뒤로 미뤄 파괴할 수 있게 합니다.
+`FrameLoop`의 콜백은 `Engine::recordFrame`을 부르는 람다이며, 콜백 등록 시점에는 실행되지 않습니다.
+
+---
+
+## 7. 멀티패스 지원 확인
+
+Engine 생성자는 Renderer를 만들기 전에 `swapchain_->supportsTransferDst()`를 확인합니다.
+
+- 요청한 `multipass`가 켜져 있는데 surface가 `TransferDst`를 지원하지 않으면 경고를 남기고 직접 그리기 경로를 유지합니다.
+- 지원하면 `RendererDesc::offscreenEnabled = true`로 전달합니다.
+- 실제 offscreen 여부는 Renderer 생성 시 `offscreen_`이 되고, `record()`에서 `context.colorImage` 유효성까지 확인해 결정됩니다.
+
+---
+
+## 8. 초기화 후반: 카메라와 입력
+
+Engine 생성자는 마지막에 카메라와 입력 상태를 준비합니다.
+
+- swapchain extent로 카메라 aspect를 맞춥니다.
+- `cachedView_`, `cachedProjection_`, `cachedFrustum_`을 계산해 둡니다 (`--camera off` 경로용).
+- 환경 상태(`skyboxEnabled_`, `gridEnabled_`, `environmentPreset_`, `gridScale_`)를 기능 설정에서 복사합니다.
+- `features.cameraControl && features.cameraEnabled`이면 `CameraController`를 만듭니다.
+  - 이동 속도와 회전 감도는 CLI 옵션을 따릅니다.
+  - 팬 감도는 기본 상수입니다.
+- 마지막으로 적용된 기능 설정을 `features: ...` 로그로 남깁니다.
+
+카메라와 입력의 실제 사용 흐름은 [camera-and-input.md](camera-and-input.md)에 있습니다.
+
+---
+
+## 9. 컴포넌트 설명
+
+| 컴포넌트 | 설명 |
+|---|---|
+| **StdThreadSource** | 실제 `std::thread`를 만들어 worker에 넘김. 테스트용 `FakeThreadSource`와 교체 가능 |
+| **Scheduler** | `WorkerPool`을 소유하고 라운드 로빈 제출·`waitIdle()`을 제공. `workerCount=0`이면 `hardware_concurrency()` 사용 |
+| **Instance / Surface / Device** | Vulkan 사용 시작점, 창과 화면 표시 경로 연결, 논리 장치 |
+| **Swapchain** | 표시 이미지 관리. 요청 present mode를 지원하지 않으면 FIFO로 폴백하고 경고를 남김 |
+| **FrameLoop** | 깊이 이미지, 프레임 레인별 command buffer·encoder·fence·semaphore·timestamp pool 관리 |
+| **Renderer** | 렌더 그래프 패스·descriptor·sampler·그림자 자원·transient 풀·인스턴스 슬롯·GPU registry 소유 |
+| **ScenePass** | 셰이더 계약 검증, 프레임 uniform 슬롯, 파이프라인 캐시, 단위 삼각형 버퍼 소유 |
+| **EnvironmentPass** | 형식별 sky/grid 파이프라인과 grid uniform 16슬롯 소유 |
+| **ShadowPass** | 그림자 맵·두 view·비교 샘플러·깊이 파이프라인 소유 |
+| **AssetLoader** | `AssetManager`·`MaterialRegistry`·`AsyncAssetLoader`를 묶어 요청·업로드·게시 담당 |
+
+---
+
+## 10. 참고 사항
+
+- `record` 람다는 등록할 때 실행되지 않습니다. `FrameLoop::frame()`이 나중에 호출합니다.
+- 캡처한 Renderer·World·DrawList 포인터는 객체를 복사하지 않으므로 참조 대상은 프레임 루프보다 오래 살아야 합니다.
+- Engine 멤버 선언 순서가 생성·파괴 순서의 기준이며, 파괴는 역순으로 진행됩니다.
+  전체 자원 해제 순서는 [lifecycle.md](lifecycle.md)에 있습니다.

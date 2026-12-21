@@ -46,7 +46,7 @@ git show <hash> -- <핵심 파일>
 | Phase 1 (`1-A`~`1-D`) | core/jobs, platform, engine, sandbox | `02-components/jobs.md`, `core.md`, `engine.md` |
 | Phase 2 (`2-A`~`2-D`) | assets, engine, renderer, sandbox | `02-components/assets.md`, `04-data-flow/*` |
 | Phase 3 (`3-A`~`3-E`) | renderer (`camera/*`, `passes/*`), math, platform, engine | `02-components/renderer.md`, `math.md`, `platform.md` |
-| Phase 4 (`4-A`~`4-D`) | renderer (`graph/*`, `passes/*`, `shadow/*`, `world/*`, `texture/*`), engine (`material_registry.*`) | `02-components/renderer.md`, `03-sequences/rendering.md` |
+| Phase 4 (`4-A`~`4-D`) | renderer (`graph/*`, `passes/*`, `shadow/*`, `batch_list.*`, `instance_upload.*`, `world/*`, `texture/*`), engine (`material_registry.*`, `render_features.*`), shaders | `01-overview/architecture.md`, `02-components/renderer.md`, `03-sequences/rendering.md`, `03-sequences/render-graph.md`, `03-sequences/passes/*`, `03-sequences/batching-instancing.md` |
 | Phase 5 (`5-A`~`5-D`) | renderer, graphics/RHI, `backends/vulkan`, `shaders/` | `02-components/renderer.md`, `rhi.md` |
 | Phase 6 (`6-A`~`6-E`) | graphics/RHI, renderer (`passes/*`), assets, engine | `02-components/renderer.md`, `rhi.md`, `assets.md` |
 | Phase 7 (`7-A`~`7-D`) | platform/input, engine (`scene/*`, `engine.*`), renderer, sandbox | `02-components/platform.md`, `engine.md`, `renderer.md` |
@@ -54,7 +54,20 @@ git show <hash> -- <핵심 파일>
 
 현재 물리 모듈은 아직 없다. Phase 7에서 새 모듈을 추가하면 이 표와 검증 스크립트를 함께 갱신한다.
 
-## 4. 검증 스크립트
+## 4. 시퀀스 상세 문서 → 소스 연결
+
+| 시퀀스 문서 | 주요 소스·셰이더 |
+|---|---|
+| `03-sequences/render-graph.md` | `src/nxt/renderer/graph/render_graph.*`, `transient_pool.*`, `src/nxt/renderer/renderer.cpp` (`buildGraph`, `record`, `logGraphStats`) |
+| `03-sequences/passes/scene-pass.md` | `src/nxt/renderer/passes/scene_pass.*`, `frame_uniforms.*`, `object_push_constants.hpp`, `scene_shader_contract.*`, `shaders/scene.vert`, `shaders/scene_instanced.vert`, `shaders/scene.frag` |
+| `03-sequences/passes/shadow-pass.md` | `src/nxt/renderer/passes/shadow_pass.*`, `src/nxt/renderer/shadow/shadow_matrix.*`, `shadow_params.hpp`, `renderer.cpp` (`createShadowDescriptors`), `shaders/shadow.vert`, `shaders/scene.frag` |
+| `03-sequences/passes/environment-pass.md` | `src/nxt/renderer/passes/environment_pass.*`, `shaders/sky.vert`, `shaders/sky.frag`, `shaders/grid.vert`, `shaders/grid.frag`, `engine.cpp` (`handleEnvironmentKeys`) |
+| `03-sequences/passes/copy-pass.md` | `src/nxt/renderer/passes/copy_pass.*`, `renderer.hpp` (`offscreenColorFormatFor`), `renderer.cpp` (offscreen 경로·채널 스왑), `transient_pool.cpp`, `shaders/scene.frag`, `shaders/sky.frag`, `shaders/grid.frag` |
+| `03-sequences/batching-instancing.md` | `src/nxt/renderer/batch_list.*`, `instance_upload.*`, `passes/scene_pass.cpp` (`recordInstanced`), `renderer.cpp` (upload/통계), `engine.cpp` (`recordFrame`의 `buildBatches`), `shaders/scene_instanced.vert` |
+| `03-sequences/async-asset-loading.md` | `src/nxt/engine/asset_loader.*`, `src/nxt/assets/loading/async_asset_loader.*`, `asset_manager.hpp`, `events.hpp`, `src/nxt/renderer/mesh/mesh_upload.*`, `src/nxt/renderer/texture/texture_upload.*`, `engine.cpp` (`pumpFrame`, `unloadScene`, `switchScene`) |
+| `03-sequences/camera-and-input.md` | `src/nxt/platform/input/input_device.hpp`, `platform/backends/linux/wayland_input.cpp`, `platform/backends/windows/win32_window.cpp`, `src/nxt/renderer/camera/*`, `engine.cpp` (`pumpFrame`, `handleFrameInput`, `handleEnvironmentKeys`, `recordFrame`), `apps/sandbox/camera_setup.cpp` |
+
+## 5. 검증 스크립트
 
 `tools/linux/verify-module.sh <module>`은 해당 모듈의 테스트 타깃만 빌드하고
 해당 테스트 prefix만 실행한다.

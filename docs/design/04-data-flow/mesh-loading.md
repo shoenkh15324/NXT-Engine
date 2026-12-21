@@ -3,6 +3,7 @@
 glTF 파일이 어떻게 읽혀서 화면에 그려지는지, 그리고 오류와 종료 시 어떻게 처리되는지 설명합니다.
 
 이 문서는 2-A(메시 로딩)와 2-A7(오류·종료 검증)의 핵심 내용을 다룹니다.
+로딩 worker·완료 이벤트·프레임 예산·씬 세대·취소의 시간 순서는 [03-sequences/async-asset-loading.md](../03-sequences/async-asset-loading.md)에서 다룹니다.
 
 ---
 
@@ -102,7 +103,7 @@ flowchart LR
 
 ### 단계 7: World 게시 (engine/Engine)
 
-- `WorldObject`에 메시 핸들을 할당합니다.
+- World의 `SceneProxy`에 메시 핸들을 할당합니다.
 - 다음 프레임부터 `draw` 호출에 사용됩니다.
 - CPU 사본은 GPU 게시 직후 `unload()`로 해제합니다(2-A7 설계 결정).
 

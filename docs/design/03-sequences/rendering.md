@@ -1,319 +1,284 @@
 # 컬링과 그리기 시퀀스
 
-월드에 있는 객체들을 어떻게 컬링하고 GPU에 그리는지 설명합니다.
+이 문서는 한 프레임에서 월드의 오브젝트가 어떻게 걸러지고, 배치되고, 여러 렌더 패스를 거쳐 화면에 그려지는지 설명합니다.
+Phase 4가 끝난 현재 구현을 기준으로 하며, 용어가 낯설면 [용어 사전](../00-glossary.md)과 [NXT Engine 아키텍처](../01-overview/architecture.md)를 먼저 보세요.
 
-핵심 흐름은 둘로 나뉩니다.
-① 컬링: 화면 밖 객체를 먼저 걸러 그릴 목록(DrawList)을 만들고, ② 기록: 그 목록을 순서대로 GPU 명령으로 바꿉니다.
-용어가 먼저 나오면 [용어 사전](../00-glossary.md)에서 확인하세요.
+이 문서는 전체 흐름을 잇는 허브 역할을 합니다.
+각 주제의 내부 동작은 아래 상세 문서에서 깊게 다룹니다.
+
+| 주제 | 상세 문서 |
+|---|---|
+| 패스 선언·컴파일·배리어·transient 풀 | [render-graph.md](render-graph.md) |
+| 배칭·인스턴스 업로드·인스턴스 경로 | [batching-instancing.md](batching-instancing.md) |
+| ScenePass의 descriptor·파이프라인·일반/인스턴스 경로·셰이더 | [passes/scene-pass.md](passes/scene-pass.md) |
+| ShadowPass의 행렬·그림자 맵·bias·PCF | [passes/shadow-pass.md](passes/shadow-pass.md) |
+| sky·grid 계산과 환경 설정 | [passes/environment-pass.md](passes/environment-pass.md) |
+| 멀티패스·CopyPass·채널 스왑·배리어 | [passes/copy-pass.md](passes/copy-pass.md) |
 
 ---
 
-## 1. 컬링과 그리기 명령
+## 1. 큰 흐름
+
+한 프레임의 렌더링은 다음 순서로 진행됩니다.
 
 ```mermaid
 sequenceDiagram
     autonumber
-    participant FrameLoop
-    participant Record as recordFrame (Engine)
-    participant Camera
-    participant Renderer
-    participant Graph as RenderGraph (프레임 로컬)
-    participant Pool as TransientPool
-    participant ScenePass
-    participant EnvPass as EnvironmentPass
-    participant CopyPass
-    participant Encoder as CommandEncoder (Vulkan)
-    participant Scheduler
-    participant Worker as Worker (대표)
-    participant Chunks as DrawListChunk[]
-    participant World as World (SceneProxy 목록)
-    participant Registries as Mesh/Texture 레지스트리
-    participant Ctx as FrameContext
+    participant FL as FrameLoop
+    participant EF as Engine::recordFrame
+    participant R as Renderer
+    participant BL as BatchList
+    participant IU as InstanceUploader
+    participant G as RenderGraph
+    participant SP as ScenePass
+    participant EP as EnvironmentPass
+    participant SHP as ShadowPass
+    participant CP as CopyPass
+    participant ENC as CommandEncoder
+    participant W as World
+    participant REG as Mesh/Texture Registry
 
-    FrameLoop->>Record: recordFrame(encoder, FrameTarget) (얇은 람다 경유)
-    alt 카메라 계산이 켜짐
-        Record->>Camera: setAspectFromSize(target.extent)
-        Record->>Camera: view() / makeProjection(features)
-        Record->>Camera: Frustum::fromViewProjection(projection × view)
-        Camera-->>Record: view, projection, frustum
-    else 카메라 계산이 꺼짐 (측정 모드)
-        Record->>Record: 생성 시 캐시한 view/projection/frustum 사용
+    FL->>EF: recordFrame(encoder, FrameTarget)
+    EF->>EF: 카메라 view/projection/frustum 계산
+    EF->>R: cull(world, frustum, cullingEnabled, drawList)
+    R-->>EF: DrawList
+    opt features.instancing
+        EF->>BL: buildBatches(drawList, batchList)
     end
-
-    rect rgba(227,242,253,0.35)
-    Note over Record,Chunks: 1) 병렬 컬링 — Renderer::cull() → buildDrawList()
-    Record->>Renderer: cull(world, 카메라 frustum, cullingEnabled, drawList)
-    Renderer->>Chunks: output.clear() + 앞쪽 chunkCount개 슬롯 clear (capacity 재사용)
-    Renderer->>Scheduler: parallelFor(scheduler, 0, world.size, chunkFn)
-    Scheduler->>Scheduler: chunkCount = min(원소 수, worker 수 × 4), base/extra로 연속 구간 분할
-    par 청크마다 한 번씩 (완료 순서 무관)
-        Scheduler->>Worker: chunkFn(chunk, begin, end) 제출
-        Worker->>World: objects[begin, end) 읽기
-        loop 자기 구간 [begin, end)
-            alt 컬링이 꺼짐
-                Worker->>Chunks: chunks[chunk].list.add(&object) (포인터만 복사)
-            else World 공간
-                Worker->>Worker: intersects(bounds, 카메라 frustum)
-                opt 겹침
-                    Worker->>Chunks: chunks[chunk].list.add(&object)
-                end
-            else Clip 공간
-                Worker->>Worker: intersects(bounds, clipSpace frustum)
-                opt 겹침
-                    Worker->>Chunks: chunks[chunk].list.add(&object)
-                end
-            end
-        end
+    EF->>EF: 방향광 방향·색·ambient 계산, FrameContext 구성
+    EF->>R: record(encoder, FrameContext, world)
+    R->>IU: batchList가 있으면 인스턴스 배열 upload 또는 clearFrame
+    R->>R: shadow 행렬과 그림자 파라미터 계산
+    R->>G: shadow·sky·scene·grid·copy 패스 선언과 자원 import/create
+    R->>G: compile()
+    G-->>R: 패스 순서, 배리어 계획, transient 수명
+    alt 컴파일 성공
+        R->>G: execute(encoder, context, compiled, transientPool)
+        G->>SHP: shadow 패스가 켜져 있으면 그림자 맵 기록
+        G->>EP: sky가 켜져 있으면 하늘 Clear
+        G->>SP: ScenePass 기록 - 일반 경로 또는 인스턴스 경로
+        G->>EP: grid가 켜져 있으면 기준면 기록
+        G->>CP: multipass이면 offscreen 색을 swapchain으로 복사
+        G-->>R: 그래프 실행 완료
+    else 컴파일 실패
+        R->>R: 오류 로그
+        R->>SP: ScenePass 직접 기록 fallback
     end
-    Scheduler->>Scheduler: waitIdle() (parallelFor 내부, 모든 청크 완료까지 대기)
-    Scheduler-->>Renderer: parallelFor 반환
-    Renderer->>Chunks: chunk 0부터 순서대로 DrawList에 병합 (월드 순서 보존)
-    Renderer-->>Record: cull 반환 (DrawList 포인터 목록만 소유, 객체 복사 없음)
-    end
-
-    Record->>Ctx: FrameTarget을 번역해 FrameContext 구성<br/>(색/깊이 view·image·format, extent, frameIndex,<br/>view/projection, 환경 토글, drawList span)
-    Record->>Renderer: record(encoder, FrameContext, world)
-
-    rect rgba(232,245,233,0.35)
-    Note over Renderer,CopyPass: 2) 프레임 로컬 RenderGraph 선언 — 패스 순서는 sky → scene → grid → copy
-    Renderer->>Renderer: offscreen 판정 (offscreen_ && colorImage 유효), sky/grid 토글 읽기
-    Renderer->>Graph: importResource(color, depth) 가져오기<br/>offscreen면 swapchain color는 Present 유지 + sceneColor transient 생성
-    opt sky가 켜짐
-        Renderer->>EnvPass: declareSky(sceneTarget) — 색 Clear, 깊이 DontCare, 최종 ColorAttachmentOptimal
-    end
-    Renderer->>ScenePass: declare(sceneTarget, depth) — 색/깊이 쓰기 선언<br/>(sky 있으면 색 Load, 최종 layout과 storeDepth는 grid/offscreen에 따라 결정)
-    opt grid가 켜짐
-        Renderer->>EnvPass: declareGrid(sceneTarget, depth) — 깊이 DepthRead, 색 DepthWrite보다 뒤에 덮음
-    end
-    opt offscreen
-        Renderer->>CopyPass: declare(sceneColor → swapchain color) — TransferSrc → TransferDst
-    end
-    Renderer->>Graph: compile()
-    Graph->>Graph: 접근·생산자 검증 → 위상 정렬(제약 안에서는 선언 순서 유지)<br/>→ 수명 계산 → 패스별 배리어 계획 + 마무리(final) 배리어
-    end
-
-    alt 그래프 컴파일 성공
-        rect rgba(255,243,224,0.4)
-        Note over Graph,Encoder: 3) 그래프 실행 — 실행 시작에 transient를 한 번에 acquire하고 끝에 전부 반환한다
-        Renderer->>Graph: execute(encoder, context, compiled, transientPool)
-        Graph->>Pool: transient 수명 전체 acquire (형식·크기·밉·용도 키, 없으면 생성)
-        loop 컴파일된 패스 순서대로
-            Graph->>Encoder: 패스 앞 배리어 기록 (목적지가 ColorAttachment/DepthWrite면 렌더 패스 시작이 전담하므로 제외)
-            alt sky 패스
-                Graph->>EnvPass: recordSky(encoder, target, context)
-                EnvPass->>Encoder: beginRenderPass (Clear / 깊이 DontCare)
-                EnvPass->>Encoder: setViewport/setScissor, setPipeline(sky: 깊이 테스트·쓰기 끔)
-                EnvPass->>Encoder: pushConstants(Fragment: 역행렬 행렬, 프리셋 색, 카메라 위치)
-                EnvPass->>Encoder: draw(3) (버텍스 버퍼 없이 풀스크린 삼각형)
-                EnvPass->>Encoder: endRenderPass()
-            else scene 패스
-                Graph->>ScenePass: record(encoder, target, context, ScenePassResources)
-                ScenePass->>Encoder: beginRenderPass(target)
-                opt 그릴 물체가 있음
-                    ScenePass->>Encoder: setViewport / setScissor (extent)
-                end
-                ScenePass->>ScenePass: unit/indexed 파이프라인 조회, fallback 텍스처 조회<br/>viewProjection = projection × view를 한 번만 계산
-                loop drawList 포인터를 순서대로
-                    ScenePass->>Registries: meshes.find(mesh), textures.find(texture) (없으면 fallback set)
-                    ScenePass->>ScenePass: MVP 계산 (World: VP×model, Clip: model 그대로)<br/>push 상수 구성 (mvp, 색, textured·metallic·roughness)
-                    alt 업로드된 메시가 있음
-                        opt indexed 파이프라인이 아직 안 묶임
-                            ScenePass->>Encoder: setPipeline(indexed), boundEntry/boundSet 캐시 초기화
-                        end
-                        opt 메시가 바뀜
-                            ScenePass->>Encoder: setVertexBuffer(mesh 버퍼)
-                            opt 인덱스 메시
-                                ScenePass->>Encoder: setIndexBuffer(U32)
-                            end
-                        end
-                        opt descriptor set이 바뀜
-                            ScenePass->>Encoder: bindDescriptorSet(set, 0)
-                        end
-                        ScenePass->>Encoder: pushConstants(Vertex, MVP·색·useTexture)
-                        alt 인덱스 메시
-                            ScenePass->>Encoder: drawIndexed(count, firstIndex, vertexOffset)
-                        else 비인덱스 메시
-                            ScenePass->>Encoder: draw(vertexCount, firstVertex)
-                        end
-                    else 메시 없음 (단위 삼각형)
-                        opt unit 파이프라인이 아직 안 묶임
-                            ScenePass->>Encoder: setPipeline(unit), setVertexBuffer(공유 단위 삼각형 버퍼)
-                        end
-                        opt descriptor set이 바뀜
-                            ScenePass->>Encoder: bindDescriptorSet(set, 0)
-                        end
-                        ScenePass->>Encoder: pushConstants(Vertex, MVP·색·useTexture)
-                        ScenePass->>Encoder: draw(3)
-                    end
-                end
-                ScenePass->>Encoder: endRenderPass()
-            else grid 패스
-                Graph->>EnvPass: recordGrid(encoder, target, context)
-                EnvPass->>Encoder: beginRenderPass (색 Load / 깊이 Load, 씬 결과 위에 덮음)
-                EnvPass->>Encoder: setViewport/setScissor, setPipeline(grid: 깊이 LessOrEqual 테스트, 쓰기 끔, 블렌드)
-                EnvPass->>Encoder: frameIndex % 16 슬롯에 uniform 복사 후 bindDescriptorSet(0)
-                EnvPass->>Encoder: draw(3) (버텍스 버퍼 없이 풀스크린 삼각형)
-                EnvPass->>Encoder: endRenderPass()
-            else copy 패스 (offscreen)
-                Graph->>CopyPass: record(encoder, sceneColor image, swapchain image, extent)
-                CopyPass->>Encoder: copyImage (TransferSrcOptimal → TransferDstOptimal)
-            end
-        end
-        Graph->>Encoder: 마무리 배리어 (offscreen swapchain을 TransferDst → Present로 복귀)
-        Graph->>Pool: releaseAll (할당을 풀에 캐시, 파괴하지 않음)
-        end
-    else 그래프 컴파일 실패
-        Renderer->>Renderer: 오류 로깅
-        Renderer->>ScenePass: record(직접 그리기 fallback, Clear로 시작)
-        ScenePass-->>Renderer: fallback 기록 완료
-    end
-
-    Renderer-->>Record: visible 수 반환 (sky/grid/copy의 draw는 세지 않음)
-    Record-->>FrameLoop: draw call 수 반환
-    Note over FrameLoop,Encoder: 이후 submit/present는 FrameLoop가 담당하고, 본 다이어그램의 기록은 GPU 실행이 아니다 (명령 기록만)
+    R->>R: GraphStats 갱신
+    R-->>EF: 이번 프레임 씬 draw 수
+    EF-->>FL: draw 수
+    FL->>FL: submit -> present
 ```
+
+`Renderer::record`가 돌려주는 draw 수는 **ScenePass가 기록한 씬 draw 수**입니다.
+`ShadowPass`, sky, grid, `CopyPass`의 draw는 이 값에 포함하지 않고 필요하면 별도 통계나 로그로 봅니다.
+인스턴싱이 켜져 있으면 씬 draw 수는 배치 수와 같아야 합니다.
 
 ---
 
-## 2. 병렬 컬링 (1-B8)
+## 2. 컬링과 DrawList
 
-- `Renderer::cull()`이 `Scheduler`를 통해 `parallelFor`로 청크를 worker에 제출합니다.
-- 각 worker는 자기 청크만 훑고 `DrawListChunk`(64바이트 정렬, 캐시 라인 분리)에 씁니다.
-- `waitIdle()`로 모든 청크 완료를 기다린 뒤, 청크 순서(=월드 순서)로 `DrawList`에 병합합니다.
-- 컬링이 꺼져 있으면(`cullingEnabled=false`) 교차 검사 없이 모든 오브젝트를 담습니다.
-- 결과는 순차 `buildDrawList()`와 draw 순서·개수까지 같습니다.
+컬링은 화면에 보이지 않는 오브젝트를 먼저 걸러내는 작업입니다.
 
-명령 기록과 GPU 실행은 서로 다른 시점입니다.
-다음 데이터 흐름은 submit 후 GPU가 실행합니다.
+- `Renderer::cull()`은 `World`의 `SceneProxy` 목록을 worker 스레드와 병렬로 검사합니다.
+- 각 worker는 자기 청크만 훑어 `DrawListChunk`에 결과를 씁니다.
+- 모든 청크가 끝나면 청크 순서대로 `DrawList`에 합칩니다.
+- 그래서 `DrawList`의 순서는 항상 월드 순서와 같고, 같은 입력이면 draw 순서도 같습니다.
+- 컬링이 꺼져 있으면 교차 검사 없이 모든 오브젝트를 담습니다.
+
+World 공간 오브젝트는 카메라 프러스텀과 경계 상자를 비교하고, Clip 공간 오브젝트는 clip 공간 프러스텀과 비교합니다.
+`--objects 100000` 모드는 Clip 공간 회귀 모드라서 3D 카메라 행렬이 적용되지 않습니다.
+
+---
+
+## 3. 배칭과 인스턴스 업로드
+
+`features.instancing`이 켜져 있으면 컬링 뒤에 `buildBatches(drawList, batchList)`가 실행됩니다.
+
+### 3.1 배치 만들기
+
+`BatchList`는 visible 목록을 두 번 훑습니다.
+
+1. 첫 번째 훑기에서 첫 등장 순서로 배치를 만들고, 오브젝트가 어느 배치에 속하는지 기록합니다.
+2. 두 번째 훑기에서 각 배치의 인스턴스 배열을 연속으로 채웁니다.
+
+배치 키는 **메시 + base color 텍스처 + metallic + roughness + 공간 + 파이프라인 종류**입니다.
+색은 배치 키에 넣지 않고 `InstanceData`의 `color`로 저장하므로, 색만 다른 오브젝트는 한 배치에 묶입니다.
+`InstanceData`는 변환 행렬 64바이트와 색 16바이트, 모두 80바이트입니다.
+
+### 3.2 인스턴스 업로드
+
+`Renderer::record`는 `FrameContext::batchList`가 있으면 `InstanceUploader`로 이번 프레임 인스턴스 배열을 올립니다.
+
+- `frameIndex`에 해당하는 슬롯을 고릅니다.
+- 슬롯 버퍼는 미리 매핑되어 있으므로 `memcpy`만 합니다.
+- capacity가 부족하면 2의 거듭제곱으로 키워 다시 만들고, 그렇지 않으면 기존 버퍼를 씁니다.
+- 업로드 결과는 `InstanceUploadView`로 `ScenePass`에 넘깁니다.
+
+`InstanceUploadView`에는 버퍼 핸들, 시작 오프셋, stride, 인스턴스 수가 들어 있습니다.
+이 뷰가 유효하지 않거나 배치 목록이 비어 있으면 `ScenePass`는 일반 경로로 폴백합니다.
+배치 키의 정확한 비교 규칙, 16슬롯 ring과 capacity 증가, 선택 조건은 [batching-instancing.md](batching-instancing.md)에서 자세히 다룹니다.
+
+---
+
+## 4. 그림자 패스
+
+`shadow`가 켜져 있으면 `Renderer`는 그래프에 `ShadowPass`를 먼저 선언합니다.
+
+1. `sceneWorldBounds(world)`로 그림자 캐스터를 감싸는 World 공간 경계 상자를 구합니다.
+2. 방향광 방향과 경계 상자로 직교 투영 광원 행렬 `ShadowMatrix`를 만듭니다.
+3. 그림자 맵을 `DepthWrite`로 쓰는 패스로 선언하고, `ShadowPass::record()`가 World 공간 메시 캐스터를 깊이 전용 파이프라인으로 그립니다.
+4. `castsShadow=false`인 오브젝트는 그리지 않고 경계 계산에서도 제외합니다.
+
+그림자 맵은 persistent 자원입니다.
+그래프는 그림자 맵을 처음에는 `Sampled`, 패스에서는 `DepthWrite`, 씬 패스에서는 `Sampled`로 전이하도록 배리어를 계획합니다.
+`shadow`가 꺼져 있으면 그림자 맵 패스를 선언하지 않고, `ScenePass`는 1x1 fallback 깊이 이미지를 사용해 layout을 유지합니다.
+
+그림자 패스는 아직 인스턴스 경로를 쓰지 않습니다.
+그래서 10만 캐스터 장면에서는 그림자 패스가 오브젝트마다 draw를 기록하는 병목으로 남아 있습니다.
+텍셀 스냅·near/far 계산, ShadowParams와 set 2, normal offset·3×3 PCF 계산은 [passes/shadow-pass.md](passes/shadow-pass.md)에 정리되어 있습니다.
+
+---
+
+## 5. 하늘과 그리드
+
+### 5.1 하늘 패스
+
+`skybox`가 켜져 있으면 씬보다 먼저 sky 패스를 실행합니다.
+
+- 색 부착물은 `Clear`로 시작하고, 깊이는 `DontCare`입니다.
+- fullscreen triangle을 그리고, inverse view-projection으로 화면 방향을 월드 방향으로 되돌려 하늘 그라디언트를 칠합니다.
+- 깊이 테스트와 깊이 쓰기는 끕니다.
+
+### 5.2 씬 패스
+
+`ScenePass`는 하늘이 그린 색을 `Load`로 이어받고, 깊이를 쓰면서 오브젝트를 그립니다.
+색 부착물의 최종 layout은 grid나 multipass 여부에 따라 정해집니다.
+`storeDepth`는 grid가 켜져 있을 때만 true입니다.
+
+### 5.3 그리드 패스
+
+`grid`가 켜져 있으면 씬 뒤에 grid 패스를 실행합니다.
+
+- 색과 깊이를 모두 `Load`로 이어받습니다.
+- 그리드 셰이더는 카메라 광선과 `Y=+0.02`의 XZ 평면 교점을 계산해 선을 그립니다.
+- 깊이 테스트는 `LessOrEqual`, 깊이 쓰기는 끄고, 알파 블렌딩을 켭니다.
+- 그래서 씬 오브젝트 뒤의 그리드는 가려지고, 바닥 위의 그리드는 보입니다.
+
+기본 데모의 바닥면은 `Y=0`에 있고 그리드는 그보다 살짝 위에 있습니다.
+바닥면은 `castsShadow=false`라서 그림자 맵 경계를 키우지 않습니다.
+sky의 역투영·구름·헤이즈, grid의 교점·깊이·LOD·페이드·프리셋은 [passes/environment-pass.md](passes/environment-pass.md)에서 자세히 설명합니다.
+
+---
+
+## 6. ScenePass의 두 가지 경로
+
+### 6.1 일반 경로
+
+일반 경로는 `DrawList`의 SceneProxy를 순서대로 돌면서 draw를 기록합니다.
+
+- 메시가 있으면 indexed 파이프라인, 없으면 단위 삼각형 파이프라인을 고릅니다.
+- 오브젝트의 모델 행렬·색·metallic·roughness·공간을 push constant로 넘깁니다.
+- base color 텍스처가 있으면 set 1에 bind하고, 없으면 fallback 흰색 텍스처를 bind하며 `useTexture=0`으로 보냅니다.
+- 그림자 set 2는 파이프라인을 바꿀 때 한 번 bind합니다.
+- 인덱스 메시는 `drawIndexed`, 비인덱스 메시는 `draw`, 메시 없는 오브젝트는 `draw(3)`을 기록합니다.
+
+### 6.2 인스턴스 경로
+
+`batchList`와 인스턴스 업로드 뷰가 유효하고, 업로드한 인스턴스 수가 배치 목록과 같으며, 배치가 비어 있지 않으면 인스턴스 경로를 선택합니다.
+
+- 배치마다 파이프라인을 고릅니다. 메시가 있는 배치는 인스턴스 인덱스 파이프라인, 없는 배치는 인스턴스 단위 삼각형 파이프라인입니다.
+- 정점 버퍼 binding 0에 메시 또는 단위 삼각형 버퍼를 묶습니다.
+- 인스턴스 버퍼 binding 1에 `InstanceUploadView`의 버퍼를 한 번 묶습니다.
+- 배치의 texture로 set 1을 바꾸고, metallic·roughness·공간은 push constant `params`로 넘깁니다.
+- draw에는 배치의 `instanceCount`와 `firstInstance`를 넘깁니다. GPU는 `firstInstance + i`번째 인스턴스 데이터로 변환과 색을 읽습니다.
+
+인스턴스 경로의 셰이더 입력은 location 3~6에 변환 행렬의 네 열, location 7에 색이 연결됩니다.
+이 입력은 `scene_instanced.vert`가 받고, 프래그먼트 계산은 일반 경로와 같은 `scene.frag`를 공유합니다.
+set 0/1/2 배치, 96바이트 push constant, 파이프라인 캐시, SPIR-V 계약 검증, 조명·그림자 셰이더 계산은 [passes/scene-pass.md](passes/scene-pass.md)에서 더 깊게 다룹니다.
+
+---
+
+## 7. offscreen 복사
+
+`multipass`가 켜져 있고 swapchain이 전송 대상을 지원하면 `Renderer`는 swapchain 색 이미지에 바로 그리지 않고 transient offscreen 이미지에 먼저 그립니다.
+
+1. `RenderGraph`가 transient `sceneColor` 이미지를 만듭니다.
+2. sky·scene·grid 패스가 `sceneColor`에 그립니다.
+3. `CopyPass`가 `sceneColor`를 `TransferSrcOptimal`로, swapchain 이미지를 `TransferDstOptimal`로 전이한 뒤 `copyImage`로 복사합니다.
+4. 그래프가 swapchain 이미지를 `Present`로 되돌립니다.
+5. transient 이미지는 프레임이 끝나면 `TransientPool`에 반환됩니다.
+
+dzn 드라이버에서는 `B8G8R8A8_SRGB` 일반 이미지를 offscreen 색 부착물로 쓰면 장치 손실이 생기므로, offscreen은 RGBA 형식을 쓰고 셰이더·clear 색에서 R/B를 맞바꿉니다.
+자세한 내용은 [issues/0002](../../issues/0002-dzn-b8g8r8a8srgb-offscreen-device-lost.md)와 [passes/copy-pass.md](passes/copy-pass.md)에 있습니다.
+
+---
+
+## 8. 셰이더 입력과 자원 연결
+
+### 8.1 일반 경로
 
 ```text
-정점 버퍼 → 위치 속성 location 0 → scene.vert의 inPosition
-정점 버퍼 → UV 속성 location 1 → scene.vert의 inTexCoord
-정점 버퍼 → 노멀 속성 location 2 → scene.vert의 inNormal
-프레임 공통 uniform → descriptor set 0 binding 0 → scene.vert·scene.frag의 frame
-WorldObject.texture → descriptor set 1 binding 0 → scene.frag의 sampler2D
-WorldObject.model     → pushConstants object.uTransform (World: 모델, Clip: 변환 그대로)
-WorldObject.color     → pushConstants object.color
-texture 유무          → pushConstants object.params.x → object.params.x
-metallic·roughness    → pushConstants object.params.y·z (4-B3 셰이딩 입력)
-공간 플래그           → pushConstants object.params.w (World/Clip)
+정점 버퍼 binding 0
+  location 0 → inPosition (vec3)
+  location 1 → inTexCoord (vec2)
+  location 2 → inNormal (vec3)
 
-scene.vert
-  gl_Position   = object.params.w > 0.5 ? position : frame.uViewProjection * (object.uTransform * vec4(inPosition, 1.0))
-  fragColor     = object.color.rgb
-  fragTexCoord  = inTexCoord
-  fragUseTexture = object.params.x   (flat)
-  fragClipSpace = object.params.w > 0.5   (flat)
-  fragNormal    = normalize(transpose(inverse(mat3(frame.uView * object.uTransform))) * inNormal)  (뷰 공간)
-  fragViewPos   = (frame.uView * position).xyz
+set 0 binding 0 → FrameUniforms (view, projection, viewProjection, 조명, ambient, 카메라 위치)
+set 1 binding 0 → baseColorTexture (sampler2D)
+set 2 binding 0 → ShadowParams (빛 행렬, 텍셀 크기, bias, PCF 설정)
+set 2 binding 1 → uShadowMap (sampler2DShadow)
 
-scene.frag
-  baseColor = fragColor; texture가 있으면 texture(set 1, binding 0).rgb를 곱한다
-  Clip 공간 회귀 경로(fragClipSpace > 0.5)는 baseColor 단색을 그대로 출력한다
-  metallic = object.params.y, roughness = max(object.params.z, 0.04)
-  V = normalize(-fragViewPos), N = normalize(fragNormal), L = normalize(frame.uLightDirection.xyz)
-  Lambert diffuse + Schlick-GGX specular에 frame.uLightColor.rgb를 곱해 더하고
-  baseColor * frame.uAmbient.rgb를 더한다 (4-B3)
-  outColor = vec4(radiance, 1.0)
-       ↓ 색상 출력
-색상 이미지에 결과 기록
+push constant
+  transform → 월드 모델 행렬 또는 Clip 변환
+  color     → base color factor
+  params.x  → texture 사용 여부
+  params.y  → metallic
+  params.z  → roughness
+  params.w  → 공간 플래그 (0=World, 1=Clip)
 ```
 
-`WorldObject.color`는 재질 스냅샷의 `baseColorFactor`(linear RGB)입니다.
-재질 핸들이 없으면 `SceneObject.color`가 그대로 쓰이고, metallic은 0, roughness는 1입니다.
-상세 계약은 [material-contract.md](../../assets/material-contract.md)에 있습니다.
+### 8.2 인스턴스 경로
 
-descriptor set은 텍스처 업로드가 끝난 직후 한 번만 기록합니다.
-비동기 로딩 중에는 `WorldObject.texture`가 예약 핸들이라 `TextureRegistry::find()`가 `nullptr`이므로 1x1 흰색 fallback을 묶고 `useTexture = 0`으로 sampling을 생략합니다.
-업로드가 끝나면 다음 프레임부터 실제 set을 묶습니다.
-프레임 중에는 `bindDescriptorSet()`으로 이미 기록된 set만 묶으므로, in-flight 제출과 갱신이 경쟁하지 않습니다.
+```text
+정점 버퍼 binding 0
+  location 0..2 → 메시 정점 위치·UV·노멀
 
-샌드박스의 `--objects` 모드(`buildBenchmarkWorld()`)는 카메라 행렬 없이 clip 공간에 직접 그립니다.
-오브젝트 변환은 `translation({x, y, 0.5}) * scale(s)` 행렬이고, 정점 `(vx, vy, vz)`에 적용하면 `(s*vx+x, s*vy+y, s*vz+0.5)`가 됩니다.
-그래서 이 모드는 3D 카메라가 아니라 화면 좌표에 바로 찍는 회귀 비교용입니다.
+인스턴스 버퍼 binding 1 (stride 80, VertexInputRate::Instance)
+  location 3..6 → 변환 행렬의 네 vec4 열
+  location 7    → 인스턴스 색 vec4
 
-핵심 코드: [`src/nxt/renderer/draw_list.cpp`](../../../src/nxt/renderer/draw_list.cpp), [`src/nxt/renderer/renderer.cpp`](../../../src/nxt/renderer/renderer.cpp), [`shaders/scene.vert`](../../../shaders/scene.vert), [`shaders/scene.frag`](../../../shaders/scene.frag).
+set 0 / set 1 / set 2 / push constant params는 일반 경로와 같다.
+transform과 color는 인스턴스 속성에서 오므로 push constant에서는 사용하지 않는다.
+```
+
+### 8.3 프래그먼트 셰이더
+
+`scene.frag`는 프래그먼트 입력으로 받은 base color, UV, 노멀, 뷰 공간 위치, 월드 위치, 월드 노멀을 사용합니다.
+
+- Clip 공간 경로(`fragClipSpace > 0.5`)는 조명 없이 base color를 그대로 출력합니다.
+- 일반 경로는 base color에 texture를 곱하고 Lambert 확산 + GGX specular + ambient를 계산합니다.
+- 그림자 패스가 켜져 있으면 월드 위치와 월드 노멀로 그림자 맵을 샘플링합니다.
+- offscreen 형식으로 그리는 중이면 출력 R/B를 맞바꿉니다.
 
 ---
 
-## 3. 이미지와 Render Pass 준비
+## 9. 그래프 실행과 폴백
 
-```mermaid
-sequenceDiagram
-    autonumber
-    participant FrameLoop
-    participant RHI as RHI (Vulkan 백엔드)
-    participant Encoder as 레인 CommandEncoder (Vulkan)
-    participant Vk as Vulkan 드라이버
+`RenderGraph::compile()`이 실패하면 `Renderer`는 오류를 로그로 남기고, `ScenePass`만 직접 기록하는 경로로 폴백합니다.
+정상 경로에서는 그래프가 transient 자원을 실행 시작에 한 번에 꺼내고, 패스 앞 배리어를 기록하고, 마지막에 자원을 풀에 돌려줍니다.
+그래프의 검증 규칙, 위상 정렬, 자원 수명, 배리어 계획, `TransientPool` 키와 실행 순서는 [render-graph.md](render-graph.md)에서 단계별로 설명합니다.
 
-    rect rgba(227,242,253,0.35)
-    Note over FrameLoop,RHI: 1) 깊이 타깃 준비 — FrameLoop 생성 시, 이후 리사이즈 recreate마다 재생성
-    FrameLoop->>RHI: createImage (깊이 형식 D32SFloatS8Uint, extent, DepthStencilAttachment)
-    RHI->>Vk: vkCreateImage + 메모리 요구량 조회 + 할당 + 바인드
-    RHI-->>FrameLoop: ImageAllocation (image + memory)
-    FrameLoop->>RHI: createImageView(image, format)
-    RHI->>Vk: vkCreateImageView (깊이 aspect, base mip 0, 1개 밉, 1개 레이어)
-    RHI-->>FrameLoop: depthView
-    Note over FrameLoop: 깊이 이미지와 뷰는 FrameLoop가 소유한다<br/>(색상 이미지는 swapchain이 소유하고 뷰만 빌려 쓴다)
-    end
+그래프 실행 뒤 `Renderer`는 다음 통계를 `lastGraphStats`에 저장합니다.
 
-    rect rgba(232,245,233,0.35)
-    Note over Encoder,Vk: 2) 매 패스 beginRenderPass — 렌더 패스는 형식·layout·loadOp 조합으로 캐시한다
-    Encoder->>Encoder: passActive 아님 확인, 이전에 묶은 파이프라인 초기화
-    Encoder->>Encoder: RenderPassKey 조회<br/>(색/깊이 형식, 색/깊이 최종 layout, 색/깊이 loadOp, storeDepth)
-    alt 키가 없음 (첫 사용 또는 조합이 바뀜)
-        Encoder->>Vk: vkCreateRenderPass<br/>색: Store, 초기 layout은 Load일 때만 ColorAttachmentOptimal<br/>깊이: storeDepth일 때만 Store, 초기 layout은 Load일 때만 DepthStencilAttachmentOptimal<br/>부착물 참조 2개 + 외부↔subpass 의존성 2개
-        Vk-->>Encoder: vk::RenderPass (encoder 캐시에 보관)
-    else 키가 이미 있음
-        Encoder->>Encoder: 캐시된 RenderPass 재사용
-    end
-    Encoder->>Encoder: FramebufferKey 조회 (RenderPass 핸들 + 색/깊이 view 핸들 + extent)
-    alt 키가 없음
-        Encoder->>Vk: vkCreateFramebuffer ([색 view, 깊이 view], extent)
-        Vk-->>Encoder: vk::Framebuffer (encoder 캐시에 보관)
-    else 키가 이미 있음
-        Encoder->>Encoder: 캐시된 Framebuffer 재사용 (같은 view 조합이 다시 오면 그대로 쓴다)
-    end
-    Encoder->>Encoder: clearValues 구성 [clearColor, clearDepth=1.0·stencil=0]<br/>(실제 clear는 loadOp가 Clear일 때 GPU 실행 시점에 일어난다)
-    Encoder->>Vk: vkCmdBeginRenderPass (renderPass, framebuffer, renderArea, clearValues, Inline)
-    Vk-->>Encoder: 명령 기록만 됨 (GPU 실행은 submit 이후)
-    Note over Encoder: 패스 안에서는 setPipeline/draw 등이 이 encoder를 통해 기록된다<br/>(파이프라인 자체는 Renderer 생성 시 색/깊이 형식으로 만든 호환용 RenderPass로 미리 만들어 둔다)
-    Encoder->>Vk: vkCmdEndRenderPass()
-    Encoder->>Encoder: passActive 해제 — 캐시는 비우지 않는다 (한 커맨드 버퍼에 패스가 여러 개일 수 있음)
-    end
+- 패스 수와 배리어 수
+- transient 캐시 바이트
+- material bind 수와 descriptor 갱신 수
+- pipeline 수와 프레임 중 pipeline 생성 수
+- 그림자 해상도와 메모리
+- 배치 수와 배치당 인스턴스 중앙값
+- 인스턴스 업로드 바이트, 슬롯 버퍼 수·바이트·할당 횟수
 
-    rect rgba(255,243,224,0.4)
-    Note over FrameLoop,Encoder: 3) 정리 — 캐시는 encoder 수명 끝에서만 파괴한다
-    alt 리사이즈 (FrameLoop::recreate)
-        FrameLoop->>Encoder: 레인 파괴 전에 fence 대기 + device idle (encoder 캐시 포함)
-        FrameLoop->>RHI: destroyImageView(depthView) 먼저
-        FrameLoop->>RHI: destroyImage(깊이 ImageAllocation)
-        FrameLoop->>RHI: swapchain 재생성 후 새 extent로 깊이 타깃 재생성
-    else 프레임 루프 종료
-        FrameLoop->>Encoder: 모든 레인 fence 대기 + device idle 후 encoder 파괴<br/>→ 캐시한 Framebuffer와 RenderPass를 여기서만 파괴
-    end
-    end
-```
+이 값들은 프레임 로그와 `--report-json` 벤치마크 리포트에 그대로 들어가고, [phase4-baseline.md](../../benchmarks/phase4-baseline.md)와 [phase4-maintenance.md](../../benchmarks/phase4-maintenance.md)의 측정 근거가 됩니다.
 
-Swapchain의 색상 이미지는 Swapchain 경로에서 확보하고, 깊이 이미지는 `createDepthTarget()`이 별도로 만듭니다.
-Render Pass 시작의 Vulkan 호출은 GPU 명령을 기록합니다.
-Clear도 GPU 실행 시 수행됩니다.
-이 경로는 같은 슬롯의 이전 제출 완료와 command buffer 초기화 이후에 진입합니다.
-
-이름 주의: 여기서 **Render Pass**는 Vulkan 객체 이름(부착물 형식·clear·layout 규칙)이고, 앞 절의 **패스(ScenePass)** 는 그 안에서 그림을 그리는 엔진 단계입니다.
-비슷한 이름이지만 가리키는 것이 다릅니다.
-
-| 객체 | 역할 |
-|---|---|
-| Memory | 이미지 데이터를 저장할 메모리 |
-| Image | 메모리에 연결된 이미지 자원 |
-| ImageView | 이미지의 형식과 aspect·밉·레이어 접근 범위를 지정 |
-| RenderPass | 부착물 형식, Clear·Store, 레이아웃, Subpass 사용 규칙 |
-| Framebuffer | 실제 색상·깊이 ImageView와 크기를 연결 |
-
-색상은 Clear 후 결과를 Store하고, 최종 레이아웃을 PresentSrc로 바꾼다.
-깊이는 Clear 후 패스 안에서 사용하고, 패스 종료 후 내용 보존은 요구하지 않는다.
-`endRenderPass()`에서 Framebuffer를 즉시 파괴하지 않고, 다음 안전한 재사용 시점까지 유지한다.
-파이프라인 생성에 쓰는 호환용 Render Pass와 명령 기록용 Render Pass는 별개 객체이며 구성이 호환돼야 한다.
-
-핵심 코드: [`src/nxt/graphics/backends/vulkan/resource/vulkan_image.cpp`](../../../src/nxt/graphics/backends/vulkan/resource/vulkan_image.cpp), [`src/nxt/graphics/backends/vulkan/frame/vulkan_command_buffer.cpp`](../../../src/nxt/graphics/backends/vulkan/frame/vulkan_command_buffer.cpp).
+핵심 코드는 [`src/nxt/renderer/renderer.cpp`](../../../src/nxt/renderer/renderer.cpp), [`src/nxt/renderer/passes/scene_pass.cpp`](../../../src/nxt/renderer/passes/scene_pass.cpp), [`src/nxt/renderer/passes/shadow_pass.cpp`](../../../src/nxt/renderer/passes/shadow_pass.cpp), [`src/nxt/renderer/passes/environment_pass.cpp`](../../../src/nxt/renderer/passes/environment_pass.cpp), [`src/nxt/renderer/graph/render_graph.cpp`](../../../src/nxt/renderer/graph/render_graph.cpp), [`src/nxt/renderer/batch_list.cpp`](../../../src/nxt/renderer/batch_list.cpp), [`src/nxt/renderer/instance_upload.cpp`](../../../src/nxt/renderer/instance_upload.cpp), [`shaders/scene.frag`](../../../shaders/scene.frag)에 있습니다.

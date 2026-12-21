@@ -199,7 +199,7 @@ stress: result status=pass
 
 ## 7. 장치 손실·OOM 정리 정책
 
-정책 본문은 [rhi.md](../design/02-components/rhi.md) §6에 둔다.
+정책 본문은 [rhi.md](../design/02-components/rhi.md) §7에 둔다.
 
 요약:
 
@@ -221,7 +221,7 @@ stress: result status=pass
 | 프레임 중 파이프라인 생성 0 | 통과 | §3 매 프레임 `pipelineCreations=0`, §4 벤치마크 0 |
 | 기준선 대비 p50/p95 회귀가 임계값 이내 | 통과 | §4 주요 10만 지표 ±10% 이내 |
 | 부채 등록부 갱신 | 통과 | §6 Phase 3 승계 + Phase 4 신규 |
-| 장치 손실/OOM 정리 정책 문서화 | 통과 | §7 및 `rhi.md` §6 |
+| 장치 손실/OOM 정리 정책 문서화 | 통과 | §7 및 `rhi.md` §7 |
 
 ---
 

@@ -10,7 +10,7 @@
 | 순서 | 문서 | 설명 |
 |:--:|---|---|
 | 1 | [00-glossary.md](00-glossary.md) | 용어 사전. 모르는 단어가 나오면 여기서 먼저 확인하세요. |
-| 2 | [01-overview/architecture.md](01-overview/architecture.md) | 전체 구조. 엔진이 어떤 레이어로 나뉘는지, 각 레이어가 무엇을 하는지. |
+| 2 | [01-overview/architecture.md](01-overview/architecture.md) | 전체 구조. 엔진 레이어, 데이터·스레드 흐름, Phase 4 렌더링 아키텍처를 설명합니다. |
 | 3 | [02-components/](02-components/README.md) | 개별 컴포넌트 설계. 각 모듈이 어떤 책임을 가지는지. |
 | 4 | [03-sequences/](03-sequences/README.md) | 실행 시퀀스. 초기화부터 프레임 처리, 종료까지의 흐름. |
 | 5 | [04-data-flow/mesh-loading.md](04-data-flow/mesh-loading.md) | 메시 로딩 데이터 흐름. 파일부터 GPU에 올리기까지. |

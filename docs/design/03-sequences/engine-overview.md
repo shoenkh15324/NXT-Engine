@@ -109,10 +109,12 @@ sequenceDiagram
                 Jobs-->>Renderer: 청크 완료
                 Renderer->>Jobs: waitIdle()
                 Renderer->>State: 제출 순서대로 DrawList 병합 (월드 순서 유지)
-                Engine->>Renderer: record(encoder, FrameContext)
-                Renderer->>RHI: encoder에 패스 draw 기록 (Scene / Environment / Copy)
-                Renderer-->>Engine: draw call 수
-                Engine-->>FrameLoop: draw call 수 반환
+                Engine->>Renderer: features.instancing이면 buildBatches(drawList, batchList)
+                Engine->>Engine: 방향광 방향·색·ambient와 FrameContext 구성 (환경, DrawList, BatchList)
+                Engine->>Renderer: record(encoder, FrameContext, world)
+                Renderer->>RHI: 인스턴스 업로드와 RenderGraph 실행 (Shadow / Sky / Scene / Grid / Copy 패스)
+                Renderer-->>Engine: 씬 draw call 수
+                Engine-->>FrameLoop: 씬 draw call 수 반환
                 opt 캡처가 요청됨
                     FrameLoop->>RHI: barrier + 색상 이미지를 스테이징 버퍼로 복사 + barrier (같은 제출 안)
                 end
@@ -158,3 +160,8 @@ sequenceDiagram
     Engine->>Window: reset (가장 나중에 파괴)
     end
 ```
+
+Phase 4부터 `recordFrame`은 컬링 뒤에 배치 목록을 만들고, 조명·환경·배치 정보를 `FrameContext`에 담아 Renderer에 넘깁니다.
+Renderer는 `RenderGraph`로 shadow·sky·scene·grid·copy 패스를 실행하고, 인스턴스 경로가 유효하면 배치 하나를 draw 하나로 기록합니다.
+자세한 패스 순서는 [rendering.md](rendering.md)와 [NXT Engine 아키텍처](../01-overview/architecture.md)에 있습니다.
+그래프 내부는 [render-graph.md](render-graph.md), 배칭과 업로드는 [batching-instancing.md](batching-instancing.md), 패스별 동작은 [passes/](passes/), 비동기 로딩은 [async-asset-loading.md](async-asset-loading.md), 입력은 [camera-and-input.md](camera-and-input.md)에 이어집니다.

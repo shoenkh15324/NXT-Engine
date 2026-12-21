@@ -17,6 +17,7 @@ Engine은 다음과 같은 일을 합니다.
 | **메시 요청** | `requestMesh()`로 비동기 메시 로딩을 요청 |
 | **텍스처 요청** | `requestTexture()`로 base color 텍스처를 비동기 요청하고 예약 GPU 핸들 반환 |
 | **애셋 처리** | `AssetLoader::pump()`로 완료된 메시·텍스처 결과를 CPU·GPU에 반영 |
+| **프레임 렌더 입력 구성** | 카메라·컬링·배치 목록·조명·환경 설정을 `FrameContext`로 묶어 Renderer에 넘김 |
 | **자원 해제** | 소멸자에서 모든 서브시스템을 역순으로 해제 |
 
 ---
@@ -35,8 +36,14 @@ Engine은 다음과 같은 일을 합니다.
 
 ### World
 - `src/nxt/renderer/world/world.hpp`, `world.cpp`
-- 월드 객체(WorldObject)들을 보관합니다.
-- 각 객체는 변환 행렬, 색상, 메시 핸들, 텍스처 핸들을 가집니다.
+- 렌더러가 그리는 `SceneProxy` 목록을 draw 순서대로 보관합니다.
+- 각 `SceneProxy`는 모델 행렬, 월드 경계 상자, base color, 메시·텍스처 핸들, metallic·roughness, 공간, 그림자 캐스터 여부를 가집니다.
+
+### Renderer와 BatchList
+- `src/nxt/renderer/renderer.hpp`, `renderer.cpp`
+- 컬링, 배칭, 인스턴스 업로드, 렌더 그래프 구성, 패스 기록을 담당합니다.
+- `instancing`이 켜져 있으면 `Engine::recordFrame`이 `drawList`로 `batchList`를 만들고, `FrameContext`에 함께 넣어 Renderer에 넘깁니다.
+- 자세한 내용은 [Renderer 컴포넌트 설계](renderer.md)에 있습니다.
 
 ---
 
@@ -144,7 +151,7 @@ flowchart TD
     G --> H["10. 다음 프레임부터 UV sampling"]
     E -->|"no_texture_reference"| I["INFO 로그 + 예약 슬롯 파괴"]
     E -->|"실패"| J["ERROR 로그 + 예약 슬롯 파괴"]
-    B1 --> K["WorldObject.texture는 요청 즉시 예약 핸들을 들고 있음"]
+    B1 --> K["World의 SceneProxy.texture는 요청 즉시 예약 핸들을 들고 있음"]
     I --> L["ScenePass: 1x1 흰색 fallback + baseColorFactor"]
     J --> L
 
@@ -157,9 +164,27 @@ flowchart TD
 - `requestTexture()`는 디코딩을 기다리지 않습니다.
   반환된 예약 핸들은 `find()`가 `nullptr`이므로, 업로드 완료 전까지 `ScenePass`가 1x1 흰색 fallback으로 그립니다.
 - `no_texture_reference`는 실패가 아니므로 INFO 로그만 남기고 예약 슬롯을 파괴합니다.
-  이후 WorldObject의 핸들은 stale이 되어 단색 경로를 유지합니다.
+  이후 SceneProxy의 핸들은 stale이 되어 단색 경로를 유지합니다.
 - 실제 디코딩·업로드 실패만 ERROR로 남기며, 메시와 기존 씬은 바뀌지 않습니다.
 - 메시와 텍스처는 서로 다른 in-flight 카운터를 써서 한쪽이 다른 쪽을 굶기지 않습니다.
+
+---
+
+## 4.2 한 프레임의 렌더 입력 만들기 (Phase 4)
+
+`Engine::recordFrame`은 한 프레임의 렌더 입력을 다음 순서로 만듭니다.
+
+1. 카메라가 켜져 있으면 현재 화면 크기로 aspect를 갱신하고 view·projection·프러스텀을 계산합니다.
+2. `Renderer::cull(world, frustum, cullingEnabled, drawList)`로 이번 프레임에 보일 `SceneProxy`만 `DrawList`에 담습니다.
+3. `features.instancing`이 켜져 있으면 `buildBatches(drawList.objects(), batchList)`로 배치 목록을 만듭니다.
+4. 방향광 방향·색·ambient와 카메라 월드 위치를 계산합니다.
+5. 환경 설정(하늘·그리드·프리셋·그리드 크기), `DrawList`, `BatchList`, 조명 값을 `FrameContext`에 담아 `Renderer::record`에 넘깁니다.
+
+`Renderer::record`는 이 `FrameContext`를 보고 인스턴스 업로드 여부, 그림자 행렬, 렌더 그래프 패스 구성을 결정합니다.
+`--instancing off`이면 `batchList`를 null로 넘겨 일반 per-object 경로를 사용합니다.
+환경 단축키(`F1`, `F2`, `F3`, `Home`, `R`)와 카메라 입력은 렌더 직전에 `handleFrameInput()`에서 처리합니다.
+
+배칭·업로드 순서는 [batching-instancing.md](../03-sequences/batching-instancing.md), 그래프 실행은 [render-graph.md](../03-sequences/render-graph.md), 비동기 에셋 로딩·게시는 [async-asset-loading.md](../03-sequences/async-asset-loading.md), 입력 처리는 [camera-and-input.md](../03-sequences/camera-and-input.md)에 이어집니다.
 
 ---
 
@@ -183,3 +208,10 @@ flowchart TD
 | `src/nxt/engine/scene/scene_proxy_bridge.cpp` | 변환 구현 |
 | `src/nxt/renderer/world/world.hpp` | World 클래스 선언 |
 | `src/nxt/renderer/world/world.cpp` | World 구현 |
+| `src/nxt/renderer/world/scene_proxy.hpp` | SceneProxy 구조 |
+| `src/nxt/renderer/batch_list.hpp` | BatchList·InstanceData 선언 |
+| `src/nxt/renderer/instance_upload.hpp` | InstanceUploader 선언 |
+| `src/nxt/renderer/passes/scene_pass.hpp` | ScenePass 선언 |
+| `src/nxt/renderer/passes/environment_pass.hpp` | EnvironmentPass 선언 |
+| `src/nxt/renderer/passes/shadow_pass.hpp` | ShadowPass 선언 |
+| `src/nxt/renderer/graph/render_graph.hpp` | RenderGraph 선언 |
