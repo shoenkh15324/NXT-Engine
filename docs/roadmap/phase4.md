@@ -450,7 +450,7 @@ graphics/backends/vulkan        이미지·버퍼·배리어·제출
   프레임마다 새 버퍼를 할당하지 않는다.
 - **완료 조건:** 10만 인스턴스가 소수 버퍼에 들어가고, 검증 오류·CPU 대기가 없으며, 프레임당 업로드 바이트가 리포트에 남는다.
 
-### 4-D3 — instanced draw 경로
+### 4-D3 — instanced draw 경로 (완료)
 
 - **목표:** 배치 하나를 draw 하나로 그린다.
 - **작업 내용:** per-instance vertex attribute 또는 storage buffer 중 하나를 골라 파이프라인과 셰이더에 연결한다.
@@ -458,6 +458,10 @@ graphics/backends/vulkan        이미지·버퍼·배리어·제출
   기존 per-object 경로와 같은 변환·색을 사용한다.
   draw 수를 배치 수로 줄인다.
 - **완료 조건:** draw 수가 배치 수와 같고, per-object 경로와 출력이 허용 오차 안에서 일치하며, 검증 오류가 0이다.
+- **검증 결과:** per-instance vertex attribute(binding 1, location 3~7) 경로를 사용한다.
+  1000 인스턴스 fixture에서 `instancing=on`의 `draws=1`, `batches=1`, `pipelineCreates=0`을 확인했고,
+  `instancing=off`와 캡처 해시가 동일했다. clip 공간 단위 삼각형 경로도 캡처 해시가 일치했다.
+  Debug 검증 레이어에서 VUID/ERROR 0건이다.
 
 ### 4-D4 — 벤치마크와 Phase 5 인계
 
@@ -485,7 +489,7 @@ graphics/backends/vulkan        이미지·버퍼·배리어·제출
 - [x] 스카이박스·그리드·기준면이 depth 관계를 지키며 동작하고, on/off가 화면 해시로 판정된다.
 - [ ] 재질·노멀·색 공간이 맞고, 재질이 늘어도 프레임 중 파이프라인 생성이 0이다.
 - [ ] 방향광과 그림자가 동작하고, bias·PCF·해상도 정책이 문서에 있다.
-- [ ] instancing이 draw 수를 줄이면서 visible 집합과 출력을 유지한다.
+- [x] instancing이 draw 수를 줄이면서 visible 집합과 출력을 유지한다.
 - [ ] Debug 검증 레이어 VUID/ERROR가 0건이다.
 - [ ] ASan/UBSan 오류 0, TSan stress 통과, 300프레임 수명 stress 통과
 - [ ] Release/RelWithDebInfo 기준선과 기존 모드 회귀 결과가 있다.

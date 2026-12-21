@@ -23,15 +23,11 @@ namespace nxt::renderer {
 /**
  * @brief 정점 셰이더가 씬 패스 계약과 맞는지 검사한다.
  *
- * 기대값: location 0은 float vec3, location 1은 float vec2,
- * location 2는 float vec3, push constant 블록 크기는 kObjectPushConstantSize,
- * uniform storage 변수가 set kFrameUniformSet / binding kFrameUniformBinding에
- * 정확히 하나 있고 그 블록 크기는 kFrameUniformSize이다 (4-B2).
- *
- * @return 문제가 없으면 std::nullopt, 있으면 첫 불일치 설명.
+ * instanced=false이면 location 0~2만 검사한다.
+ * instanced=true이면 location 3~7의 vec4 인스턴스 속성까지 검사한다.
  */
 [[nodiscard]]
-std::optional<std::string> validateSceneVertexShader(std::span<const std::uint32_t> words);
+std::optional<std::string> validateSceneVertexShader(std::span<const std::uint32_t> words, bool instanced = false);
 
 /**
  * @brief 프래그먼트 셰이더가 씬 패스 계약과 맞는지 검사한다.

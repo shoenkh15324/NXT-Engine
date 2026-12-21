@@ -1,3 +1,4 @@
+#include <array>
 #include <cstdint>
 #include <map>
 #include <nxt/renderer/passes/scene_shader_contract.hpp>
@@ -317,7 +318,7 @@ const TypeInfo* resolveVariableType(const ModuleInfo& module, const VariableInfo
 
 } // namespace
 
-std::optional<std::string> validateSceneVertexShader(std::span<const std::uint32_t> words) {
+std::optional<std::string> validateSceneVertexShader(std::span<const std::uint32_t> words, bool instanced) {
     ModuleInfo module{};
     if (const std::optional<std::string> error = parseModule(words, module)) {
         return error;
@@ -351,12 +352,21 @@ std::optional<std::string> validateSceneVertexShader(std::span<const std::uint32
         }
     }
 
-    const std::pair<std::uint32_t, std::uint32_t> expectedInputs[3]{
-        {0, 3},
-        {1, 2},
-        {2, 3},
-    };
-    for (const auto& [location, components] : expectedInputs) {
+    std::array<std::pair<std::uint32_t, std::uint32_t>, 8> expectedInputs{};
+    std::size_t expectedCount = 0;
+    expectedInputs[expectedCount++] = {0, 3};
+    expectedInputs[expectedCount++] = {1, 2};
+    expectedInputs[expectedCount++] = {2, 3};
+    if (instanced) {
+        expectedInputs[expectedCount++] = {3, 4};
+        expectedInputs[expectedCount++] = {4, 4};
+        expectedInputs[expectedCount++] = {5, 4};
+        expectedInputs[expectedCount++] = {6, 4};
+        expectedInputs[expectedCount++] = {7, 4};
+    }
+
+    for (std::size_t index = 0; index < expectedCount; ++index) {
+        const auto& [location, components] = expectedInputs[index];
         const auto inputIt = inputs.find(location);
         if (inputIt == inputs.end()) {
             return "missing vertex input at location " + std::to_string(location);
@@ -366,10 +376,11 @@ std::optional<std::string> validateSceneVertexShader(std::span<const std::uint32
                    " components, expected " + std::to_string(components);
         }
     }
+
     for (const auto& [location, components] : inputs) {
         bool expected = false;
-        for (const auto& [expectedLocation, expectedComponents] : expectedInputs) {
-            expected = expected || (location == expectedLocation);
+        for (std::size_t index = 0; index < expectedCount; ++index) {
+            expected = expected || (location == expectedInputs[index].first);
         }
         if (!expected) {
             return "unexpected vertex input at location " + std::to_string(location);

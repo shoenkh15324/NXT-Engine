@@ -133,7 +133,8 @@ Renderer::Renderer(const rhi::Device& device, jobs::Scheduler& scheduler, const 
                                                       .depthFormat = desc.depthFormat,
                                                       .depthEnabled = desc.depthEnabled,
                                                       .vertexShader = desc.vertexShader,
-                                                      .fragmentShader = desc.fragmentShader},
+                                                      .fragmentShader = desc.fragmentShader,
+                                                      .instancedVertexShader = desc.instancedVertexShader},
                                         textureSetLayout_, shadowParamsLayout_);
 }
 
@@ -394,7 +395,8 @@ std::uint32_t Renderer::record(rhi::CommandEncoder& encoder, const FrameContext&
                       ScenePassResources{.meshes = meshes_,
                                          .textures = textures_,
                                          .fallbackTexture = whiteTexture_,
-                                         .shadowParamsSet = shadowParamsSets_[frameSlot]});
+                                         .shadowParamsSet = shadowParamsSets_[frameSlot],
+                                         .instanceUpload = lastInstanceUpload_});
     }
 
     // 4-B2: 프레임 기록 중의 바인딩 수와 지금까지의 descriptor 기록 수를 합쳐 남긴다.
@@ -419,7 +421,7 @@ std::uint32_t Renderer::record(rhi::CommandEncoder& encoder, const FrameContext&
 
     lastGraphStats_ = stats;
 
-    return static_cast<std::uint32_t>(visibleCount);
+    return static_cast<std::uint32_t>(passStats.draws);
 }
 
 Renderer::GraphBuildResult Renderer::buildGraph(RenderGraph& graph, const FrameContext& context, const World& world,
@@ -523,7 +525,8 @@ Renderer::GraphBuildResult Renderer::buildGraph(RenderGraph& graph, const FrameC
                                                    ScenePassResources{.meshes = meshes_,
                                                                       .textures = textures_,
                                                                       .fallbackTexture = whiteTexture_,
-                                                                      .shadowParamsSet = shadowParamsSets_[frameSlot]});
+                                                                      .shadowParamsSet = shadowParamsSets_[frameSlot],
+                                                                      .instanceUpload = lastInstanceUpload_});
                                  });
 
             if (gridOn) {

@@ -25,6 +25,7 @@ target_link_libraries(sandbox PRIVATE
 # 이 디렉터리에서 루트 shaders/까지의 상대 경로를 넘긴다.
 nxt_add_shaders(NXT_SCENE_SPV
     ../../shaders/scene.vert
+    ../../shaders/scene_instanced.vert
     ../../shaders/scene.frag
     ../../shaders/sky.vert
     ../../shaders/sky.frag

@@ -130,7 +130,7 @@ rhi::GraphicsPipeline EnvironmentPass::makePipeline(const rhi::Shader& vertexSha
     const rhi::GraphicsPipelineDesc desc{
         .vertexShader = vertexShader,
         .fragmentShader = fragmentShader,
-        .vertexLayout = {.binding = 0, .stride = 0, .attributes = {}},
+        .vertexLayout = {.bindings = {}, .attributes = {}},
         .rasterizer = {.cullMode = rhi::CullMode::None, .frontFace = rhi::FrontFace::CounterClockwise},
         .colorFormat = colorFormat,
         .depthFormat = depthFormat_,

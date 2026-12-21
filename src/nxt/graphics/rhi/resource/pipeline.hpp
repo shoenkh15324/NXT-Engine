@@ -14,41 +14,52 @@ class Device;
 /// @brief GraphicsPipeline을 다른 종류의 리소스와 구분하기 위한 빈 태그이다.
 struct GraphicsPipelineTag {};
 
-/**
- * @brief 정점 버퍼의 속성 하나가 어디에 어떤 형식으로 놓였는지 나타낸다.
- *
- * location은 shader의 layout(location = N)과 맞춘다. offset은 정점 하나의
- * 시작에서 이 속성까지의 바이트 수다.
- */
+/// @brief 정점 버퍼의 입력 보폭 설정이다.
+enum class VertexInputRate : std::uint8_t {
+    /// @brief 정점 하나마다 다음 속성으로 이동한다.
+    Vertex = 0,
+
+    /// @brief 인스턴스 하나마다 다음 속성으로 이동한다.
+    Instance,
+};
+
 struct VertexAttribute {
     /// @brief shader가 이 속성을 찾는 번호이다.
     std::uint32_t location = 0;
 
-    /// @brief 정점 시작에서 이 속성까지의 바이트 수이다.
+    /// @brief 정점/인스턴스 시작에서 이 속성까지의 바이트 수이다.
     std::uint32_t offset = 0;
 
-    /// @brief 속성 하나를 이루는 형식이다. 정점 위치라면 R32G32B32Sfloat이다.
+    /// @brief 속성 하나를 이루는 형식이다.
     Format format = Format::R32G32B32Sfloat;
+
+    /// @brief 이 속성이 속한 vertex binding 번호이다.
+    std::uint32_t binding = 0;
+};
+
+/// @brief vertex buffer binding 하나의 stride와 step rate이다.
+struct VertexBufferBinding {
+    /// @brief 정점 버퍼를 묶는 번호이다.
+    std::uint32_t binding = 0;
+
+    /// @brief 정점 또는 인스턴스 하나의 크기이다.
+    std::uint32_t stride = 0;
+
+    /// @brief 이 binding이 정점 단위인지 인스턴스 단위인지 정한다.
+    VertexInputRate inputRate = VertexInputRate::Vertex;
 };
 
 /**
- * @brief 정점 버퍼 하나의 배치이다.
+ * @brief 정점 입력 layout이다.
  *
- * Phase 0은 binding 하나만 쓴다. stride는 정점 하나의 크기이고, attributes의
- * offset은 그 안에서의 위치다.
- *
- * @note attributes는 createGraphicsPipeline()이 반환할 때까지만 유효하면 된다.
- *       Vulkan은 생성 호출에서 값을 복사한다.
+ * 4-D3부터 binding을 여러 개 둘 수 있다. binding 0은 per-vertex,
+ * binding 1은 per-instance 데이터에 사용한다.
  */
 struct VertexLayout {
-    /// @brief 정점 버퍼를 묶는 번호이다. shader에는 드러나지 않는다.
-    std::uint32_t binding = 0;
+    /// @brief 파이프라인이 사용하는 vertex binding 목록이다.
+    std::span<const VertexBufferBinding> bindings;
 
-    /// @brief 정점 하나의 크기이다. 속성이 있으면 0이면 안 된다.
-    ///        속성이 없으면 0이다 (fullscreen triangle처럼 정점을 셰이더가 만든다).
-    std::uint32_t stride = 0;
-
-    /// @brief 이 버퍼가 담은 속성들이다. 비어 있으면 안 된다.
+    /// @brief 파이프라인이 사용하는 vertex attribute 목록이다.
     std::span<const VertexAttribute> attributes;
 };
 
