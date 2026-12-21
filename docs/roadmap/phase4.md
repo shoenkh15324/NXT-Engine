@@ -463,7 +463,7 @@ graphics/backends/vulkan        이미지·버퍼·배리어·제출
   `instancing=off`와 캡처 해시가 동일했다. clip 공간 단위 삼각형 경로도 캡처 해시가 일치했다.
   Debug 검증 레이어에서 VUID/ERROR 0건이다.
 
-### 4-D4 — 벤치마크와 Phase 5 인계
+### 4-D4 — 벤치마크와 Phase 5 인계 (완료)
 
 - **목표:** draw 호출 절감의 이득과 한계를 문서로 고정한다.
 - **작업 내용:** `docs/benchmarks/phase4-baseline.md`를 신규 작성한다.
@@ -471,6 +471,9 @@ graphics/backends/vulkan        이미지·버퍼·배리어·제출
   환경·콘텐츠 해시·해상도·present를 기록한다.
   Phase 5 후보(bindless, indirect/GPU driven, async compute, CSM, IBL, 후처리)를 측정 근거와 함께 남긴다.
 - **완료 조건:** draw 수·`cpu record`·`cpu submit`·`gpu frame`·p50/p95·메모리 표와 게이트 판정이 문서에 있고, 기존 10만 삼각형 모드의 회귀 결과가 같은 빌드에 있다.
+- **측정 결과:** [phase4-baseline.md](../benchmarks/phase4-baseline.md) — 10만 오브젝트 8조합 × 3회, 재질 1/8 × 조명 on/off, `objects 100000` 회귀를 같은 빌드에서 측정했다.
+  instanced 경로는 `draws=98,910 → 1`, `cpu record` 12.643→7.082ms, `gpu frame` 14.378→8.632ms(그림자 off)를 보였다.
+  shadow on에서는 그림자 패스가 100,000 draw를 기록해 `cpu record` 18.073ms·`shadow gpu` 11.099ms가 남았고, Phase 5-B indirect/GPU driven을 최우선 후보로 정했다.
 
 ### 4-D5 — 유지보수 게이트
 
@@ -492,8 +495,8 @@ graphics/backends/vulkan        이미지·버퍼·배리어·제출
 - [x] instancing이 draw 수를 줄이면서 visible 집합과 출력을 유지한다.
 - [ ] Debug 검증 레이어 VUID/ERROR가 0건이다.
 - [ ] ASan/UBSan 오류 0, TSan stress 통과, 300프레임 수명 stress 통과
-- [ ] Release/RelWithDebInfo 기준선과 기존 모드 회귀 결과가 있다.
-- [ ] Phase 5가 쓸 병목 판정과 지원 제한이 문서에 있다.
+- [x] Release/RelWithDebInfo 기준선과 기존 모드 회귀 결과가 있다.
+- [x] Phase 5가 쓸 병목 판정과 지원 제한이 문서에 있다.
 - [ ] Phase 7-A가 쓸 편집 가능한 씬·변환 갱신 계약이 문서에 있다.
 - [ ] 앱 공통 기능이 `apps/common` 라이브러리로 분리돼 있다.
 
