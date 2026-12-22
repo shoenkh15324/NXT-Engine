@@ -145,7 +145,7 @@ graphics/backends/vulkan        bindless descriptor · indirect · transfer/comp
   `--feature-report` 또는 동등한 출력으로 같은 정보를 기계 판독 가능하게 남긴다.
 - **완료 조건:** 지원/미지원 환경 모두에서 실행되고, 미지원 기능은 명시적 폴백으로 내려가며, 기능 판정이 로그·리포트·문서에서 같은 값을 가리킨다.
 
-### 5-A1 — 바인드리스 계약
+### 5-A1 — 바인드리스 계약 (완료)
 
 - **목표:** bindless 힙의 생명주기와 인덱스 할당 규칙을 고정한다.
 - **작업 내용:** `BindlessHeap`(또는 동등한 추상화)을 두고, 텍스처·재질 descriptor를 힙 슬롯에 할당한다.

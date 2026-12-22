@@ -21,6 +21,7 @@ add_executable(nxt_renderer_tests
     graph/render_graph_test.cpp
     graph/transient_pool_test.cpp
     shadow/shadow_matrix_test.cpp
+    descriptor/bindless_heap_test.cpp
 )
 
 target_link_libraries(nxt_renderer_tests PRIVATE
@@ -49,6 +50,7 @@ nxt_discover_tests_by_source(nxt_renderer_tests
         graph/render_graph_test.cpp
         graph/transient_pool_test.cpp
         shadow/shadow_matrix_test.cpp
+        descriptor/bindless_heap_test.cpp
 )
 
 # 스트레스/TSan 테스트 (WSL2에서는 setarch -R 필요)
