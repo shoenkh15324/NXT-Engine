@@ -2,13 +2,14 @@
 
 #include <cstdint>
 #include <nxt/graphics/rhi/rhi.hpp>
+#include <nxt/renderer/descriptor/bindless_heap.hpp>
 
 namespace nxt::renderer {
 
 namespace rhi = ::nxt::graphics::rhi;
 
 /**
- * @brief base color 텍스처가 놓이는 descriptor set 번호이다 (4-B2에서 1로 옮겼다).
+ * @brief base color 텍스처 배열이 놓이는 descriptor set 번호이다 (4-B2에서 1로 옮겼다).
  *
  * scene.frag의 `layout(set = 1, ...)`과 같아야 한다. set 0은 프레임 공통
  * uniform이 쓴다 (passes/frame_uniforms.hpp의 kFrameUniformSet).
@@ -36,13 +37,14 @@ constexpr rhi::SamplerDesc baseColorSamplerDesc() noexcept {
     };
 }
 
-/// @brief base color 텍스처 하나를 받는 descriptor set layout의 binding이다.
+/// @brief base color 텍스처 배열을 받는 descriptor set layout의 binding이다.
 [[nodiscard]]
 constexpr rhi::DescriptorBinding baseColorTextureBinding() noexcept {
     return rhi::DescriptorBinding{
         .binding = kBaseColorTextureBinding,
         .type = rhi::DescriptorType::CombinedImageSampler,
         .stage = rhi::ShaderStage::Fragment,
+        .count = kBindlessTextureCapacity,
     };
 }
 

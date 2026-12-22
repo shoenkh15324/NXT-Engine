@@ -23,13 +23,14 @@ enum class BatchPipelineKind : std::uint8_t {
 };
 
 /**
- * @brief 배치 키이다 (4-D1).
+ * @brief 배치 키이다 (4-D1, 5-A2 개정).
  *
- * 배치 키는 메시 + 재질 + 파이프라인 상태이다. 색은 키에 넣지 않고
- * InstanceData로 넘긴다. 재질의 texture·metallic·roughness가 다르면 묶지 않는다.
- * ObjectSpace와 파이프라인 종류는 파이프라인/셰이더 상태로 취급한다.
+ * 배치 키는 메시 + 재질 + 파이프라인 상태이다. 5-A2부터 baseColorFactor가
+ * 재질 uniform 배열로 올라가므로 색도 키에 포함한다. 재질의 texture·색·
+ * metallic·roughness가 다르면 묶지 않는다. ObjectSpace와 파이프라인 종류는
+ * 파이프라인/셰이더 상태로 취급한다.
  *
- * @note metallic·roughness는 비트 단위로 비교한다. 해시와 동등성의 규칙을
+ * @note 색·metallic·roughness는 비트 단위로 비교한다. 해시와 동등성의 규칙을
  *       일치시켜 -0.0/NaN 같은 값에서도 해시 불변성을 어기지 않게 한다.
  */
 struct BatchKey {
@@ -38,6 +39,9 @@ struct BatchKey {
 
     /// @brief 재질 base color 텍스처 핸들이다.
     TextureHandle texture{};
+
+    /// @brief 재질 base color factor이다.
+    math::Vec4 baseColorFactor{1.0f, 1.0f, 1.0f, 1.0f};
 
     /// @brief 재질 metallic 값이다.
     float metallic{0.0f};
@@ -54,6 +58,14 @@ struct BatchKey {
     [[nodiscard]]
     bool operator==(const BatchKey& other) const noexcept {
         return (mesh == other.mesh) && (texture == other.texture) &&
+               (std::bit_cast<std::uint32_t>(baseColorFactor.x) ==
+                std::bit_cast<std::uint32_t>(other.baseColorFactor.x)) &&
+               (std::bit_cast<std::uint32_t>(baseColorFactor.y) ==
+                std::bit_cast<std::uint32_t>(other.baseColorFactor.y)) &&
+               (std::bit_cast<std::uint32_t>(baseColorFactor.z) ==
+                std::bit_cast<std::uint32_t>(other.baseColorFactor.z)) &&
+               (std::bit_cast<std::uint32_t>(baseColorFactor.w) ==
+                std::bit_cast<std::uint32_t>(other.baseColorFactor.w)) &&
                (std::bit_cast<std::uint32_t>(metallic) == std::bit_cast<std::uint32_t>(other.metallic)) &&
                (std::bit_cast<std::uint32_t>(roughness) == std::bit_cast<std::uint32_t>(other.roughness)) &&
                (space == other.space) && (pipeline == other.pipeline);
@@ -75,6 +87,10 @@ struct BatchKeyHash {
 
         combine((static_cast<std::uint64_t>(key.mesh.index()) << 32) | key.mesh.generation());
         combine((static_cast<std::uint64_t>(key.texture.index()) << 32) | key.texture.generation());
+        combine(std::bit_cast<std::uint32_t>(key.baseColorFactor.x));
+        combine(std::bit_cast<std::uint32_t>(key.baseColorFactor.y));
+        combine(std::bit_cast<std::uint32_t>(key.baseColorFactor.z));
+        combine(std::bit_cast<std::uint32_t>(key.baseColorFactor.w));
         combine(std::bit_cast<std::uint32_t>(key.metallic));
         combine(std::bit_cast<std::uint32_t>(key.roughness));
         combine((static_cast<std::uint64_t>(static_cast<std::uint8_t>(key.space)) << 8) |
@@ -88,12 +104,15 @@ struct BatchKeyHash {
  *
  * 배치 키에 포함되지 않는 per-instance 값만 담는다. 변환은 World/Clip 공간
  * 모두 모델 행렬로 들어가며, 공간 구분은 BatchKey에 있다.
+ *
+ * 5-A2부터 base color factor는 재질 uniform 배열이 담당한다. color는 정점 입력
+ * 레이아웃(stride 80바이트) 호환을 위해 유지하지만 셰이더는 사용하지 않는다.
  */
 struct alignas(16) InstanceData {
     /// @brief 오브젝트 변환이다.
     math::Mat4 transform{};
 
-    /// @brief base color factor이다. w는 1.0으로 채운다.
+    /// @brief 레이아웃 호환용 색이다. 5-A2 셰이더는 재질 배열의 색을 쓴다.
     math::Vec4 color{};
 };
 

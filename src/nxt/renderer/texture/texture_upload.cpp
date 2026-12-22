@@ -2,6 +2,7 @@
 #include <limits>
 #include <nxt/core/diagnostics/assert.hpp>
 #include <nxt/core/diagnostics/log.hpp>
+#include <nxt/renderer/descriptor/material_set.hpp>
 #include <nxt/renderer/texture/texture_upload.hpp>
 #include <utility>
 
@@ -79,11 +80,7 @@ TextureUploadPlan planTextureUpload(const TextureUploadData& data, std::uint64_t
     return plan;
 }
 
-void GpuTexture::destroy(const rhi::Device& device, const rhi::DescriptorPool& pool) noexcept {
-    if (descriptorSet.valid()) {
-        rhi::freeDescriptorSet(device, pool, descriptorSet);
-        descriptorSet = {};
-    }
+void GpuTexture::destroy(const rhi::Device& device) noexcept {
     if (view.valid()) {
         rhi::destroyImageView(device, view);
         view = {};
@@ -92,23 +89,17 @@ void GpuTexture::destroy(const rhi::Device& device, const rhi::DescriptorPool& p
         rhi::destroyImage(device, image);
         image = {};
     }
-
     format = rhi::Format::Undefined;
     width = 0;
     height = 0;
     mipLevels = 0;
     gpuBytes = 0;
+    bindlessIndex = kInvalidBindlessIndex;
 }
 
-TextureUploader::TextureUploader(const rhi::Device& device, const rhi::DescriptorSetLayout& setLayout,
-                                 const rhi::DescriptorPool& pool, const rhi::Sampler& sampler,
-                                 TextureUploadLimits limits)
-    : device_{device}, setLayout_{setLayout}, pool_{pool}, sampler_{sampler}, limits_{limits} {
+TextureUploader::TextureUploader(const rhi::Device& device, BindlessMaterialSet& materials, TextureUploadLimits limits)
+    : device_{device}, materials_{materials}, limits_{limits} {
     NXT_ASSERT_MSG(limits_.bytesPerUpload > 0, "텍스처 업로드 바이트 상한은 1 이상이어야 한다.");
-    NXT_ASSERT_MSG(setLayout_.valid(), "유효하지 않은 descriptor set layout으로 업로더를 만들었다.");
-    NXT_ASSERT_MSG(pool_.valid(), "유효하지 않은 descriptor pool로 업로더를 만들었다.");
-    NXT_ASSERT_MSG(sampler_.valid(), "유효하지 않은 sampler로 업로더를 만들었다.");
-
     NXT_LOG_DEBUG(Renderer, Texture, "texture uploader created: bytesPerUpload={}", limits_.bytesPerUpload);
 }
 
@@ -217,22 +208,24 @@ std::optional<GpuTexture> TextureUploader::upload(const TextureUploadData& data)
                                                                   .mipLevelCount = plan.mipLevels,
                                                               });
 
-    // set은 여기서 한 번만 기록한다. 이 텍스처는 아직 레지스트리에 없으므로 어떤
-    // 프레임도 이 set을 쓰고 있지 않다. 이후 다시 쓰지 않으므로 in-flight 제출과
-    // 경쟁하지 않는다.
-    const rhi::DescriptorSet descriptorSet = rhi::allocateDescriptorSet(device_, pool_, setLayout_);
-    rhi::updateCombinedImageSampler(device_, descriptorSet, kBaseColorTextureBinding, view, sampler_);
-    ++descriptorUpdates_;
+    // 텍스처 배열의 슬롯 하나를 할당하고 모든 레인 set에 기록한다. 이 텍스처는
+    // 아직 레지스트리에 없으므로 새로 할당된 슬롯을 쓰는 프레임은 없다.
+    const std::uint32_t bindlessIndex = materials_.allocateTexture(view);
+    if (bindlessIndex == kInvalidBindlessIndex) {
+        rhi::destroyImageView(device_, view);
+        rhi::destroyImage(device_, image);
+        return std::nullopt;
+    }
 
     NXT_LOG_DEBUG(Renderer, Texture,
-                  "texture uploaded: size={}x{} mips={} format={} stagingBytes={} gpuBytes={} set={:#x}", plan.width,
-                  plan.height, plan.mipLevels, static_cast<int>(data.format), plan.stagingBytes, plan.gpuBytes,
-                  descriptorSet.value());
+                  "texture uploaded: size={}x{} mips={} format={} stagingBytes={} gpuBytes={} bindlessIndex={}",
+                  plan.width, plan.height, plan.mipLevels, static_cast<int>(data.format), plan.stagingBytes,
+                  plan.gpuBytes, bindlessIndex);
 
     GpuTexture texture;
     texture.image = image;
     texture.view = view;
-    texture.descriptorSet = descriptorSet;
+    texture.bindlessIndex = bindlessIndex;
     texture.format = data.format;
     texture.width = plan.width;
     texture.height = plan.height;

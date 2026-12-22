@@ -9,6 +9,8 @@
 
 namespace nxt::renderer {
 
+class BindlessMaterialSet;
+
 namespace rhi = ::nxt::graphics::rhi;
 
 /// @brief 2-B가 GPU로 올리는 이미지의 픽셀당 바이트 수이다. RGBA8이다.
@@ -139,8 +141,8 @@ struct TextureUploadLimits {
  * @brief device-local image, image view와 그 descriptor set을 가진 GPU 텍스처이다.
  *
  * 업로드가 끝난 뒤 view는 모든 밉을 포함하고, image layout은
- * ShaderReadOnlyOptimal이다. descriptor set은 이 view와 공유 sampler를 묶으며,
- * 업로드 시점에 한 번만 기록된다.
+ * ShaderReadOnlyOptimal이다. bindlessIndex는 set 1의 base color 텍스처 배열에서
+ * 이 view가 차지하는 슬롯이며, 업로드 시점에 기록된다.
  *
  * @note 복사하면 핸들이 중복 소유된다. 복사를 금지하고 이동만 허용한다.
  * @note 소멸자가 자원을 해제하지 않는다. GPU 사용이 끝난 뒤 destroy()를
@@ -157,21 +159,17 @@ struct GpuTexture {
 
     [[nodiscard]]
     bool valid() const noexcept {
-        return image.image.valid() && view.valid() && descriptorSet.valid();
+        return image.image.valid() && view.valid() && (bindlessIndex != kInvalidBindlessIndex);
     }
 
-    /**
-     * @brief image view와 image를 해제한다.
-     *
-     * GPU가 이 텍스처를 읽는 제출이 모두 끝난 뒤에 부르낟.
-     */
-    void destroy(const rhi::Device& device, const rhi::DescriptorPool& pool) noexcept;
+    /// @brief image view와 image를 해제한다. 인덱스는 호출자/레지스트리가 반환한다.
+    void destroy(const rhi::Device& device) noexcept;
 
     rhi::ImageAllocation image;
     rhi::ImageView view;
 
-    /// @brief 셰이더가 읽는 combined image sampler set이다. 없는 텍스처는 무효다.
-    rhi::DescriptorSet descriptorSet;
+    /// @brief base color 텍스처 배열에서 이 텍스처가 차지하는 슬롯이다.
+    std::uint32_t bindlessIndex{kInvalidBindlessIndex};
 
     rhi::Format format = rhi::Format::Undefined;
     std::uint32_t width = 0;
@@ -194,14 +192,11 @@ struct GpuTexture {
 class TextureUploader {
 public:
     /**
-     * @param[in] device     이미지를 만들 디바이스. 이 객체보다 오래 산다.
-     * @param[in] setLayout  이 텍스처가 쓸 descriptor set layout. 이 객체보다 오래 산다.
-     * @param[in] pool       set을 발급할 pool. 이 객체보다 오래 산다.
-     * @param[in] sampler    모든 텍스처가 공유하는 sampler. 이 객체보다 오래 산다.
-     * @param[in] limits     업로드 예산.
+     * @param[in] device    이미지를 만들 디바이스. 이 객체보다 오래 산다.
+     * @param[in] materials base color 텍스처 배열과 sampler를 소유하는 세트.
+     * @param[in] limits    업로드 예산.
      */
-    TextureUploader(const rhi::Device& device, const rhi::DescriptorSetLayout& setLayout,
-                    const rhi::DescriptorPool& pool, const rhi::Sampler& sampler, TextureUploadLimits limits = {});
+    TextureUploader(const rhi::Device& device, BindlessMaterialSet& materials, TextureUploadLimits limits = {});
 
     ~TextureUploader();
 
@@ -211,24 +206,13 @@ public:
     /**
      * @brief 밉 0을 올리고 GPU blit으로 나머지 밉을 만든 뒤 fence를 기다린다.
      *
-     * fence가 신호된 뒤 view를 만들고, 그 view를 shared sampler와 함께 새
-     * descriptor set에 한 번 기록한다. 반환된 텍스처는 즉시 샘플링할 수 있다.
+     * fence가 신호된 뒤 view를 만들고, bindless 텍스처 배열의 슬롯 하나에
+     * 기록한다. 반환된 텍스처는 즉시 샘플링할 수 있다.
      *
      * @return 성공하면 GPU 텍스처. 예산·형식·blit 지원이 맞지 않으면 nullopt.
      */
     [[nodiscard]]
     std::optional<GpuTexture> upload(const TextureUploadData& data);
-
-    /**
-     * @brief 지금까지 기록한 descriptor 수이다 (4-B2).
-     *
-     * 텍스처 업로드마다 combined image sampler set 하나를 기록하므로 업로드 수만큼만
-     * 늘고, 프레임 기록 중에는 늘지 않는다.
-     */
-    [[nodiscard]]
-    std::size_t descriptorUpdates() const noexcept {
-        return descriptorUpdates_;
-    }
 
 private:
     /**
@@ -241,12 +225,8 @@ private:
     void recordMipChain(rhi::CommandEncoder& encoder, const rhi::Image& image, const TextureUploadPlan& plan);
 
     const rhi::Device& device_;
-    const rhi::DescriptorSetLayout& setLayout_;
-    const rhi::DescriptorPool& pool_;
-    const rhi::Sampler& sampler_;
+    BindlessMaterialSet& materials_;
     TextureUploadLimits limits_;
-    /// @brief descriptor set에 기록한 누적 횟수이다.
-    std::size_t descriptorUpdates_{0};
 };
 
 } // namespace nxt::renderer

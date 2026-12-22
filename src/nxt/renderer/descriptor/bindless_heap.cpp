@@ -166,4 +166,12 @@ BindlessHeapDesc makeBindlessHeapDesc(const ::nxt::graphics::rhi::DeviceFeatures
     return desc;
 }
 
+BindlessHeapDesc makeBindlessArrayHeapDesc() noexcept {
+    BindlessHeapDesc desc{};
+    desc.enabled = true;
+    desc.capacities[bindlessTypeIndex(BindlessDescriptorType::SampledImage)] = kBindlessTextureCapacity;
+    desc.capacities[bindlessTypeIndex(BindlessDescriptorType::UniformBuffer)] = kBindlessMaterialCapacity;
+    return desc;
+}
+
 } // namespace nxt::renderer

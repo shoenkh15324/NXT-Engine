@@ -16,11 +16,10 @@ layout(set = 0, binding = 0) uniform FrameUniforms {
 } frame;
 
 layout(push_constant) uniform ObjectPushConstants {
-    // World 공간은 모델 행렬, Clip 공간은 기존 clip 변환이다 (params.w로 구분).
+    // World 공간은 모델 행렬, Clip 공간은 기존 clip 변환이다 (indices.z로 구분).
     mat4 uTransform;
-    vec4 color;
-    // x: base color 텍스처를 샘플링할지 여부. y: metallic. z: roughness. w: 공간(0=World, 1=Clip).
-    vec4 params;
+    // x=textureIndex, y=materialIndex, z=space(0=World, 1=Clip), w=unused.
+    uvec4 indices;
 } object;
 
 layout(location = 0) out vec3 fragColor;
@@ -37,23 +36,29 @@ void main() {
     vec4 position = worldPos;
 
     // Clip 공간 회귀 경로는 이미 clip 좌표이므로 프레임 행렬을 곱하지 않는다.
-    gl_Position = (object.params.w > 0.5) ? position : (frame.uViewProjection * position);
+    gl_Position = (object.indices.z > 0u) ? position : (frame.uViewProjection * position);
 
-    fragColor = object.color.rgb;
+    // 색은 재질 uniform 배열이 담당한다. 레이아웃 호환용으로 흰색을 넘긴다.
+    fragColor = vec3(1.0);
     fragTexCoord = inTexCoord;
-    fragUseTexture = object.params.x;
-    fragClipSpace = (object.params.w > 0.5) ? 1.0 : 0.0;
+    fragUseTexture = 1.0;
+    fragClipSpace = (object.indices.z > 0u) ? 1.0 : 0.0;
+
+    // 노멀 없는 메시는 +Z 기본 노멀로 대체한다.
+    vec3 inputNormal = (dot(inNormal, inNormal) > 1e-8) ? inNormal : vec3(0.0, 0.0, 1.0);
 
     // 월드 공간 노멀 (normal offset용)
     mat3 normalMatrix = transpose(inverse(mat3(object.uTransform)));
-    fragWorldNormal = normalize(normalMatrix * inNormal);
+    vec3 worldNormal = normalMatrix * inputNormal;
+    fragWorldNormal = (dot(worldNormal, worldNormal) > 1e-8) ? normalize(worldNormal) : vec3(0.0, 0.0, 1.0);
 
     // 월드 공간 위치 (shadow sampling용)
     fragWorldPos = worldPos.xyz / worldPos.w;
 
     // 뷰 공간 변환 (기존 조명 계산용)
     mat3 viewNormalMatrix = transpose(inverse(mat3(frame.uView * object.uTransform)));
-    fragNormal = normalize(viewNormalMatrix * inNormal);
+    vec3 viewNormal = viewNormalMatrix * inputNormal;
+    fragNormal = (dot(viewNormal, viewNormal) > 1e-8) ? normalize(viewNormal) : vec3(0.0, 0.0, 1.0);
 
     vec4 viewPos = frame.uView * worldPos;
     fragViewPos = viewPos.xyz / viewPos.w;

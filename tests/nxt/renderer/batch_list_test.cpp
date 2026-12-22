@@ -48,11 +48,11 @@ TEST_CASE("배치는 첫 등장 순서로 만들고 배치 안 월드 순서를 
     storage.push_back(
         makeObject(meshB, texture1, 0.1f, 0.5f, renderer::ObjectSpace::World, math::Vec3{0.0f, 1.0f, 0.0f}, 2.0f));
     storage.push_back(
-        makeObject(meshA, texture1, 0.1f, 0.5f, renderer::ObjectSpace::World, math::Vec3{0.0f, 0.0f, 1.0f}, 3.0f));
+        makeObject(meshA, texture1, 0.1f, 0.5f, renderer::ObjectSpace::World, math::Vec3{1.0f, 0.0f, 0.0f}, 3.0f));
     storage.push_back(
         makeObject(meshA, texture2, 0.1f, 0.5f, renderer::ObjectSpace::World, math::Vec3{1.0f, 1.0f, 0.0f}, 4.0f));
     storage.push_back(
-        makeObject(meshA, texture1, 0.1f, 0.5f, renderer::ObjectSpace::World, math::Vec3{0.5f, 0.5f, 0.5f}, 5.0f));
+        makeObject(meshA, texture1, 0.1f, 0.5f, renderer::ObjectSpace::World, math::Vec3{1.0f, 0.0f, 0.0f}, 5.0f));
 
     std::vector<const renderer::WorldObject*> visible;
     renderer::BatchList list;
@@ -77,53 +77,64 @@ TEST_CASE("배치는 첫 등장 순서로 만들고 배치 안 월드 순서를 
     CHECK(batch0[1].transform(0, 3) == doctest::Approx(3.0f));
     CHECK(batch0[2].transform(0, 3) == doctest::Approx(5.0f));
     CHECK(batch0[0].color.x == doctest::Approx(1.0f));
-    CHECK(batch0[1].color.z == doctest::Approx(1.0f));
+    CHECK(batch0[1].color.x == doctest::Approx(1.0f));
+    CHECK(batch0[2].color.x == doctest::Approx(1.0f));
     CHECK(batch0[2].color.w == doctest::Approx(1.0f));
 }
 
-TEST_CASE("배치 키는 색을 제외하고 메시·재질·파이프라인 상태를 구분한다 (4-D1)") {
+TEST_CASE("배치 키는 색을 포함하고 메시·재질·파이프라인 상태를 구분한다 (5-A2)") {
     const renderer::MeshHandle meshA = renderer::MeshHandle::make(0, 1);
     const renderer::MeshHandle meshB = renderer::MeshHandle::make(1, 1);
     const renderer::TextureHandle texture1 = renderer::TextureHandle::make(0, 1);
     const renderer::TextureHandle texture2 = renderer::TextureHandle::make(1, 1);
 
     std::vector<renderer::SceneProxy> storage;
-    // 같은 키, 다른 색 -> 같은 배치
+    // 같은 키, 같은 색 -> 같은 배치
     storage.push_back(
         makeObject(meshA, texture1, 0.1f, 0.5f, renderer::ObjectSpace::World, math::Vec3{1.0f, 0.0f, 0.0f}, 1.0f));
     storage.push_back(
-        makeObject(meshA, texture1, 0.1f, 0.5f, renderer::ObjectSpace::World, math::Vec3{0.0f, 1.0f, 0.0f}, 2.0f));
+        makeObject(meshA, texture1, 0.1f, 0.5f, renderer::ObjectSpace::World, math::Vec3{1.0f, 0.0f, 0.0f}, 2.0f));
+    // 색만 다름 -> 다른 배치
+    storage.push_back(
+        makeObject(meshA, texture1, 0.1f, 0.5f, renderer::ObjectSpace::World, math::Vec3{0.0f, 1.0f, 0.0f}, 3.0f));
     // metallic / roughness / texture / mesh / space / pipeline 분리
     storage.push_back(
-        makeObject(meshA, texture1, 0.2f, 0.5f, renderer::ObjectSpace::World, math::Vec3{1.0f, 0.0f, 0.0f}, 3.0f));
+        makeObject(meshA, texture1, 0.2f, 0.5f, renderer::ObjectSpace::World, math::Vec3{1.0f, 0.0f, 0.0f}, 4.0f));
     storage.push_back(
-        makeObject(meshA, texture1, 0.1f, 0.9f, renderer::ObjectSpace::World, math::Vec3{1.0f, 0.0f, 0.0f}, 4.0f));
+        makeObject(meshA, texture1, 0.1f, 0.9f, renderer::ObjectSpace::World, math::Vec3{1.0f, 0.0f, 0.0f}, 5.0f));
     storage.push_back(
-        makeObject(meshA, texture2, 0.1f, 0.5f, renderer::ObjectSpace::World, math::Vec3{1.0f, 0.0f, 0.0f}, 5.0f));
+        makeObject(meshA, texture2, 0.1f, 0.5f, renderer::ObjectSpace::World, math::Vec3{1.0f, 0.0f, 0.0f}, 6.0f));
     storage.push_back(
-        makeObject(meshB, texture1, 0.1f, 0.5f, renderer::ObjectSpace::World, math::Vec3{1.0f, 0.0f, 0.0f}, 6.0f));
+        makeObject(meshB, texture1, 0.1f, 0.5f, renderer::ObjectSpace::World, math::Vec3{1.0f, 0.0f, 0.0f}, 7.0f));
     storage.push_back(
-        makeObject(meshA, texture1, 0.1f, 0.5f, renderer::ObjectSpace::Clip, math::Vec3{1.0f, 0.0f, 0.0f}, 7.0f));
-    // 메시 없는 오브젝트는 unit triangle 파이프라인으로 묶인다.
+        makeObject(meshA, texture1, 0.1f, 0.5f, renderer::ObjectSpace::Clip, math::Vec3{1.0f, 0.0f, 0.0f}, 8.0f));
+    // 메시 없는 오브젝트는 unit triangle 파이프라인으로 묶인다. 색이 다르면 별도 배치다.
     storage.push_back(makeObject(renderer::MeshHandle{}, texture1, 0.1f, 0.5f, renderer::ObjectSpace::World,
-                                 math::Vec3{1.0f, 0.0f, 0.0f}, 8.0f));
+                                 math::Vec3{1.0f, 0.0f, 0.0f}, 9.0f));
     storage.push_back(makeObject(renderer::MeshHandle{}, texture1, 0.1f, 0.5f, renderer::ObjectSpace::World,
-                                 math::Vec3{0.0f, 0.0f, 1.0f}, 9.0f));
+                                 math::Vec3{1.0f, 0.0f, 0.0f}, 10.0f));
+    storage.push_back(makeObject(renderer::MeshHandle{}, texture1, 0.1f, 0.5f, renderer::ObjectSpace::World,
+                                 math::Vec3{0.0f, 0.0f, 1.0f}, 11.0f));
 
     std::vector<const renderer::WorldObject*> visible;
     renderer::BatchList list;
     renderer::buildBatches(toVisible(storage, visible), list);
 
-    REQUIRE(list.batchCount() == 7);
-    REQUIRE(list.instanceCount() == 9);
+    REQUIRE(list.batchCount() == 9);
+    REQUIRE(list.instanceCount() == 11);
     CHECK(list.batches()[0].instanceCount == 2);
     CHECK(list.batches()[1].instanceCount == 1);
     CHECK(list.batches()[2].instanceCount == 1);
     CHECK(list.batches()[3].instanceCount == 1);
     CHECK(list.batches()[4].instanceCount == 1);
     CHECK(list.batches()[5].instanceCount == 1);
-    CHECK(list.batches()[6].instanceCount == 2);
-    CHECK(list.batches()[6].key.pipeline == renderer::BatchPipelineKind::UnitTriangle);
+    CHECK(list.batches()[6].instanceCount == 1);
+    CHECK(list.batches()[7].instanceCount == 2);
+    CHECK(list.batches()[7].key.pipeline == renderer::BatchPipelineKind::UnitTriangle);
+    CHECK(list.batches()[8].instanceCount == 1);
+    CHECK(list.batches()[8].key.pipeline == renderer::BatchPipelineKind::UnitTriangle);
+    CHECK(list.batches()[8].key.baseColorFactor.x == doctest::Approx(0.0f));
+    CHECK(list.batches()[8].key.baseColorFactor.z == doctest::Approx(1.0f));
 }
 
 TEST_CASE("같은 입력의 배치 결과는 결정적이고 재빌드하면 이전 결과를 비운다 (4-D1)") {

@@ -153,7 +153,7 @@ graphics/backends/vulkan        bindless descriptor · indirect · transfer/comp
   `MAX_BINDLESS_DESCRIPTORS` 같은 상한을 두고 초과 시 오류로 거부한다.
 - **완료 조건:** 힙 할당·해제가 결정적이고, 같은 순서로 할당하면 같은 인덱스를 받으며, 상한 초과가 명시적 오류다.
 
-### 5-A2 — 재질·텍스처 배열
+### 5-A2 — 재질·텍스처 배열 (완료)
 
 - **목표:** 재질별 개별 descriptor set을 배열 텍스처·배열 버퍼로 통합한다.
 - **작업 내용:** base color 텍스처를 2D 배열로 packing하고, 재질 스칼라(metallic·roughness·base color factor)를 uniform/SSBO 배열로 올린다.

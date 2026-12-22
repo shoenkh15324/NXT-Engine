@@ -137,6 +137,18 @@ TEST_CASE("BindlessHeap clear resets allocations and reuse order (5-A1)") {
     CHECK(heap.allocate(BindlessDescriptorType::UniformBuffer).index == 0);
 }
 
+TEST_CASE("makeBindlessArrayHeapDesc enables fixed texture and material arrays (5-A2)") {
+    const auto desc = nxt::renderer::makeBindlessArrayHeapDesc();
+    CHECK(desc.enabled);
+    CHECK(desc.capacities[bindlessTypeIndex(BindlessDescriptorType::SampledImage)] ==
+          nxt::renderer::kBindlessTextureCapacity);
+    CHECK(desc.capacities[bindlessTypeIndex(BindlessDescriptorType::UniformBuffer)] ==
+          nxt::renderer::kBindlessMaterialCapacity);
+    CHECK(desc.capacities[bindlessTypeIndex(BindlessDescriptorType::Sampler)] == 0);
+    CHECK(desc.capacities[bindlessTypeIndex(BindlessDescriptorType::StorageBuffer)] == 0);
+    CHECK(desc.capacities[bindlessTypeIndex(BindlessDescriptorType::StorageImage)] == 0);
+}
+
 TEST_CASE("makeBindlessHeapDesc follows descriptorIndexing and clamps device limits (5-A1)") {
     nxt::graphics::rhi::DeviceFeatures unsupported;
     const auto disabled = nxt::renderer::makeBindlessHeapDesc(unsupported);

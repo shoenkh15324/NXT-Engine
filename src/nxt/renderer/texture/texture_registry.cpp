@@ -4,11 +4,18 @@
 
 namespace nxt::renderer {
 
-TextureHandle TextureRegistry::add(const rhi::Device& device, const rhi::DescriptorPool& pool, GpuTexture texture) {
+void TextureRegistry::releaseTexture(const rhi::Device& device, GpuTexture& texture) noexcept {
+    if ((bindlessHeap_ != nullptr) && (texture.bindlessIndex != kInvalidBindlessIndex)) {
+        (void)bindlessHeap_->free(BindlessDescriptorType::SampledImage, texture.bindlessIndex);
+    }
+    texture.destroy(device);
+}
+
+TextureHandle TextureRegistry::add(const rhi::Device& device, GpuTexture texture) {
     const TextureHandle handle = handles_.create();
     if (!handle.valid()) {
-        // 소유권을 넘겨받았으므로 등록에 실패하면 여기서 자원을 해제한다.
-        texture.destroy(device, pool);
+        // 소유권을 넘겨받았으므로 등록에 실패하면 여기서 자원과 인덱스를 해제한다.
+        releaseTexture(device, texture);
         return {};
     }
 
@@ -45,17 +52,16 @@ TextureHandle TextureRegistry::reserve() {
     return handle;
 }
 
-bool TextureRegistry::fill(const rhi::Device& device, const rhi::DescriptorPool& pool, TextureHandle handle,
-                           GpuTexture texture) {
+bool TextureRegistry::fill(const rhi::Device& device, TextureHandle handle, GpuTexture texture) {
     if (!handles_.contains(handle) || (handle.index() >= entries_.size())) {
-        texture.destroy(device, pool);
+        releaseTexture(device, texture);
         return false;
     }
 
     std::optional<GpuTexture>& entry = entries_[handle.index()];
     if (entry) {
         // 이미 채워진 슬롯이다. 새 텍스처는 소유자가 없으므로 즉시 파괴한다.
-        texture.destroy(device, pool);
+        releaseTexture(device, texture);
         return false;
     }
 
@@ -71,8 +77,7 @@ bool TextureRegistry::contains(TextureHandle handle) const noexcept {
     return handles_.contains(handle);
 }
 
-bool TextureRegistry::remove(const rhi::Device& device, const rhi::DescriptorPool& pool,
-                             TextureHandle handle) noexcept {
+bool TextureRegistry::remove(const rhi::Device& device, TextureHandle handle) noexcept {
     if (!handles_.contains(handle) || (handle.index() >= entries_.size())) {
         return false;
     }
@@ -85,7 +90,7 @@ bool TextureRegistry::remove(const rhi::Device& device, const rhi::DescriptorPoo
         --count_;
         gpuBytes_ -= bytes;
 
-        entry->destroy(device, pool);
+        releaseTexture(device, *entry);
         entry.reset();
     } else {
         // 아직 채워지지 않은 예약 슬롯이다.
@@ -123,10 +128,10 @@ std::optional<GpuTexture> TextureRegistry::detach(TextureHandle handle) noexcept
     return texture;
 }
 
-void TextureRegistry::clear(const rhi::Device& device, const rhi::DescriptorPool& pool) noexcept {
+void TextureRegistry::clear(const rhi::Device& device) noexcept {
     for (std::optional<GpuTexture>& entry : entries_) {
         if (entry) {
-            entry->destroy(device, pool);
+            releaseTexture(device, *entry);
             entry.reset();
         }
     }

@@ -45,6 +45,9 @@ struct DescriptorBinding {
 
     /// @brief 이 binding을 읽는 셰이더 단계이다.
     ShaderStage stage = ShaderStage::Fragment;
+
+    /// @brief 이 binding이 담는 descriptor 배열 요소 수이다. 1이면 단일 descriptor이다.
+    std::uint32_t count = 1;
 };
 
 /**
@@ -152,11 +155,12 @@ void freeDescriptorSet(const Device& device, const DescriptorPool& pool, const D
  * @param[in] device  set을 만든 디바이스.
  * @param[in] set     갱신할 set.
  * @param[in] binding combined image sampler binding 번호.
- * @param[in] view    셰이더가 읽을 image view. layout이 ShaderReadOnlyOptimal이어야 한다.
- * @param[in] sampler 그 view를 읽는 방식.
+ * @param[in] view         셰이더가 읽을 image view. layout이 ShaderReadOnlyOptimal이어야 한다.
+ * @param[in] sampler      그 view를 읽는 방식.
+ * @param[in] arrayElement descriptor 배열 안의 요소 번호이다. 단일 binding이면 0이다.
  */
 void updateCombinedImageSampler(const Device& device, const DescriptorSet& set, std::uint32_t binding,
-                                const ImageView& view, const Sampler& sampler);
+                                const ImageView& view, const Sampler& sampler, std::uint32_t arrayElement = 0);
 
 /**
  * @brief set의 한 binding에 uniform buffer를 묶는다.
@@ -168,10 +172,11 @@ void updateCombinedImageSampler(const Device& device, const DescriptorSet& set, 
  * @param[in] set     갱신할 set.
  * @param[in] binding uniform buffer binding 번호.
  * @param[in] buffer  셰이더가 읽을 buffer.
- * @param[in] offset  buffer 안에서 읽기 시작할 바이트 오프셋.
- * @param[in] range   읽을 바이트 수. 0이면 안 된다.
+ * @param[in] offset       buffer 안에서 읽기 시작할 바이트 오프셋.
+ * @param[in] range        읽을 바이트 수. 0이면 안 된다.
+ * @param[in] arrayElement descriptor 배열 안의 요소 번호이다. 단일 binding이면 0이다.
  */
 void updateUniformBuffer(const Device& device, const DescriptorSet& set, std::uint32_t binding, const Buffer& buffer,
-                         std::uint64_t offset, std::uint64_t range);
+                         std::uint64_t offset, std::uint64_t range, std::uint32_t arrayElement = 0);
 
 } // namespace nxt::graphics::rhi

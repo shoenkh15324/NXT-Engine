@@ -346,7 +346,8 @@ void ScenePass::createUnitTriangle() {
 
 void ScenePass::recordInstanced(rhi::CommandEncoder& encoder, const rhi::RenderPassDesc& target,
                                 const FrameContext& context, const ScenePassResources& resources,
-                                const rhi::DescriptorSet& frameSet, const rhi::DescriptorSet& fallbackSet) const {
+                                const rhi::DescriptorSet& frameSet, std::size_t frameSlot,
+                                const rhi::DescriptorSet& materialSet) const {
     const rhi::GraphicsPipeline* const unitPipeline =
         findPipeline(keyFor(PipelineKind::InstancedUnitTriangle, target.colorFormat));
     const rhi::GraphicsPipeline* const indexedPipeline =
@@ -359,9 +360,9 @@ void ScenePass::recordInstanced(rhi::CommandEncoder& encoder, const rhi::RenderP
 
     const rhi::GraphicsPipeline* boundPipeline = nullptr;
     const GpuMeshEntry* boundEntry = nullptr;
-    rhi::DescriptorSet boundSet{};
     bool frameSetBound = false;
     bool shadowSetBound = false;
+    bool materialSetBound = false;
     bool instanceBufferBound = false;
     bool unitVertexBound = false;
 
@@ -375,9 +376,9 @@ void ScenePass::recordInstanced(rhi::CommandEncoder& encoder, const rhi::RenderP
             encoder.setPipeline(*pipeline);
             boundPipeline = pipeline;
             boundEntry = nullptr;
-            boundSet = {};
             frameSetBound = false;
             shadowSetBound = false;
+            materialSetBound = false;
             instanceBufferBound = false;
             unitVertexBound = false;
         }
@@ -391,6 +392,12 @@ void ScenePass::recordInstanced(rhi::CommandEncoder& encoder, const rhi::RenderP
         if (!shadowSetBound) {
             encoder.bindDescriptorSet(resources.shadowParamsSet, kShadowParamsSet);
             shadowSetBound = true;
+        }
+
+        if (!materialSetBound) {
+            encoder.bindDescriptorSet(materialSet, kBaseColorTextureSet);
+            materialSetBound = true;
+            ++lastStats_.materialBinds;
         }
 
         if (useIndexed) {
@@ -414,19 +421,25 @@ void ScenePass::recordInstanced(rhi::CommandEncoder& encoder, const rhi::RenderP
         }
 
         const GpuTexture* texture = batch.key.texture.valid() ? textures.find(batch.key.texture) : nullptr;
-        const bool textured = texture != nullptr;
-        const rhi::DescriptorSet descriptorSet = textured ? texture->descriptorSet : fallbackSet;
-        if (boundSet != descriptorSet) {
-            encoder.bindDescriptorSet(descriptorSet, kBaseColorTextureSet);
-            boundSet = descriptorSet;
-            ++lastStats_.materialBinds;
-        }
+        const bool textured = (texture != nullptr) && (texture->bindlessIndex != kInvalidBindlessIndex);
+        const MaterialKey materialKey{
+            .textureIndex = textured ? texture->bindlessIndex : resources.materials.fallbackTextureIndex(),
+            .baseColorFactor = batch.key.baseColorFactor,
+            .metallic = batch.key.metallic,
+            .roughness = batch.key.roughness,
+            .useTexture = textured,
+        };
+        const MaterialBinding binding = resources.materials.intern(frameSlot, materialKey);
 
         const ObjectPushConstants constants{
             .transform = math::Mat4{},
-            .color = math::Vec4{1.0f, 1.0f, 1.0f, 1.0f},
-            .params = math::Vec4{textured ? 1.0f : 0.0f, batch.key.metallic, batch.key.roughness,
-                                 (batch.key.space == ObjectSpace::World) ? kObjectSpaceWorld : kObjectSpaceClip},
+            .indices =
+                {
+                    binding.textureIndex,
+                    binding.materialIndex,
+                    (batch.key.space == ObjectSpace::World) ? kObjectSpaceWorld : kObjectSpaceClip,
+                    0u,
+                },
         };
         encoder.pushConstants(rhi::ShaderStage::VertexFragment, std::as_bytes(std::span{&constants, 1}));
 
@@ -453,7 +466,6 @@ void ScenePass::record(rhi::CommandEncoder& encoder, const rhi::RenderPassDesc& 
     const std::size_t pipelineCreationsAtStart = pipelineCreations_;
     const MeshRegistry& meshes = resources.meshes;
     const TextureRegistry& textures = resources.textures;
-    const TextureHandle fallbackTexture = resources.fallbackTexture;
 
     encoder.beginRenderPass(target);
 
@@ -470,22 +482,18 @@ void ScenePass::record(rhi::CommandEncoder& encoder, const rhi::RenderPassDesc& 
         encoder.setScissor(target.extent);
     }
 
-    // 바인딩을 채우는 1x1 흰색 텍스처이다. 텍스처가 없는 오브젝트는 useTexture=0으로
-    // 넘어가므로 이 값은 결과에 쓰이지 않는다.
-    const GpuTexture* fallback = textures.find(fallbackTexture);
-    NXT_ASSERT_MSG(fallback != nullptr, "텍스처 없는 오브젝트를 위한 fallback 텍스처를 찾지 못했다.");
-    const rhi::DescriptorSet fallbackSet = fallback->descriptorSet;
-
     // 프레임 공통 uniform은 레인 슬롯에 한 번만 쓴다. 슬롯을 다시 쓰는 시점에는 그 레인의
     // 이전 제출이 fence로 끝나 있으므로 in-flight 제출과 경쟁하지 않는다.
     const std::size_t frameSlot = static_cast<std::size_t>(context.frameIndex) % kFrameUniformSlots;
+    resources.materials.beginFrame(frameSlot);
+    const rhi::DescriptorSet materialSet = resources.materials.setForSlot(frameSlot);
     FrameUniforms frameUniforms = makeFrameUniforms(context);
     frameUniforms.ambient.w = (target.colorFormat != context.colorFormat) ? 1.0f : 0.0f;
     std::memcpy(frameUniformMapped_[frameSlot], &frameUniforms, sizeof(frameUniforms));
     const rhi::DescriptorSet frameSet = frameUniformSets_[frameSlot];
 
     if (useInstanced) {
-        recordInstanced(encoder, target, context, resources, frameSet, fallbackSet);
+        recordInstanced(encoder, target, context, resources, frameSet, frameSlot, materialSet);
         lastStats_.pipelineCreations = pipelineCreations_ - pipelineCreationsAtStart;
         encoder.endRenderPass();
         return;
@@ -502,22 +510,33 @@ void ScenePass::record(rhi::CommandEncoder& encoder, const rhi::RenderPassDesc& 
     bool meshPipelineBound = false;
     bool frameSetBound = false;
     bool shadowSetBound = false;
+    bool materialSetBound = false;
     const GpuMeshEntry* boundEntry = nullptr;
-    rhi::DescriptorSet boundSet{};
 
     for (const WorldObject* object : objects) {
         const GpuMeshEntry* entry = meshes.find(object->mesh);
         const GpuTexture* texture = object->texture.valid() ? textures.find(object->texture) : nullptr;
-        const bool textured = texture != nullptr;
-        const rhi::DescriptorSet descriptorSet = textured ? texture->descriptorSet : fallbackSet;
+        const bool textured = (texture != nullptr) && (texture->bindlessIndex != kInvalidBindlessIndex);
+        const MaterialKey materialKey{
+            .textureIndex = textured ? texture->bindlessIndex : resources.materials.fallbackTextureIndex(),
+            .baseColorFactor = math::Vec4{object->color.x, object->color.y, object->color.z, 1.0f},
+            .metallic = object->metallic,
+            .roughness = object->roughness,
+            .useTexture = textured,
+        };
+        const MaterialBinding binding = resources.materials.intern(frameSlot, materialKey);
 
         // World 공간은 셰이더가 프레임 공통 viewProjection을 곱한다. Clip 공간 회귀
         // 경로는 이미 clip 좌표이므로 모델 변환만 넘기고 셰이더가 곱하지 않는다.
         const ObjectPushConstants constants{
             .transform = object->model,
-            .color = math::Vec4{object->color.x, object->color.y, object->color.z, 1.0f},
-            .params = math::Vec4{textured ? 1.0f : 0.0f, object->metallic, object->roughness,
-                                 (object->space == ObjectSpace::World) ? kObjectSpaceWorld : kObjectSpaceClip},
+            .indices =
+                {
+                    binding.textureIndex,
+                    binding.materialIndex,
+                    (object->space == ObjectSpace::World) ? kObjectSpaceWorld : kObjectSpaceClip,
+                    0u,
+                },
         };
 
         if (entry != nullptr) {
@@ -527,9 +546,9 @@ void ScenePass::record(rhi::CommandEncoder& encoder, const rhi::RenderPassDesc& 
                 unitPipelineBound = false;
                 boundEntry = nullptr;
                 // pipeline을 바꿨으므로 set 바인딩 캐시를 버린다.
-                boundSet = {};
                 frameSetBound = false;
                 shadowSetBound = false;
+                materialSetBound = false;
             }
 
             if (!frameSetBound) {
@@ -552,9 +571,9 @@ void ScenePass::record(rhi::CommandEncoder& encoder, const rhi::RenderPassDesc& 
                 boundEntry = entry;
             }
 
-            if (boundSet != descriptorSet) {
-                encoder.bindDescriptorSet(descriptorSet, kBaseColorTextureSet);
-                boundSet = descriptorSet;
+            if (!materialSetBound) {
+                encoder.bindDescriptorSet(materialSet, kBaseColorTextureSet);
+                materialSetBound = true;
                 ++lastStats_.materialBinds;
             }
 
@@ -572,9 +591,9 @@ void ScenePass::record(rhi::CommandEncoder& encoder, const rhi::RenderPassDesc& 
                 unitPipelineBound = true;
                 meshPipelineBound = false;
                 boundEntry = nullptr;
-                boundSet = {};
                 frameSetBound = false;
                 shadowSetBound = false;
+                materialSetBound = false;
             }
 
             if (!frameSetBound) {
@@ -589,9 +608,9 @@ void ScenePass::record(rhi::CommandEncoder& encoder, const rhi::RenderPassDesc& 
                 shadowSetBound = true;
             }
 
-            if (boundSet != descriptorSet) {
-                encoder.bindDescriptorSet(descriptorSet, kBaseColorTextureSet);
-                boundSet = descriptorSet;
+            if (!materialSetBound) {
+                encoder.bindDescriptorSet(materialSet, kBaseColorTextureSet);
+                materialSetBound = true;
                 ++lastStats_.materialBinds;
             }
 
