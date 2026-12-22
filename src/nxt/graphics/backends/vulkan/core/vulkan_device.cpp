@@ -240,11 +240,20 @@ std::unique_ptr<VulkanDevice> VulkanDevice::create(vk::Instance instance, vk::Su
 
     const char* const enabledExtensions[] = {vk::KHRSwapchainExtensionName};
 
+    // 5-A2: 고정 크기 sampler2D 배열을 push constant 인덱스로 동적 샘플링한다.
+    // 이 기능은 Vulkan 1.0 선택 기능이라 디바이스 생성 시 명시적으로 켜야 한다.
+    const vk::PhysicalDeviceFeatures supportedFeatures = selection.physicalDevice.getFeatures();
+    NXT_ASSERT_MSG(supportedFeatures.shaderSampledImageArrayDynamicIndexing == VK_TRUE,
+                   "shaderSampledImageArrayDynamicIndexing 기능이 없는 GPU에서는 base color 텍스처 배열을 쓸 수 없다.");
+    vk::PhysicalDeviceFeatures enabledFeatures{};
+    enabledFeatures.shaderSampledImageArrayDynamicIndexing = VK_TRUE;
+
     vk::DeviceCreateInfo createInfo{};
     createInfo.queueCreateInfoCount = 1;
     createInfo.pQueueCreateInfos = &queueInfo;
     createInfo.enabledExtensionCount = 1;
     createInfo.ppEnabledExtensionNames = enabledExtensions;
+    createInfo.pEnabledFeatures = &enabledFeatures;
 
     const auto created = selection.physicalDevice.createDevice(createInfo);
     VK_CHECK(created.result);

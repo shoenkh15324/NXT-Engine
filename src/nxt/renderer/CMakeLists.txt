@@ -26,6 +26,7 @@ add_library(nxt_renderer STATIC
     shadow/shadow_matrix.cpp
     instance_upload.cpp
     descriptor/bindless_heap.cpp
+    descriptor/material_set.cpp
 )
 
 target_sources(nxt_renderer
@@ -62,6 +63,7 @@ target_sources(nxt_renderer
             graph/transient_pool.hpp
 shadow/shadow_matrix.hpp
             descriptor/bindless_heap.hpp
+            descriptor/material_set.hpp
 )
 
 target_include_directories(nxt_renderer PUBLIC "${PROJECT_SOURCE_DIR}/src")

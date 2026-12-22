@@ -20,32 +20,25 @@ namespace nxt::renderer {
  * @note 값 타입이다. ScenePass가 draw마다 하나씩 만들어 기록한다.
  */
 struct alignas(16) ObjectPushConstants {
-    /// @brief 오브젝트 변환이다. World 공간은 모델 행렬, Clip 공간(Phase 1 회귀)은
-    ///        오브젝트 -> clip 변환이다. 공간 구분은 params.w를 따른다.
     math::Mat4 transform{};
 
-    /// @brief base color factor이다. 텍스처가 있으면 곱해진다.
-    math::Vec4 color{};
-
-    /// @brief x는 텍스처 사용, y는 metallic, z는 roughness,
-    ///        w는 공간 표시(0이면 World, 1이면 Clip)이다.
-    math::Vec4 params{};
+    /// @brief x=textureIndex, y=materialIndex, z=space(0 World, 1 Clip), w=unused이다.
+    std::array<std::uint32_t, 4> indices{};
 };
 
 static_assert(sizeof(math::Mat4) == 64, "Mat4는 64바이트여야 한다.");
 static_assert(offsetof(ObjectPushConstants, transform) == 0, "uTransform은 offset 0에 있어야 한다.");
-static_assert(offsetof(ObjectPushConstants, color) == 64, "color는 offset 64에 있어야 한다.");
-static_assert(offsetof(ObjectPushConstants, params) == 80, "params는 offset 80에 있어야 한다.");
-static_assert(sizeof(ObjectPushConstants) == 96, "오브젝트 push constant는 96바이트여야 한다.");
+static_assert(offsetof(ObjectPushConstants, indices) == 64, "indices는 offset 64에 있어야 한다.");
+static_assert(sizeof(ObjectPushConstants) == 80, "오브젝트 push constant는 80바이트여야 한다.");
 static_assert(alignof(ObjectPushConstants) == 16, "오브젝트 push constant는 16바이트 정렬이어야 한다.");
 
 /// @brief push constant 블록의 바이트 크기이다. 파이프라인 layout과 같아야 한다.
 inline constexpr std::uint32_t kObjectPushConstantSize = static_cast<std::uint32_t>(sizeof(ObjectPushConstants));
 
 /// @brief params.w의 World 공간 표시 값이다. scene.vert의 분기와 같아야 한다.
-inline constexpr float kObjectSpaceWorld = 0.0f;
+inline constexpr std::uint32_t kObjectSpaceWorld = 0u;
 
 /// @brief params.w의 Clip 공간 표시 값이다. 0.5보다 크면 셰이더가 프레임 행렬을 곱하지 않는다.
-inline constexpr float kObjectSpaceClip = 1.0f;
+inline constexpr std::uint32_t kObjectSpaceClip = 1u;
 
 } // namespace nxt::renderer

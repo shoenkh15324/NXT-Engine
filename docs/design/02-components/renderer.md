@@ -33,7 +33,7 @@ Vulkan 타입과 호출은 Renderer가 아니라 `graphics` 계층의 Vulkan 백
 | **환경 패스** | `EnvironmentPass`가 절차적 하늘과 기준면 그리드를 그립니다. |
 | **offscreen 복사** | `multipass`가 켜져 있으면 transient offscreen 색을 swapchain 이미지로 복사합니다. |
 | **메시 GPU 등록·해제** | `MeshRegistry`와 핸들로 GPU 메시 버퍼의 수명을 관리합니다. |
-| **텍스처 GPU 등록·해제** | `TextureRegistry`와 핸들로 GPU 텍스처 image·view·descriptor set을 관리합니다. |
+| **텍스처 GPU 등록·해제** | `TextureRegistry`와 핸들로 GPU 텍스처 image·view를 관리하고 bindless 텍스처 인덱스를 반환합니다. |
 | **Sampler·descriptor 소유** | base color sampler, texture descriptor layout·pool, 그림자 descriptor layout·pool을 소유합니다. |
 | **통계 제공** | draw 수, 배치 수, descriptor 갱신 수, pipeline 수, transient·그림자·인스턴스 메모리, GPU 시간을 로그와 벤치마크 리포트로 넘깁니다. |
 
@@ -94,8 +94,9 @@ flowchart TD
 | `InstanceUploader` | `instance_upload.hpp`, `instance_upload.cpp` | 프레임 슬롯별 persistent mapped 인스턴스 버퍼를 관리합니다. |
 | `Camera` / `CameraController` | `camera/camera.*`, `camera/camera_controller.*` | 카메라 값과 Free Fly 입력을 처리합니다. |
 | `MeshRegistry` / `MeshUploader` | `mesh/mesh_registry.*`, `mesh/mesh_upload.*` | GPU 메시 버퍼와 업로드를 관리합니다. |
-| `TextureRegistry` / `TextureUploader` | `texture/texture_registry.*`, `texture/texture_upload.*` | GPU 텍스처와 업로드, descriptor set을 관리합니다. |
+| `TextureRegistry` / `TextureUploader` | `texture/texture_registry.*`, `texture/texture_upload.*` | GPU 텍스처와 업로드, bindless 텍스처 인덱스 반환을 관리합니다. |
 | `BindlessHeap` | `descriptor/bindless_heap.*` | bindless descriptor 인덱스의 결정적 할당·해제·상한 계약을 관리합니다 (5-A1). |
+| `BindlessMaterialSet` | `descriptor/material_set.*` | set 1의 고정 크기 텍스처·재질 descriptor 배열과 프레임 레인별 재질 UBO를 관리합니다 (5-A2). |
 
 ---
 
@@ -157,26 +158,28 @@ Phase 4 기준으로 `ScenePass`는 두 가지 그리기 경로를 가집니다.
 | set | binding | 내용 |
 |---|---|---|
 | set 0 | binding 0 | 프레임 공통 uniform. view, projection, viewProjection, 방향광, ambient, 카메라 위치, offscreen R/B 스왑 플래그 |
-| set 1 | binding 0 | 오브젝트의 base color 텍스처 |
+| set 1 | binding 0 | `sampler2D baseColorTextures[64]` bindless 텍스처 배열 |
+| set 1 | binding 1 | `MaterialBuffer { MaterialData materials[64]; }` 재질 스칼라 배열 |
 | set 2 | binding 0, 1 | 그림자 파라미터 uniform과 그림자 맵 비교 샘플러 |
 
-set 0은 `kFrameUniformSlots`개 슬롯을 두고 프레임 레인마다 하나씩 씁니다.
-set 1은 텍스처 업로드 때 한 번만 기록하고, 프레임 중에는 이미 기록된 set만 bind합니다.
-텍스처가 없거나 아직 로딩 중이면 1x1 흰색 fallback 텍스처를 묶고 `useTexture = 0`으로 보내 샘플링을 건너뜁니다.
+set 0과 set 1은 `kFrameUniformSlots`개 슬롯을 두고 프레임 레인마다 하나씩 씁니다.
+set 1의 텍스처 배열은 생성 시 모든 슬롯을 fallback으로 채우고, 텍스처 업로드·해제 때 해당 슬롯을 갱신합니다.
+재질 배열은 프레임마다 파이프라인 레인의 재질을 등록해 채운 뒤 set 1을 파이프라인당 한 번 bind합니다.
+텍스처가 없거나 아직 로딩 중이면 fallback 텍스처 인덱스와 `useTexture = 0`을 사용해 샘플링을 건너뜁니다.
 set 2는 그림자 맵이 꺼져 있어도 1x1 깊이 fallback을 묶어 파이프라인 layout이 항상 같도록 합니다.
 
 ### 5.2 push constant
 
-`ObjectPushConstants`는 96바이트입니다.
+`ObjectPushConstants`는 80바이트입니다.
 
 | 필드 | 크기 | 의미 |
 |---|---:|---|
 | `transform` | 64바이트 | 일반 경로에서는 오브젝트 모델 행렬입니다. 인스턴스 경로에서는 사용하지 않고 인스턴스 속성에서 행렬을 받습니다. |
-| `color` | 16바이트 | 일반 경로의 base color factor입니다. 인스턴스 경로에서는 사용하지 않고 인스턴스 속성에서 색을 받습니다. |
-| `params` | 16바이트 | x는 텍스처 사용 여부, y는 metallic, z는 roughness, w는 World/Clip 공간 구분입니다. |
+| `indices` | 16바이트 | uvec4. x=textureIndex, y=materialIndex, z=World/Clip 공간 구분(0/1), w=0입니다. |
 
-`params.w`가 0.5보다 크면 Clip 공간 경로로 보고 프레임의 viewProjection을 곱하지 않습니다.
+`indices.z`가 0이 아니면 Clip 공간 경로로 보고 프레임의 viewProjection을 곱하지 않습니다.
 이 경로는 Phase 1의 10만 삼각형 회귀 모드를 위한 것입니다.
+base color factor와 metallic·roughness·useTexture는 set 1의 재질 uniform 배열에서 읽습니다.
 
 ### 5.3 셰이더 입력과 계약 검증
 
@@ -186,9 +189,9 @@ set 2는 그림자 맵이 꺼져 있어도 1x1 깊이 fallback을 묶어 파이�
 `scene_shader_contract`는 SPIR-V를 직접 읽어 다음 계약을 시작 시 확인합니다.
 
 - 정점 입력 location과 성분 수가 기대값과 같은지
-- push constant 블록 크기가 96바이트인지
+- push constant 블록 크기가 80바이트인지
 - frame uniform 블록 크기와 set/binding이 맞는지
-- 프래그먼트 셰이더의 base color sampler와 그림자 uniform·sampler의 set/binding이 맞는지
+- 프래그먼트 셰이더의 base color sampler 배열, 재질 uniform 배열, 그림자 uniform·sampler의 set/binding과 크기가 맞는지
 
 계약이 깨지면 파이프라인을 만들기 전에 로그와 assert로 명확히 실패합니다.
 셰이더를 바꾸면 이 검증이 먼저 알려 주므로, layout 불일치가 조용히 지나가지 않습니다.
@@ -231,7 +234,7 @@ set 2는 그림자 맵이 꺼져 있어도 1x1 깊이 fallback을 묶어 파이�
 `ScenePassStats`는 마지막 기록에서 다음 값을 남깁니다.
 
 - `draws`: 이번 프레임에 기록한 씬 draw 수
-- `materialBinds`: base color descriptor set을 bind한 횟수
+- `materialBinds`: set 1 bindless 재질 세트를 bind한 횟수
 - `frameSetBinds`: set 0을 bind한 횟수
 - `pipelineCreations`: 기록 중 만든 파이프라인 수. 0이어야 합니다.
 
@@ -254,10 +257,20 @@ set 2는 그림자 맵이 꺼져 있어도 1x1 깊이 fallback을 묶어 파이�
 | 잘못된 해제 | 범위 밖은 `InvalidIndex`, 이미 해제한 슬롯은 `AlreadyFreed` |
 | 미지원 환경 | `enabled=false`, 모든 할당이 `Unsupported` |
 
-5-A1은 계약과 풀 수명만 고정합니다. 실제 텍스처·재질 descriptor를 이 인덱스에
-묶는 배열 descriptor set과 셰이더 샘플링은 5-A2에서 연결합니다. 그때까지
-`Renderer::bindlessStats().totalAllocated`는 0이고 기존 per-object descriptor
-경로가 그대로 동작합니다.
+5-A2부터 `BindlessMaterialSet`이 고정 크기 descriptor 배열 두 개를 소유합니다.
+
+- set 1, binding 0: `sampler2D baseColorTextures[64]` — `SampledImage` 인덱스로 접근
+- set 1, binding 1: `MaterialBuffer { MaterialData materials[64]; }` — `UniformBuffer` 인덱스로 접근
+
+`Renderer`는 텍스처·재질 슬롯 수(64)로 힙을 활성화하고, 시작 직후 fallback 텍스처 1개와
+fallback 재질 1개를 예약하므로 `totalAllocated`는 2 이상입니다. 텍스처 배열의 모든 슬롯은
+생성 직후 1x1 흰색 fallback으로 채워져 unbound descriptor가 없습니다. 재질 배열은 프레임
+레인마다 별도 UBO와 set 1을 쓰며, 같은 레인의 이전 제출이 fence로 끝난 뒤
+`beginFrame()`에서 이전 재질 인덱스를 반환합니다. 재질 인덱스는 `SampledImage`와 달리
+프레임 로컬입니다.
+
+텍스처 누락·예약 상태는 fallback 인덱스와 `useTexture = 0`으로 처리하고, 노멀 없는 메시는
+정점 셰이더에서 +Z 기본 노멀로 대체합니다.
 
 ---
 
@@ -548,6 +561,7 @@ Renderer와 Engine은 매 프레임과 벤치마크 끝에 다음 값을 남깁�
 | `src/nxt/renderer/mesh/` | MeshRegistry, MeshUploader |
 | `src/nxt/renderer/texture/` | TextureRegistry, TextureUploader, TextureSampler |
 | `src/nxt/renderer/descriptor/bindless_heap.hpp` / `bindless_heap.cpp` | bindless 인덱스 풀과 결정적 할당 계약 (5-A1) |
+| `src/nxt/renderer/descriptor/material_set.hpp` / `material_set.cpp` | set 1 텍스처·재질 descriptor 배열과 재질 UBO (5-A2) |
 | `src/nxt/renderer/camera/` | Camera, CameraController, projection |
 | `shaders/scene.vert` / `scene.frag` | 일반 씬 셰이더 |
 | `shaders/scene_instanced.vert` | 인스턴스 씬 버텍스 셰이더 |
@@ -559,7 +573,7 @@ Renderer와 Engine은 매 프레임과 벤치마크 끝에 다음 값을 남깁�
 
 ## 16. 현재 한계와 더 읽을 문서
 
-- bindless 힙은 5-A1에서 인덱스 계약만 고정했고, 텍스처·재질 배열 descriptor는 5-A2에서 연결합니다.
+- 텍스처·재질 descriptor는 5-A2에서 고정 크기 배열(64 슬롯)로 연결했습니다. 크기를 넘는 텍스처·재질은 fallback으로 처리합니다.
 - 방향광 하나와 상수 ambient만 있고, IBL·점광·스폿광·CSM·후처리는 아직 없습니다.
 - 그림자 패스는 아직 오브젝트마다 draw를 기록하므로, 10만 캐스터에서는 그림자 패스가 병목으로 남습니다.
 - WSLg dzn에서는 immediate present가 FIFO로 폴백되고, offscreen RGBA 우회와 인스턴스 슬롯 사전 할당이 필요합니다.

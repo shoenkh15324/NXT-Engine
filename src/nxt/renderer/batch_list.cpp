@@ -12,6 +12,7 @@ constexpr BatchKey makeBatchKey(const SceneProxy& object) noexcept {
     return BatchKey{
         .mesh = object.mesh,
         .texture = object.texture,
+        .baseColorFactor = math::Vec4{object.color.x, object.color.y, object.color.z, 1.0f},
         .metallic = object.metallic,
         .roughness = object.roughness,
         .space = object.space,

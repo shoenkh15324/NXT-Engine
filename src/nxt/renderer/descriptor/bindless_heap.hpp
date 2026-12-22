@@ -14,6 +14,12 @@ inline constexpr std::uint32_t kMaxBindlessDescriptors = 4096u;
 /// @brief 유효하지 않은 bindless 인덱스이다.
 inline constexpr std::uint32_t kInvalidBindlessIndex = 0xFFFFFFFFu;
 
+/// @brief 5-A2 고정 descriptor 배열의 base color 텍스처 슬롯 수이다.
+inline constexpr std::uint32_t kBindlessTextureCapacity = 64u;
+
+/// @brief 5-A2 고정 descriptor 배열의 재질 uniform 슬롯 수이다.
+inline constexpr std::uint32_t kBindlessMaterialCapacity = 64u;
+
 /**
  * @brief bindless 힙이 발급하는 descriptor 종류이다.
  *
@@ -234,5 +240,16 @@ private:
  */
 [[nodiscard]]
 BindlessHeapDesc makeBindlessHeapDesc(const ::nxt::graphics::rhi::DeviceFeatures& features) noexcept;
+
+/**
+ * @brief 5-A2 고정 크기 descriptor 배열용 힙 설정을 만든다.
+ *
+ * 고정 배열은 descriptorIndexing 없이 동작하므로 장치 기능과 무관하게 힙을
+ * 활성화한다. 텍스처와 재질 uniform 슬롯만 capacity를 준다.
+ *
+ * @return 텍스처·재질 배열 슬롯 수에 맞춘 힙 설정.
+ */
+[[nodiscard]]
+BindlessHeapDesc makeBindlessArrayHeapDesc() noexcept;
 
 } // namespace nxt::renderer

@@ -13,6 +13,7 @@ using nxt::renderer::baseColorSamplerDesc;
 using nxt::renderer::baseColorTextureBinding;
 using nxt::renderer::kBaseColorTextureBinding;
 using nxt::renderer::kBaseColorTextureSet;
+using nxt::renderer::kBindlessTextureCapacity;
 using nxt::renderer::kFrameUniformSet;
 
 } // namespace
@@ -38,4 +39,5 @@ TEST_CASE("base color texture binds at set 1 binding 0 in the fragment stage") {
     CHECK(binding.binding == kBaseColorTextureBinding);
     CHECK(binding.type == DescriptorType::CombinedImageSampler);
     CHECK(binding.stage == ShaderStage::Fragment);
+    CHECK(binding.count == kBindlessTextureCapacity);
 }

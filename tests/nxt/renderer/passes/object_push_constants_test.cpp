@@ -12,15 +12,14 @@ using nxt::renderer::ObjectPushConstants;
 
 } // namespace
 
-TEST_CASE("오브젝트 push constant는 uTransform과 공간 표시를 96바이트에 담는다 (4-B2)") {
+TEST_CASE("오브젝트 push constant는 변환과 배열 인덱스를 80바이트에 담는다 (5-A2)") {
     // scene.vert의 layout(push_constant) uniform ObjectPushConstants와 같아야 한다.
-    CHECK(sizeof(ObjectPushConstants) == 96);
+    CHECK(sizeof(ObjectPushConstants) == 80);
     CHECK(offsetof(ObjectPushConstants, transform) == 0);
-    CHECK(offsetof(ObjectPushConstants, color) == 64);
-    CHECK(offsetof(ObjectPushConstants, params) == 80);
+    CHECK(offsetof(ObjectPushConstants, indices) == 64);
     CHECK(alignof(ObjectPushConstants) == 16);
-    CHECK(kObjectPushConstantSize == 96);
-    CHECK(kObjectSpaceWorld == 0.0f);
-    CHECK(kObjectSpaceClip == 1.0f);
+    CHECK(kObjectPushConstantSize == 80);
+    CHECK(kObjectSpaceWorld == 0u);
+    CHECK(kObjectSpaceClip == 1u);
     CHECK(std::is_trivially_copyable_v<ObjectPushConstants>);
 }

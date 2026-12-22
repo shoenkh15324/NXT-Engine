@@ -1,6 +1,7 @@
 #include <array>
 #include <cstdint>
 #include <map>
+#include <nxt/renderer/descriptor/material_set.hpp>
 #include <nxt/renderer/passes/scene_shader_contract.hpp>
 #include <nxt/renderer/shadow/shadow_params.hpp>
 #include <optional>
@@ -158,7 +159,7 @@ std::optional<std::string> parseModule(std::span<const std::uint32_t> words, Mod
                 break;
             }
             case kOpTypeBool: {
-                if (operands.size() >= 2) {
+                if (!operands.empty()) {
                     TypeInfo info{};
                     info.scalarKind = ScalarKind::Bool;
                     info.scalarBits = 1;
@@ -239,6 +240,7 @@ std::optional<std::string> parseModule(std::span<const std::uint32_t> words, Mod
                     info.scalarKind = element.scalarKind;
                     info.scalarBits = element.scalarBits;
                     info.vectorComponents = element.vectorComponents;
+                    info.isSampledImage = element.isSampledImage;
                     const std::uint32_t stride = roundUp(element.sizeBytes, element.alignBytes);
                     info.sizeBytes = stride * lengthIt->second;
                     info.alignBytes = element.alignBytes;
@@ -453,6 +455,7 @@ std::optional<std::string> validateSceneFragmentShader(std::span<const std::uint
     }
 
     bool foundBaseColor = false;
+    bool foundMaterialBuffer = false;
     bool foundShadowParams = false;
     bool foundShadowMap = false;
 
@@ -465,44 +468,53 @@ std::optional<std::string> validateSceneFragmentShader(std::span<const std::uint
         }
 
         const TypeInfo* type = resolveVariableType(module, variable);
-        if ((type == nullptr) || !type->isSampledImage) {
-            if (isUniform && (type != nullptr) && (type->sizeBytes == kShadowParamsSize)) {
-                const auto setIt = module.descriptorSets.find(id);
-                const auto bindingIt = module.bindings.find(id);
-                if ((setIt != module.descriptorSets.end()) && (bindingIt != module.bindings.end()) &&
-                    (setIt->second == kShadowParamsSet) && (bindingIt->second == kShadowParamsBinding)) {
-                    foundShadowParams = true;
-                }
+        const auto setIt = module.descriptorSets.find(id);
+        const auto bindingIt = module.bindings.find(id);
+
+        if (isUniformConstant && (type != nullptr) && type->isSampledImage) {
+            if (setIt == module.descriptorSets.end()) {
+                return "sampled image id " + std::to_string(id) + " has no DescriptorSet decoration";
+            }
+            if (bindingIt == module.bindings.end()) {
+                return "sampled image id " + std::to_string(id) + " has no Binding decoration";
+            }
+
+            if ((setIt->second == kBaseColorTextureSet) && (bindingIt->second == kBaseColorTextureBinding)) {
+                foundBaseColor = true;
+            } else if ((setIt->second == kShadowParamsSet) && (bindingIt->second == kShadowMapBinding)) {
+                foundShadowMap = true;
+            } else {
+                return "unexpected sampled image at set " + std::to_string(setIt->second) + " binding " +
+                       std::to_string(bindingIt->second);
             }
             continue;
         }
 
-        if (!isUniformConstant) {
-            continue;
-        }
-
-        const auto setIt = module.descriptorSets.find(id);
-        if (setIt == module.descriptorSets.end()) {
-            return "sampled image id " + std::to_string(id) + " has no DescriptorSet decoration";
-        }
-        const auto bindingIt = module.bindings.find(id);
-        if (bindingIt == module.bindings.end()) {
-            return "sampled image id " + std::to_string(id) + " has no Binding decoration";
-        }
-
-        if ((setIt->second == kBaseColorTextureSet) && (bindingIt->second == kBaseColorTextureBinding)) {
-            foundBaseColor = true;
-        } else if ((setIt->second == kShadowParamsSet) && (bindingIt->second == kShadowMapBinding)) {
-            foundShadowMap = true;
-        } else {
-            return "unexpected sampled image at set " + std::to_string(setIt->second) + " binding " +
-                   std::to_string(bindingIt->second);
+        if (isUniform && (type != nullptr) && (setIt != module.descriptorSets.end()) &&
+            (bindingIt != module.bindings.end())) {
+            if ((setIt->second == kBaseColorTextureSet) && (bindingIt->second == kMaterialBufferBinding)) {
+                if (type->sizeBytes != kMaterialBufferSize) {
+                    return "material buffer size is " + std::to_string(type->sizeBytes) + " bytes, expected " +
+                           std::to_string(kMaterialBufferSize);
+                }
+                foundMaterialBuffer = true;
+            } else if ((setIt->second == kShadowParamsSet) && (bindingIt->second == kShadowParamsBinding)) {
+                if (type->sizeBytes != kShadowParamsSize) {
+                    return "shadow params buffer size is " + std::to_string(type->sizeBytes) + " bytes, expected " +
+                           std::to_string(kShadowParamsSize);
+                }
+                foundShadowParams = true;
+            }
         }
     }
 
     if (!foundBaseColor) {
-        return "base color sampled image (set " + std::to_string(kBaseColorTextureSet) + ", binding " +
+        return "base color sampled image array (set " + std::to_string(kBaseColorTextureSet) + ", binding " +
                std::to_string(kBaseColorTextureBinding) + ") not found";
+    }
+    if (!foundMaterialBuffer) {
+        return "material uniform buffer (set " + std::to_string(kBaseColorTextureSet) + ", binding " +
+               std::to_string(kMaterialBufferBinding) + ") not found";
     }
     if (!foundShadowParams) {
         return "shadow params uniform buffer (set " + std::to_string(kShadowParamsSet) + ", binding " +

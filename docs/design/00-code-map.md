@@ -47,7 +47,7 @@ git show <hash> -- <핵심 파일>
 | Phase 2 (`2-A`~`2-D`) | assets, engine, renderer, sandbox | `02-components/assets.md`, `04-data-flow/*` |
 | Phase 3 (`3-A`~`3-E`) | renderer (`camera/*`, `passes/*`), math, platform, engine | `02-components/renderer.md`, `math.md`, `platform.md` |
 | Phase 4 (`4-A`~`4-D`) | renderer (`graph/*`, `passes/*`, `shadow/*`, `batch_list.*`, `instance_upload.*`, `world/*`, `texture/*`), engine (`material_registry.*`, `render_features.*`), shaders | `01-overview/architecture.md`, `02-components/renderer.md`, `03-sequences/rendering.md`, `03-sequences/render-graph.md`, `03-sequences/passes/*`, `03-sequences/batching-instancing.md` |
-| Phase 5 (`5-A`~`5-D`) | renderer (`descriptor/bindless_heap.*`), graphics/RHI (`core/device_features.hpp`), `backends/vulkan`, `shaders/`, sandbox (`feature_report.*`) | `02-components/renderer.md`, `rhi.md` |
+| Phase 5 (`5-A`~`5-D`) | renderer (`descriptor/bindless_heap.*`, `descriptor/material_set.*`), graphics/RHI (`core/device_features.hpp`, `resource/descriptor.hpp`), `backends/vulkan`, `shaders/`, sandbox (`feature_report.*`) | `02-components/renderer.md`, `rhi.md` |
 | Phase 6 (`6-A`~`6-E`) | graphics/RHI, renderer (`passes/*`), assets, engine | `02-components/renderer.md`, `rhi.md`, `assets.md` |
 | Phase 7 (`7-A`~`7-D`) | platform/input, engine (`scene/*`, `engine.*`), renderer, sandbox | `02-components/platform.md`, `engine.md`, `renderer.md` |
 | Phase 8 (`8-A`~`8-D`) | assets, graphics/RHI, renderer, engine | `02-components/assets.md`, `renderer.md`, `rhi.md` |
@@ -59,7 +59,7 @@ git show <hash> -- <핵심 파일>
 | 시퀀스 문서 | 주요 소스·셰이더 |
 |---|---|
 | `03-sequences/render-graph.md` | `src/nxt/renderer/graph/render_graph.*`, `transient_pool.*`, `src/nxt/renderer/renderer.cpp` (`buildGraph`, `record`, `logGraphStats`) |
-| `03-sequences/passes/scene-pass.md` | `src/nxt/renderer/passes/scene_pass.*`, `frame_uniforms.*`, `object_push_constants.hpp`, `scene_shader_contract.*`, `shaders/scene.vert`, `shaders/scene_instanced.vert`, `shaders/scene.frag` |
+| `03-sequences/passes/scene-pass.md` | `src/nxt/renderer/passes/scene_pass.*`, `frame_uniforms.*`, `object_push_constants.hpp`, `scene_shader_contract.*`, `descriptor/material_set.*`, `texture/texture_registry.*`, `texture/texture_upload.*`, `shaders/scene.vert`, `shaders/scene_instanced.vert`, `shaders/scene.frag` |
 | `03-sequences/passes/shadow-pass.md` | `src/nxt/renderer/passes/shadow_pass.*`, `src/nxt/renderer/shadow/shadow_matrix.*`, `shadow_params.hpp`, `renderer.cpp` (`createShadowDescriptors`), `shaders/shadow.vert`, `shaders/scene.frag` |
 | `03-sequences/passes/environment-pass.md` | `src/nxt/renderer/passes/environment_pass.*`, `shaders/sky.vert`, `shaders/sky.frag`, `shaders/grid.vert`, `shaders/grid.frag`, `engine.cpp` (`handleEnvironmentKeys`) |
 | `03-sequences/passes/copy-pass.md` | `src/nxt/renderer/passes/copy_pass.*`, `renderer.hpp` (`offscreenColorFormatFor`), `renderer.cpp` (offscreen 경로·채널 스왑), `transient_pool.cpp`, `shaders/scene.frag`, `shaders/sky.frag`, `shaders/grid.frag` |

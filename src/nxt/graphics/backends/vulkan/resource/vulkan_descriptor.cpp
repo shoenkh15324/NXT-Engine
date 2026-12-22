@@ -20,7 +20,7 @@ DescriptorSetLayout createDescriptorSetLayout(const Device& device, const Descri
         vk::DescriptorSetLayoutBinding vkBinding{};
         vkBinding.binding = binding.binding;
         vkBinding.descriptorType = vulkan::toVulkan(binding.type);
-        vkBinding.descriptorCount = 1;
+        vkBinding.descriptorCount = binding.count;
         vkBinding.stageFlags = vulkan::toVulkan(binding.stage);
         bindings.push_back(vkBinding);
     }
@@ -118,7 +118,7 @@ void freeDescriptorSet(const Device& device, const DescriptorPool& pool, const D
 }
 
 void updateCombinedImageSampler(const Device& device, const DescriptorSet& set, std::uint32_t binding,
-                                const ImageView& view, const Sampler& sampler) {
+                                const ImageView& view, const Sampler& sampler, std::uint32_t arrayElement) {
     NXT_ASSERT_MSG(set.valid(), "유효하지 않은 descriptor set을 갱신하려 했다.");
     NXT_ASSERT_MSG(view.valid(), "유효하지 않은 image view를 descriptor에 묶으려 했다.");
     NXT_ASSERT_MSG(sampler.valid(), "유효하지 않은 sampler를 descriptor에 묶으려 했다.");
@@ -133,7 +133,7 @@ void updateCombinedImageSampler(const Device& device, const DescriptorSet& set, 
     vk::WriteDescriptorSet write{};
     write.dstSet = vulkan::toVkHandle<vk::DescriptorSet>(set);
     write.dstBinding = binding;
-    write.dstArrayElement = 0;
+    write.dstArrayElement = arrayElement;
     write.descriptorCount = 1;
     write.descriptorType = vk::DescriptorType::eCombinedImageSampler;
     write.pImageInfo = &imageInfo;
@@ -142,7 +142,7 @@ void updateCombinedImageSampler(const Device& device, const DescriptorSet& set, 
 }
 
 void updateUniformBuffer(const Device& device, const DescriptorSet& set, std::uint32_t binding, const Buffer& buffer,
-                         std::uint64_t offset, std::uint64_t range) {
+                         std::uint64_t offset, std::uint64_t range, std::uint32_t arrayElement) {
     NXT_ASSERT_MSG(set.valid(), "유효하지 않은 descriptor set을 갱신하려 했다.");
     NXT_ASSERT_MSG(buffer.valid(), "유효하지 않은 uniform buffer를 descriptor에 묶으려 했다.");
     NXT_ASSERT_MSG(range > 0, "uniform buffer descriptor의 range가 0이다.");
@@ -155,7 +155,7 @@ void updateUniformBuffer(const Device& device, const DescriptorSet& set, std::ui
     vk::WriteDescriptorSet write{};
     write.dstSet = vulkan::toVkHandle<vk::DescriptorSet>(set);
     write.dstBinding = binding;
-    write.dstArrayElement = 0;
+    write.dstArrayElement = arrayElement;
     write.descriptorCount = 1;
     write.descriptorType = vk::DescriptorType::eUniformBuffer;
     write.pBufferInfo = &bufferInfo;

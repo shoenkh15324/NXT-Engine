@@ -25,9 +25,8 @@ layout(set = 0, binding = 0) uniform FrameUniforms {
 layout(push_constant) uniform ObjectPushConstants {
     // instanced 경로에서는 사용하지 않지만 layout 호환을 위해 유지한다.
     mat4 uTransform;
-    vec4 color;
-    // x: texture 사용 여부, y: metallic, z: roughness, w: 공간
-    vec4 params;
+    // x=textureIndex, y=materialIndex, z=space(0=World, 1=Clip), w=unused.
+    uvec4 indices;
 } object;
 
 layout(location = 0) out vec3 fragColor;
@@ -46,20 +45,26 @@ void main() {
     vec4 worldPos = instanceTransform * vec4(inPosition, 1.0);
     vec4 position = worldPos;
 
-    gl_Position = (object.params.w > 0.5) ? position : (frame.uViewProjection * position);
+    gl_Position = (object.indices.z > 0u) ? position : (frame.uViewProjection * position);
 
-    fragColor = inColor.rgb;
+    // 색은 재질 uniform 배열이 담당한다. 레이아웃 호환용으로 흰색을 넘긴다.
+    fragColor = vec3(1.0);
     fragTexCoord = inTexCoord;
-    fragUseTexture = object.params.x;
-    fragClipSpace = (object.params.w > 0.5) ? 1.0 : 0.0;
+    fragUseTexture = 1.0;
+    fragClipSpace = (object.indices.z > 0u) ? 1.0 : 0.0;
+
+    // 노멀 없는 메시는 +Z 기본 노멀로 대체한다.
+    vec3 inputNormal = (dot(inNormal, inNormal) > 1e-8) ? inNormal : vec3(0.0, 0.0, 1.0);
 
     mat3 normalMatrix = transpose(inverse(mat3(instanceTransform)));
-    fragWorldNormal = normalize(normalMatrix * inNormal);
+    vec3 worldNormal = normalMatrix * inputNormal;
+    fragWorldNormal = (dot(worldNormal, worldNormal) > 1e-8) ? normalize(worldNormal) : vec3(0.0, 0.0, 1.0);
 
     fragWorldPos = worldPos.xyz / worldPos.w;
 
     mat3 viewNormalMatrix = transpose(inverse(mat3(frame.uView * instanceTransform)));
-    fragNormal = normalize(viewNormalMatrix * inNormal);
+    vec3 viewNormal = viewNormalMatrix * inputNormal;
+    fragNormal = (dot(viewNormal, viewNormal) > 1e-8) ? normalize(viewNormal) : vec3(0.0, 0.0, 1.0);
 
     vec4 viewPos = frame.uView * worldPos;
     fragViewPos = viewPos.xyz / viewPos.w;

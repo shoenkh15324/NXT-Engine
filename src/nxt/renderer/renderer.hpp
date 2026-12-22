@@ -7,6 +7,7 @@
 #include <nxt/graphics/rhi/rhi.hpp>
 #include <nxt/math/frustum.hpp>
 #include <nxt/renderer/descriptor/bindless_heap.hpp>
+#include <nxt/renderer/descriptor/material_set.hpp>
 #include <nxt/renderer/draw_list.hpp>
 #include <nxt/renderer/frame_context.hpp>
 #include <nxt/renderer/graph/transient_pool.hpp>
@@ -140,10 +141,11 @@ public:
         /// @brief 계획된 배리어 단계 수이다. 실행 시 첨부 전이는 렌더 패스가 맡아 기록되지 않는다.
         std::size_t barrierCount{0};
         std::uint64_t transientBytes{0};
-        /// @brief 이번 프레임에 재질 descriptor set을 bind한 횟수이다 (4-B2).
+        /// @brief 이번 프레임에 재질(set 1 bindless 배열) set을 bind한 횟수이다 (4-B2, 5-A2).
         std::size_t materialBinds{0};
-        /// @brief 지금까지 기록한 descriptor 수이다 (4-B2). 프레임 공통 set과 업로드된
-        ///        텍스처 set을 합친 값이며, 프레임 기록 중에는 늘지 않는다.
+        /// @brief 지금까지 기록한 descriptor 수이다 (4-B2, 5-A2). 프레임 공통 set과
+        ///        bindless 텍스처·재질 배열 set 기록을 합친 값이며, 프레임 기록 중에는
+        ///        재질 uniform 내용만 바꾸고 descriptor는 갱신하지 않는다.
         std::size_t descriptorUpdates{0};
         /// @brief 씬 패스가 만들어 둔 파이프라인 수이다 (4-B2).
         std::size_t pipelineCount{0};
@@ -261,8 +263,8 @@ public:
      * 밉 0을 staging에 올리고 GPU blit으로 나머지 밉을 만든 뒤 fence를 기다린다.
      * 반환된 핸들은 업로드가 완료된 뒤에만 유효하다.
      *
-     * 업로드가 끝나면 image view를 공유 sampler와 묶은 descriptor set을 만들어
-     * 등록한다. 이 set은 다시 기록하지 않으므로 반환 뒤 바로 그릴 수 있다.
+     * 업로드가 끝나면 image view를 bindless base color 텍스처 배열의 슬롯에 묶고
+     * 등록한다. 반환 뒤 바로 그릴 수 있다.
      *
      * @param[in] data 올릴 밉 0 픽셀과 크기·형식.
      * @return 등록된 GPU Texture 핸들. 실패하면 무효 핸들.
@@ -313,11 +315,11 @@ public:
     }
 
     /**
-     * @brief bindless 힙의 종류별 용량·할당·최대 사용량이다 (5-A1).
+     * @brief bindless 힙의 종류별 용량·할당·최대 사용량이다 (5-A1, 5-A2).
      *
-     * 5-A0가 descriptorIndexing을 지원하지 않는다고 판정하면 enabled=false이고
-     * 모든 용량이 0이다. 5-A2가 텍스처·재질 descriptor를 올리기 전까지
-     * totalAllocated는 0이다.
+     * 5-A2의 고정 크기 descriptor 배열은 descriptorIndexing 없이 동작하므로
+     * 텍스처·재질 배열 슬롯 수로 힙을 활성화한다. 시작 직후에는 fallback
+     * 텍스처 1개와 fallback 재질 1개가 할당되어 totalAllocated가 2 이상이다.
      */
     [[nodiscard]]
     BindlessHeapStats bindlessStats() const noexcept {
@@ -401,25 +403,18 @@ private:
     /// @brief 컬링 잡을 제출할 스케줄러이다. 이 객체보다 오래 산다.
     jobs::Scheduler& scheduler_;
 
-    /// @brief bindless descriptor 인덱스 풀이다 (5-A1). 미지원 환경에서는 비활성이다.
+    /// @brief bindless descriptor 인덱스 풀이다 (5-A1, 5-A2). 고정 배열 슬롯 수로 활성화한다.
     BindlessHeap bindlessHeap_;
 
     /// @brief 청크별 visible 목록이다. 프레임 사이에 재사용해 할당을 줄인다.
     std::vector<DrawListChunk> chunkLists_;
 
-    /// @brief base color 텍스처의 descriptor set layout이다. 파이프라인과 업로더가 공유한다.
-    rhi::DescriptorSetLayout textureSetLayout_;
-
-    /**
-     * @brief 텍스처 descriptor set을 발급하는 pool이다.
-     *
-     * set을 발급받은 텍스처보다 오래 살아야 한다. 그래서 textures_보다 먼저
-     * 선언하고, 소멸자에서 textures_를 비운 뒤에 파괴한다.
-     */
-    rhi::DescriptorPool texturePool_;
-
-    /// @brief 모든 base color 텍스처가 공유하는 sampler이다. 텍스처보다 오래 산다.
+    /// @brief 모든 base color 텍스처가 공유하는 sampler이다. bindless 세트보다 오래 산다.
     rhi::Sampler baseColorSampler_;
+
+    /// @brief set 1 bindless descriptor 배열과 재질 uniform 배열이다 (5-A2).
+    ///        record()가 const라 재질 uniform을 채우기 위해 mutable이다.
+    mutable BindlessMaterialSet bindlessMaterialSet_;
 
     /// @brief 그림자 샘플링 descriptor set 2의 layout이다. ScenePass가 pipeline layout에 넣는다.
     rhi::DescriptorSetLayout shadowParamsLayout_{};
@@ -505,7 +500,7 @@ private:
     /// @brief GPU Texture 핸들과 image·view를 소유한다.
     TextureRegistry textures_;
 
-    /// @brief 텍스처 없는 오브젝트의 descriptor set을 채우는 1x1 흰색 텍스처이다.
+    /// @brief 텍스처 없는 오브젝트가 쓰는 fallback 슬롯을 채우는 1x1 흰색 텍스처이다.
     TextureHandle whiteTexture_{};
 
     /// @brief 지연 파괴 목록이다. 소유하지 않으며 FrameLoop보다 오래 살지 않는다.

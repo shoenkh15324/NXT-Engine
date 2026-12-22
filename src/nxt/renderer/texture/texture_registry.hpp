@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <nxt/core/handle/handle_manager.hpp>
 #include <nxt/graphics/rhi/rhi.hpp>
+#include <nxt/renderer/descriptor/bindless_heap.hpp>
 #include <nxt/renderer/texture/texture_handle.hpp>
 #include <nxt/renderer/texture/texture_upload.hpp>
 #include <optional>
@@ -49,18 +50,26 @@ public:
     TextureRegistry& operator=(const TextureRegistry&) = delete;
 
     /**
+     * @brief 텍스처 해제 시 bindless 인덱스를 반환할 힙을 연결한다.
+     *
+     * null이면 인덱스를 반환하지 않는다. 렌더러 생성 직후 한 번 부른다.
+     */
+    void setBindlessHeap(BindlessHeap* heap) noexcept {
+        bindlessHeap_ = heap;
+    }
+
+    /**
      * @brief GPU 텍스처를 등록하고 핸들을 반환한다.
      *
-     * 핸들 슬롯이 고갈되면 넘겨받은 텍스처를 즉시 파괴하고 무효 핸들을
-     * 반환한다. 소유권을 넘겼는데 조용히 버리면 GPU image가 새기 때문이다.
+     * 핸들 슬롯이 고갈되면 넘겨받은 텍스처의 bindless 인덱스를 반환하고
+     * 자원을 즉시 파괴한 뒤 무효 핸들을 반환한다.
      *
-     * @param[in] device 등록할 텍스처를 만든 디바이스.
-     * @param[in] pool   텍스처의 descriptor set을 발급한 pool.
+     * @param[in] device  등록할 텍스처를 만든 디바이스.
      * @param[in] texture 넘겨받을 GPU 텍스처.
      * @return 등록에 성공하면 유효 핸들, 슬롯이 고갈되면 무효 핸들.
      */
     [[nodiscard]]
-    TextureHandle add(const rhi::Device& device, const rhi::DescriptorPool& pool, GpuTexture texture);
+    TextureHandle add(const rhi::Device& device, GpuTexture texture);
 
     /// @brief 핸들이 가리키는 텍스처를 반환한다. 없거나 예약 상태면 nullptr.
     [[nodiscard]]
@@ -84,13 +93,12 @@ public:
      * false를 반환한다.
      *
      * @param[in] device  텍스처를 만든 디바이스.
-     * @param[in] pool    descriptor set을 발급한 pool.
      * @param[in] handle  reserve()가 돌려준 핸들.
      * @param[in] texture 채울 GPU 텍스처. 소유권을 넘긴다.
      * @return 채웠으면 true, 실패하면 false.
      */
     [[nodiscard]]
-    bool fill(const rhi::Device& device, const rhi::DescriptorPool& pool, TextureHandle handle, GpuTexture texture);
+    bool fill(const rhi::Device& device, TextureHandle handle, GpuTexture texture);
 
     /// @brief 핸들이 살아 있는 슬롯을 가리키는지 반환한다. 예약 상태도 true이다.
     [[nodiscard]]
@@ -102,13 +110,13 @@ public:
      * 예약 상태의 핸들이면 예약만 취소한다. 실제 텍스처라면 GPU 자원을 파괴한다.
      * 이 텍스처를 참조하는 제출이 모두 끝난 뒤에 부른다.
      */
-    bool remove(const rhi::Device& device, const rhi::DescriptorPool& pool, TextureHandle handle) noexcept;
+    bool remove(const rhi::Device& device, TextureHandle handle) noexcept;
 
     /**
      * @brief 핸들을 무효화하고 GPU Texture를 파괴하지 않고 꺼내 반환한다.
      *
-     * 예약 슬롯이면 예약만 취소하고 nullopt을 반환한다. 실제 image/view/descriptor
-     * 파괴는 호출자가 ResourceDeletion으로 마지막 GPU 사용 뒤로 미룬다 (2-C4).
+     * 예약 슬롯이면 예약만 취소하고 nullopt을 반환한다. 실제 image/view 파괴와
+     * bindless 인덱스 반환은 호출자가 ResourceDeletion으로 마지막 GPU 사용 뒤로 미룬다 (2-C4).
      *
      * @return 꺼낸 GPU Texture. 예약 슬롯이거나 핸들이 없으면 nullopt.
      */
@@ -116,12 +124,11 @@ public:
     std::optional<GpuTexture> detach(TextureHandle handle) noexcept;
 
     /**
-     * @brief 모든 GPU 텍스처를 해제한다.
+     * @brief 모든 GPU 텍스처를 해제하고 bindless 인덱스를 반환한다.
      *
-     * GPU가 더 이상 이 image를 읽지 않는 시점에 부른다. pool은 이 호출 뒤에도
-     * 살아 있어야 한다.
+     * GPU가 더 이상 이 image를 읽지 않는 시점에 부른다.
      */
-    void clear(const rhi::Device& device, const rhi::DescriptorPool& pool) noexcept;
+    void clear(const rhi::Device& device) noexcept;
 
     /// @brief 현재 소유한 GPU 텍스처 수, 예약 수, 논리 바이트 수를 반환한다.
     [[nodiscard]]
@@ -130,6 +137,12 @@ public:
     }
 
 private:
+    /// @brief 텍스처의 bindless 인덱스를 반환하고 GPU 자원을 파괴한다.
+    void releaseTexture(const rhi::Device& device, GpuTexture& texture) noexcept;
+
+    /// @brief 인덱스를 반환할 힙이다. 없으면 인덱스만 버린다.
+    BindlessHeap* bindlessHeap_{nullptr};
+
     /// @brief 세대 핸들을 발급·검증한다.
     handle::HandleManager<GpuTextureTag> handles_;
 

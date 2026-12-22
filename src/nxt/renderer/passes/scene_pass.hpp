@@ -6,6 +6,7 @@
 #include <map>
 #include <nxt/graphics/rhi/rhi.hpp>
 #include <nxt/math/mat4.hpp>
+#include <nxt/renderer/descriptor/material_set.hpp>
 #include <nxt/renderer/frame_context.hpp>
 #include <nxt/renderer/graph/render_graph.hpp>
 #include <nxt/renderer/instance_upload.hpp>
@@ -58,8 +59,8 @@ struct ScenePassResources {
     /// @brief GPU Texture 핸들 레지스트리.
     const TextureRegistry& textures;
 
-    /// @brief 텍스처 없는 오브젝트의 set을 채울 1x1 텍스처.
-    TextureHandle fallbackTexture;
+    /// @brief set 1의 bindless 텍스처·재질 배열이다 (5-A2).
+    BindlessMaterialSet& materials;
 
     /// @brief 그림자 샘플링 descriptor set이다 (set 2).
     rhi::DescriptorSet shadowParamsSet{};
@@ -75,7 +76,7 @@ struct ScenePassStats {
     /// @brief 이번 프레임에 기록한 draw call 수이다.
     std::size_t draws{0};
 
-    /// @brief 재질(base color 텍스처) set을 bind한 횟수이다. set이 바뀔 때만 센다.
+    /// @brief 재질(set 1 bindless 배열) set을 bind한 횟수이다. 파이프라인이 바뀔 때만 센다.
     std::size_t materialBinds{0};
 
     /// @brief 프레임 공통 uniform set을 bind한 횟수이다. 파이프라인이 바뀔 때만 센다.
@@ -88,10 +89,10 @@ struct ScenePassStats {
 /**
  * @brief 월드·클립 공간 오브젝트를 현재 프레임 부착물에 그리는 메인 씬 패스이다.
  *
- * descriptor set은 두 층이다 (4-B2). set 0은 프레임 공통 uniform(카메라·조명)이고
- * 슬롯을 kFrameUniformSlots개 두어 레인별로 하나씩 쓴다. set 1은 재질의 base color
- * 텍스처 한 장이다. 텍스처 set은 업로드 직후 한 번만 기록하므로 프레임 중에는
- * bind만 한다. 재질 스칼라(색·metallic·roughness)는 push constant로 넘긴다.
+ * descriptor set은 두 층이다 (4-B2, 5-A2). set 0은 프레임 공통 uniform(카메라·조명)이고
+ * 슬롯을 kFrameUniformSlots개 두어 레인별로 하나씩 쓴다. set 1은 base color 텍스처
+ * 배열과 재질 uniform 배열을 담은 bindless 세트이다. 재질 스칼라와 base color factor는
+ * 재질 uniform 배열에서 읽고, push constant는 오브젝트 변환과 배열 인덱스만 넘긴다.
  *
  * 오브젝트별 변환·색은 per-object 경로에서는 push constant로 넘기고, GPU 메시는
  * indexed draw를, 메시가 없는 오브젝트는 공유 단위 삼각형 폴백을 쓴다.
@@ -112,9 +113,9 @@ public:
     /**
      * @param[in] device        파이프라인과 버퍼를 만들 디바이스.
      * @param[in] desc          부착물 형식·깊이 여부·셰이더 묶음.
-     * @param[in] textureLayout base color 텍스처의 descriptor set layout. 이 객체보다 오래 산다.
+     * @param[in] materialLayout set 1 bindless 재질 세트의 descriptor set layout. 이 객체보다 오래 산다.
      */
-    ScenePass(const rhi::Device& device, const ScenePassDesc& desc, const rhi::DescriptorSetLayout& textureLayout,
+    ScenePass(const rhi::Device& device, const ScenePassDesc& desc, const rhi::DescriptorSetLayout& materialLayout,
               const rhi::DescriptorSetLayout& shadowParamsLayout);
 
     /**
@@ -140,10 +141,10 @@ public:
     /**
      * @brief 이번 프레임의 visible 오브젝트를 기록한다.
      *
-     * 프레임 공통 uniform을 레인 슬롯에 복사해 set 0을 한 번 bind하고, 오브젝트마다
-     * base color descriptor set을 set 1로 bind한다. 텍스처 핸들이 무효이거나
-     * 레지스트리에 없으면 fallbackSet을 묶고 `useTexture = 0`으로 넘겨 프래그먼트가
-     * 샘플링을 건너뛰게 한다.
+     * 프레임 공통 uniform을 레인 슬롯에 복사해 set 0을 한 번 bind하고, set 1의
+     * bindless 재질 세트를 파이프라인당 한 번 bind한다. 오브젝트마다 재질 키를
+     * 등록해 텍스처·재질 인덱스를 push constant로 넘긴다. 텍스처 핸들이 무효이거나
+     * 레지스트리에 없으면 fallback 텍스처 인덱스와 `useTexture = 0`을 쓰게 된다.
      *
      * @param[in,out] encoder   기록 중인 command buffer의 창구.
      * @param[in]     target    부착물 · 크기 · clear 값.
@@ -243,7 +244,7 @@ private:
 
     void recordInstanced(rhi::CommandEncoder& encoder, const rhi::RenderPassDesc& target, const FrameContext& context,
                          const ScenePassResources& resources, const rhi::DescriptorSet& frameSet,
-                         const rhi::DescriptorSet& fallbackSet) const;
+                         std::size_t frameSlot, const rhi::DescriptorSet& materialSet) const;
 
     /// @brief 프레임 공통 uniform의 layout·pool·슬롯을 만든다. 생성자에서만 부른다.
     void createFrameUniforms();
