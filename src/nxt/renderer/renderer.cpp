@@ -64,6 +64,7 @@ math::Mat4 zeroMatrix() noexcept {
 
 Renderer::Renderer(const rhi::Device& device, jobs::Scheduler& scheduler, const RendererDesc& desc)
     : scheduler_(scheduler),
+      bindlessHeap_(makeBindlessHeapDesc(device.features())),
       textureSetLayout_(
           rhi::createDescriptorSetLayout(device, rhi::DescriptorSetLayoutDesc{.bindings = kTextureBindings})),
       texturePool_(rhi::createDescriptorPool(
@@ -119,6 +120,13 @@ Renderer::Renderer(const rhi::Device& device, jobs::Scheduler& scheduler, const 
       textureUploader_(device, textureSetLayout_, texturePool_, baseColorSampler_) {
     createWhiteTexture();
 
+    // 5-A1: 힙 계약을 시작 로그에 남긴다. 미지원 환경이면 enabled=false로 남는다.
+    const BindlessHeapStats bindlessStats = bindlessHeap_.stats();
+    NXT_LOG_INFO(Renderer, None, "bindless heap: enabled={} capacity={} sampledImages={} materialSlots={}",
+                 bindlessStats.enabled, bindlessStats.totalCapacity,
+                 bindlessStats.types[bindlessTypeIndex(BindlessDescriptorType::SampledImage)].capacity,
+                 bindlessStats.types[bindlessTypeIndex(BindlessDescriptorType::UniformBuffer)].capacity);
+
     // 4-C2: ScenePass pipeline layout이 그림자 set 2 layout을 참조하므로 먼저 만든다.
     createShadowDescriptors();
 
@@ -152,6 +160,12 @@ Renderer::~Renderer() {
     NXT_ASSERT(textures_.stats().count == 0);
     NXT_ASSERT(textures_.stats().reserved == 0);
     NXT_ASSERT(textures_.stats().gpuBytes == 0);
+
+    const BindlessHeapStats bindlessStats = bindlessHeap_.stats();
+    bindlessHeap_.clear();
+    NXT_LOG_INFO(Renderer, None, "bindless heap cleared: allocated={} peak={}", bindlessStats.totalAllocated,
+                 bindlessStats.peakAllocated);
+
     NXT_LOG_INFO(Renderer, Mesh, "gpu meshes cleared: count={} bytes={}", meshStats.count, meshStats.gpuBytes);
     NXT_LOG_INFO(Renderer, Texture, "gpu textures cleared: count={} reserved={} bytes={}", textureStats.count,
                  textureStats.reserved, textureStats.gpuBytes);

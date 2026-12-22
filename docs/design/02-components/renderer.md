@@ -95,6 +95,7 @@ flowchart TD
 | `Camera` / `CameraController` | `camera/camera.*`, `camera/camera_controller.*` | 카메라 값과 Free Fly 입력을 처리합니다. |
 | `MeshRegistry` / `MeshUploader` | `mesh/mesh_registry.*`, `mesh/mesh_upload.*` | GPU 메시 버퍼와 업로드를 관리합니다. |
 | `TextureRegistry` / `TextureUploader` | `texture/texture_registry.*`, `texture/texture_upload.*` | GPU 텍스처와 업로드, descriptor set을 관리합니다. |
+| `BindlessHeap` | `descriptor/bindless_heap.*` | bindless descriptor 인덱스의 결정적 할당·해제·상한 계약을 관리합니다 (5-A1). |
 
 ---
 
@@ -233,6 +234,30 @@ set 2는 그림자 맵이 꺼져 있어도 1x1 깊이 fallback을 묶어 파이�
 - `materialBinds`: base color descriptor set을 bind한 횟수
 - `frameSetBinds`: set 0을 bind한 횟수
 - `pipelineCreations`: 기록 중 만든 파이프라인 수. 0이어야 합니다.
+
+---
+
+### 5.7 Bindless 힙 계약 (5-A1)
+
+`BindlessHeap`(`descriptor/bindless_heap.hpp` / `.cpp`)은 bindless descriptor
+인덱스를 발급하는 결정적 풀입니다. `Renderer`가 하나를 소유하고, 5-A0의
+`DeviceFeatures::descriptorIndexing`이 false면 비활성 상태로 남습니다.
+
+| 항목 | 규칙 |
+|---|---|
+| 슬롯 종류 | `SampledImage`, `Sampler`, `UniformBuffer`, `StorageBuffer`, `StorageImage` |
+| 상한 | 종류별 `kMaxBindlessDescriptors`(4096)와 장치 `maxPerStageDescriptor*` 중 작은 값 |
+| 할당 순서 | 0부터 오름차순 |
+| 해제·재사용 | LIFO. 마지막에 해제한 인덱스를 먼저 재사용 |
+| 결정성 | 같은 할당·해제 순서는 항상 같은 인덱스 열을 만든다 |
+| 상한 초과 | `BindlessHeapError::HeapFull`과 `kInvalidBindlessIndex`로 명시적 거부 |
+| 잘못된 해제 | 범위 밖은 `InvalidIndex`, 이미 해제한 슬롯은 `AlreadyFreed` |
+| 미지원 환경 | `enabled=false`, 모든 할당이 `Unsupported` |
+
+5-A1은 계약과 풀 수명만 고정합니다. 실제 텍스처·재질 descriptor를 이 인덱스에
+묶는 배열 descriptor set과 셰이더 샘플링은 5-A2에서 연결합니다. 그때까지
+`Renderer::bindlessStats().totalAllocated`는 0이고 기존 per-object descriptor
+경로가 그대로 동작합니다.
 
 ---
 
@@ -522,6 +547,7 @@ Renderer와 Engine은 매 프레임과 벤치마크 끝에 다음 값을 남깁�
 | `src/nxt/renderer/world/scene_proxy.hpp` / `world/world.hpp` | 렌더 월드와 SceneProxy |
 | `src/nxt/renderer/mesh/` | MeshRegistry, MeshUploader |
 | `src/nxt/renderer/texture/` | TextureRegistry, TextureUploader, TextureSampler |
+| `src/nxt/renderer/descriptor/bindless_heap.hpp` / `bindless_heap.cpp` | bindless 인덱스 풀과 결정적 할당 계약 (5-A1) |
 | `src/nxt/renderer/camera/` | Camera, CameraController, projection |
 | `shaders/scene.vert` / `scene.frag` | 일반 씬 셰이더 |
 | `shaders/scene_instanced.vert` | 인스턴스 씬 버텍스 셰이더 |
@@ -533,6 +559,7 @@ Renderer와 Engine은 매 프레임과 벤치마크 끝에 다음 값을 남깁�
 
 ## 16. 현재 한계와 더 읽을 문서
 
+- bindless 힙은 5-A1에서 인덱스 계약만 고정했고, 텍스처·재질 배열 descriptor는 5-A2에서 연결합니다.
 - 방향광 하나와 상수 ambient만 있고, IBL·점광·스폿광·CSM·후처리는 아직 없습니다.
 - 그림자 패스는 아직 오브젝트마다 draw를 기록하므로, 10만 캐스터에서는 그림자 패스가 병목으로 남습니다.
 - WSLg dzn에서는 immediate present가 FIFO로 폴백되고, offscreen RGBA 우회와 인스턴스 슬롯 사전 할당이 필요합니다.

@@ -6,6 +6,7 @@
 #include <nxt/core/jobs/scheduler.hpp>
 #include <nxt/graphics/rhi/rhi.hpp>
 #include <nxt/math/frustum.hpp>
+#include <nxt/renderer/descriptor/bindless_heap.hpp>
 #include <nxt/renderer/draw_list.hpp>
 #include <nxt/renderer/frame_context.hpp>
 #include <nxt/renderer/graph/transient_pool.hpp>
@@ -312,6 +313,26 @@ public:
     }
 
     /**
+     * @brief bindless 힙의 종류별 용량·할당·최대 사용량이다 (5-A1).
+     *
+     * 5-A0가 descriptorIndexing을 지원하지 않는다고 판정하면 enabled=false이고
+     * 모든 용량이 0이다. 5-A2가 텍스처·재질 descriptor를 올리기 전까지
+     * totalAllocated는 0이다.
+     */
+    [[nodiscard]]
+    BindlessHeapStats bindlessStats() const noexcept {
+        return bindlessHeap_.stats();
+    }
+
+    /**
+     * @brief bindless 힙 계약을 직접 검사할 때 쓰는 읽기 전용 접근이다 (5-A1).
+     */
+    [[nodiscard]]
+    const BindlessHeap& bindlessHeap() const noexcept {
+        return bindlessHeap_;
+    }
+
+    /**
      * @brief 지연 파괴 목록을 주입한다. 프레임 루프 생성 뒤에 부른다.
      *
      * null이면 destroy*Deferred()는 즉시 파괴로 폴백한다.
@@ -379,6 +400,9 @@ private:
 
     /// @brief 컬링 잡을 제출할 스케줄러이다. 이 객체보다 오래 산다.
     jobs::Scheduler& scheduler_;
+
+    /// @brief bindless descriptor 인덱스 풀이다 (5-A1). 미지원 환경에서는 비활성이다.
+    BindlessHeap bindlessHeap_;
 
     /// @brief 청크별 visible 목록이다. 프레임 사이에 재사용해 할당을 줄인다.
     std::vector<DrawListChunk> chunkLists_;
