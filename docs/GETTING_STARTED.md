@@ -205,6 +205,7 @@ Options:
   --shadow-pcf on|off   3×3 PCF 필터 (기본: on)
   --instancing on|off   배치 기반 인스턴싱 draw 경로 (기본: on, 4-D3)
   --report-json PATH    벤치마크 전체 결과 JSON (--benchmark 필요)
+  --feature-report PATH 장치 기능 판정 JSON을 쓰고 종료 (5-A0)
   --capture-frame N     캡처할 제시 프레임 번호
   --capture PATH        캡처 PPM 출력 경로
   --capture-json PATH   캡처 정보 JSON 출력 경로
@@ -212,6 +213,10 @@ Options:
   --stress              전환·종료·300프레임 수명 stress 실행
   --transitions N       전환 stress 횟수 (기본: 100, --stress 필요)
 ```
+
+`--feature-report PATH`는 디바이스 기능 판정(`DeviceFeatures`)을 JSON으로 남기고
+장면·프레임 루프를 실행하지 않고 종료합니다. 시작 로그의 `device features:` 줄,
+`--report-json`의 `device` 객체·`deviceFeatures` 문자열과 같은 값을 씁니다.
 
 `--frames`와 `--warmup`은 `--benchmark`와 함께 쓸 때만 유효합니다.
 `--present`의 기본값은 `fifo`입니다.

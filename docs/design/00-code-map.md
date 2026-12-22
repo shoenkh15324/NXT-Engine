@@ -47,7 +47,7 @@ git show <hash> -- <핵심 파일>
 | Phase 2 (`2-A`~`2-D`) | assets, engine, renderer, sandbox | `02-components/assets.md`, `04-data-flow/*` |
 | Phase 3 (`3-A`~`3-E`) | renderer (`camera/*`, `passes/*`), math, platform, engine | `02-components/renderer.md`, `math.md`, `platform.md` |
 | Phase 4 (`4-A`~`4-D`) | renderer (`graph/*`, `passes/*`, `shadow/*`, `batch_list.*`, `instance_upload.*`, `world/*`, `texture/*`), engine (`material_registry.*`, `render_features.*`), shaders | `01-overview/architecture.md`, `02-components/renderer.md`, `03-sequences/rendering.md`, `03-sequences/render-graph.md`, `03-sequences/passes/*`, `03-sequences/batching-instancing.md` |
-| Phase 5 (`5-A`~`5-D`) | renderer, graphics/RHI, `backends/vulkan`, `shaders/` | `02-components/renderer.md`, `rhi.md` |
+| Phase 5 (`5-A`~`5-D`) | renderer, graphics/RHI (`core/device_features.hpp`), `backends/vulkan`, `shaders/`, sandbox (`feature_report.*`) | `02-components/renderer.md`, `rhi.md` |
 | Phase 6 (`6-A`~`6-E`) | graphics/RHI, renderer (`passes/*`), assets, engine | `02-components/renderer.md`, `rhi.md`, `assets.md` |
 | Phase 7 (`7-A`~`7-D`) | platform/input, engine (`scene/*`, `engine.*`), renderer, sandbox | `02-components/platform.md`, `engine.md`, `renderer.md` |
 | Phase 8 (`8-A`~`8-D`) | assets, graphics/RHI, renderer, engine | `02-components/assets.md`, `renderer.md`, `rhi.md` |

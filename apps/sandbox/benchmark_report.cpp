@@ -1,7 +1,10 @@
 #include "benchmark_report.hpp"
 
+#include "feature_report.hpp"
+
 #include <format>
 #include <fstream>
+#include <nxt/engine/device_features.hpp>
 #include <nxt/renderer/shadow/shadow_params.hpp>
 #include <string_view>
 
@@ -158,9 +161,11 @@ bool writeBenchmarkReportJson(const std::filesystem::path& path, const Options& 
         info.frameHash.empty() ? std::string{"null"} : std::format("\"{}\"", jsonEscape(info.frameHash));
 
     const std::string text = std::format(
-        "{{\"status\":\"{}\",\"version\":1,\"build\":\"{}\",\"features\":\"{}\",\"fixtureHash\":\"{:016x}\","
+        "{{\"status\":\"{}\",\"version\":1,\"build\":\"{}\",\"features\":\"{}\",\"deviceFeatures\":\"{}\","
+        "\"fixtureHash\":\"{:016x}\","
         "\"frameHash\":{},"
         "\"camera\":{{{}}},"
+        "\"device\":{},"
         "\"settings\":{{{}}},"
         "\"shadow\":{{{}}},"
         "\"result\":{{{}}},"
@@ -171,10 +176,12 @@ bool writeBenchmarkReportJson(const std::filesystem::path& path, const Options& 
         "\"assets\":{{{}}},"
         "\"peak\":{{{}}}}}\n",
         reportStatus(result, assetFailed), kBuildType, jsonEscape(engine::describeRenderFeatures(options.features)),
-        info.fixtureHash, frameHash, cameraJson(camera), settingsJson(options, info, result.warmupFrames),
-        shadowJson(options, result), resultJson(result), summary.cpuFrameMs, summary.cpuFrameP95Ms,
-        summary.gpuFrameMs, summary.gpuFrameP95Ms, summary.gpuApproximate ? "true" : "false", summary.fenceWaitMs,
-        summary.fenceWaitP95Ms, segmentsJson(summary), assetsJson(result.assetTotals), peakJson(result));
+        jsonEscape(engine::describeDeviceFeatures(info.deviceFeatures)), info.fixtureHash, frameHash,
+        cameraJson(camera), deviceFeaturesJsonObject(info.deviceFeatures),
+        settingsJson(options, info, result.warmupFrames), shadowJson(options, result), resultJson(result),
+        summary.cpuFrameMs, summary.cpuFrameP95Ms, summary.gpuFrameMs, summary.gpuFrameP95Ms,
+        summary.gpuApproximate ? "true" : "false", summary.fenceWaitMs, summary.fenceWaitP95Ms, segmentsJson(summary),
+        assetsJson(result.assetTotals), peakJson(result));
 
     std::ofstream output(path, std::ios::binary | std::ios::trunc);
     if (!output) {

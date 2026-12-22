@@ -120,7 +120,8 @@ int runBenchmarkMode(const RunContext& context) {
                                                       .frameHash = frameHash,
                                                       .actualWorkers = engine.workerCount(),
                                                       .meshCount = meshCount,
-                                                      .materialCount = materialCount},
+                                                      .materialCount = materialCount,
+                                                      .deviceFeatures = engine.deviceFeatures()},
                                   engine.camera())) {
         NXT_LOG_ERROR(Engine, None, "benchmark report write failed: {}", options.reportPath.string());
         exitCode = 1;

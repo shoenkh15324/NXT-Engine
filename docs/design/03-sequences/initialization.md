@@ -13,7 +13,7 @@ flowchart TD
     B --> B1["Window 생성"]
     B --> B2["Engine 생성자"]
     B2 --> B2a["StdThreadSource·Scheduler 생성"]
-    B2 --> B2b["Instance → Surface → Device → Swapchain 생성"]
+    B2 --> B2b["Instance → Surface → Device → DeviceFeatures 조회 → Swapchain 생성"]
     B2 --> B2c["프레임 Scheduler start"]
     B2 --> B2d["multipass 지원 확인"]
     B2 --> B2e["Renderer 생성"]
@@ -191,6 +191,14 @@ Engine 생성자는 Renderer를 만들기 전에 `swapchain_->supportsTransferDs
 - 지원하면 `RendererDesc::offscreenEnabled = true`로 전달합니다.
 - 실제 offscreen 여부는 Renderer 생성 시 `offscreen_`이 되고, `record()`에서 `context.colorImage` 유효성까지 확인해 결정됩니다.
 
+### 7.1 장치 기능 탐지 (5-A0)
+
+Device 생성 직후 `VulkanDevice`가 `DeviceFeatures`를 한 번 조회해 캐시합니다.
+Engine 생성자는 `device features: ...` 로그로 판정을 남기고,
+`Engine::deviceFeatures()`로 같은 값을 앱에 노출합니다.
+Sandbox의 `--feature-report PATH`는 이 값을 JSON으로 쓰고 장면을 만들기 전에 종료합니다.
+벤치마크 JSON의 `device` 객체와 `deviceFeatures` 문자열도 같은 판정을 씁니다.
+
 ---
 
 ## 8. 초기화 후반: 카메라와 입력
@@ -216,6 +224,7 @@ Engine 생성자는 마지막에 카메라와 입력 상태를 준비합니다.
 | **StdThreadSource** | 실제 `std::thread`를 만들어 worker에 넘김. 테스트용 `FakeThreadSource`와 교체 가능 |
 | **Scheduler** | `WorkerPool`을 소유하고 라운드 로빈 제출·`waitIdle()`을 제공. `workerCount=0`이면 `hardware_concurrency()` 사용 |
 | **Instance / Surface / Device** | Vulkan 사용 시작점, 창과 화면 표시 경로 연결, 논리 장치 |
+| **DeviceFeatures** | 선택 기능 비트·descriptor 한계·큐 패밀리 판정과 폴백 키 (5-A0) |
 | **Swapchain** | 표시 이미지 관리. 요청 present mode를 지원하지 않으면 FIFO로 폴백하고 경고를 남김 |
 | **FrameLoop** | 깊이 이미지, 프레임 레인별 command buffer·encoder·fence·semaphore·timestamp pool 관리 |
 | **Renderer** | 렌더 그래프 패스·descriptor·sampler·그림자 자원·transient 풀·인스턴스 슬롯·GPU registry 소유 |

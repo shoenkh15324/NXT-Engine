@@ -9,6 +9,7 @@
 #include <nxt/graphics/rhi/common/enums.hpp>
 #include <nxt/graphics/rhi/common/handle.hpp>
 #include <nxt/graphics/rhi/core/device.hpp>
+#include <nxt/graphics/rhi/core/device_features.hpp>
 #include <nxt/graphics/rhi/core/instance.hpp>
 #include <nxt/graphics/rhi/frame/command_buffer.hpp>
 #include <nxt/graphics/rhi/frame/fence.hpp>

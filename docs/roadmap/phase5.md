@@ -136,7 +136,7 @@ graphics/backends/vulkan        bindless descriptor · indirect · transfer/comp
 
 **순서**: 5-A0 → 5-A1 → 5-A2 → 5-A3 → 5-A4
 
-### 5-A0 — 기능 탐지와 폴백 계약
+### 5-A0 — 기능 탐지와 폴백 계약 (완료)
 
 - **목표:** bindless·간접 드로우·전용 큐 같은 선택 기능을 장치가 지원하는지 시작 시 판정하고, 미지원 환경에서도 같은 빌드가 기존 경로로 동작하게 한다.
 - **작업 내용:** instance/device 기능 비트와 한계(`maxPerStageDescriptor*`, `descriptorIndexing`, `drawIndirect`, timestamp, 큐 패밀리·전용 transfer/compute 큐)를 조회하는 `DeviceFeatures`를 만든다.

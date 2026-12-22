@@ -74,6 +74,7 @@ target_sources(nxt_graphics
             rhi/common/enums.hpp
             rhi/core/instance.hpp
             rhi/core/device.hpp
+            rhi/core/device_features.hpp
             rhi/frame/fence.hpp
             rhi/frame/query.hpp
             rhi/frame/semaphore.hpp
