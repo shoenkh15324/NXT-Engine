@@ -1,6 +1,7 @@
 #pragma once
 
 #include <nxt/graphics/rhi/common/handle.hpp>
+#include <nxt/graphics/rhi/core/device_features.hpp>
 #include <nxt/graphics/rhi/core/instance.hpp>
 
 namespace nxt::graphics::rhi {
@@ -72,6 +73,15 @@ public:
      */
     [[nodiscard]]
     virtual Queue presentQueue() const noexcept = 0;
+
+    /**
+     * @brief 디바이스 생성 시 조회한 선택 기능과 한계를 반환한다 (5-A0).
+     *
+     * 판정은 디바이스 생성 시 한 번 캐시된다. 반환된 참조는 이 Device가
+     * 살아 있는 동안 유효하다.
+     */
+    [[nodiscard]]
+    virtual const DeviceFeatures& features() const noexcept = 0;
 
     /**
      * @brief 제출된 모든 GPU 작업이 끝날 때까지 기다린다.

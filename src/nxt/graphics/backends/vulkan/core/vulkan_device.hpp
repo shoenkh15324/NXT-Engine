@@ -4,6 +4,7 @@
 #include <memory>
 #include <nxt/graphics/backends/vulkan/common/vulkan_types.hpp>
 #include <nxt/graphics/rhi/core/device.hpp>
+#include <nxt/graphics/rhi/core/device_features.hpp>
 #include <unordered_map>
 
 namespace nxt::graphics::vulkan {
@@ -44,6 +45,10 @@ public:
     /// @brief present에 쓸 큐를 반환한다. Phase 0에서는 graphicsQueue()와 같을 수 있다.
     [[nodiscard]]
     rhi::Queue presentQueue() const noexcept override;
+
+    /// @brief 시작 시 조회해 캐시한 선택 기능과 한계를 반환한다.
+    [[nodiscard]]
+    const rhi::DeviceFeatures& features() const noexcept override;
 
     /// @brief 제출된 모든 GPU 작업이 끝날 때까지 기다린다 (리사이즈·종료 경로).
     void waitIdle() const override;
@@ -106,7 +111,8 @@ public:
 
 private:
     VulkanDevice(vk::PhysicalDevice physicalDevice, vk::Device device, vk::CommandPool commandPool,
-                 vk::Queue graphicsQueue, vk::Queue presentQueue, std::uint32_t queueFamilyIndex) noexcept;
+                 vk::Queue graphicsQueue, vk::Queue presentQueue, std::uint32_t queueFamilyIndex,
+                 rhi::DeviceFeatures features) noexcept;
 
     /// @brief memory type과 surface 지원 조회에 쓴다.
     vk::PhysicalDevice physicalDevice_{};
@@ -133,6 +139,9 @@ private:
 
     /// @brief 논리 디바이스를 만든 queue family이다. timestamp 지원 조회에 쓴다.
     std::uint32_t queueFamilyIndex_{0};
+
+    /// @brief 시작 시 조회한 선택 기능과 한계이다.
+    rhi::DeviceFeatures features_{};
 };
 
 /**

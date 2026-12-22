@@ -475,6 +475,15 @@ public:
     std::size_t workerCount() const noexcept;
 
     /**
+     * @brief 시작 시 조회한 디바이스 기능 판정을 반환한다 (5-A0).
+     *
+     * 시작 로그·벤치마크 리포트·--feature-report가 같은 값을 쓰도록 Engine이
+     * 디바이스의 캐시된 판정을 그대로 노출한다.
+     */
+    [[nodiscard]]
+    const rhi::DeviceFeatures& deviceFeatures() const noexcept;
+
+    /**
      * @brief CPU 메시를 업로드하고 GPU Mesh 핸들을 반환한다. 첫 프레임 전에 부른다.
      *
      * @param[in] data 올릴 CPU 정점·인덱스 배열.

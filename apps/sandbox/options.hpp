@@ -69,6 +69,9 @@ struct Options {
     /// @brief --report-json으로 준 벤치마크 전체 리포트 경로이다.
     std::filesystem::path reportPath{};
 
+    /// @brief --feature-report로 준 장치 기능 판정 JSON 경로이다.
+    std::filesystem::path featureReportPath{};
+
     /// @brief --frame-hash로 준 해시만 출력할지 여부이다.
     bool frameHash = false;
 

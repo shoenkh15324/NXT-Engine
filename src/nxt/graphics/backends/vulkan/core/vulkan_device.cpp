@@ -5,7 +5,9 @@
 #include <nxt/graphics/backends/vulkan/common/vulkan_check.hpp>
 #include <nxt/graphics/backends/vulkan/common/vulkan_types.hpp>
 #include <nxt/graphics/backends/vulkan/core/vulkan_device.hpp>
+#include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace nxt::graphics::vulkan {
@@ -156,6 +158,70 @@ void requireDeviceExtension(vk::PhysicalDevice physicalDevice, const char* name)
         {"device extension", "필요한 device 확장을 지원하지 않는 GPU이다.", __FILE__, __func__, __LINE__});
 }
 
+/**
+ * @brief 물리 디바이스에서 선택 기능·한계·queue family를 조회한다 (5-A0).
+ *
+ * descriptorIndexing은 Vulkan 1.2 기능 구조체에서 읽는다. 물리 디바이스가
+ * 1.2 미만이면 descriptorIndexing은 미지원으로 둔다. drawIndirect는 Vulkan
+ * 1.0부터 필수 core 기능이라 모든 디바이스에서 지원으로 판정한다.
+ *
+ * @param[in] physicalDevice 조회할 물리 디바이스.
+ * @param[in] queueFamily    디바이스 생성에 쓴 그래픽스 queue family 인덱스.
+ * @return 조회한 기능 판정. 호출자가 캐시한다.
+ */
+[[nodiscard]]
+rhi::DeviceFeatures queryDeviceFeatures(vk::PhysicalDevice physicalDevice, std::uint32_t queueFamily) {
+    rhi::DeviceFeatures features{};
+
+    const vk::PhysicalDeviceProperties properties = physicalDevice.getProperties();
+    features.deviceName = std::string(std::string_view(properties.deviceName));
+    features.apiVersion = properties.apiVersion;
+
+    // drawIndirect는 Vulkan 1.0 core 명령이라 기능 비트가 없다. 디바이스를
+    // 만들 수 있는 Vulkan 환경이면 항상 지원한다.
+    features.drawIndirect = true;
+
+    const std::uint32_t major = (properties.apiVersion >> 22u) & 0x7Fu;
+    const std::uint32_t minor = (properties.apiVersion >> 12u) & 0x3FFu;
+    if ((major > 1u) || ((major == 1u) && (minor >= 2u))) {
+        vk::PhysicalDeviceVulkan12Features vulkan12{};
+        vk::PhysicalDeviceFeatures2 features2{};
+        features2.pNext = &vulkan12;
+        physicalDevice.getFeatures2(&features2);
+        features.descriptorIndexing = (vulkan12.descriptorIndexing == VK_TRUE);
+    }
+
+    const vk::PhysicalDeviceLimits& limits = properties.limits;
+    features.maxPerStageDescriptorSamplers = limits.maxPerStageDescriptorSamplers;
+    features.maxPerStageDescriptorSampledImages = limits.maxPerStageDescriptorSampledImages;
+    features.maxPerStageDescriptorUniformBuffers = limits.maxPerStageDescriptorUniformBuffers;
+    features.maxPerStageDescriptorStorageBuffers = limits.maxPerStageDescriptorStorageBuffers;
+    features.maxPerStageDescriptorStorageImages = limits.maxPerStageDescriptorStorageImages;
+
+    const std::vector<vk::QueueFamilyProperties> families = physicalDevice.getQueueFamilyProperties();
+    NXT_ASSERT_MSG(queueFamily < families.size(), "queue family 인덱스가 목록 범위를 벗어났다.");
+    features.graphicsQueueFamily = queueFamily;
+
+    for (std::uint32_t index = 0; index < families.size(); ++index) {
+        const vk::QueueFamilyProperties& family = families[index];
+        const bool graphics = static_cast<bool>(family.queueFlags & vk::QueueFlagBits::eGraphics);
+        const bool compute = static_cast<bool>(family.queueFlags & vk::QueueFlagBits::eCompute);
+        const bool transfer = static_cast<bool>(family.queueFlags & vk::QueueFlagBits::eTransfer);
+
+        if ((index == queueFamily) && (family.timestampValidBits != 0)) {
+            features.timestamp = true;
+        }
+        if (compute && !graphics && (features.dedicatedComputeQueueFamily == rhi::kInvalidQueueFamily)) {
+            features.dedicatedComputeQueueFamily = index;
+        }
+        if (transfer && !graphics && !compute && (features.dedicatedTransferQueueFamily == rhi::kInvalidQueueFamily)) {
+            features.dedicatedTransferQueueFamily = index;
+        }
+    }
+
+    return features;
+}
+
 } // namespace
 
 std::unique_ptr<VulkanDevice> VulkanDevice::create(vk::Instance instance, vk::SurfaceKHR surface) {
@@ -198,19 +264,23 @@ std::unique_ptr<VulkanDevice> VulkanDevice::create(vk::Instance instance, vk::Su
     const auto pool = device.createCommandPool(poolInfo);
     VK_CHECK(pool.result);
 
+    rhi::DeviceFeatures features = queryDeviceFeatures(selection.physicalDevice, selection.queueFamily);
+
     // make_unique는 private 생성자를 못 부른다. 여기서만 new를 쓴다.
     return std::unique_ptr<VulkanDevice>(new VulkanDevice(selection.physicalDevice, device, pool.value, graphicsQueue,
-                                                          presentQueue, selection.queueFamily));
+                                                          presentQueue, selection.queueFamily, std::move(features)));
 }
 
 VulkanDevice::VulkanDevice(vk::PhysicalDevice physicalDevice, vk::Device device, vk::CommandPool commandPool,
-                           vk::Queue graphicsQueue, vk::Queue presentQueue, std::uint32_t queueFamilyIndex) noexcept
+                           vk::Queue graphicsQueue, vk::Queue presentQueue, std::uint32_t queueFamilyIndex,
+                           rhi::DeviceFeatures features) noexcept
     : physicalDevice_{physicalDevice},
       device_{device},
       graphicsQueue_{graphicsQueue},
       presentQueue_{presentQueue},
       commandPool_{commandPool},
-      queueFamilyIndex_{queueFamilyIndex} {}
+      queueFamilyIndex_{queueFamilyIndex},
+      features_{std::move(features)} {}
 
 VulkanDevice::~VulkanDevice() {
     // 파이프라인이 정상적으로 파괴되면 목록은 비어 있다. 남아 있으면 여기서
@@ -231,6 +301,10 @@ rhi::Queue VulkanDevice::graphicsQueue() const noexcept {
 
 rhi::Queue VulkanDevice::presentQueue() const noexcept {
     return fromVkHandle<rhi::QueueTag>(presentQueue_);
+}
+
+const rhi::DeviceFeatures& VulkanDevice::features() const noexcept {
+    return features_;
 }
 
 void VulkanDevice::waitIdle() const {

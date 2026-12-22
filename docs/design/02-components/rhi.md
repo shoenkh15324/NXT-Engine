@@ -155,4 +155,60 @@ Vulkan 백엔드의 `fillVertexInput()`은 이 목록을 `vk::VertexInputBinding
 | `src/nxt/graphics/rhi/rhi.hpp` | RHI 인터페이스 선언 |
 | `src/nxt/graphics/rhi/resource/sampler.hpp` | Sampler 생성·해제 |
 | `src/nxt/graphics/rhi/resource/descriptor.hpp` | descriptor set layout·pool·set |
+| `src/nxt/graphics/rhi/core/device_features.hpp` | DeviceFeatures 기능·한계·큐 판정 (5-A0) |
+| `src/nxt/engine/device_features.hpp` | 기능 판정 로그·리포트 문자열 (5-A0) |
+| `apps/sandbox/feature_report.cpp` | `--feature-report` JSON 출력 (5-A0) |
 | `src/nxt/graphics/backends/vulkan/` | Vulkan 백엔드 구현 |
+
+---
+
+## 9. 장치 기능 탐지와 폴백 (5-A0)
+
+`DeviceFeatures`(`rhi/core/device_features.hpp`)는 디바이스 생성 시 선택한 물리
+디바이스의 선택 기능 비트·한계·queue family를 한 번 조회해 캐시한 값이다.
+`Device::features()`가 이 값을 돌려주고, Engine은 시작 로그에
+`device features: ...` 한 줄로 남긴다.
+`--feature-report PATH`는 같은 값을 JSON으로 쓰고 종료하며, `--report-json`의
+`device` 객체와 `deviceFeatures` 문자열도 같은 구조·설명 문자열을 쓴다.
+
+### 9.1 조회 필드
+
+| 필드 | Vulkan 출처 | 용도 |
+|---|---|---|
+| `deviceName`, `apiVersion` | `VkPhysicalDeviceProperties` | 로그·리포트의 장치 식별 |
+| `descriptorIndexing` | `VkPhysicalDeviceVulkan12Features::descriptorIndexing` | bindless 힙(5-A1·5-A2) |
+| `drawIndirect` | Vulkan 1.0 core 필수 기능(기능 비트 없음) | 간접 드로우(5-B) |
+| `timestamp` | 선택한 그래픽스 queue family의 `timestampValidBits != 0` | GPU timestamp query |
+| `maxPerStageDescriptorSamplers` / `...SampledImages` / `...UniformBuffers` / `...StorageBuffers` / `...StorageImages` | `VkPhysicalDeviceLimits` | bindless 힙 상한(5-A1) |
+| `graphicsQueueFamily` | 디바이스 생성 시 선택한 family | 그래픽스·present 제출 |
+| `dedicatedComputeQueueFamily` | 그래픽스가 아닌 compute family | 비동기 컴퓨트(5-C) |
+| `dedicatedTransferQueueFamily` | 그래픽스·compute가 아닌 transfer family | 전용 transfer(5-C) |
+
+### 9.2 지원 표와 폴백 경로
+
+로그·리포트의 `...Fallback` / `fallback` 값은 미지원으로 판정됐을 때 실제 경로가
+내려가는 곳이다. 지원 여부와 무관하게 같은 정책 키를 남겨 로그·JSON·문서의
+이름을 맞춘다.
+
+| 기능 | 판정 필드 | 로그 키 | 지원 시 | 미지원 폴백 |
+|---|---|---|---|---|
+| bindless descriptor | `descriptorIndexing` | `bindless` | bindless 힙 사용(5-A1~) | `per-object-descriptor` (재질별 descriptor set 바인딩) |
+| 간접 드로우 | `drawIndirect` | `indirect` | 간접 버퍼 draw(5-B) | `per-object-draw` (개별 draw) |
+| GPU timestamp | `timestamp` | `timestamp` | timestamp query | `cpu-timer` (fence 대기 근사) |
+| 비동기 컴퓨트 | `dedicatedComputeQueueFamily` | `asyncCompute` | 전용 compute 큐(5-C) | `graphics-queue` |
+| 전용 transfer | `dedicatedTransferQueueFamily` | `transferQueue` | 전용 transfer 큐(5-C) | `graphics-queue` |
+
+### 9.3 WSLg/dzn 제약 범위
+
+- WSLg 기본 ICD `dzn`은 비conformant Vulkan 구현으로 경고를 남긴다. 이 환경을
+  포함한 모든 드라이버에서 기능 판정은 드라이버가 보고한 값을 그대로 쓴다.
+- `descriptorIndexing` 미지원으로 판정되면 bindless는 켜지 않고
+  `per-object-descriptor`로 내려간다. 지원으로 판정돼도 5-A0은 탐지만 하고
+  기존 렌더 경로를 유지한다.
+- 전용 compute/transfer family가 없거나 `timestamp`가 없으면 각각
+  `graphics-queue`, `cpu-timer` 폴백을 사용한다.
+- Phase 4의 dzn 제약은 유지된다: `present=immediate`는 `fifo`로 폴백하고,
+  `B8G8R8A8_SRGB` offscreen 문제는 [issues/0002](../../issues/0002-dzn-b8g8r8a8srgb-offscreen-device-lost.md)와
+  offscreen 형식 회피로 처리한다.
+- 실제 판정값은 `./build/gcc/apps/sandbox/sandbox --feature-report <path>` 또는
+  시작 로그의 `device features:` 줄로 확인한다.

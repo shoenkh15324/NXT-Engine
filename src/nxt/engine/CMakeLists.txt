@@ -11,6 +11,7 @@ add_library(nxt_engine STATIC
     asset_loader.cpp
     frame_loop.cpp
     frame_stats.cpp
+    device_features.cpp
     scene/scene.cpp
     scene/scene_proxy_bridge.cpp
 )
@@ -26,6 +27,7 @@ target_sources(nxt_engine
             frame_stats.hpp
             render_features.hpp
             material_registry.hpp
+            device_features.hpp
             scene/material_snapshot.hpp
             scene/scene.hpp
             scene/scene_proxy_bridge.hpp

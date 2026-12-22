@@ -203,6 +203,19 @@ bool validateOptions(const Options& options) {
         return false;
     }
 
+    // 5-A0: --feature-report는 장치 기능 JSON을 쓰고 종료한다. 다른 실행
+    // 모드·장면·캡처 옵션과 섞으면 일부 설정이 조용히 무시되므로 거부한다.
+    if (!options.featureReportPath.empty() &&
+        (options.benchmark || options.stress || !options.meshPaths.empty() || options.objectsSpecified ||
+         options.instancesSpecified || options.sceneKind.has_value() || options.materialCount != 0 ||
+         options.captureFrame.has_value() || !options.capturePath.empty() || !options.captureJsonPath.empty() ||
+         options.frameHash || options.transitionSpecified || options.cameraMotionSpecified ||
+         options.cameraMoveSpecified || options.cameraEyeSpecified || options.cameraTargetSpecified ||
+         options.cameraUpSpecified || options.transformSpecified)) {
+        std::fprintf(stderr, "--feature-report cannot be combined with benchmark, stress, scene, or capture options\n");
+        return false;
+    }
+
     // 4-C1: 그림자 패스는 World 공간 캐스터가 필요하다. clip 공간 회귀 월드는 대상이 아니다.
     // 기본값으로 켜진 그림자는 clip 월드에서 자동으로 끄고, 명시적 on만 거부한다.
     if (options.features.shadow && options.objectsSpecified) {
@@ -476,6 +489,15 @@ bool parseArguments(int argc, char* argv[], Options& options) {
                  return false;
              }
              options.reportPath = values[0];
+             return true;
+         }},
+        {"--feature-report", 1,
+         [](Options& options, const std::vector<std::string_view>& values) {
+             if (values[0].empty()) {
+                 std::fprintf(stderr, "--feature-report requires a non-empty path\n");
+                 return false;
+             }
+             options.featureReportPath = values[0];
              return true;
          }},
         {"--log-level", 1,

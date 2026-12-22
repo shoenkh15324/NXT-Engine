@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <nxt/engine/engine.hpp>
+#include <nxt/graphics/rhi/core/device_features.hpp>
 #include <nxt/renderer/camera/camera.hpp>
 #include <string>
 
@@ -25,7 +26,7 @@ bool benchmarkFailed(const engine::BenchmarkResult& result) noexcept;
 
 /// @brief 리포트에 함께 찍는 실행 환경 정보이다.
 struct BenchmarkReportInfo {
-    /// @brief 콘텐츠 해시 (3-D1).
+    /// @brief 콘텐츠 해시.
     std::uint64_t fixtureHash{0};
 
     /// @brief 캡처 해시. 캡처가 없으면 비어 있다.
@@ -37,8 +38,11 @@ struct BenchmarkReportInfo {
     /// @brief 벤치마크 헤더와 같은 메시 수 정의.
     std::size_t meshCount{0};
 
-    /// @brief 기본 데모에 적용한 재질 수이다 (4-B4). 메시·객체 월드는 0이다.
+    /// @brief 기본 데모에 적용한 재질 수이다. 메시·객체 월드는 0이다.
     std::size_t materialCount{0};
+
+    /// @brief 실제 디바이스 기능 판정이다.
+    graphics::rhi::DeviceFeatures deviceFeatures{};
 };
 
 /**

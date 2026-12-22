@@ -2,6 +2,7 @@
 #include "camera_setup.hpp"
 #include "capture.hpp"
 #include "engine_factory.hpp"
+#include "feature_report.hpp"
 #include "logging.hpp"
 #include "options.hpp"
 #include "scene.hpp"
@@ -78,6 +79,14 @@ int main(int argc, char* argv[]) {
     auto engineInstance = nxt::engine::Engine::create(desc);
     if (!engineInstance) {
         return 1;
+    }
+
+    if (!options.featureReportPath.empty()) {
+        if (!nxt::sandbox::writeFeatureReportJson(options.featureReportPath, engineInstance->deviceFeatures())) {
+            NXT_LOG_ERROR(Engine, None, "feature report write failed: {}", options.featureReportPath.string());
+            return 1;
+        }
+        return 0;
     }
 
     if (!nxt::sandbox::applyCameraOptions(*engineInstance, options)) {

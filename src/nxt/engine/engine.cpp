@@ -8,6 +8,7 @@
 #include <nxt/core/diagnostics/log.hpp>
 #include <nxt/core/diagnostics/profiler.hpp>
 #include <nxt/core/time/timer.hpp>
+#include <nxt/engine/device_features.hpp>
 #include <nxt/engine/engine.hpp>
 #include <nxt/engine/scene/scene_proxy_bridge.hpp>
 #include <nxt/math/aabb.hpp>
@@ -184,6 +185,7 @@ Engine::Engine(const EngineDesc& desc, std::unique_ptr<platform::window::Window>
     instance_ = rhi::Instance::create(rhi::InstanceDesc{.appName = desc.appName});
     surface_ = instance_->createSurface(window_->native());
     device_ = instance_->createDevice(rhi::DeviceDesc{.surface = surface_});
+    NXT_LOG_INFO(Engine, None, "device features: {}", describeDeviceFeatures(device_->features()));
     swapchain_ = rhi::Swapchain::create(
         *device_, rhi::SwapchainDesc{.surface = surface_,
                                      .presentMode = desc.presentMode,
@@ -466,6 +468,10 @@ bool Engine::profilerEnabled() const noexcept {
 
 std::size_t Engine::workerCount() const noexcept {
     return scheduler_.workerCount();
+}
+
+const rhi::DeviceFeatures& Engine::deviceFeatures() const noexcept {
+    return device_->features();
 }
 
 renderer::MeshHandle Engine::createMesh(const renderer::MeshUploadData& data) {
