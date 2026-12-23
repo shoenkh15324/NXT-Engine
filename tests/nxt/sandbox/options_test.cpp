@@ -40,6 +40,7 @@ TEST_CASE("sandbox options default to the latest product features (3-D0-1)") {
     CHECK(options.features.shadowSize == 2048u);
     CHECK(options.features.shadowPcf);
     CHECK(options.features.instancing);
+    CHECK_FALSE(options.features.multiDraw);
 }
 
 TEST_CASE("sandbox feature switches share one definition (3-D0-1)") {
@@ -387,6 +388,27 @@ TEST_CASE("sandbox instancing option is parsed (4-D1)") {
     }
 }
 
+TEST_CASE("sandbox multidraw option is parsed (5-A3)") {
+    std::vector<std::string> storage;
+
+    {
+        nxt::sandbox::Options options;
+        REQUIRE(parse(storage, {"sandbox", "--multidraw", "on"}, options));
+        CHECK(options.features.multiDraw);
+    }
+
+    {
+        nxt::sandbox::Options options;
+        REQUIRE(parse(storage, {"sandbox", "--multidraw", "off"}, options));
+        CHECK_FALSE(options.features.multiDraw);
+    }
+
+    {
+        nxt::sandbox::Options options;
+        CHECK_FALSE(parse(storage, {"sandbox", "--multidraw", "maybe"}, options));
+    }
+}
+
 TEST_CASE("sandbox instances world and count are parsed (4-D2)") {
     std::vector<std::string> storage;
 
@@ -483,6 +505,10 @@ TEST_CASE("sandbox benchmark report json includes instance upload fields (4-D2)"
     nxt::engine::BenchmarkResult result;
     result.warmupFrames = 60;
     result.graphStats.batches = 7;
+    result.graphStats.draws = 3;
+    result.graphStats.subDraws = 100000;
+    result.graphStats.vertices = 300000;
+    result.graphStats.instances = 100000;
     result.graphStats.instancesPerDraw = 123.45;
     result.graphStats.instanceUploadBytes = 8'000'000;
     result.graphStats.instanceBufferCount = 2;
@@ -509,6 +535,11 @@ TEST_CASE("sandbox benchmark report json includes instance upload fields (4-D2)"
     CHECK(json.find("\"scene\":\"instances\"") != std::string::npos);
     CHECK(json.find("\"instances\":100000") != std::string::npos);
     CHECK(json.find("\"warmup\":60") != std::string::npos);
+    CHECK(json.find("\"draws\":3") != std::string::npos);
+    CHECK(json.find("\"subDraws\":100000") != std::string::npos);
+    CHECK(json.find("\"vertices\":300000") != std::string::npos);
+    CHECK(json.find("\"instances\":100000") != std::string::npos);
+    CHECK(json.find("\"multiDraw\":\"off\"") != std::string::npos);
     CHECK(json.find("\"batches\":7") != std::string::npos);
     CHECK(json.find("\"instanceUploadBytes\":8000000") != std::string::npos);
     CHECK(json.find("\"instanceBuffers\":2") != std::string::npos);

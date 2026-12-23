@@ -56,6 +56,40 @@ struct BufferCopy {
 };
 
 /**
+ * @brief 한 draw에 함께 넘길 push constant 바이트 묶음이다.
+ */
+struct DrawPushConstants {
+    /// @brief push constant를 읽는 셰이더 단계이다.
+    ShaderStage stage{ShaderStage::VertexFragment};
+
+    /// @brief 기록할 바이트 배열이다. 비어 있으면 push하지 않는다.
+    std::span<const std::byte> data{};
+};
+
+/**
+ * @brief 다중 draw 번들의 비인덱스 draw 하나이다.
+ */
+struct DrawCommand {
+    std::uint32_t vertexCount{0};
+    std::uint32_t instanceCount{1};
+    std::uint32_t firstVertex{0};
+    std::uint32_t firstInstance{0};
+    DrawPushConstants pushConstants{};
+};
+
+/**
+ * @brief 다중 draw 번들의 인덱스 draw 하나이다.
+ */
+struct DrawIndexedCommand {
+    std::uint32_t indexCount{0};
+    std::uint32_t instanceCount{1};
+    std::uint32_t firstIndex{0};
+    std::uint32_t vertexOffset{0};
+    std::uint32_t firstInstance{0};
+    DrawPushConstants pushConstants{};
+};
+
+/**
  * @brief buffer의 픽셀을 image의 한 밉으로 복사하는 영역이다.
  *
  * bufferRowLength와 bufferImageHeight가 0이면 데이터가 밉 크기에 맞춰
@@ -586,6 +620,34 @@ public:
      */
     virtual void drawIndexed(std::uint32_t indexCount, std::uint32_t instanceCount, std::uint32_t firstIndex,
                              std::int32_t vertexOffset, std::uint32_t firstInstance) = 0;
+
+    /**
+     * @brief 여러 비인덱스 draw를 한 번에 기록한다 (5-A3).
+     *
+     * 기본 구현은 명령마다 push constant를 갱신하고 draw를 기록한다.
+     * 백엔드가 더 나은 묶음을 지원하면 override할 수 있다.
+     */
+    virtual void drawMulti(std::span<const DrawCommand> commands) {
+        for (const DrawCommand& command : commands) {
+            if (!command.pushConstants.data.empty()) {
+                pushConstants(command.pushConstants.stage, command.pushConstants.data);
+            }
+            draw(command.vertexCount, command.instanceCount, command.firstVertex, command.firstInstance);
+        }
+    }
+
+    /**
+     * @brief 여러 인덱스 draw를 한 번에 기록한다.
+     */
+    virtual void drawMultiIndexed(std::span<const DrawIndexedCommand> commands) {
+        for (const DrawIndexedCommand& command : commands) {
+            if (!command.pushConstants.data.empty()) {
+                pushConstants(command.pushConstants.stage, command.pushConstants.data);
+            }
+            drawIndexed(command.indexCount, command.instanceCount, command.firstIndex, command.vertexOffset,
+                        command.firstInstance);
+        }
+    }
 
 protected:
     /**

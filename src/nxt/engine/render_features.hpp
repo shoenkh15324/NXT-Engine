@@ -77,6 +77,9 @@ struct RenderFeatures {
 
     /// @brief visible 목록을 배치로 묶을지 여부이다. 기본값은 off이다.
     bool instancing = false;
+
+    /// @brief per-object draw를 RHI drawMulti 번들로 기록할지 여부이다 (5-A3).
+    bool multiDraw = false;
 };
 
 /**

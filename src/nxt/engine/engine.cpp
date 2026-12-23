@@ -365,6 +365,7 @@ std::uint32_t Engine::recordFrame(rhi::CommandEncoder& encoder, const FrameTarge
                                  .lightColor = lightColorFinal,
                                  .ambient = ambientFinal,
                                  .cameraPosition = cameraPos,
+                                 .multiDraw = features_.multiDraw,
                              },
                              world_);
 }

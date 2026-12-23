@@ -148,6 +148,9 @@ struct FrameContext {
 
     /// @brief 월드 공간 카메라 위치이다.
     math::Vec3 cameraPosition{0.0f, 0.0f, 0.0f};
+
+    /// @brief per-object draw를 RHI drawMulti 번들로 기록할지 여부이다.
+    bool multiDraw{false};
 };
 
 /**

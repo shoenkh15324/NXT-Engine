@@ -394,6 +394,10 @@ std::uint32_t Renderer::record(rhi::CommandEncoder& encoder, const FrameContext&
     // 4-B2: 프레임 기록 중의 바인딩 수와 지금까지의 descriptor 기록 수를 합쳐 남긴다.
     const ScenePassStats passStats = pass_->lastStats();
     stats.materialBinds = passStats.materialBinds;
+    stats.draws = passStats.draws;
+    stats.subDraws = passStats.subDraws;
+    stats.vertices = passStats.vertices;
+    stats.instances = passStats.instances;
     stats.pipelineCount = pass_->pipelineCount();
     stats.pipelineCreations = passStats.pipelineCreations;
     stats.descriptorUpdates = pass_->descriptorUpdates() + bindlessMaterialSet_.descriptorUpdates();

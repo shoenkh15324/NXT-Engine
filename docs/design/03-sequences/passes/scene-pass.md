@@ -196,7 +196,10 @@ swapchain 이미지 내용은 acquire마다 보장되지 않으므로 빈 씬도
 Clip 공간 회귀 모드면 `indices.z = 1`이고, 셰이더는 프레임 행렬을 곱하지 않고 `transform` 결과를 그대로 clip 좌표로 씁니다.
 그래서 `--scene objects` 10만 삼각형 모드가 Phase 1과 같은 경로를 유지합니다.
 
-`ScenePassStats`는 이번 호출에서 기록한 `draws`, `materialBinds`, `frameSetBinds`, `pipelineCreations`를 남깁니다.
+`ScenePassStats`는 이번 호출에서 기록한 `draws`, `subDraws`, `vertices`, `instances`,
+`materialBinds`, `frameSetBinds`, `pipelineCreations`를 남깁니다.
+`draws`는 RHI draw 엔트리 수이고, `drawMulti` 번들은 1로 셉니다. `subDraws`는 번들 안의 실제
+개별 draw 수입니다 (5-A3). `vertices`와 `instances`는 제출한 정점/인덱스 수와 인스턴스 수입니다.
 `materialBinds`는 set 1 bindless 재질 세트를 bind한 횟수이고, 파이프라인이 바뀔 때만 다시 bind합니다.
 `frameSetBinds`는 파이프라인이 바뀐 뒤 set 0을 다시 bind한 횟수입니다.
 `pipelineCreations`는 record 시작 시점과 끝 시점의 누적 생성 수 차이이며 0이어야 합니다.

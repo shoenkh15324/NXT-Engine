@@ -380,6 +380,7 @@ bool parseArguments(int argc, char* argv[], Options& options) {
          }},
         {"--shadow-pcf", 1, featureOnOff("--shadow-pcf", &engine::RenderFeatures::shadowPcf)},
         {"--instancing", 1, featureOnOff("--instancing", &engine::RenderFeatures::instancing)},
+        {"--multidraw", 1, featureOnOff("--multidraw", &engine::RenderFeatures::multiDraw)},
         {"--skybox", 1, featureOnOff("--skybox", &engine::RenderFeatures::skybox)},
         {"--grid", 1, featureOnOff("--grid", &engine::RenderFeatures::grid)},
         {"--env", 1,

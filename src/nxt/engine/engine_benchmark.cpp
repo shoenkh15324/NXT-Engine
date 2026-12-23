@@ -92,12 +92,13 @@ BenchmarkResult Engine::runBenchmark(std::size_t warmupFrames, std::size_t frame
             : std::string{"n/a"};
     NXT_LOG_INFO(Engine, FrameLoop,
                  "benchmark: result status={} frames={} warmup={} wall={:.3f}s fps={:.1f} fps*={:.1f} "
-                 "throughput={:.2f}M/s draws={} batches={} instancesPerDraw={:.2} profiler={} graphPasses={} "
-                 "barriers={} transientBytes={} materialBinds={} descriptorUpdates={} pipelines={} "
-                 "pipelineCreates={} shadowResolution={} shadowBytes={} instanceUploadBytes={} instanceBuffers={} "
-                 "instanceBufferBytes={} instanceAllocations={}",
+                 "throughput={:.2f}M/s draws={} subDraws={} vertices={} instances={} batches={} instancesPerDraw={:.2} "
+                 "profiler={} graphPasses={} barriers={} transientBytes={} materialBinds={} descriptorUpdates={} "
+                 "pipelines={} pipelineCreates={} shadowResolution={} shadowBytes={} instanceUploadBytes={} "
+                 "instanceBuffers={} instanceBufferBytes={} instanceAllocations={}",
                  windowClosed ? "window-closed" : "ok", summary.frames, warmupFrames, wallSeconds, fps, fpsUpper,
-                 objectsPerSecond / 1.0e6, summary.drawCalls, graphStats.batches, graphStats.instancesPerDraw,
+                 objectsPerSecond / 1.0e6, graphStats.draws, graphStats.subDraws, graphStats.vertices,
+                 graphStats.instances, graphStats.batches, graphStats.instancesPerDraw,
                  frameLoop_->profilerEnabled() ? "on" : "off", graphStats.passCount, graphStats.barrierCount,
                  graphStats.transientBytes, graphStats.materialBinds, graphStats.descriptorUpdates,
                  graphStats.pipelineCount, graphStats.pipelineCreations, graphStats.shadowResolution,
@@ -232,12 +233,14 @@ void Engine::logFrameSummary() {
     const renderer::Renderer::GraphStats graphStats = renderer_->lastGraphStats();
     NXT_LOG_INFO(Engine, FrameLoop,
                  "frame: n={} cpu p50={:.2f} p95={:.2f}ms gpu{} p50={:.2f} p95={:.2f}ms fence p50={:.2f} "
-                 "p95={:.2f}ms draws={} batches={} instancesPerDraw={:.2} profiler={} graphPasses={} barriers={} "
-                 "transientBytes={} materialBinds={} descriptorUpdates={} pipelines={} pipelineCreates={} "
-                 "instanceUploadBytes={} instanceBuffers={} instanceBufferBytes={} instanceAllocations={}",
+                 "p95={:.2f}ms draws={} subDraws={} vertices={} instances={} batches={} instancesPerDraw={:.2} profiler={} "
+                 "graphPasses={} barriers={} transientBytes={} materialBinds={} descriptorUpdates={} pipelines={} "
+                 "pipelineCreates={} instanceUploadBytes={} instanceBuffers={} instanceBufferBytes={} "
+                 "instanceAllocations={}",
                  summary.frames, summary.cpuFrameMs, summary.cpuFrameP95Ms, summary.gpuApproximate ? "~" : "",
                  summary.gpuFrameMs, summary.gpuFrameP95Ms, summary.fenceWaitMs, summary.fenceWaitP95Ms,
-                 summary.drawCalls, graphStats.batches, graphStats.instancesPerDraw,
+                 graphStats.draws, graphStats.subDraws, graphStats.vertices, graphStats.instances,
+                 graphStats.batches, graphStats.instancesPerDraw,
                  frameLoop_->profilerEnabled() ? "on" : "off", graphStats.passCount, graphStats.barrierCount,
                  graphStats.transientBytes, graphStats.materialBinds, graphStats.descriptorUpdates,
                  graphStats.pipelineCount, graphStats.pipelineCreations, graphStats.instanceUploadBytes,
