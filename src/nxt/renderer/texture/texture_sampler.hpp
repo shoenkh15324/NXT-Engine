@@ -48,4 +48,15 @@ constexpr rhi::DescriptorBinding baseColorTextureBinding() noexcept {
     };
 }
 
+/// @brief bindless를 끈 per-texture descriptor set layout의 단일 sampler binding이다 (5-A4).
+[[nodiscard]]
+constexpr rhi::DescriptorBinding perTextureBaseColorTextureBinding() noexcept {
+    return rhi::DescriptorBinding{
+        .binding = kBaseColorTextureBinding,
+        .type = rhi::DescriptorType::CombinedImageSampler,
+        .stage = rhi::ShaderStage::Fragment,
+        .count = 1,
+    };
+}
+
 } // namespace nxt::renderer

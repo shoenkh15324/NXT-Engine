@@ -1,6 +1,6 @@
 # Phase 1 1-C5 Profiler 오버헤드
 
-> 측정일: 2026-12-01  이 문서는 [phase1.md](../roadmap/phase1.md) 1-C5의 산출물이다.
+> 측정일: 2026-12-01  이 문서는 [phase1.md](../../roadmap/phase1.md) 1-C5의 산출물이다.
 > 같은 워크로드에서 Profiler ON/OFF만 바꾼 두 실행을 비교한다.
 
 ## 1. 목적

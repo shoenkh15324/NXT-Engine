@@ -173,6 +173,46 @@ Words makeFragmentModule(std::uint32_t baseColorSet = kBaseColorTextureSet,
     return words;
 }
 
+[[nodiscard]]
+Words makePerTextureFragmentModule(std::uint32_t samplerSet = kBaseColorTextureSet,
+                                   std::uint32_t samplerBinding = kBaseColorTextureBinding,
+                                   std::uint32_t shadowMapBinding = kShadowMapBinding,
+                                   bool includeShadowSet = true) {
+    Words words = makeHeader();
+    // %float=1, %vec4=2, %mat4=3, %sampledImage=4,
+    // %sampledPtr=8, %baseColor=9,
+    // %shadowStruct=16, %shadowPtr=17, %shadowParamsVar=18,
+    // %shadowMapImage=19, %shadowMapPtr=20, %shadowMapVar=21, %fn=22
+    appendInstruction(words, 22, {1, 32}); // OpTypeFloat
+    appendInstruction(words, 23, {2, 1, 4}); // OpTypeVector vec4
+    appendInstruction(words, 24, {3, 2, 4}); // OpTypeMatrix mat4
+
+    appendInstruction(words, 27, {4}); // OpTypeSampledImage
+    appendInstruction(words, 32, {8, 0, 4}); // OpTypePointer(UniformConstant, sampledImage)
+    appendInstruction(words, 59, {8, 9, 0}); // OpVariable baseColorTexture
+    appendInstruction(words, 71, {9, 34, samplerSet}); // Decorate DescriptorSet
+    appendInstruction(words, 71, {9, 33, samplerBinding}); // Decorate Binding
+
+    if (includeShadowSet) {
+        appendInstruction(words, 30, {16, 3, 2, 2, 2}); // OpTypeStruct ShadowParams
+        appendInstruction(words, 32, {17, 2, 16}); // OpTypePointer(uniform)
+        appendInstruction(words, 59, {17, 18, 2}); // OpVariable
+        appendInstruction(words, 71, {18, 34, kShadowParamsSet});
+        appendInstruction(words, 71, {18, 33, kShadowParamsBinding});
+
+        appendInstruction(words, 27, {19}); // OpTypeSampledImage
+        appendInstruction(words, 32, {20, 0, 19}); // OpTypePointer(uniform constant)
+        appendInstruction(words, 59, {20, 21, 0}); // OpVariable
+        appendInstruction(words, 71, {21, 34, kShadowParamsSet});
+        appendInstruction(words, 71, {21, 33, shadowMapBinding});
+
+        appendInstruction(words, 15, {4, 22, kMainNameWord, 0, 9, 18, 21}); // OpEntryPoint fragment
+    } else {
+        appendInstruction(words, 15, {4, 22, kMainNameWord, 0, 9}); // OpEntryPoint fragment
+    }
+    return words;
+}
+
 } // namespace
 
 TEST_CASE("씬 정점 셰이더 계약이 맞으면 검증을 통과한다") {
@@ -241,5 +281,23 @@ TEST_CASE("재질 uniform 배열 크기가 계약과 다르면 거부된다 (5-A
 TEST_CASE("재질 uniform binding이 다르면 거부된다 (5-A2)") {
     CHECK(validateSceneFragmentShader(makeFragmentModule(kBaseColorTextureSet, kBaseColorTextureBinding,
                                                          kShadowMapBinding, true, kBindlessMaterialCapacity, 0))
+              .has_value());
+}
+
+TEST_CASE("bindless=false 셰이더 계약은 단일 sampler와 96바이트 push constant를 검증한다 (5-A4)") {
+    CHECK_FALSE(validateSceneFragmentShader(makePerTextureFragmentModule(), false).has_value());
+    CHECK_FALSE(validateSceneVertexShader(makeVertexModule(3, 2), false, false).has_value());
+    CHECK_FALSE(validateSceneVertexShader(makeVertexModule(3, 2, true, 4, true, true), true, false).has_value());
+
+    // bindless=true 계약에는 80바이트가 필요하다.
+    CHECK(validateSceneVertexShader(makeVertexModule(3, 2), false, true).has_value());
+    CHECK(validateSceneVertexShader(makeVertexModule(3, 1), false, false).has_value());
+
+    // per-texture 모드는 단일 sampler가 필요하고 배열·MaterialBuffer를 거부한다.
+    CHECK(validateSceneFragmentShader(makeFragmentModule(), false).has_value());
+    CHECK(validateSceneFragmentShader(makePerTextureFragmentModule(), true).has_value());
+    CHECK(validateSceneFragmentShader(
+              makePerTextureFragmentModule(kBaseColorTextureSet, kBaseColorTextureBinding, kShadowMapBinding, false),
+              false)
               .has_value());
 }

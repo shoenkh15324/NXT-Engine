@@ -28,6 +28,9 @@ nxt_add_shaders(NXT_SCENE_SPV
     ../../shaders/scene.vert
     ../../shaders/scene_instanced.vert
     ../../shaders/scene.frag
+    ../../shaders/scene_pertexture.vert
+    ../../shaders/scene_pertexture_instanced.vert
+    ../../shaders/scene_pertexture.frag
     ../../shaders/sky.vert
     ../../shaders/sky.frag
     ../../shaders/grid.vert

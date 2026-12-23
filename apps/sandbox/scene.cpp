@@ -99,7 +99,7 @@ struct DemoLayout {
 /**
  * @brief 오브젝트 인덱스에 맞는 데모 배치를 반환한다.
  *
- * 첫 4개는 기본 데모 배치를 그대로 쓴다. 8개 이상이면 같은 콘텐츠를 뒤쪽
+ * 첫 4개는 기본 데모 배치를 그대로 쓴다. 4개가 넘으면 같은 콘텐츠를 뒤쪽
  * 행에 축소·상승 배치해 재질 수와 무관하게 같은 오브젝트 구성을 유지한다.
  */
 [[nodiscard]]
@@ -262,12 +262,23 @@ bool buildDemoWorld(engine::Engine& engine, assets::AssetOwnership ownership, st
     for (std::uint32_t materialIndex = 0; materialIndex < materialCount; ++materialIndex) {
         const DemoPlacement& source = kDemoPlacements[materialIndex % std::size(kDemoPlacements)];
         const assets::TextureHandle texture = textureFor(source.texturePath);
+        // 5-A4: 재질 8/64가 같은 4개 텍스처를 써도 서로 다른 재질 키가 되도록
+        // 4개 묶음마다 roughness를 조금씩 올린다. 같은 인덱스의 재질 수 조합은
+        // 동일 값을 쓰므로 bindless on/off 비교 조건은 같다.
+        // fallback 슬롯 1개 + 사용자 슬롯 63개에 64번째 재질까지 맞추기 위해
+        // 마지막 재질은 같은 source의 직전 cycle과 재질 키를 공유한다.
+        std::uint32_t cycleIndex = materialIndex / static_cast<std::uint32_t>(std::size(kDemoPlacements));
+        if ((materialIndex == renderer::kBindlessMaterialCapacity - 1u) && (cycleIndex > 0u)) {
+            --cycleIndex;
+        }
+        const float cycleOffset = 0.002f * static_cast<float>(cycleIndex);
+        const float roughness = std::clamp(source.roughness + cycleOffset, 0.04f, 1.0f);
         const assets::MaterialHandle material =
             engine.createMaterial(assets::MaterialDesc{
                 .name = std::format("{} #{}", source.name, materialIndex + 1u),
                 .baseColorFactor = {1.0f, 1.0f, 1.0f, 1.0f},
                 .metallic = source.metallic,
-                .roughness = source.roughness,
+                .roughness = roughness,
                 .baseColorTexture = texture,
             });
         if (!material.valid()) {
@@ -277,29 +288,30 @@ bool buildDemoWorld(engine::Engine& engine, assets::AssetOwnership ownership, st
         materials.push_back(material);
     }
 
+    // 5-A4: 재질 1/8/64 비교는 같은 64개 오브젝트 배치를 쓴다. 콘텐츠 메시를
+    // 64번 비동기 요청하면 로더 in-flight 한도(8)에 걸리므로, 재질 측정 월드는
+    // 단위 삼각형 오브젝트 64개에 같은 텍스처·재질을 분배한다.
     const std::size_t objectCount = demoObjectCount(materialCount);
+    const auto columns = static_cast<std::size_t>(std::ceil(std::sqrt(static_cast<float>(objectCount))));
+    const float spacingX = 0.55f;
+    const float spacingY = 0.42f;
     for (std::size_t objectIndex = 0; objectIndex < objectCount; ++objectIndex) {
-        const DemoPlacement& source = kDemoPlacements[objectIndex % std::size(kDemoPlacements)];
-        const DemoLayout layout = demoLayoutAt(objectIndex);
+        const std::size_t column = objectIndex % columns;
+        const std::size_t row = objectIndex / columns;
+        const float x = (static_cast<float>(column) - 0.5f * static_cast<float>(columns - 1u)) * spacingX;
+        const float y = 0.2f + (static_cast<float>(row) * spacingY);
         const math::Transform placementTransform{
-            .translation = layout.position,
-            .rotationRadians = layout.rotationRadians,
-            .scale = math::Vec3{layout.scale},
+            .translation = {x, y, 0.0f},
+            .rotationRadians = {0.0f, 0.0f, 0.0f},
+            .scale = math::Vec3{0.36f},
         };
-
-        const assets::MeshHandle handle =
-            engine.requestMesh(source.meshPath,
-                               engine::SceneObject{
-                                   .transform = placementTransform.matrix(),
-                                   .color = {1.0f, 1.0f, 1.0f},
-                                   .material = materials[objectIndex % materialCount],
-                                   .space = engine::SceneSpace::World,
-                               },
-                               ownership);
-        if (!handle.valid()) {
-            NXT_LOG_ERROR(Assets, Loaders, "demo mesh request rejected: path={}", source.meshPath);
-            return false;
-        }
+        engine.addObject(engine::SceneObject{
+            .transform = placementTransform.matrix(),
+            .localBounds = kUnitTriangleBounds,
+            .color = {1.0f, 1.0f, 1.0f},
+            .material = materials[objectIndex % materialCount],
+            .space = engine::SceneSpace::World,
+        });
     }
 
     std::size_t textured = 0;

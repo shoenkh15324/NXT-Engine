@@ -8,7 +8,8 @@ void TextureRegistry::releaseTexture(const rhi::Device& device, GpuTexture& text
     if ((bindlessHeap_ != nullptr) && (texture.bindlessIndex != kInvalidBindlessIndex)) {
         (void)bindlessHeap_->free(BindlessDescriptorType::SampledImage, texture.bindlessIndex);
     }
-    texture.destroy(device);
+    const rhi::DescriptorPool pool = (descriptorPool_ != nullptr) ? *descriptorPool_ : rhi::DescriptorPool{};
+    texture.destroy(device, pool);
 }
 
 TextureHandle TextureRegistry::add(const rhi::Device& device, GpuTexture texture) {

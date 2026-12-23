@@ -1,6 +1,6 @@
 # Phase 4 4-D5 — 유지보수 게이트
 
-> 측정일: 2026-12-21  이 문서는 [phase4.md](../roadmap/phase4.md) 4-D5의 산출물이다.
+> 측정일: 2026-12-21  이 문서는 [phase4.md](../../roadmap/phase4.md) 4-D5의 산출물이다.
 > Phase 4에서 늘어난 패스·재질·그림자·인스턴스 경로에 sanitizer·수명 stress·구조 점검·회귀 확인·부채 정리를 적용한다.
 
 ---
@@ -102,7 +102,7 @@ stress: result status=pass
 
 ## 4. 기준선 대비 회귀 확인
 
-임계값은 [phase4.md](../roadmap/phase4.md) 공통 기준과 같이 **p50/p95 10%**를 사용했다.
+임계값은 [phase4.md](../../roadmap/phase4.md) 공통 기준과 같이 **p50/p95 10%**를 사용했다.
 4-D4와 같은 `build/bench-clang`, 같은 명령·환경에서 다시 측정했고, 표는 3회 중앙값이다.
 `demo_m8_light_on`은 초회 측정의 단발 이상치를 확인하기 위해 6회 중앙값을 사용했다.
 
@@ -199,7 +199,7 @@ stress: result status=pass
 
 ## 7. 장치 손실·OOM 정리 정책
 
-정책 본문은 [rhi.md](../design/02-components/rhi.md) §7에 둔다.
+정책 본문은 [rhi.md](../../design/02-components/rhi.md) §7에 둔다.
 
 요약:
 

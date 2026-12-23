@@ -85,7 +85,6 @@ BindlessMaterialSet::BindlessMaterialSet(const rhi::Device& device, BindlessHeap
             .roughness = kFallbackMaterialKey.roughness,
             .useTexture = false,
         };
-        lane.activeIndices[0] = fallbackMaterialIndex_;
         lane.materialCount = 1;
 
         lane.set = rhi::allocateDescriptorSet(device_, pool_, layout_);
@@ -166,13 +165,8 @@ void BindlessMaterialSet::writeTextureToAllLanes(std::uint32_t index, const rhi:
 
 void BindlessMaterialSet::beginFrame(std::size_t slot) noexcept {
     Lane& lane = lanes_[slot % lanes_.size()];
-    // 테이블 0번은 fallback 재질이므로 유지하고, 1번 이상만 힙에 반환한다.
-    for (std::uint32_t i = lane.materialCount; i > 1; --i) {
-        const std::uint32_t index = lane.activeIndices[i - 1];
-        const BindlessHeapError error = heap_.free(BindlessDescriptorType::UniformBuffer, index);
-        NXT_ASSERT(error == BindlessHeapError::None);
-        (void)error;
-    }
+    // 재질 인덱스는 프레임 레인의 로컬 배열 슬롯이다. 0번 fallback만 유지하고
+    // 나머지 슬롯은 다음 프레임에서 덮어쓴다. 프레임 중 힙 재할당은 없다.
     lane.materialCount = 1;
 }
 
@@ -182,7 +176,7 @@ MaterialBinding BindlessMaterialSet::intern(std::size_t slot, const MaterialKey&
     for (std::uint32_t i = 0; i < lane.materialCount; ++i) {
         if (lane.keys[i] == key) {
             return MaterialBinding{
-                .materialIndex = lane.activeIndices[i],
+                .materialIndex = i,
                 .textureIndex = key.textureIndex,
                 .useTexture = key.useTexture,
             };
@@ -198,31 +192,16 @@ MaterialBinding BindlessMaterialSet::intern(std::size_t slot, const MaterialKey&
         };
     }
 
-    const BindlessAllocation allocation = heap_.allocate(BindlessDescriptorType::UniformBuffer);
-    if (!allocation.ok() || (allocation.index >= kBindlessMaterialCapacity)) {
-        NXT_LOG_ERROR(Renderer, Texture, "bindless material heap is full");
-        if (allocation.ok()) {
-            (void)heap_.free(BindlessDescriptorType::UniformBuffer, allocation.index);
-        }
-        return MaterialBinding{
-            .materialIndex = fallbackMaterialIndex_,
-            .textureIndex = fallbackTextureIndex_,
-            .useTexture = false,
-        };
-    }
-
     const MaterialData data{
         .baseColorFactor = key.baseColorFactor,
         .params = math::Vec4{key.metallic, key.roughness, key.useTexture ? 1.0f : 0.0f, 0.0f},
     };
-    const std::uint32_t arrayIndex = allocation.index;
+    const std::uint32_t arrayIndex = lane.materialCount++;
     NXT_ASSERT_MSG(arrayIndex < kBindlessMaterialCapacity, "재질 uniform 인덱스가 배열 범위를 벗어났다.");
     std::memcpy(static_cast<std::byte*>(lane.mapped) + (static_cast<std::size_t>(arrayIndex) * kMaterialDataSize),
                 &data, sizeof(data));
 
-    const std::uint32_t tableIndex = lane.materialCount++;
-    lane.keys[tableIndex] = key;
-    lane.activeIndices[tableIndex] = arrayIndex;
+    lane.keys[arrayIndex] = key;
 
     return MaterialBinding{
         .materialIndex = arrayIndex,

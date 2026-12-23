@@ -41,6 +41,7 @@ TEST_CASE("sandbox options default to the latest product features (3-D0-1)") {
     CHECK(options.features.shadowPcf);
     CHECK(options.features.instancing);
     CHECK_FALSE(options.features.multiDraw);
+    CHECK(options.features.bindless);
 }
 
 TEST_CASE("sandbox feature switches share one definition (3-D0-1)") {
@@ -409,6 +410,25 @@ TEST_CASE("sandbox multidraw option is parsed (5-A3)") {
     }
 }
 
+TEST_CASE("sandbox bindless option is parsed (5-A4)") {
+    std::vector<std::string> storage;
+
+    {
+        nxt::sandbox::Options options;
+        REQUIRE(parse(storage, {"sandbox", "--bindless", "on"}, options));
+        CHECK(options.features.bindless);
+    }
+    {
+        nxt::sandbox::Options options;
+        REQUIRE(parse(storage, {"sandbox", "--bindless", "off"}, options));
+        CHECK_FALSE(options.features.bindless);
+    }
+    {
+        nxt::sandbox::Options options;
+        CHECK_FALSE(parse(storage, {"sandbox", "--bindless", "maybe"}, options));
+    }
+}
+
 TEST_CASE("sandbox instances world and count are parsed (4-D2)") {
     std::vector<std::string> storage;
 
@@ -514,6 +534,10 @@ TEST_CASE("sandbox benchmark report json includes instance upload fields (4-D2)"
     result.graphStats.instanceBufferCount = 2;
     result.graphStats.instanceBufferBytes = 20'971'520;
     result.graphStats.instanceAllocationCount = 2;
+    result.graphStats.descriptorBinds = 11;
+    result.graphStats.bindlessAllocations = 3;
+    result.graphStats.bindlessReallocations = 0;
+    result.graphStats.bindlessMemoryBytes = 33'408;
 
     nxt::sandbox::BenchmarkReportInfo info;
     info.fixtureHash = 0x1234abcdULL;
@@ -545,5 +569,10 @@ TEST_CASE("sandbox benchmark report json includes instance upload fields (4-D2)"
     CHECK(json.find("\"instanceBuffers\":2") != std::string::npos);
     CHECK(json.find("\"instanceBufferBytes\":20971520") != std::string::npos);
     CHECK(json.find("\"instanceAllocations\":2") != std::string::npos);
+    CHECK(json.find("\"descriptorBinds\":11") != std::string::npos);
+    CHECK(json.find("\"bindlessAllocations\":3") != std::string::npos);
+    CHECK(json.find("\"bindlessReallocations\":0") != std::string::npos);
+    CHECK(json.find("\"bindlessMemoryBytes\":33408") != std::string::npos);
+    CHECK(json.find("\"bindless\":\"on\"") != std::string::npos);
     CHECK(json.ends_with("}\n"));
 }

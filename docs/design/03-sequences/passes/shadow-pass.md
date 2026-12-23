@@ -299,7 +299,7 @@ Clip 공간 회귀 월드(`--objects`)에서는 World 공간 캐스터가 없으
 - `shadowGpu`: GPU timestamp로 잰 shadow 패스 구간. 꺼져 있거나 타임스탬프를 지원하지 않으면 `n/a`
 - `graphPasses`: 그림자 on이면 shadow 패스를 포함합니다.
 
-측정 결과와 bias·PCF 품질 기준은 [phase4-c4.md](../../../benchmarks/phase4-c4.md), 10만 캐스터 병목과 한계는 [phase4-baseline.md](../../../benchmarks/phase4-baseline.md)에 있습니다.
+측정 결과와 bias·PCF 품질 기준은 [phase4-c4.md](../../../benchmarks/phase4/phase4-c4.md), 10만 캐스터 병목과 한계는 [phase4-baseline.md](../../../benchmarks/phase4/phase4-baseline.md)에 있습니다.
 
 ---
 

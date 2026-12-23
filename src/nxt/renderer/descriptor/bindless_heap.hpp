@@ -122,6 +122,15 @@ struct BindlessHeapStats {
 
     /// @brief 지금까지 관측한 totalAllocated의 최댓값이다.
     std::uint32_t peakAllocated{0};
+
+    /// @brief 지금까지 성공한 할당 횟수이다 (5-A4).
+    std::uint64_t allocationCount{0};
+
+    /// @brief 풀을 다시 만든(재할당) 횟수이다 (5-A4). 고정 배열 힙은 항상 0이어야 한다.
+    std::uint64_t reallocationCount{0};
+
+    /// @brief 힙 메타데이터가 차지하는 CPU 바이트 수이다 (5-A4).
+    std::uint64_t memoryBytes{0};
 };
 
 /**
@@ -225,6 +234,12 @@ private:
 
     /// @brief 지금까지 관측한 전체 할당 수의 최댓값이다.
     std::uint32_t peakAllocated_{0};
+
+    /// @brief 지금까지 성공한 할당 횟수이다.
+    std::uint64_t allocationCount_{0};
+
+    /// @brief 풀을 다시 만든 횟수이다. 고정 크기 풀은 생성 뒤 재할당하지 않는다.
+    std::uint64_t reallocationCount_{0};
 };
 
 /**

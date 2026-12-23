@@ -8,7 +8,9 @@ namespace {
 using nxt::renderer::kObjectPushConstantSize;
 using nxt::renderer::kObjectSpaceClip;
 using nxt::renderer::kObjectSpaceWorld;
+using nxt::renderer::kPerTextureObjectPushConstantSize;
 using nxt::renderer::ObjectPushConstants;
+using nxt::renderer::PerTextureObjectPushConstants;
 
 } // namespace
 
@@ -22,4 +24,14 @@ TEST_CASE("오브젝트 push constant는 변환과 배열 인덱스를 80바이�
     CHECK(kObjectSpaceWorld == 0u);
     CHECK(kObjectSpaceClip == 1u);
     CHECK(std::is_trivially_copyable_v<ObjectPushConstants>);
+}
+
+TEST_CASE("per-texture 오브젝트 push constant는 변환·색·파라미터를 96바이트에 담는다 (5-A4)") {
+    CHECK(sizeof(PerTextureObjectPushConstants) == 96);
+    CHECK(offsetof(PerTextureObjectPushConstants, transform) == 0);
+    CHECK(offsetof(PerTextureObjectPushConstants, color) == 64);
+    CHECK(offsetof(PerTextureObjectPushConstants, params) == 80);
+    CHECK(alignof(PerTextureObjectPushConstants) == 16);
+    CHECK(kPerTextureObjectPushConstantSize == 96);
+    CHECK(std::is_trivially_copyable_v<PerTextureObjectPushConstants>);
 }

@@ -279,6 +279,6 @@ transform과 color는 인스턴스 속성에서 오므로 push constant에서는
 - 배치 수와 배치당 인스턴스 중앙값
 - 인스턴스 업로드 바이트, 슬롯 버퍼 수·바이트·할당 횟수
 
-이 값들은 프레임 로그와 `--report-json` 벤치마크 리포트에 그대로 들어가고, [phase4-baseline.md](../../benchmarks/phase4-baseline.md)와 [phase4-maintenance.md](../../benchmarks/phase4-maintenance.md)의 측정 근거가 됩니다.
+이 값들은 프레임 로그와 `--report-json` 벤치마크 리포트에 그대로 들어가고, [phase4-baseline.md](../../benchmarks/phase4/phase4-baseline.md)와 [phase4-maintenance.md](../../benchmarks/phase4/phase4-maintenance.md)의 측정 근거가 됩니다.
 
 핵심 코드는 [`src/nxt/renderer/renderer.cpp`](../../../src/nxt/renderer/renderer.cpp), [`src/nxt/renderer/passes/scene_pass.cpp`](../../../src/nxt/renderer/passes/scene_pass.cpp), [`src/nxt/renderer/passes/shadow_pass.cpp`](../../../src/nxt/renderer/passes/shadow_pass.cpp), [`src/nxt/renderer/passes/environment_pass.cpp`](../../../src/nxt/renderer/passes/environment_pass.cpp), [`src/nxt/renderer/graph/render_graph.cpp`](../../../src/nxt/renderer/graph/render_graph.cpp), [`src/nxt/renderer/batch_list.cpp`](../../../src/nxt/renderer/batch_list.cpp), [`src/nxt/renderer/instance_upload.cpp`](../../../src/nxt/renderer/instance_upload.cpp), [`shaders/scene.frag`](../../../shaders/scene.frag)에 있습니다.

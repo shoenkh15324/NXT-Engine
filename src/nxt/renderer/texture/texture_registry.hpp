@@ -59,6 +59,16 @@ public:
     }
 
     /**
+     * @brief 텍스처 해제 시 per-texture descriptor set을 반환할 pool을 연결한다 (5-A4).
+     *
+     * null이면 descriptor set을 반환하지 않는다. bindless를 끈 렌더러가 생성 직후
+     * 한 번 부른다.
+     */
+    void setDescriptorPool(const rhi::DescriptorPool* pool) noexcept {
+        descriptorPool_ = pool;
+    }
+
+    /**
      * @brief GPU 텍스처를 등록하고 핸들을 반환한다.
      *
      * 핸들 슬롯이 고갈되면 넘겨받은 텍스처의 bindless 인덱스를 반환하고
@@ -142,6 +152,9 @@ private:
 
     /// @brief 인덱스를 반환할 힙이다. 없으면 인덱스만 버린다.
     BindlessHeap* bindlessHeap_{nullptr};
+
+    /// @brief per-texture descriptor set을 반환할 pool이다. bindless 경로에서는 null이다.
+    const rhi::DescriptorPool* descriptorPool_{nullptr};
 
     /// @brief 세대 핸들을 발급·검증한다.
     handle::HandleManager<GpuTextureTag> handles_;

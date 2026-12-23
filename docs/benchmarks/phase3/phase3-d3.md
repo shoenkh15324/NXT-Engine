@@ -1,6 +1,6 @@
 # Phase 3 3-D3 — 비용과 회귀 비교
 
-> 측정일: 2026-12-13  이 문서는 [phase3.md](../roadmap/phase3.md) 3-D3의 산출물이다.
+> 측정일: 2026-12-13  이 문서는 [phase3.md](../../roadmap/phase3.md) 3-D3의 산출물이다.
 > 같은 메시의 2D(정사영)· 3D(원근)·카메라 이동 중 표시를 비교하고, worker 수·업로드 예산·콘텐츠 크기를 바꿔 비용을 분리한다.
 > 화면 동일성은 프레임 해시로 판정한다.
 
@@ -120,7 +120,7 @@ $BIN --objects 100000 --benchmark --warmup 60 --frames 300 \
   잡 분배·동기화 오버헤드가 일감 자체보다 큽니다.
 - 화면 해시는 기본과 완전 일치합니다(§6).
   실행 전략은 픽셀을 바꾸지 않습니다.
-- 큰 월드에서의 worker 이득은 [phase1-concurrency.md](phase1-concurrency.md)의 영역이라 여기서 결론을 바꾸지 않습니다.
+- 큰 월드에서의 worker 이득은 [phase1-concurrency.md](../phase1/phase1-concurrency.md)의 영역이라 여기서 결론을 바꾸지 않습니다.
 
 ### 3.4 업로드 예산
 
@@ -150,7 +150,7 @@ $BIN --objects 100000 --benchmark --warmup 60 --frames 300 \
 |---|---:|---:|---:|---:|---:|
 | `--objects 100000` | 65025 | **6.676ms** | 12.551ms | **32.748ms** | 39.638ms |
 
-- draw 수 **65025**는 [phase1-baseline.md](phase1-baseline.md)의 `--culling on` 값과 같습니다.
+- draw 수 **65025**는 [phase1-baseline.md](../phase1/phase1-baseline.md)의 `--culling on` 값과 같습니다.
 - 절대 시간은 비교하지 않습니다.
   Phase 1 기준선은 RTX 4060/MSVC 환경이고 이 측정은 llvmpipe/GCC 환경입니다.
 - 7ms 예산을 넘습니다.
@@ -212,4 +212,4 @@ Debug 빌드(검증 레이어 on)에서의 캡처 정확성은 [frame-capture.md
 - 업로드 예산의 효과는 이 씬의 콘텐츠 크기(스테이징 208B)에서는 관찰할 수 없다.
   대용량 콘텐츠에서의 측정은 후속 부채다.
 - worker 수 비교는 오브젝트 3개 단일 씬이다.
-  큰 월드에서의 결론은 [phase1-concurrency.md](phase1-concurrency.md)를 따른다.
+  큰 월드에서의 결론은 [phase1-concurrency.md](../phase1/phase1-concurrency.md)를 따른다.

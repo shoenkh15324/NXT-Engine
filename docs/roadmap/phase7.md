@@ -377,7 +377,7 @@ renderer                        GPU 월드·draw 리스트
 
 ### 7-D5 — 기준선 문서
 
-- **목표:** `docs/benchmarks/phase7-baseline.md`에 통합 기준선을 남긴다.
+- **목표:** `docs/benchmarks/phase7/phase7-baseline.md`에 통합 기준선을 남긴다.
 - **작업 내용:** 지원 범위, fixture, 바디·접촉·스텝 수, 입력·피킹 지연, 물리 비용, 상태 해시 결정성, 저장·헤드리스 실행, 미해결을 기록한다.
   Phase 6-E와 Phase 8의 착수 조건을 적는다.
 - **완료 조건:** 기준선 표와 게이트 판정이 문서에 있고, 같은 빌드에서 재측정 가능하다.
@@ -407,7 +407,7 @@ renderer                        GPU 월드·draw 리스트
 - [ ] 물리 off·상호작용 off·UI off 경로를 같은 빌드에서 비교할 수 있다.
 - [ ] Debug 검증 레이어 VUID/ERROR 0, ASan/UBSan 오류 0, TSan stress 통과.
 - [ ] 300프레임 수명 stress 후 자원 수·바이트가 기준 상태로 복귀한다.
-- [ ] `docs/benchmarks/phase7-baseline.md`에 지연·비용·결정성 표가 있다.
+- [ ] `docs/benchmarks/phase7/phase7-baseline.md`에 지연·비용·결정성 표가 있다.
 - [ ] Phase 6-E가 재사용할 선택·시간·상태 계약이 문서에 있다.
 - [ ] Phase 8-A/B/C가 재사용할 단위·정밀도·상태·저장·헤드리스 계약이 문서에 있다.
 
@@ -471,5 +471,5 @@ renderer                        GPU 월드·draw 리스트
 - [phase8.md](phase8.md) — 천문학·고급 볼륨·과학 포맷 확장 인계 조건
 - [README.md](README.md) — 트랙·유지보수 게이트·외부 라이브러리 정책
 - [CODING_RULES.md](../CODING_RULES.md) — §9 Ownership, §10 API, §16 성능, §17 동시성, §19 구조
-- [phase1-baseline.md](../benchmarks/phase1-baseline.md) — 10만 오브젝트 기준선과 한계
-- [phase1-concurrency.md](../benchmarks/phase1-concurrency.md) — TSan·스트레스 검증 방법
+- [phase1-baseline.md](../benchmarks/phase1/phase1-baseline.md) — 10만 오브젝트 기준선과 한계
+- [phase1-concurrency.md](../benchmarks/phase1/phase1-concurrency.md) — TSan·스트레스 검증 방법

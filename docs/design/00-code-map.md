@@ -59,7 +59,7 @@ git show <hash> -- <핵심 파일>
 | 시퀀스 문서 | 주요 소스·셰이더 |
 |---|---|
 | `03-sequences/render-graph.md` | `src/nxt/renderer/graph/render_graph.*`, `transient_pool.*`, `src/nxt/renderer/renderer.cpp` (`buildGraph`, `record`, `logGraphStats`) |
-| `03-sequences/passes/scene-pass.md` | `src/nxt/renderer/passes/scene_pass.*`, `frame_uniforms.*`, `object_push_constants.hpp`, `scene_shader_contract.*`, `descriptor/material_set.*`, `texture/texture_registry.*`, `texture/texture_upload.*`, `shaders/scene.vert`, `shaders/scene_instanced.vert`, `shaders/scene.frag` |
+| `03-sequences/passes/scene-pass.md` | `src/nxt/renderer/passes/scene_pass.*`, `frame_uniforms.*`, `object_push_constants.hpp`, `scene_shader_contract.*`, `descriptor/material_set.*`, `texture/texture_registry.*`, `texture/texture_upload.*`, `shaders/scene.vert`, `shaders/scene_instanced.vert`, `shaders/scene.frag`, `shaders/scene_pertexture.*` |
 | `03-sequences/passes/shadow-pass.md` | `src/nxt/renderer/passes/shadow_pass.*`, `src/nxt/renderer/shadow/shadow_matrix.*`, `shadow_params.hpp`, `renderer.cpp` (`createShadowDescriptors`), `shaders/shadow.vert`, `shaders/scene.frag` |
 | `03-sequences/passes/environment-pass.md` | `src/nxt/renderer/passes/environment_pass.*`, `shaders/sky.vert`, `shaders/sky.frag`, `shaders/grid.vert`, `shaders/grid.frag`, `engine.cpp` (`handleEnvironmentKeys`) |
 | `03-sequences/passes/copy-pass.md` | `src/nxt/renderer/passes/copy_pass.*`, `renderer.hpp` (`offscreenColorFormatFor`), `renderer.cpp` (offscreen 경로·채널 스왑), `transient_pool.cpp`, `shaders/scene.frag`, `shaders/sky.frag`, `shaders/grid.frag` |

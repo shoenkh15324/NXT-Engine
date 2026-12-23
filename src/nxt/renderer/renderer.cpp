@@ -32,6 +32,22 @@ constexpr rhi::ClearColor swappedClearColor(rhi::ClearColor color) noexcept {
 /// @brief 텍스처 없는 오브젝트가 쓰는 fallback 슬롯을 채우는 1x1 흰색 RGBA 픽셀이다.
 constexpr std::array<std::byte, 4> kWhitePixel{std::byte{0xFF}, std::byte{0xFF}, std::byte{0xFF}, std::byte{0xFF}};
 
+/// @brief bindless=false 경로에서 텍스처 descriptor set을 발급할 수 있는 최대 수이다 (5-A4).
+constexpr std::uint32_t kTextureDescriptorCapacity = 256;
+
+[[nodiscard]]
+rhi::DescriptorSetLayout createPerTextureLayout(const rhi::Device& device) {
+    const std::array<rhi::DescriptorBinding, 1> bindings{{perTextureBaseColorTextureBinding()}};
+    return rhi::createDescriptorSetLayout(device, rhi::DescriptorSetLayoutDesc{.bindings = bindings});
+}
+
+[[nodiscard]]
+rhi::DescriptorPool createPerTexturePool(const rhi::Device& device) {
+    return rhi::createDescriptorPool(
+        device, rhi::DescriptorPoolDesc{.maxSets = kTextureDescriptorCapacity,
+                                        .combinedImageSamplers = kTextureDescriptorCapacity});
+}
+
 /**
  * @brief 모든 성분이 0인 행렬을 만든다.
  *
@@ -53,9 +69,11 @@ math::Mat4 zeroMatrix() noexcept {
 
 Renderer::Renderer(const rhi::Device& device, jobs::Scheduler& scheduler, const RendererDesc& desc)
     : scheduler_(scheduler),
-      bindlessHeap_(makeBindlessArrayHeapDesc()),
+      bindless_(desc.bindless),
+      bindlessHeap_(desc.bindless ? makeBindlessArrayHeapDesc() : BindlessHeapDesc{}),
       baseColorSampler_(rhi::createSampler(device, baseColorSamplerDesc())),
-      bindlessMaterialSet_(device, bindlessHeap_, baseColorSampler_),
+      perTextureSetLayout_(desc.bindless ? rhi::DescriptorSetLayout{} : createPerTextureLayout(device)),
+      perTexturePool_(desc.bindless ? rhi::DescriptorPool{} : createPerTexturePool(device)),
       envPass_(device, EnvironmentPassDesc{.colorFormat = desc.colorFormat,
                                            .offscreenColorFormat = offscreenColorFormatFor(desc.colorFormat),
                                            .depthFormat = desc.depthFormat,
@@ -101,18 +119,27 @@ Renderer::Renderer(const rhi::Device& device, jobs::Scheduler& scheduler, const 
               }
           },
       },
-      uploader_(device),
-      textureUploader_(device, bindlessMaterialSet_) {
-    textures_.setBindlessHeap(&bindlessHeap_);
+      uploader_(device) {
+    if (bindless_) {
+        bindlessMaterialSet_ = std::make_unique<BindlessMaterialSet>(device, bindlessHeap_, baseColorSampler_);
+        textureUploader_ = std::make_unique<TextureUploader>(device, *bindlessMaterialSet_);
+        textures_.setBindlessHeap(&bindlessHeap_);
+    } else {
+        textureUploader_ =
+            std::make_unique<TextureUploader>(device, perTextureSetLayout_, perTexturePool_, baseColorSampler_);
+        textures_.setDescriptorPool(&perTexturePool_);
+    }
     createWhiteTexture();
 
     // 5-A2: 고정 배열 힙의 시작 상태를 로그에 남긴다.
     const BindlessHeapStats bindlessStats = bindlessHeap_.stats();
-    NXT_LOG_INFO(Renderer, None, "bindless heap: enabled={} capacity={} sampledImages={} materialSlots={} allocated={}",
+    NXT_LOG_INFO(Renderer, None,
+                 "bindless heap: enabled={} capacity={} sampledImages={} materialSlots={} allocated={} "
+                 "reallocations={} memoryBytes={}",
                  bindlessStats.enabled, bindlessStats.totalCapacity,
                  bindlessStats.types[bindlessTypeIndex(BindlessDescriptorType::SampledImage)].capacity,
                  bindlessStats.types[bindlessTypeIndex(BindlessDescriptorType::UniformBuffer)].capacity,
-                 bindlessStats.totalAllocated);
+                 bindlessStats.totalAllocated, bindlessStats.reallocationCount, bindlessStats.memoryBytes);
 
     // 4-C2: ScenePass pipeline layout이 그림자 set 2 layout을 참조하므로 먼저 만든다.
     createShadowDescriptors();
@@ -122,15 +149,24 @@ Renderer::Renderer(const rhi::Device& device, jobs::Scheduler& scheduler, const 
         instanceUploader_.reserveAll(kInstanceUploadInitialCapacity);
     }
 
+    const std::span<const std::uint32_t> vertexShader =
+        bindless_ ? desc.vertexShader : desc.perTextureVertexShader;
+    const std::span<const std::uint32_t> fragmentShader =
+        bindless_ ? desc.fragmentShader : desc.perTextureFragmentShader;
+    const std::span<const std::uint32_t> instancedVertexShader =
+        bindless_ ? desc.instancedVertexShader : desc.perTextureInstancedVertexShader;
+    const rhi::DescriptorSetLayout& textureLayout =
+        bindless_ ? bindlessMaterialSet_->layout() : perTextureSetLayout_;
     pass_ = std::make_unique<ScenePass>(device,
                                         ScenePassDesc{.colorFormat = desc.colorFormat,
                                                       .offscreenColorFormat = offscreenColorFormatFor(desc.colorFormat),
                                                       .depthFormat = desc.depthFormat,
                                                       .depthEnabled = desc.depthEnabled,
-                                                      .vertexShader = desc.vertexShader,
-                                                      .fragmentShader = desc.fragmentShader,
-                                                      .instancedVertexShader = desc.instancedVertexShader},
-                                        bindlessMaterialSet_.layout(), shadowParamsLayout_);
+                                                      .vertexShader = vertexShader,
+                                                      .fragmentShader = fragmentShader,
+                                                      .instancedVertexShader = instancedVertexShader,
+                                                      .bindless = bindless_},
+                                        textureLayout, shadowParamsLayout_);
 }
 
 Renderer::~Renderer() {
@@ -164,13 +200,26 @@ Renderer::~Renderer() {
                  instanceUploadStats.bufferCount, instanceUploadStats.allocatedBytes,
                  instanceUploadStats.allocationCount);
 
-    // 파이프라인의 pipeline layout이 bindlessMaterialSet_의 layout을 참조한다.
+    // 파이프라인의 pipeline layout이 set 1 layout을 참조한다.
     // layout을 버리기 전에 파이프라인을 먼저 해제한다.
     shadowPass_.destroy();
     if (pass_) {
         pass_->destroy();
     }
     transientPool_.destroyAll();
+
+    textureUploader_.reset();
+    bindlessMaterialSet_.reset();
+
+    // bindless=false 경로의 per-texture descriptor pool/layout을 정리한다.
+    if (perTexturePool_.valid()) {
+        rhi::destroyDescriptorPool(device_, perTexturePool_);
+        perTexturePool_ = {};
+    }
+    if (perTextureSetLayout_.valid()) {
+        rhi::destroyDescriptorSetLayout(device_, perTextureSetLayout_);
+        perTextureSetLayout_ = {};
+    }
 
     if (baseColorSampler_.valid()) {
         rhi::destroySampler(device_, baseColorSampler_);
@@ -383,24 +432,28 @@ std::uint32_t Renderer::record(rhi::CommandEncoder& encoder, const FrameContext&
             encoder.writeTimestamp(context.timestamps.pool, kTimestampShadowEnd);
         }
         const std::size_t frameSlot = static_cast<std::size_t>(context.frameIndex) % kFrameUniformSlots;
-        pass_->record(encoder, makeRenderPassDesc(context, kClearColor), context,
-                      ScenePassResources{.meshes = meshes_,
-                                         .textures = textures_,
-                                         .materials = bindlessMaterialSet_,
-                                         .shadowParamsSet = shadowParamsSets_[frameSlot],
-                                         .instanceUpload = lastInstanceUpload_});
+        pass_->record(encoder, makeRenderPassDesc(context, kClearColor), context, makeScenePassResources(frameSlot));
     }
 
     // 4-B2: 프레임 기록 중의 바인딩 수와 지금까지의 descriptor 기록 수를 합쳐 남긴다.
     const ScenePassStats passStats = pass_->lastStats();
     stats.materialBinds = passStats.materialBinds;
+    stats.descriptorBinds = passStats.descriptorBinds;
     stats.draws = passStats.draws;
     stats.subDraws = passStats.subDraws;
     stats.vertices = passStats.vertices;
     stats.instances = passStats.instances;
     stats.pipelineCount = pass_->pipelineCount();
     stats.pipelineCreations = passStats.pipelineCreations;
-    stats.descriptorUpdates = pass_->descriptorUpdates() + bindlessMaterialSet_.descriptorUpdates();
+    const std::size_t materialDescriptorUpdates =
+        (bindless_ && bindlessMaterialSet_) ? bindlessMaterialSet_->descriptorUpdates()
+                                            : textureUploader_->descriptorUpdates();
+    stats.descriptorUpdates = pass_->descriptorUpdates() + materialDescriptorUpdates;
+    const BindlessHeapStats heapStats = bindlessHeap_.stats();
+    stats.bindlessAllocations = heapStats.allocationCount;
+    stats.bindlessReallocations = heapStats.reallocationCount;
+    stats.bindlessMemoryBytes =
+        heapStats.memoryBytes + (bindlessMaterialSet_ ? BindlessMaterialSet::memoryBytes() : 0u);
     stats.transientBytes = transientPool_.cachedBytes();
     stats.shadowResolution = shadowPass_.valid() ? shadowPass_.size() : 0u;
     stats.shadowMemoryBytes = shadowPass_.valid() ? shadowPass_.memoryBytes() : 0u;
@@ -517,12 +570,7 @@ Renderer::GraphBuildResult Renderer::buildGraph(RenderGraph& graph, const FrameC
                                      target.storeDepth = gridOn;
                                      const std::size_t frameSlot =
                                          static_cast<std::size_t>(frameContext.frameIndex) % kFrameUniformSlots;
-                                     pass_->record(encoder, target, frameContext,
-                                                   ScenePassResources{.meshes = meshes_,
-                                                                      .textures = textures_,
-                                                                      .materials = bindlessMaterialSet_,
-                                                                      .shadowParamsSet = shadowParamsSets_[frameSlot],
-                                                                      .instanceUpload = lastInstanceUpload_});
+                                     pass_->record(encoder, target, frameContext, makeScenePassResources(frameSlot));
                                  });
 
             if (gridOn) {
@@ -616,7 +664,7 @@ void Renderer::destroyMesh(MeshHandle handle) noexcept {
 }
 
 TextureHandle Renderer::createTexture(const TextureUploadData& data) {
-    std::optional<GpuTexture> uploaded = textureUploader_.upload(data);
+    std::optional<GpuTexture> uploaded = textureUploader_->upload(data);
     if (!uploaded) {
         NXT_LOG_ERROR(Renderer, Texture, "texture upload failed: size={}x{} format={}", data.width, data.height,
                       static_cast<int>(data.format));
@@ -630,9 +678,10 @@ TextureHandle Renderer::createTexture(const TextureUploadData& data) {
     }
 
     const GpuTexture* texture = textures_.find(handle);
-    NXT_LOG_INFO(Renderer, Texture, "gpu texture ready: handle={} size={}x{} mips={} bytes={} bindlessIndex={}",
+    NXT_LOG_INFO(Renderer, Texture,
+                 "gpu texture ready: handle={} size={}x{} mips={} bytes={} bindlessIndex={} set={:#x}",
                  handle.index(), texture->width, texture->height, texture->mipLevels, texture->gpuBytes,
-                 texture->bindlessIndex);
+                 texture->bindlessIndex, texture->descriptorSet.value());
     return handle;
 }
 
@@ -641,7 +690,7 @@ TextureHandle Renderer::reserveTexture() {
 }
 
 bool Renderer::fillTexture(TextureHandle handle, const TextureUploadData& data) {
-    std::optional<GpuTexture> uploaded = textureUploader_.upload(data);
+    std::optional<GpuTexture> uploaded = textureUploader_->upload(data);
     if (!uploaded) {
         NXT_LOG_ERROR(Renderer, Texture, "texture upload failed: handle={} size={}x{} format={}", handle.index(),
                       data.width, data.height, static_cast<int>(data.format));
@@ -656,9 +705,10 @@ bool Renderer::fillTexture(TextureHandle handle, const TextureUploadData& data) 
     }
 
     const GpuTexture* texture = textures_.find(handle);
-    NXT_LOG_INFO(Renderer, Texture, "gpu texture ready: handle={} size={}x{} mips={} bytes={} bindlessIndex={}",
+    NXT_LOG_INFO(Renderer, Texture,
+                 "gpu texture ready: handle={} size={}x{} mips={} bytes={} bindlessIndex={} set={:#x}",
                  handle.index(), texture->width, texture->height, texture->mipLevels, texture->gpuBytes,
-                 texture->bindlessIndex);
+                 texture->bindlessIndex, texture->descriptorSet.value());
     return true;
 }
 
@@ -693,10 +743,11 @@ void Renderer::destroyTextureDeferred(TextureHandle handle, std::optional<std::u
     }
 
     const std::uint32_t index = detached->bindlessIndex;
+    const rhi::DescriptorPool pool = perTexturePool_;
     auto texture = std::make_shared<GpuTexture>(std::move(*detached));
     BindlessHeap* heap = &bindlessHeap_;
-    deletion_->deferDestroy(*frameIndex, [texture, index, heap](const rhi::Device& device) {
-        texture->destroy(device);
+    deletion_->deferDestroy(*frameIndex, [texture, index, heap, pool](const rhi::Device& device) {
+        texture->destroy(device, pool);
         if ((heap != nullptr) && (index != kInvalidBindlessIndex)) {
             (void)heap->free(BindlessDescriptorType::SampledImage, index);
         }
@@ -704,7 +755,7 @@ void Renderer::destroyTextureDeferred(TextureHandle handle, std::optional<std::u
 }
 
 void Renderer::createWhiteTexture() {
-    std::optional<GpuTexture> uploaded = textureUploader_.upload(TextureUploadData{
+    std::optional<GpuTexture> uploaded = textureUploader_->upload(TextureUploadData{
         .pixels = kWhitePixel,
         .width = 1,
         .height = 1,
@@ -716,7 +767,28 @@ void Renderer::createWhiteTexture() {
     const std::uint32_t fallbackIndex = uploaded->bindlessIndex;
     whiteTexture_ = textures_.add(device_, std::move(*uploaded));
     NXT_ASSERT_MSG(whiteTexture_.valid(), "1x1 흰색 텍스처를 레지스트리에 등록하지 못했다.");
-    bindlessMaterialSet_.initializeFallbackTexture(fallbackView, fallbackIndex);
+    if (bindless_) {
+        NXT_ASSERT_MSG(bindlessMaterialSet_ != nullptr, "bindless 재질 세트가 없다.");
+        bindlessMaterialSet_->initializeFallbackTexture(fallbackView, fallbackIndex);
+    }
+}
+
+ScenePassResources Renderer::makeScenePassResources(std::size_t frameSlot) const {
+    rhi::DescriptorSet fallbackSet{};
+    if (!bindless_) {
+        const GpuTexture* fallback = textures_.find(whiteTexture_);
+        NXT_ASSERT_MSG((fallback != nullptr) && fallback->descriptorSet.valid(),
+                       "per-texture fallback descriptor set이 없다.");
+        fallbackSet = fallback->descriptorSet;
+    }
+    return ScenePassResources{
+        .meshes = meshes_,
+        .textures = textures_,
+        .materials = bindlessMaterialSet_.get(),
+        .fallbackTextureSet = fallbackSet,
+        .shadowParamsSet = shadowParamsSets_[frameSlot],
+        .instanceUpload = lastInstanceUpload_,
+    };
 }
 
 Renderer::GraphStats Renderer::lastGraphStats() const noexcept {

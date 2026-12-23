@@ -141,7 +141,7 @@ WSLg dzn 환경에서는 실제로 이 폴백이 일어나므로, `fps`가 60 �
 - `record`, `cull`, `batch`, `graph`, `submit` 구간
 - `draws`, `batches`, `materialBinds`, `instanceUploadBytes`, `barrierCount` 같은 작업량 지표
 
-Phase 4 측정 결과는 [phase4-baseline.md](../../benchmarks/phase4-baseline.md)와 [phase4-maintenance.md](../../benchmarks/phase4-maintenance.md)에 있습니다.
+Phase 4 측정 결과는 [phase4-baseline.md](../../benchmarks/phase4/phase4-baseline.md)와 [phase4-maintenance.md](../../benchmarks/phase4/phase4-maintenance.md)에 있습니다.
 
 ---
 

@@ -137,6 +137,31 @@ TEST_CASE("BindlessHeap clear resets allocations and reuse order (5-A1)") {
     CHECK(heap.allocate(BindlessDescriptorType::UniformBuffer).index == 0);
 }
 
+TEST_CASE("BindlessHeap reports allocation, reallocation and memory stats (5-A4)") {
+    BindlessHeap disabled;
+    CHECK(disabled.stats().allocationCount == 0);
+    CHECK(disabled.stats().reallocationCount == 0);
+    CHECK(disabled.stats().memoryBytes == 0);
+
+    BindlessHeap heap(heapDesc(4));
+    const auto initial = heap.stats();
+    CHECK(initial.allocationCount == 0);
+    CHECK(initial.reallocationCount == 0);
+    CHECK(initial.memoryBytes > 0);
+
+    REQUIRE(heap.allocate(BindlessDescriptorType::SampledImage).ok());
+    REQUIRE(heap.allocate(BindlessDescriptorType::UniformBuffer).ok());
+    const auto allocated = heap.stats();
+    CHECK(allocated.allocationCount == 2);
+    CHECK(allocated.reallocationCount == 0);
+    CHECK(allocated.memoryBytes == initial.memoryBytes);
+
+    (void)heap.free(BindlessDescriptorType::SampledImage, 0);
+    REQUIRE(heap.allocate(BindlessDescriptorType::SampledImage).ok());
+    CHECK(heap.stats().allocationCount == 3);
+    CHECK(heap.stats().reallocationCount == 0);
+}
+
 TEST_CASE("makeBindlessArrayHeapDesc enables fixed texture and material arrays (5-A2)") {
     const auto desc = nxt::renderer::makeBindlessArrayHeapDesc();
     CHECK(desc.enabled);

@@ -3,6 +3,7 @@
 #include <nxt/core/diagnostics/assert.hpp>
 #include <nxt/core/diagnostics/log.hpp>
 #include <nxt/renderer/descriptor/material_set.hpp>
+#include <nxt/renderer/texture/texture_sampler.hpp>
 #include <nxt/renderer/texture/texture_upload.hpp>
 #include <utility>
 
@@ -80,7 +81,13 @@ TextureUploadPlan planTextureUpload(const TextureUploadData& data, std::uint64_t
     return plan;
 }
 
-void GpuTexture::destroy(const rhi::Device& device) noexcept {
+void GpuTexture::destroy(const rhi::Device& device, const rhi::DescriptorPool& pool) noexcept {
+    if (descriptorSet.valid()) {
+        if (pool.valid()) {
+            rhi::freeDescriptorSet(device, pool, descriptorSet);
+        }
+        descriptorSet = {};
+    }
     if (view.valid()) {
         rhi::destroyImageView(device, view);
         view = {};
@@ -98,9 +105,21 @@ void GpuTexture::destroy(const rhi::Device& device) noexcept {
 }
 
 TextureUploader::TextureUploader(const rhi::Device& device, BindlessMaterialSet& materials, TextureUploadLimits limits)
-    : device_{device}, materials_{materials}, limits_{limits} {
+    : device_{device}, materials_{&materials}, limits_{limits} {
     NXT_ASSERT_MSG(limits_.bytesPerUpload > 0, "텍스처 업로드 바이트 상한은 1 이상이어야 한다.");
-    NXT_LOG_DEBUG(Renderer, Texture, "texture uploader created: bytesPerUpload={}", limits_.bytesPerUpload);
+    NXT_LOG_DEBUG(Renderer, Texture, "texture uploader created: mode=bindless bytesPerUpload={}",
+                  limits_.bytesPerUpload);
+}
+
+TextureUploader::TextureUploader(const rhi::Device& device, const rhi::DescriptorSetLayout& setLayout,
+                                 const rhi::DescriptorPool& pool, const rhi::Sampler& sampler, TextureUploadLimits limits)
+    : device_{device}, setLayout_{setLayout}, pool_{pool}, sampler_{sampler}, limits_{limits} {
+    NXT_ASSERT_MSG(limits_.bytesPerUpload > 0, "텍스처 업로드 바이트 상한은 1 이상이어야 한다.");
+    NXT_ASSERT_MSG(setLayout_.valid(), "유효하지 않은 descriptor set layout으로 업로더를 만들었다.");
+    NXT_ASSERT_MSG(pool_.valid(), "유효하지 않은 descriptor pool로 업로더를 만들었다.");
+    NXT_ASSERT_MSG(sampler_.valid(), "유효하지 않은 sampler로 업로더를 만들었다.");
+    NXT_LOG_DEBUG(Renderer, Texture, "texture uploader created: mode=per-texture bytesPerUpload={}",
+                  limits_.bytesPerUpload);
 }
 
 TextureUploader::~TextureUploader() = default;
@@ -208,24 +227,35 @@ std::optional<GpuTexture> TextureUploader::upload(const TextureUploadData& data)
                                                                   .mipLevelCount = plan.mipLevels,
                                                               });
 
-    // 텍스처 배열의 슬롯 하나를 할당하고 모든 레인 set에 기록한다. 이 텍스처는
-    // 아직 레지스트리에 없으므로 새로 할당된 슬롯을 쓰는 프레임은 없다.
-    const std::uint32_t bindlessIndex = materials_.allocateTexture(view);
-    if (bindlessIndex == kInvalidBindlessIndex) {
-        rhi::destroyImageView(device_, view);
-        rhi::destroyImage(device_, image);
-        return std::nullopt;
+    std::uint32_t bindlessIndex = kInvalidBindlessIndex;
+    rhi::DescriptorSet descriptorSet{};
+    if (materials_ != nullptr) {
+        // 텍스처 배열의 슬롯 하나를 할당하고 모든 레인 set에 기록한다. 이 텍스처는
+        // 아직 레지스트리에 없으므로 새로 할당된 슬롯을 쓰는 프레임은 없다.
+        bindlessIndex = materials_->allocateTexture(view);
+        if (bindlessIndex == kInvalidBindlessIndex) {
+            rhi::destroyImageView(device_, view);
+            rhi::destroyImage(device_, image);
+            return std::nullopt;
+        }
+    } else {
+        // 5-A4: bindless를 끄면 텍스처마다 descriptor set 하나를 발급해 기록한다.
+        descriptorSet = rhi::allocateDescriptorSet(device_, pool_, setLayout_);
+        rhi::updateCombinedImageSampler(device_, descriptorSet, kBaseColorTextureBinding, view, sampler_);
+        ++descriptorUpdates_;
     }
 
     NXT_LOG_DEBUG(Renderer, Texture,
-                  "texture uploaded: size={}x{} mips={} format={} stagingBytes={} gpuBytes={} bindlessIndex={}",
+                  "texture uploaded: size={}x{} mips={} format={} stagingBytes={} gpuBytes={} bindlessIndex={} "
+                  "set={:#x}",
                   plan.width, plan.height, plan.mipLevels, static_cast<int>(data.format), plan.stagingBytes,
-                  plan.gpuBytes, bindlessIndex);
+                  plan.gpuBytes, bindlessIndex, descriptorSet.value());
 
     GpuTexture texture;
     texture.image = image;
     texture.view = view;
     texture.bindlessIndex = bindlessIndex;
+    texture.descriptorSet = descriptorSet;
     texture.format = data.format;
     texture.width = plan.width;
     texture.height = plan.height;

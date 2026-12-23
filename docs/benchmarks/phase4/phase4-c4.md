@@ -1,6 +1,6 @@
 # Phase 4 4-C4 — 그림자 품질·비용 측정
 
-> 측정일: 2026-12-19  이 문서는 [phase4.md](../roadmap/phase4.md) 4-C4의 산출물이다.
+> 측정일: 2026-12-19  이 문서는 [phase4.md](../../roadmap/phase4.md) 4-C4의 산출물이다.
 > 같은 `shadow-fixture`에서 그림자 off/on, 해상도 1024/2048/4096, PCF on/off의 비용과 시각적 차이를 비교하고 기본값을 정한다.
 
 ---

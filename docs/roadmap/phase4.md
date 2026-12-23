@@ -4,7 +4,7 @@
 > 최종 산출물은 "PBR 렌더러"가 아니라 **패스 의존성과 프레임 자원 수명의 계약, 재질 데이터의 경계, 재현 가능한 다중 패스 기준선**이다.
 
 **상태**: 완료 (4-A0~4-D5, 2026-12-21 기준).
-Phase 4의 모든 서브스텝과 게이트가 완료되어 결과가 [phase4-baseline.md](../benchmarks/phase4-baseline.md)와 [phase4-maintenance.md](../benchmarks/phase4-maintenance.md)에 정리되어 있습니다.
+Phase 4의 모든 서브스텝과 게이트가 완료되어 결과가 [phase4-baseline.md](../benchmarks/phase4/phase4-baseline.md)와 [phase4-maintenance.md](../benchmarks/phase4/phase4-maintenance.md)에 정리되어 있습니다.
 처음 읽는 분은 [NXT Engine 아키텍처](../design/01-overview/architecture.md)의 Phase 4 렌더링 아키텍처를 먼저 보고, 이 문서에서 각 단계의 계약과 완료 조건을 확인하면 됩니다.
 
 ---
@@ -323,7 +323,7 @@ graphics/backends/vulkan        이미지·버퍼·배리어·제출
   샌드박스에 `--materials N`을 두어 재질 수를 바꾼다.
   `material binds`, `descriptor updates`, `pipeline count`, `cpu record`, `gpu frame`을 기록한다.
 - **완료 조건:** 재질 수에 따른 비용 표가 있고, 프레임 중 파이프라인 생성이 0이며, descriptor 갱신 수가 재질 수에 비례해 매 프레임 반복되지 않는다.
-- **측정 결과:** [phase4-b4.md](../benchmarks/phase4-b4.md) — 재질 1/8 × 조명 on/off를 3회씩 비교했다.
+- **측정 결과:** [phase4-b4.md](../benchmarks/phase4/phase4-b4.md) — 재질 1/8 × 조명 on/off를 3회씩 비교했다.
   `materialBinds=1/8`, `descriptorUpdates=18/21`(프레임 중 불변), `pipelines=2`, `pipelineCreates=0`을 확인했다.
 
 **게이트 B — 그림자를 얹을 것인가**
@@ -391,7 +391,7 @@ graphics/backends/vulkan        이미지·버퍼·배리어·제출
 - **작업 내용:** shadow off/on, 1024/2048/4096, PCF on/off를 비교한다.
   `shadow gpu`, `gpu frame`, `cpu record`, 그림자 메모리, 시각적 차이를 기록한다.
 - **완료 조건:** 비교 표와 기본값이 정해지고, 기본 설정이 프레임 예산 안에 있다.
-- **측정 결과:** [phase4-c4.md](../benchmarks/phase4-c4.md) — shadow off/on, 1024/2048/4096, PCF on/off를 3회씩 비교했다.
+- **측정 결과:** [phase4-c4.md](../benchmarks/phase4/phase4-c4.md) — shadow off/on, 1024/2048/4096, PCF on/off를 3회씩 비교했다.
   기본값은 해상도 2048·PCF on이며, 샌드박스 기본 실행은 4-D2부터 shadow·instancing·multipass를 켠다.
   offscreen은 dzn의 B8G8R8A8Srgb 문제([issues/0002](../issues/0002-dzn-b8g8r8a8srgb-offscreen-device-lost.md))를
   피하도록 RGBA 회피 형식을 쓰고, 인스턴스 슬롯은 첫 프레임 전에 준비한다.
@@ -466,12 +466,12 @@ graphics/backends/vulkan        이미지·버퍼·배리어·제출
 ### 4-D4 — 벤치마크와 Phase 5 인계 (완료)
 
 - **목표:** draw 호출 절감의 이득과 한계를 문서로 고정한다.
-- **작업 내용:** `docs/benchmarks/phase4-baseline.md`를 신규 작성한다.
+- **작업 내용:** `docs/benchmarks/phase4/phase4-baseline.md`를 신규 작성한다.
   10만 오브젝트에서 per-object와 instanced를 같은 조건으로 3회 이상 비교하고, 재질·조명·그림자 on/off도 함께 잰다.
   환경·콘텐츠 해시·해상도·present를 기록한다.
   Phase 5 후보(bindless, indirect/GPU driven, async compute, CSM, IBL, 후처리)를 측정 근거와 함께 남긴다.
 - **완료 조건:** draw 수·`cpu record`·`cpu submit`·`gpu frame`·p50/p95·메모리 표와 게이트 판정이  문서에 있고, 기존 10만 삼각형 모드의 회귀 결과가 같은 빌드에 있다.
-- **측정 결과:** [phase4-baseline.md](../benchmarks/phase4-baseline.md) — 10만 오브젝트 8조합 × 3회, 재질 1/8 × 조명 on/off, `objects 100000` 회귀를 같은 빌드에서 측정했다.
+- **측정 결과:** [phase4-baseline.md](../benchmarks/phase4/phase4-baseline.md) — 10만 오브젝트 8조합 × 3회, 재질 1/8 × 조명 on/off, `objects 100000` 회귀를 같은 빌드에서 측정했다.
   instanced 경로는 `draws=98,910 → 1`, `cpu record` 12.643→7.082ms, `gpu frame` 14.378→8.632ms(그림자 off)를 보였다.
   shadow on에서는 그림자 패스가 100,000 draw를 기록해 `cpu record` 18.073ms·`shadow gpu` 11.099ms가 남았고, Phase 5-B indirect/GPU driven을 최우선 후보로 정했다.
 
@@ -483,7 +483,7 @@ graphics/backends/vulkan        이미지·버퍼·배리어·제출
   파일·함수 크기, 모듈 경계, 벤치마크 회귀 임계값을 점검하고 남은 항목을 부채 등록부에 넣는다.
   장치 손실·OOM 시 자원 정리 정책을 문서화한다.
 - **완료 조건:** sanitizer 오류 0, 수명 stress 통과, 프레임 중 파이프라인 생성 0, 기준선 대비 p50/p95 회귀가 임계값 이내, 부채 등록부 갱신.
-- **검증 결과:** [phase4-maintenance.md](../benchmarks/phase4-maintenance.md) — ASan/UBSan default 563/563·stress 45/45, TSan stress 45/45, 300프레임 수명 stress(`pipelineCreations=0`) 통과.
+- **검증 결과:** [phase4-maintenance.md](../benchmarks/phase4/phase4-maintenance.md) — ASan/UBSan default 563/563·stress 45/45, TSan stress 45/45, 300프레임 수명 stress(`pipelineCreations=0`) 통과.
   10만 오브젝트 주요 지표 p50/p95는 기준선 대비 ±10% 이내이고, Phase 3 승계·Phase 4 신규 부채와 장치 손실/OOM 정책을 기록했다.
 
 **Phase 4 완료 정의**
@@ -553,7 +553,7 @@ graphics/backends/vulkan        이미지·버퍼·배리어·제출
 - [phase2.md](phase2.md) — AssetManager·SceneProxy·GPU 핸들 인계 조건
 - [phase1.md](phase1.md) — 계측·기준선·이벤트·게이트 정책
 - [CODING_RULES.md](../CODING_RULES.md) — §9 Ownership, §10 API, §16 성능, §17 동시성, §19 구조
-- [phase1-baseline.md](../benchmarks/phase1-baseline.md) — 10만 오브젝트 기준선과 한계
-- [phase1-concurrency.md](../benchmarks/phase1-concurrency.md) — TSan·스트레스 검증 방법
-- [phase1-profiler-overhead.md](../benchmarks/phase1-profiler-overhead.md) — 계측 ON/OFF 비용
+- [phase1-baseline.md](../benchmarks/phase1/phase1-baseline.md) — 10만 오브젝트 기준선과 한계
+- [phase1-concurrency.md](../benchmarks/phase1/phase1-concurrency.md) — TSan·스트레스 검증 방법
+- [phase1-profiler-overhead.md](../benchmarks/phase1/phase1-profiler-overhead.md) — 계측 ON/OFF 비용
 - [issues/0001-dzn-d32-sfloat-depth-clear.md](../issues/0001-dzn-d32-sfloat-depth-clear.md) — dzn 깊이 clear 제약

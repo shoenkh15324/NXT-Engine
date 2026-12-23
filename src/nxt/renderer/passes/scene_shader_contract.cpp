@@ -61,6 +61,8 @@ struct TypeInfo {
     std::uint32_t pointeeType{0};
     bool isPointer{false};
     bool isSampledImage{false};
+    bool isArray{false};
+    std::uint32_t arrayLength{0};
 };
 
 struct VariableInfo {
@@ -241,6 +243,8 @@ std::optional<std::string> parseModule(std::span<const std::uint32_t> words, Mod
                     info.scalarBits = element.scalarBits;
                     info.vectorComponents = element.vectorComponents;
                     info.isSampledImage = element.isSampledImage;
+                    info.isArray = true;
+                    info.arrayLength = lengthIt->second;
                     const std::uint32_t stride = roundUp(element.sizeBytes, element.alignBytes);
                     info.sizeBytes = stride * lengthIt->second;
                     info.alignBytes = element.alignBytes;
@@ -320,7 +324,8 @@ const TypeInfo* resolveVariableType(const ModuleInfo& module, const VariableInfo
 
 } // namespace
 
-std::optional<std::string> validateSceneVertexShader(std::span<const std::uint32_t> words, bool instanced) {
+std::optional<std::string> validateSceneVertexShader(std::span<const std::uint32_t> words, bool instanced,
+                                                     bool bindless) {
     ModuleInfo module{};
     if (const std::optional<std::string> error = parseModule(words, module)) {
         return error;
@@ -399,9 +404,11 @@ std::optional<std::string> validateSceneVertexShader(std::span<const std::uint32
             return "push constant type is missing";
         }
         foundPushConstant = true;
-        if (type->sizeBytes != kObjectPushConstantSize) {
+        const std::uint32_t expectedPushConstantSize =
+            bindless ? kObjectPushConstantSize : kPerTextureObjectPushConstantSize;
+        if (type->sizeBytes != expectedPushConstantSize) {
             return "push constant block size is " + std::to_string(type->sizeBytes) + " bytes, expected " +
-                   std::to_string(kObjectPushConstantSize);
+                   std::to_string(expectedPushConstantSize);
         }
     }
     if (!foundPushConstant) {
@@ -444,7 +451,7 @@ std::optional<std::string> validateSceneVertexShader(std::span<const std::uint32
     return std::nullopt;
 }
 
-std::optional<std::string> validateSceneFragmentShader(std::span<const std::uint32_t> words) {
+std::optional<std::string> validateSceneFragmentShader(std::span<const std::uint32_t> words, bool bindless) {
     ModuleInfo module{};
     if (const std::optional<std::string> error = parseModule(words, module)) {
         return error;
@@ -480,6 +487,16 @@ std::optional<std::string> validateSceneFragmentShader(std::span<const std::uint
             }
 
             if ((setIt->second == kBaseColorTextureSet) && (bindingIt->second == kBaseColorTextureBinding)) {
+                if (bindless) {
+                    if (!type->isArray || (type->arrayLength != kBindlessTextureCapacity)) {
+                        return "base color sampled image at set " + std::to_string(kBaseColorTextureSet) +
+                               " binding " + std::to_string(kBaseColorTextureBinding) + " must be array of " +
+                               std::to_string(kBindlessTextureCapacity);
+                    }
+                } else if (type->isArray) {
+                    return "per-texture base color sampled image at set " + std::to_string(kBaseColorTextureSet) +
+                           " binding " + std::to_string(kBaseColorTextureBinding) + " must not be an array";
+                }
                 foundBaseColor = true;
             } else if ((setIt->second == kShadowParamsSet) && (bindingIt->second == kShadowMapBinding)) {
                 foundShadowMap = true;
@@ -493,6 +510,10 @@ std::optional<std::string> validateSceneFragmentShader(std::span<const std::uint
         if (isUniform && (type != nullptr) && (setIt != module.descriptorSets.end()) &&
             (bindingIt != module.bindings.end())) {
             if ((setIt->second == kBaseColorTextureSet) && (bindingIt->second == kMaterialBufferBinding)) {
+                if (!bindless) {
+                    return "material uniform buffer (set " + std::to_string(kBaseColorTextureSet) + ", binding " +
+                           std::to_string(kMaterialBufferBinding) + ") must not exist in per-texture mode";
+                }
                 if (type->sizeBytes != kMaterialBufferSize) {
                     return "material buffer size is " + std::to_string(type->sizeBytes) + " bytes, expected " +
                            std::to_string(kMaterialBufferSize);
@@ -509,10 +530,11 @@ std::optional<std::string> validateSceneFragmentShader(std::span<const std::uint
     }
 
     if (!foundBaseColor) {
-        return "base color sampled image array (set " + std::to_string(kBaseColorTextureSet) + ", binding " +
-               std::to_string(kBaseColorTextureBinding) + ") not found";
+        return (bindless ? "base color sampled image array (set " : "base color sampled image (set ") +
+               std::to_string(kBaseColorTextureSet) + ", binding " + std::to_string(kBaseColorTextureBinding) +
+               ") not found";
     }
-    if (!foundMaterialBuffer) {
+    if (bindless && !foundMaterialBuffer) {
         return "material uniform buffer (set " + std::to_string(kBaseColorTextureSet) + ", binding " +
                std::to_string(kMaterialBufferBinding) + ") not found";
     }

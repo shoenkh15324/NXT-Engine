@@ -1,6 +1,6 @@
 # Phase 3 기준선 (3-D4)
 
-> 측정일: 2026-12-13 (3-A~3-D 측정 문서 종합)  이 문서는 [phase3.md](../roadmap/phase3.md) 3-D4의 산출물이다.
+> 측정일: 2026-12-13 (3-A~3-D 측정 문서 종합)  이 문서는 [phase3.md](../../roadmap/phase3.md) 3-D4의 산출물이다.
 > Phase 3의 지원 범위, 게이트 A·B·C 판정, 성능·메모리 기준선, 부채 등록부와 Phase 4·7 인계 조건을 한곳에 고정한다.
 > 개별 측정의 원본은 [phase3-a4.md](phase3-a4.md), [phase3-b4.md](phase3-b4.md), [phase3-c4.md](phase3-c4.md), [phase3-d3.md](phase3-d3.md), [frame-capture.md](frame-capture.md)에 있다.
 
@@ -32,7 +32,7 @@
 
 bin은 미포함, §8 부채).
 
-> Phase 1 기준선([phase1-baseline.md](phase1-baseline.md))은 RTX 4060/MSVC 환경이다.
+> Phase 1 기준선([phase1-baseline.md](../phase1/phase1-baseline.md))은 RTX 4060/MSVC 환경이다.
 > 이 문서의 절대 시간과 직접 비교하지 않는다.
 > 비교하는 것은 draw 수와 해시뿐이다.
 

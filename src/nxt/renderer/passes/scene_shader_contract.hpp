@@ -25,23 +25,28 @@ namespace nxt::renderer {
  *
  * instanced=false이면 location 0~2만 검사한다.
  * instanced=true이면 location 3~7의 vec4 인스턴스 속성까지 검사한다.
+ * bindless=true이면 80바이트 push constant를, false이면 96바이트 per-texture
+ * push constant를 기대한다 (5-A4).
  */
 [[nodiscard]]
-std::optional<std::string> validateSceneVertexShader(std::span<const std::uint32_t> words, bool instanced = false);
+std::optional<std::string> validateSceneVertexShader(std::span<const std::uint32_t> words, bool instanced = false,
+                                                     bool bindless = true);
 
 /**
  * @brief 프래그먼트 셰이더가 씬 패스 계약과 맞는지 검사한다.
  *
- * 기대값: base color sampled image 배열이 set kBaseColorTextureSet, binding
- * kBaseColorTextureBinding에 있고, MaterialBuffer uniform block이 set
+ * bindless=true이면 base color sampled image 배열이 set kBaseColorTextureSet,
+ * binding kBaseColorTextureBinding에 있고, MaterialBuffer uniform block이 set
  * kBaseColorTextureSet, binding kMaterialBufferBinding에 kMaterialBufferSize 크기로
- * 있으며, 그림자 맵 비교 샘플러가 set kShadowParamsSet, binding kShadowMapBinding에
- * 있고, ShadowParams uniform block이 set kShadowParamsSet, binding kShadowParamsBinding에
- * kShadowParamsSize 크기로 있다.
+ * 있어야 한다. bindless=false이면 같은 set/binding에 단일 sampler2D가 있어야 하고
+ * MaterialBuffer는 없어야 한다 (5-A4). 두 경우 모두 그림자 맵 비교 샘플러가
+ * set kShadowParamsSet, binding kShadowMapBinding에 있고, ShadowParams uniform
+ * block이 set kShadowParamsSet, binding kShadowParamsBinding에 kShadowParamsSize
+ * 크기로 있어야 한다.
  *
  * @return 문제가 없으면 std::nullopt, 있으면 첫 불일치 설명.
  */
 [[nodiscard]]
-std::optional<std::string> validateSceneFragmentShader(std::span<const std::uint32_t> words);
+std::optional<std::string> validateSceneFragmentShader(std::span<const std::uint32_t> words, bool bindless = true);
 
 } // namespace nxt::renderer

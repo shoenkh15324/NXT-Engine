@@ -25,7 +25,8 @@ inline constexpr std::size_t kDefaultDemoObjectCount = 8;
 inline constexpr std::size_t kDefaultDemoMaterialCount = kDemoMeshCount;
 
 /// @brief --materials 측정에서 재질 수와 무관하게 유지하는 오브젝트 수 하한이다.
-inline constexpr std::size_t kDemoMaterialSceneObjects = 8;
+///        5-A4의 재질 1/8/64 비교가 같은 콘텐츠·카메라를 쓰도록 64로 둔다.
+inline constexpr std::size_t kDemoMaterialSceneObjects = 64;
 
 /// @brief 기본 데모 씬이 읽는 파일 목록이다.
 [[nodiscard]]
@@ -35,8 +36,8 @@ std::vector<std::string> demoContentPaths();
  * @brief --materials 값에 따른 기본 데모 오브젝트 수를 반환한다 (4-B4).
  *
  * 0이면 기본 데모(`kDefaultDemoObjectCount`)를 쓴다. 1 이상이면 같은 콘텐츠
- * 배치를 두 번 이상 순환해 오브젝트 수를 8 이상으로 고정하고, 재질 수만 바꿔
- * 비교한다.
+ * 배치를 순환해 오브젝트 수를 64 이상으로 고정하고, 재질 수만 바꿔 비교한다.
+ * 5-A4의 1/8/64 재질 비교는 모두 64 오브젝트로 같은 배치를 쓴다.
  */
 [[nodiscard]]
 std::size_t demoObjectCount(std::uint32_t materialCount) noexcept;

@@ -328,7 +328,7 @@ GPU 볼륡 텍스처 · 입자 버퍼
 **게이트 D — Phase 6 종료 및 통합 기준선 인계**
 
 - 과학 시각화의 정확성·수치 검증·비용 표가 문서에 → Phase 6 완료.
-- `docs/benchmarks/phase6-baseline.md`에 통합 기준선(데이터 크기·볼륡 해상도· 입자 수·시뮬레이션 스텝)을 남긴다.
+- `docs/benchmarks/phase6/phase6-baseline.md`에 통합 기준선(데이터 크기·볼륡 해상도· 입자 수·시뮬레이션 스텝)을 남긴다.
 - 도메인 확장(천문학, 의료 영상, 기후 데이터)은 [Phase 8](phase8.md)로 넘긴다.
 - ray tracing · VRS · meshlet은 비용 근거가 생길 때 후속 후보로 기록한다.
 
@@ -374,7 +374,7 @@ GPU 볼륡 텍스처 · 입자 버퍼
 - [phase1.md](phase1.md) — 계측 · 기준선 · 이벤트 · 게이트 정책
 - [sequences.md](../design/03-sequences/README.md) — 현재 프레임 기록 · 제출 · 리사이즈 순서
 - [CODING_RULES.md](../CODING_RULES.md) — §9 Ownership, §10 API, §16 성능, §17 동시성, §19 구조
-- [phase1-baseline.md](../benchmarks/phase1-baseline.md) — 10만 오브젝트 기준선과 한계
-- [phase1-concurrency.md](../benchmarks/phase1-concurrency.md) — TSan · 스트레스 검증 방법
-- [phase1-profiler-overhead.md](../benchmarks/phase1-profiler-overhead.md) — 계측 ON/OFF 비용
+- [phase1-baseline.md](../benchmarks/phase1/phase1-baseline.md) — 10만 오브젝트 기준선과 한계
+- [phase1-concurrency.md](../benchmarks/phase1/phase1-concurrency.md) — TSan · 스트레스 검증 방법
+- [phase1-profiler-overhead.md](../benchmarks/phase1/phase1-profiler-overhead.md) — 계측 ON/OFF 비용
 - [issues/0001-dzn-d32-sfloat-depth-clear.md](../issues/0001-dzn-d32-sfloat-depth-clear.md) — dzn 깊이 clear 제약

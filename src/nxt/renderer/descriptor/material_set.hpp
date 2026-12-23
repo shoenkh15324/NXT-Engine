@@ -74,7 +74,7 @@ struct MaterialBinding {
  * 텍스처 업로드 때 해당 슬롯만 갱신한다.
  *
  * 인덱스 0은 각각 fallback 텍스처와 fallback 재질로 예약된다. 재질 인덱스는
- * 프레임이 끝나면 beginFrame()에서 힙에 반환된다.
+ * 레인 로컬 배열 슬롯이며 beginFrame()에서 초기화된다 (5-A4).
  *
  * @note Thread safety: thread-safe하지 않다. 렌더 스레드 하나에서만 쓴다.
  */
@@ -147,8 +147,8 @@ public:
     /**
      * @brief 프레임 슬롯의 재질 테이블을 비운다.
      *
-     * 이전 프레임에서 할당한 재질 uniform 인덱스를 모두 반환한다. 호출 전에
-     * 해당 슬롯의 fence가 완료되어 있어야 한다.
+     * 0번 fallback 슬롯만 남기고 나머지 레인 로컬 슬롯을 재사용 상태로 되돌린다.
+     * 호출 전에 해당 슬롯의 fence가 완료되어 있어야 한다.
      */
     void beginFrame(std::size_t slot) noexcept;
 
@@ -167,6 +167,12 @@ public:
         return descriptorUpdates_;
     }
 
+    /// @brief 프레임 레인별 재질 uniform buffer가 차지하는 바이트 수이다 (5-A4).
+    [[nodiscard]]
+    static constexpr std::uint64_t memoryBytes() noexcept {
+        return static_cast<std::uint64_t>(kFrameUniformSlots) * kMaterialBufferSize;
+    }
+
 private:
     /// @brief 프레임 레인 하나가 소유하는 set 1과 재질 uniform buffer이다.
     struct Lane {
@@ -174,7 +180,6 @@ private:
         rhi::BufferAllocation materialBuffer{};
         void* mapped{nullptr};
         std::array<MaterialKey, kBindlessMaterialCapacity> keys{};
-        std::array<std::uint32_t, kBindlessMaterialCapacity> activeIndices{};
         std::uint32_t materialCount{0};
     };
 
