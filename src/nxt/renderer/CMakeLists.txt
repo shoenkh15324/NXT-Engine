@@ -8,6 +8,7 @@ add_library(nxt_renderer STATIC
     frame_context.cpp
     draw_list.cpp
     batch_list.cpp
+    indirect_buffer.cpp
     camera/camera.cpp
     camera/camera_controller.cpp
     world/world.cpp
@@ -39,6 +40,7 @@ target_sources(nxt_renderer
             draw_list.hpp
             batch_list.hpp
             instance_upload.hpp
+            indirect_buffer.hpp
             camera/camera.hpp
             camera/camera_controller.hpp
             camera/projection.hpp

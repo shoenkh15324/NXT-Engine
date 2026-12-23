@@ -209,7 +209,7 @@ graphics/backends/vulkan        bindless descriptor · indirect · transfer/comp
 
 **순서**: 5-B1 → 5-B2 → 5-B3 → 5-B4
 
-### 5-B1 — 간접 버퍼 계약
+### 5-B1 — 간접 버퍼 계약 (완료)
 
 - **목표:** 간접 버퍼의 생명주기와 draw 인수 형식을 고정한다.
 - **작업 내용:** `IndirectBuffer`(또는 동등한 추상화)를 두고, draw 인수 배열을 관리한다.
@@ -399,7 +399,7 @@ graphics/backends/vulkan        bindless descriptor · indirect · transfer/comp
 | 질문 | 결정 시점 | 초안의 가정 |
 |---|---|---|
 | bindless 힙 상한은? | 5-A1 | 대상 환경의 descriptor 인덱스 상한에 맞춤 |
-| 간접 버퍼 프레임 슬롯 수는? | 5-B1 | 스왑체인 이미지 수와 동일 |
+| 간접 버퍼 프레임 슬롯 수는? | 5-B1 | 16슬롯 링(`kFrameUniformSlots`와 동일, 스왑체인 이미지 수 이상) |
 | GPU culling을 넣을 때? | 5-B3 | CPU culling → indirect 기록이 먼저, 측정 뒤 |
 | 전용 transfer queue를 쓸 때? | 5-C2 | graphics queue 재사용, 업로드 병목 측정 뒤 |
 | compute 패스 범위는? | 5-C3 | 후처리 일부·업로드, 그래픽스와 겹치지 않음 |

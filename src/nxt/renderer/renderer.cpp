@@ -71,6 +71,8 @@ Renderer::Renderer(const rhi::Device& device, jobs::Scheduler& scheduler, const 
     : scheduler_(scheduler),
       bindless_(desc.bindless),
       bindlessHeap_(desc.bindless ? makeBindlessArrayHeapDesc() : BindlessHeapDesc{}),
+      indirectDrawBuffer_(makeIndirectBufferDesc(device.features(), IndirectDrawMode::NonIndexed)),
+      indirectIndexedDrawBuffer_(makeIndirectBufferDesc(device.features(), IndirectDrawMode::Indexed)),
       baseColorSampler_(rhi::createSampler(device, baseColorSamplerDesc())),
       perTextureSetLayout_(desc.bindless ? rhi::DescriptorSetLayout{} : createPerTextureLayout(device)),
       perTexturePool_(desc.bindless ? rhi::DescriptorPool{} : createPerTexturePool(device)),
@@ -141,6 +143,16 @@ Renderer::Renderer(const rhi::Device& device, jobs::Scheduler& scheduler, const 
                  bindlessStats.types[bindlessTypeIndex(BindlessDescriptorType::UniformBuffer)].capacity,
                  bindlessStats.totalAllocated, bindlessStats.reallocationCount, bindlessStats.memoryBytes);
 
+    // 5-B1: 간접 버퍼 계약의 시작 상태를 로그에 남긴다.
+    const IndirectBufferStats indirectStats = indirectDrawBuffer_.stats();
+    const IndirectBufferStats indexedIndirectStats = indirectIndexedDrawBuffer_.stats();
+    NXT_LOG_INFO(Renderer, None,
+                 "indirect buffer contract: enabled={} frameSlots={} maxDraws={} drawStride={} indexedStride={} "
+                 "slotBytes={} memoryBytes={}",
+                 indirectStats.enabled, indirectStats.frameSlots, indirectStats.maxDrawsPerFrame, indirectStats.stride,
+                 indexedIndirectStats.stride, indirectStats.slotBytes,
+                 indirectStats.memoryBytes + indexedIndirectStats.memoryBytes);
+
     // 4-C2: ScenePass pipeline layout이 그림자 set 2 layout을 참조하므로 먼저 만든다.
     createShadowDescriptors();
 
@@ -188,6 +200,15 @@ Renderer::~Renderer() {
     bindlessHeap_.clear();
     NXT_LOG_INFO(Renderer, None, "bindless heap cleared: allocated={} peak={}", bindlessStats.totalAllocated,
                  bindlessStats.peakAllocated);
+
+    // 5-B1: 간접 버퍼 계약의 슬롯 스토리지를 해제한다.
+    const IndirectBufferStats indirectStats = indirectDrawBuffer_.stats();
+    const IndirectBufferStats indexedIndirectStats = indirectIndexedDrawBuffer_.stats();
+    indirectDrawBuffer_.clear();
+    indirectIndexedDrawBuffer_.clear();
+    NXT_LOG_INFO(Renderer, None, "indirect buffers cleared: allocatedSlots={} memoryBytes={}",
+                 indirectStats.allocatedSlots + indexedIndirectStats.allocatedSlots,
+                 indirectStats.memoryBytes + indexedIndirectStats.memoryBytes);
 
     NXT_LOG_INFO(Renderer, Mesh, "gpu meshes cleared: count={} bytes={}", meshStats.count, meshStats.gpuBytes);
     NXT_LOG_INFO(Renderer, Texture, "gpu textures cleared: count={} reserved={} bytes={}", textureStats.count,

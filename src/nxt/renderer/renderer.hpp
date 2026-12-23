@@ -11,6 +11,7 @@
 #include <nxt/renderer/draw_list.hpp>
 #include <nxt/renderer/frame_context.hpp>
 #include <nxt/renderer/graph/transient_pool.hpp>
+#include <nxt/renderer/indirect_buffer.hpp>
 #include <nxt/renderer/instance_upload.hpp>
 #include <nxt/renderer/mesh/mesh_registry.hpp>
 #include <nxt/renderer/mesh/mesh_upload.hpp>
@@ -362,6 +363,18 @@ public:
         return bindlessHeap_;
     }
 
+    /// @brief 비인덱스 간접 draw 인수 버퍼 계약이다.
+    [[nodiscard]]
+    const IndirectBuffer& indirectDrawBuffer() const noexcept {
+        return indirectDrawBuffer_;
+    }
+
+    /// @brief 인덱스 간접 draw 인수 버퍼 계약이다.
+    [[nodiscard]]
+    const IndirectBuffer& indirectIndexedDrawBuffer() const noexcept {
+        return indirectIndexedDrawBuffer_;
+    }
+
     /// @brief bindless 모드가 켜져 있는지 반환한다 (5-A4).
     [[nodiscard]]
     bool bindlessEnabled() const noexcept {
@@ -446,6 +459,12 @@ private:
 
     /// @brief bindless descriptor 인덱스 풀이다 (5-A1, 5-A2). 고정 배열 슬롯 수로 활성화한다.
     BindlessHeap bindlessHeap_;
+
+    /// @brief 비인덱스 간접 draw 인수 슬롯 버퍼이다. 5-B2의 const record()에서 기록하므로 mutable이다.
+    mutable IndirectBuffer indirectDrawBuffer_;
+
+    /// @brief 인덱스 간접 draw 인수 슬롯 버퍼이다.
+    mutable IndirectBuffer indirectIndexedDrawBuffer_;
 
     /// @brief 청크별 visible 목록이다. 프레임 사이에 재사용해 할당을 줄인다.
     std::vector<DrawListChunk> chunkLists_;
