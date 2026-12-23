@@ -303,6 +303,31 @@ per-texture 경로는 256개 set까지 발급하는 별도 pool을 씁니다.
 
 ---
 
+### 5.8 간접 버퍼 계약 (5-B1)
+
+`IndirectBuffer`(`indirect_buffer.hpp` / `.cpp`)은 간접 draw 인수 배열을
+프레임 슬롯별로 관리하는 결정적 CPU 계약입니다. `Renderer`가 비인덱스용과
+인덱스용 두 인스턴스를 소유하며, 5-A0의 `DeviceFeatures::drawIndirect`가
+false면 비활성 상태로 남습니다.
+
+| 항목 | 규칙 |
+|---|---|
+| draw 인수 형식 | 비인덱스 16바이트(`vertexCount`, `instanceCount`, `firstVertex`, `firstInstance`), 인덱스 20바이트(추가로 `indexCount`, `firstIndex`, `vertexOffset`) |
+| 프레임 슬롯 | `kIndirectBufferFrameSlots` = `kFrameUniformSlots`(16). `frameIndex % frameSlots`로 정한다 |
+| 슬롯 상한 | 한 슬롯에 `kMaxIndirectDrawsPerFrame`(131072) draw 인수 |
+| 슬롯 배치 | 슬롯 `s`의 논리 시작 오프셋은 `s * maxDrawsPerFrame * stride` |
+| 기록 | 첫 기록 때 슬롯 스토리지를 한 번만 지연 할당하고 이후 재사용 |
+| 결정성 | 같은 frameIndex와 같은 인수열은 같은 슬롯·오프셋·바이트 배열을 만든다 |
+| 상한 초과 | `IndirectBufferError::CapacityExceeded`, 슬롯 내용을 바꾸지 않음 |
+| 종류 불일치 | `IndirectBufferError::ModeMismatch` |
+| 미지원 환경 | `enabled=false`, 모든 기록이 `Unsupported` |
+
+`viewFor(frameIndex)`가 슬롯·바이트 오프셋·stride·count·인수 바이트를 담은
+제출 뷰를 돌려줍니다. 5-B1은 인수 계약과 CPU 스토리지 수명만 고정하고,
+실제 GPU 버퍼 생성·RHI `drawIndirect` 기록·컬링 결과 연결은 5-B2에서 맡습니다.
+
+---
+
 ## 6. EnvironmentPass
 
 `EnvironmentPass`는 두 파이프라인을 소유합니다.
@@ -582,6 +607,7 @@ Renderer와 Engine은 매 프레임과 벤치마크 끝에 다음 값을 남깁�
 | `src/nxt/renderer/frame_context.hpp` | 프레임 입력, 환경 설정, DrawList, BatchList, 조명 값 |
 | `src/nxt/renderer/batch_list.hpp` / `batch_list.cpp` | 배치 키, 인스턴스 데이터, 배치 목록 생성 |
 | `src/nxt/renderer/instance_upload.hpp` / `instance_upload.cpp` | 인스턴스 슬롯 업로더 |
+| `src/nxt/renderer/indirect_buffer.hpp` / `indirect_buffer.cpp` | 간접 draw 인수 슬롯 버퍼와 결정적 기록 계약 (5-B1) |
 | `src/nxt/renderer/graph/render_graph.hpp` / `render_graph.cpp` | 패스 선언, 컴파일, 배리어, 수명 계산 |
 | `src/nxt/renderer/graph/transient_pool.hpp` / `transient_pool.cpp` | transient 이미지 풀 |
 | `src/nxt/renderer/passes/scene_pass.hpp` / `scene_pass.cpp` | 씬 패스, 재질·인스턴스 draw, 셰이더 계약 연결 |
@@ -611,6 +637,7 @@ Renderer와 Engine은 매 프레임과 벤치마크 끝에 다음 값을 남깁�
 
 - 텍스처·재질 descriptor는 5-A2에서 고정 크기 배열(64 슬롯)로 연결했습니다. 재질 배열은 fallback 1슬롯을 포함해 한 프레임 레인에서 최대 63개 고유 재질을 담고, 초과분은 fallback으로 처리합니다.
 - bindless off 경로는 텍스처 descriptor set을 최대 256개까지 발급할 수 있는 per-texture pool을 씁니다 (5-A4).
+- 간접 버퍼는 5-B1에서 CPU 인수 슬롯 계약만 고정했고, RHI `drawIndirect` 기록과 컬링 결과 연결은 5-B2에서 합니다.
 - 방향광 하나와 상수 ambient만 있고, IBL·점광·스폿광·CSM·후처리는 아직 없습니다.
 - 그림자 패스는 아직 오브젝트마다 draw를 기록하므로, 10만 캐스터에서는 그림자 패스가 병목으로 남습니다.
 - WSLg dzn에서는 immediate present가 FIFO로 폴백되고, offscreen RGBA 우회와 인스턴스 슬롯 사전 할당이 필요합니다.

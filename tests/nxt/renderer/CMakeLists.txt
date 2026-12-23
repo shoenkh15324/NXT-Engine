@@ -7,6 +7,7 @@ add_executable(nxt_renderer_tests
     draw_list_test.cpp
     batch_list_test.cpp
     instance_upload_test.cpp
+    indirect_buffer_test.cpp
     mesh/mesh_upload_test.cpp
     texture/texture_upload_test.cpp
     texture/texture_sampler_test.cpp
@@ -38,6 +39,7 @@ nxt_discover_tests_by_source(nxt_renderer_tests
         draw_list_test.cpp
         batch_list_test.cpp
         instance_upload_test.cpp
+        indirect_buffer_test.cpp
         mesh/mesh_upload_test.cpp
         texture/texture_registry_test.cpp
         texture/texture_budget_test.cpp
