@@ -51,6 +51,7 @@ BindlessAllocation BindlessHeap::allocate(BindlessDescriptorType type) {
 
     pool.used[index] = 1;
     ++pool.allocated;
+    ++allocationCount_;
 
     std::uint32_t total = 0;
     for (const Pool& entry : pools_) {
@@ -112,6 +113,8 @@ void BindlessHeap::clear() noexcept {
         }
     }
     peakAllocated_ = 0;
+    allocationCount_ = 0;
+    reallocationCount_ = 0;
 }
 
 std::uint32_t BindlessHeap::capacity(BindlessDescriptorType type) const noexcept {
@@ -133,9 +136,14 @@ BindlessHeapStats BindlessHeap::stats() const noexcept {
         result.types[type].allocated = pools_[type].allocated;
         result.totalCapacity += pools_[type].capacity;
         result.totalAllocated += pools_[type].allocated;
+        result.memoryBytes +=
+            static_cast<std::uint64_t>(pools_[type].used.capacity() * sizeof(std::uint8_t)) +
+            static_cast<std::uint64_t>(pools_[type].freeList.capacity() * sizeof(std::uint32_t));
     }
 
     result.peakAllocated = peakAllocated_;
+    result.allocationCount = allocationCount_;
+    result.reallocationCount = reallocationCount_;
     return result;
 }
 

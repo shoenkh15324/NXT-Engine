@@ -21,7 +21,7 @@
 
 게이트를 통과하지 못하면 다음 마일스톤으로 넘어가지 않는다.
 각 게이트의 판정은 문서로 남긴다.
-1-D까지 완료했고, 판정과 Phase 2 기준선은 [phase1-baseline.md](../benchmarks/phase1-baseline.md) §8 ~ §9에 있다.
+1-D까지 완료했고, 판정과 Phase 2 기준선은 [phase1-baseline.md](../benchmarks/phase1/phase1-baseline.md) §8 ~ §9에 있다.
 
 ---
 
@@ -131,10 +131,10 @@
   - `objects=100000`으로 컬링 off/on을 각 3회 이상 실행한다.
   - cpu frame · gpu frame · fence wait · draw 수 · throughput을 기록한다.
   - 주사율 고정(present)과 즉시 제시(immediate)를 함께 재고, 판정에는 immediate를 쓴다.
-  - `docs/benchmarks/phase1-baseline.md`(신규)에 표를 남긴다.
+  - `docs/benchmarks/phase1/phase1-baseline.md`(신규)에 표를 남긴다.
   - 게이트 A를 판정한다.
 - **완료 조건:** 기준선 표와 게이트 A 판정이 문서에 남는다.
-- **결과:** [phase1-baseline.md](../benchmarks/phase1-baseline.md) — immediate 7회 × 2설정.
+- **결과:** [phase1-baseline.md](../benchmarks/phase1/phase1-baseline.md) — immediate 7회 × 2설정.
   680ms.
   **
 
@@ -405,11 +405,11 @@ Phase 2가 이 표를 기준선으로 쓴다.
 
 - **목표:** Phase 1의 결론을 문서로 고정한다.
 - **작업 내용:**
-  - `docs/benchmarks/phase1-baseline.md`에 환경 · 설정 · 결과 표를 갱신한다.
+  - `docs/benchmarks/phase1/phase1-baseline.md`에 환경 · 설정 · 결과 표를 갱신한다.
   - 게이트 A · B · C의 판정을 기록한다.
   - Phase 2가 비교할 항목과 인계 사항을 적는다.
 - **완료 조건:** Phase 2가 비교할 기준선 표와 판정 기록이 문서에 있다.
-- **결과:** [phase1-baseline.md](../benchmarks/phase1-baseline.md) §8 ~ §9에 기준선 표, 게이트 판정, Phase 2 인계 사항, 완료 정의 확인을 기록했다.
+- **결과:** [phase1-baseline.md](../benchmarks/phase1/phase1-baseline.md) §8 ~ §9에 기준선 표, 게이트 판정, Phase 2 인계 사항, 완료 정의 확인을 기록했다.
 
 **Phase 1 완료 정의**
 

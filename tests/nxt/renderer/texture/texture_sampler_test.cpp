@@ -15,6 +15,7 @@ using nxt::renderer::kBaseColorTextureBinding;
 using nxt::renderer::kBaseColorTextureSet;
 using nxt::renderer::kBindlessTextureCapacity;
 using nxt::renderer::kFrameUniformSet;
+using nxt::renderer::perTextureBaseColorTextureBinding;
 
 } // namespace
 
@@ -40,4 +41,11 @@ TEST_CASE("base color texture binds at set 1 binding 0 in the fragment stage") {
     CHECK(binding.type == DescriptorType::CombinedImageSampler);
     CHECK(binding.stage == ShaderStage::Fragment);
     CHECK(binding.count == kBindlessTextureCapacity);
+
+    // 5-A4: bindless를 끄면 같은 set/binding의 단일 sampler2D layout을 쓴다.
+    const auto perTexture = perTextureBaseColorTextureBinding();
+    CHECK(perTexture.binding == kBaseColorTextureBinding);
+    CHECK(perTexture.type == DescriptorType::CombinedImageSampler);
+    CHECK(perTexture.stage == ShaderStage::Fragment);
+    CHECK(perTexture.count == 1);
 }

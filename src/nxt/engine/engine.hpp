@@ -190,6 +190,11 @@ struct EngineDesc {
     /// @brief 인스턴스 드로우용 버텍스 단계 SPIR-V 워드 배열이다 (4-D3).
     std::span<const std::uint32_t> instancedVertexShader;
 
+    /// @brief bindless=false일 때 쓰는 per-texture 씬 셰이더 워드 배열이다 (5-A4).
+    std::span<const std::uint32_t> perTextureVertexShader;
+    std::span<const std::uint32_t> perTextureFragmentShader;
+    std::span<const std::uint32_t> perTextureInstancedVertexShader;
+
     /// @brief 스카이 버텍스 단계 SPIR-V 워드 배열이다 (4-A5).
     std::span<const std::uint32_t> skyVertexShader;
 

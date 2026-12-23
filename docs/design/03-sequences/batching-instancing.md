@@ -309,7 +309,7 @@ per-object 경로와 같고, 깊이 on/off 모두 출력이 유지됩니다. Sce
 
 ## 7. 측정과 관련 문서
 
-인스턴싱 도입 전후와 10만 오브젝트/인스턴스 비교는 [phase4-baseline.md](../../benchmarks/phase4-baseline.md), 300프레임 수명·유지보수 검증은 [phase4-maintenance.md](../../benchmarks/phase4-maintenance.md)에 있습니다.
+인스턴싱 도입 전후와 10만 오브젝트/인스턴스 비교는 [phase4-baseline.md](../../benchmarks/phase4/phase4-baseline.md), 300프레임 수명·유지보수 검증은 [phase4-maintenance.md](../../benchmarks/phase4/phase4-maintenance.md)에 있습니다.
 벤치마크 리포트의 `draws`, `batches`, `instancesPerDraw`, `instanceUploadBytes`, `instanceBuffers`, `instanceBufferBytes`, `instanceAllocations`, `segments batch` 필드가 이 흐름의 비용을 나타냅니다.
 
 ---

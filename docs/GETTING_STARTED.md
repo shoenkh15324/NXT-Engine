@@ -170,6 +170,7 @@ Options:
   --objects N           Clip 공간 단위 삼각형 오브젝트 수 (기본: 100000, 최소: 1, --scene objects)
   --instances N         --scene instances 월드에 배치할 인스턴스 수 (기본: 100000, 최소: 1, 4-D2)
   --materials N         기본 데모 재질 수 (미지정 시 기본 4개, 4-B4)
+  --bindless on|off     bindless 배열 vs per-texture descriptor 경로 비교 (기본: on, 5-A4)
   --culling on|off      프러스텀 컬링 (기본: on)
   --workers N           프레임 worker 스레드 수, 0 = 자동 (기본: 0)
   --load-workers N      로딩 worker 스레드 수 (기본: 1)
@@ -362,7 +363,7 @@ benchmark: segments record p50=4.789 p95=5.496ms camera p50=0.006 p95=0.008ms cu
 `wall`은 워밍업을 뺀 측정 구간이고, `fps`는 그 구간의 실제 프레임률입니다.
 `fps*`는 `1000 / cpu p50` 상한입니다.
 WSLg dzn은 `present=immediate`를 요청해도 FIFO로 폴백되므로 `fps`는 참고값으로 보고, `cpu record`, `gpu frame`, `p50/p95`를 중심으로 비교합니다.
-Phase 4 측정 결과는 [phase4-baseline.md](benchmarks/phase4-baseline.md)와 [phase4-maintenance.md](benchmarks/phase4-maintenance.md)에 있습니다.
+Phase 4 측정 결과는 [phase4-baseline.md](benchmarks/phase4/phase4-baseline.md)와 [phase4-maintenance.md](benchmarks/phase4/phase4-maintenance.md)에 있습니다.
 
 ---
 
@@ -706,7 +707,7 @@ add_executable(nxt_core_stress_tests
 1. **전체 구조와 Phase 4 렌더링 아키텍처** → [design/01-overview/architecture.md](design/01-overview/architecture.md)
 2. **컴포넌트 설계** → [design/02-components/renderer.md](design/02-components/renderer.md)
 3. **로드맵 읽기** → [roadmap/phase4.md](roadmap/phase4.md)
-4. **Phase 4 기준선 실행** → [benchmarks/phase4-baseline.md](benchmarks/phase4-baseline.md)
+4. **Phase 4 기준선 실행** → [benchmarks/phase4/phase4-baseline.md](benchmarks/phase4/phase4-baseline.md)
 5. **기여하기** → README의 [CONTRIBUTING](../README.md#contributing) 참고
 
 ---

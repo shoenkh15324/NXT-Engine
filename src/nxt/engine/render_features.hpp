@@ -80,6 +80,10 @@ struct RenderFeatures {
 
     /// @brief per-object draw를 RHI drawMulti 번들로 기록할지 여부이다 (5-A3).
     bool multiDraw = false;
+
+    /// @brief set 1과 push constant를 bindless 배열 경로로 쓸지 여부이다 (5-A4).
+    ///        false면 per-texture descriptor set 경로로 비교한다.
+    bool bindless = true;
 };
 
 /**

@@ -325,8 +325,8 @@ GCC의 `-fsanitize=address,undefined`로 켭니다.
 
 ### 부채 등록부 (Debt Register)
 지금 바로 고치지 않고 남겨 둔 문제와 분리·해결 계획을 적어 두는 목록입니다.
-Phase 4 부채는 [phase4-maintenance.md](../benchmarks/phase4-maintenance.md) §6에 있습니다.
+Phase 4 부채는 [phase4-maintenance.md](../benchmarks/phase4/phase4-maintenance.md) §6에 있습니다.
 
 ### 기준선 (Baseline)
 같은 조건에서 다시 측정해 비교하기 위한 성능·메모리 기준값입니다.
-Phase 4 기준선은 [phase4-baseline.md](../benchmarks/phase4-baseline.md)에 있습니다.
+Phase 4 기준선은 [phase4-baseline.md](../benchmarks/phase4/phase4-baseline.md)에 있습니다.

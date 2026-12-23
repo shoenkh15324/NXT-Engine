@@ -15,6 +15,9 @@ struct ShaderSet {
     std::vector<std::uint32_t> vertex;
     std::vector<std::uint32_t> fragment;
     std::vector<std::uint32_t> instancedVertex;
+    std::vector<std::uint32_t> perTextureVertex;
+    std::vector<std::uint32_t> perTextureFragment;
+    std::vector<std::uint32_t> perTextureInstancedVertex;
     std::vector<std::uint32_t> skyVertex;
     std::vector<std::uint32_t> skyFragment;
     std::vector<std::uint32_t> gridVertex;

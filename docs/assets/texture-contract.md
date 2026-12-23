@@ -276,7 +276,7 @@ Debug 빌드는 검증 레이어를 자동으로 켠다.
 
 ## 11. 2-B4 측정 결과
 
-비용 측정은 [phase2-b4.md](../benchmarks/phase2-b4.md)에 정리했다.
+비용 측정은 [phase2-b4.md](../benchmarks/phase2/phase2-b4.md)에 정리했다.
 4x2와 1024x1024의 밉 체인 메모리, worker decode·업로드 지연, 로딩/정적 프레임 p95를 비교한다.
 
 - 2-B4 측정 당시에는 `uploadBytesPerFrame`이 4 MiB라 2048x2048(staging 16 MiB)이 정책상 거부됐다.

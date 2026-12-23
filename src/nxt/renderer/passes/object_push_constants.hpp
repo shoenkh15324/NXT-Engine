@@ -35,6 +35,36 @@ static_assert(alignof(ObjectPushConstants) == 16, "오브젝트 push constant는
 /// @brief push constant 블록의 바이트 크기이다. 파이프라인 layout과 같아야 한다.
 inline constexpr std::uint32_t kObjectPushConstantSize = static_cast<std::uint32_t>(sizeof(ObjectPushConstants));
 
+/**
+ * @brief bindless를 끄고 per-texture descriptor set을 쓸 때의 오브젝트 push constant이다 (5-A4).
+ *
+ * scene_pertexture.vert와 scene_pertexture.frag의 `ObjectPushConstants`와 같은
+ * 배치여야 한다. mat4 64바이트 뒤에 color vec4 16바이트, params vec4 16바이트가
+ * 이어져 전체 96바이트이다.
+ *
+ * params는 x=useTexture, y=metallic, z=roughness, w=공간(0=World, 1=Clip)이다.
+ */
+struct alignas(16) PerTextureObjectPushConstants {
+    math::Mat4 transform{};
+
+    /// @brief base color factor이다.
+    math::Vec4 color{1.0f, 1.0f, 1.0f, 1.0f};
+
+    /// @brief x=useTexture, y=metallic, z=roughness, w=space(0 World, 1 Clip)이다.
+    math::Vec4 params{0.0f, 0.0f, 1.0f, 0.0f};
+};
+
+static_assert(offsetof(PerTextureObjectPushConstants, transform) == 0,
+              "uTransform은 offset 0에 있어야 한다.");
+static_assert(offsetof(PerTextureObjectPushConstants, color) == 64, "color는 offset 64에 있어야 한다.");
+static_assert(offsetof(PerTextureObjectPushConstants, params) == 80, "params는 offset 80에 있어야 한다.");
+static_assert(sizeof(PerTextureObjectPushConstants) == 96, "per-texture push constant는 96바이트여야 한다.");
+static_assert(alignof(PerTextureObjectPushConstants) == 16, "per-texture push constant는 16바이트 정렬이어야 한다.");
+
+/// @brief per-texture push constant 블록의 바이트 크기이다. 파이프라인 layout과 같아야 한다.
+inline constexpr std::uint32_t kPerTextureObjectPushConstantSize =
+    static_cast<std::uint32_t>(sizeof(PerTextureObjectPushConstants));
+
 /// @brief params.w의 World 공간 표시 값이다. scene.vert의 분기와 같아야 한다.
 inline constexpr std::uint32_t kObjectSpaceWorld = 0u;
 

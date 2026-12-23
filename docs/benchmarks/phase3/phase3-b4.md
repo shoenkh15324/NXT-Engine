@@ -1,6 +1,6 @@
 # Phase 3 3-B4 — 투영 측정
 
-> 측정일: 2026-12-12  이 문서는 [phase3.md](../roadmap/phase3.md) 3-B4의 산출물이다.
+> 측정일: 2026-12-12  이 문서는 [phase3.md](../../roadmap/phase3.md) 3-B4의 산출물이다.
 > 같은 카메라·콘텐츠에서 원근 투영 on/off, FOV 스윕, near/far 스윕의 프레임 비용과 깊이 정밀도를 비교하고, 기본값을 정한다.
 
 ---
@@ -217,7 +217,7 @@ z가 뷰 공간 z가 되고, Vulkan 깊이 범위 [0,1]을 만족하는 영역�
 | FOV | **60°** | 30~110° 모두 예산 안이다. 60°는 3-A1 기본값이며 GPU 비용이 중간 수준이다 |
 | near | **0.1** | 데모 씬 6.5~9.1m에서 0.025~0.049mm. near 1은 더 정밀하지만 카메라에 너무 가까운 물체를 자른다 |
 | far | **100** | 데모 씬(최대 9.1m)에 충분하고 far 평면 정밀도 11.9mm를 유지한다. 더 먼 씬은 far를 늘리되 far 평면 정밀도를 다시 잰다 |
-| 깊이 형식 | **`D32_SFLOAT_S8_UINT`** | 32비트 float 깊이를 유지한다. dzn의 D32_SFLOAT clear 문제는 [issues/0001](../issues/0001-dzn-d32-sfloat-depth-clear.md)에서 회피했다 |
+| 깊이 형식 | **`D32_SFLOAT_S8_UINT`** | 32비트 float 깊이를 유지한다. dzn의 D32_SFLOAT clear 문제는 [issues/0001](../../issues/0001-dzn-d32-sfloat-depth-clear.md)에서 회피했다 |
 | `--projection off` | 측정 전용 | 표시 정확도 기준선. 기본 실행에는 쓰지 않는다 |
 | `--fov`/`--near`/`--far` | 측정 전용 | 기본 실행은 `Camera` 기본값을 쓴다 |
 

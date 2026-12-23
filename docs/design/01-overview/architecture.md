@@ -3,7 +3,7 @@
 NXT Engine이 어떻게 구성되어 있는지, 각 레이어가 어떤 역할을 하며 Phase 4에서 렌더링 구조가 어떻게 확장되었는지 설명합니다.
 
 초보자도 "전체 그림"을 그릴 수 있도록, 중요한 개념만 추려서 설명합니다.
-Phase 4의 정확한 계약과 측정값은 [phase4.md](../../roadmap/phase4.md), [phase4-baseline.md](../../benchmarks/phase4-baseline.md), [phase4-maintenance.md](../../benchmarks/phase4-maintenance.md)에 있고, 이 문서는 구조와 "무엇을 왜 만들었는지"를 이해하는 데 집중합니다.
+Phase 4의 정확한 계약과 측정값은 [phase4.md](../../roadmap/phase4.md), [phase4-baseline.md](../../benchmarks/phase4/phase4-baseline.md), [phase4-maintenance.md](../../benchmarks/phase4/phase4-maintenance.md)에 있고, 이 문서는 구조와 "무엇을 왜 만들었는지"를 이해하는 데 집중합니다.
 
 ---
 
@@ -310,7 +310,7 @@ Phase 4의 재질은 다음 값을 가집니다.
 현재는 방향광 하나만 있고, IBL(환경 맵 기반 조명), 점광, 스팟광, tone mapping은 아직 없습니다.
 `--lighting off`를 주면 직접광 색을 0으로 만들어 ambient만 남깁니다.
 
-재질 1개와 8개, 조명 on/off 비교는 [phase4-b4.md](../../benchmarks/phase4-b4.md)에 있고, descriptor set·push constant·파이프라인 캐시는 [scene-pass.md](../03-sequences/passes/scene-pass.md)에 정리되어 있습니다.
+재질 1개와 8개, 조명 on/off 비교는 [phase4-b4.md](../../benchmarks/phase4/phase4-b4.md)에 있고, descriptor set·push constant·파이프라인 캐시는 [scene-pass.md](../03-sequences/passes/scene-pass.md)에 정리되어 있습니다.
 
 ### 5.6 그림자: 빛 시점에서 한 번 더 그리기
 
@@ -332,7 +332,7 @@ Phase 4의 재질은 다음 값을 가집니다.
 바닥면이 대표적인 예입니다.
 
 그림자가 생기지 않아야 할 곳에 어두운 자국이 생기지 않도록, `scene.frag`는 그림자 맵의 깊이 범위를 벗어난 샘플을 "그림자 없음"으로 처리합니다.
-그림자 해상도·PCF·bias 비교는 [phase4-c4.md](../../benchmarks/phase4-c4.md)에 있고, 행렬·텍셀 스냅·그림자 패스 배리어는 [shadow-pass.md](../03-sequences/passes/shadow-pass.md)에 있습니다.
+그림자 해상도·PCF·bias 비교는 [phase4-c4.md](../../benchmarks/phase4/phase4-c4.md)에 있고, 행렬·텍셀 스냅·그림자 패스 배리어는 [shadow-pass.md](../03-sequences/passes/shadow-pass.md)에 있습니다.
 
 ### 5.7 멀티패스와 offscreen: 한 번 더 거쳐서 그리기
 
@@ -393,7 +393,7 @@ WSLg dzn 드라이버에서는 `B8G8R8A8_SRGB` 일반 이미지를 offscreen 색
 샌드박스는 `instancing`이 기본으로 켜져 있고, `BatchList`와 인스턴스 업로드가 유효하면 `ScenePass`가 자동으로 인스턴스 경로를 선택합니다.
 `--instancing off`는 같은 빌드에서 일반 경로와 비교하기 위한 스위치이고, 인스턴스 업로드가 실패하거나 배치 목록이 없을 때도 일반 경로로 폴백합니다.
 
-10만 인스턴스 비교 결과는 [phase4-baseline.md](../../benchmarks/phase4-baseline.md)에 있습니다.
+10만 인스턴스 비교 결과는 [phase4-baseline.md](../../benchmarks/phase4/phase4-baseline.md)에 있습니다.
 그림자를 끈 상태에서 draw가 98,910개에서 1개로 줄었고, `cpu record`와 `gpu frame`도 함께 줄었습니다.
 다만 그림자를 켜면 그림자 패스가 아직 오브젝트마다 draw를 기록하므로, 그 부분이 다음 최적화 대상입니다.
 배칭·업로드의 구현 순서는 [batching-instancing.md](../03-sequences/batching-instancing.md)에 있습니다.
@@ -473,7 +473,7 @@ WSLg dzn 드라이버에서는 `B8G8R8A8_SRGB` 일반 이미지를 offscreen 색
 - 그림자 패스는 아직 오브젝트마다 draw를 기록합니다. 본 패스는 인스턴싱으로 줄였지만, 10만 캐스터 그림자에서는 그림자 패스가 주요 병목으로 남아 있습니다.
 - 인스턴스 업로드 memcpy 비용은 별도로 분리해 계측하지 않고 `batch` 구간과 업로드 바이트로 관찰합니다.
 - WSLg dzn에서는 immediate present가 지원되지 않아 FIFO로 폴백되고, offscreen 형식과 인스턴스 슬롯 사전 할당 같은 우회가 필요합니다.
-- 상세한 부채는 [phase4-maintenance.md](../../benchmarks/phase4-maintenance.md) §6에 정리되어 있습니다.
+- 상세한 부채는 [phase4-maintenance.md](../../benchmarks/phase4/phase4-maintenance.md) §6에 정리되어 있습니다.
 
 ---
 
@@ -486,10 +486,10 @@ WSLg dzn 드라이버에서는 `B8G8R8A8_SRGB` 일반 이미지를 offscreen 색
 - [passes/](../03-sequences/passes/) — ScenePass·ShadowPass·EnvironmentPass·CopyPass 상세
 - [batching-instancing.md](../03-sequences/batching-instancing.md) — 배칭과 인스턴싱 시퀀스
 - [phase4.md](../../roadmap/phase4.md) — Phase 4 전체 계약과 완료 조건
-- [phase4-baseline.md](../../benchmarks/phase4-baseline.md) — 10만 오브젝트와 토글별 측정 결과
-- [phase4-b4.md](../../benchmarks/phase4-b4.md) — 재질·조명 비용
-- [phase4-c4.md](../../benchmarks/phase4-c4.md) — 그림자 품질·비용
-- [phase4-maintenance.md](../../benchmarks/phase4-maintenance.md) — 유지보수 게이트, 부채, 장치 손실/OOM 정책
+- [phase4-baseline.md](../../benchmarks/phase4/phase4-baseline.md) — 10만 오브젝트와 토글별 측정 결과
+- [phase4-b4.md](../../benchmarks/phase4/phase4-b4.md) — 재질·조명 비용
+- [phase4-c4.md](../../benchmarks/phase4/phase4-c4.md) — 그림자 품질·비용
+- [phase4-maintenance.md](../../benchmarks/phase4/phase4-maintenance.md) — 유지보수 게이트, 부채, 장치 손실/OOM 정책
 
 ---
 

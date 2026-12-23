@@ -175,12 +175,13 @@ graphics/backends/vulkan        bindless descriptor · indirect · transfer/comp
   300프레임 측정에서 `cpu record` p50은 1.754→1.737ms, `cpu submit` p50은 0.084→0.083ms로
   유의미한 감소가 없었다. 이 제출 비용과 인수 배열 비용은 Gate A 판정에 남긴다.
 
-### 5-A4 — 바인드리스 측정
+### 5-A4 — 바인드리스 측정 (완료)
 
 - **목표:** bindless on/off와 재질 수를 바꿔 비용을 분리한다.
 - **작업 내용:** 재질 1개·8개·64개, bindless on/off를 같은 카메라·콘텐츠에서 비교한다.
   `descriptor binds`, `cpu record`, `cpu submit`, `gpu frame`, `memory`를 기록한다.
 - **완료 조건:** 재질 수에 따른 비용 표가 있고, bindless가 `descriptor binds`를 줄이며, 프레임 중 힙 재할당이 0이다.
+- **측정 결과:** [phase5-a4.md](../benchmarks/phase5/phase5-a4.md) — 재질 1/8/64 × bindless on/off 비용 표와 검증 결과를 기록했다.
 
 **게이트 A — 간접 드로우를 넣을 것인가**
 
@@ -418,9 +419,9 @@ graphics/backends/vulkan        bindless descriptor · indirect · transfer/comp
 - [phase1.md](phase1.md) — 계측·기준선·이벤트·게이트 정책
 - [sequences.md](../design/03-sequences/README.md) — 현재 프레임 기록·제출·리사이즈 순서
 - [CODING_RULES.md](../CODING_RULES.md) — §9 Ownership, §10 API, §16 성능, §17 동시성, §19 구조
-- [phase1-baseline.md](../benchmarks/phase1-baseline.md) — 10만 오브젝트 기준선과 한계
-- [phase1-concurrency.md](../benchmarks/phase1-concurrency.md) — TSan·스트레스 검증 방법
-- [phase1-profiler-overhead.md](../benchmarks/phase1-profiler-overhead.md) — 계측 ON/OFF 비용
+- [phase1-baseline.md](../benchmarks/phase1/phase1-baseline.md) — 10만 오브젝트 기준선과 한계
+- [phase1-concurrency.md](../benchmarks/phase1/phase1-concurrency.md) — TSan·스트레스 검증 방법
+- [phase1-profiler-overhead.md](../benchmarks/phase1/phase1-profiler-overhead.md) — 계측 ON/OFF 비용
 - [issues/0001-dzn-d32-sfloat-depth-clear.md](../issues/0001-dzn-d32-sfloat-depth-clear.md) — dzn 깊이 clear 제약
 
 ---

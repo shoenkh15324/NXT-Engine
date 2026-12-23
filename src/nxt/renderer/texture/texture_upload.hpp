@@ -159,17 +159,26 @@ struct GpuTexture {
 
     [[nodiscard]]
     bool valid() const noexcept {
-        return image.image.valid() && view.valid() && (bindlessIndex != kInvalidBindlessIndex);
+        return image.image.valid() && view.valid() &&
+               ((bindlessIndex != kInvalidBindlessIndex) || descriptorSet.valid());
     }
 
-    /// @brief image view와 image를 해제한다. 인덱스는 호출자/레지스트리가 반환한다.
-    void destroy(const rhi::Device& device) noexcept;
+    /**
+     * @brief image view와 image를 해제한다. 인덱스는 호출자/레지스트리가 반환한다.
+     *
+     * bindless를 끈 경로에서는 descriptorSet도 함께 해제한다. pool이 무효면
+     * descriptorSet은 bindless 경로에서 쓰지 않으므로 그대로 비운다.
+     */
+    void destroy(const rhi::Device& device, const rhi::DescriptorPool& pool = {}) noexcept;
 
     rhi::ImageAllocation image;
     rhi::ImageView view;
 
-    /// @brief base color 텍스처 배열에서 이 텍스처가 차지하는 슬롯이다.
+    /// @brief bindless base color 텍스처 배열에서 이 텍스처가 차지하는 슬롯이다.
     std::uint32_t bindlessIndex{kInvalidBindlessIndex};
+
+    /// @brief bindless를 끈 per-texture 경로에서 이 텍스처가 쓰는 descriptor set이다 (5-A4).
+    rhi::DescriptorSet descriptorSet{};
 
     rhi::Format format = rhi::Format::Undefined;
     std::uint32_t width = 0;
@@ -198,6 +207,18 @@ public:
      */
     TextureUploader(const rhi::Device& device, BindlessMaterialSet& materials, TextureUploadLimits limits = {});
 
+    /**
+     * @brief bindless를 끈 per-texture descriptor set 업로더를 만든다 (5-A4).
+     *
+     * @param[in] device    이미지를 만들 디바이스. 이 객체보다 오래 산다.
+     * @param[in] setLayout 텍스처 하나짜리 descriptor set layout.
+     * @param[in] pool      set을 발급·반환할 pool.
+     * @param[in] sampler   모든 텍스처가 공유하는 sampler.
+     * @param[in] limits    업로드 예산.
+     */
+    TextureUploader(const rhi::Device& device, const rhi::DescriptorSetLayout& setLayout,
+                    const rhi::DescriptorPool& pool, const rhi::Sampler& sampler, TextureUploadLimits limits = {});
+
     ~TextureUploader();
 
     TextureUploader(const TextureUploader&) = delete;
@@ -214,6 +235,17 @@ public:
     [[nodiscard]]
     std::optional<GpuTexture> upload(const TextureUploadData& data);
 
+    /**
+     * @brief per-texture 경로에서 descriptor set을 기록한 누적 횟수이다 (5-A4).
+     *
+     * bindless 경로에서는 세트가 업로더가 아니라 BindlessMaterialSet이 관리하므로
+     * 0으로 남는다.
+     */
+    [[nodiscard]]
+    std::size_t descriptorUpdates() const noexcept {
+        return descriptorUpdates_;
+    }
+
 private:
     /**
      * @brief 이미 올라간 밉 0에서 나머지 밉을 blit으로 만들고 전체를 셰이더 읽기 layout으로 전이한다.
@@ -225,8 +257,12 @@ private:
     void recordMipChain(rhi::CommandEncoder& encoder, const rhi::Image& image, const TextureUploadPlan& plan);
 
     const rhi::Device& device_;
-    BindlessMaterialSet& materials_;
+    BindlessMaterialSet* materials_{nullptr};
+    rhi::DescriptorSetLayout setLayout_{};
+    rhi::DescriptorPool pool_{};
+    rhi::Sampler sampler_{};
     TextureUploadLimits limits_;
+    std::size_t descriptorUpdates_{0};
 };
 
 } // namespace nxt::renderer

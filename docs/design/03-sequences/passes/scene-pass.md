@@ -14,7 +14,9 @@
 - **일반 경로**: `DrawList`의 `SceneProxy`를 하나씩 돌며 draw를 기록합니다.
 - **인스턴스 경로**: `BatchList`의 배치 하나를 instanced draw 하나로 기록합니다.
 
-두 경로 모두 같은 `scene.frag`를 공유하고, `scene.vert` 또는 `scene_instanced.vert`로 정점 위치와 노멀·색을 넘깁니다.
+두 경로 모두 같은 셰이더 쌍을 공유합니다. bindless on은 `scene.vert` /
+`scene_instanced.vert` + `scene.frag`, bindless off는 `scene_pertexture.vert` /
+`scene_pertexture_instanced.vert` + `scene_pertexture.frag`입니다 (5-A4).
 그림자·재질·조명 계산은 프래그먼트 셰이더 한 곳에 모여 있습니다.
 
 ---
@@ -32,7 +34,7 @@
 여기서 `sceneTarget`은 멀티패스면 transient `sceneColor`, 직접 그리기면 swapchain `color`입니다.
 색·깊이 부착물의 최종 layout, `Load`/`Clear` 선택, `storeDepth`는 `Renderer::buildGraph()`가 `RenderPassDesc`를 만들어 콜백에 넘깁니다.
 
-프레임 공통 uniform, bindless base color 텍스처·재질 배열, 그림자 파라미터 descriptor는 `Renderer`나 `BindlessMaterialSet`이 오래 소유하는 persistent 자원입니다.
+프레임 공통 uniform, bindless base color 텍스처·재질 배열(또는 per-texture set layout·pool), 그림자 파라미터 descriptor는 `Renderer`나 `BindlessMaterialSet`이 오래 소유하는 persistent 자원입니다.
 그래서 그래프의 읽기·쓰기 선언에는 넣지 않습니다.
 그래프가 관리하는 것은 프레임 안에서 layout 전이가 필요한 부착물 이미지와 그림자 맵뿐입니다.
 
@@ -45,8 +47,8 @@ ScenePass는 set 0, set 1, set 2를 사용합니다.
 | set | binding | 자원 | 크기·형식 | 갱신 시점 |
 |---|---|---|---|---|
 | 0 | 0 | `FrameUniforms` uniform buffer | 256바이트 | 슬롯마다 descriptor는 생성 시 1회 기록, 내용은 프레임마다 memcpy |
-| 1 | 0 | `baseColorTextures[64]` | combined image sampler 배열 | 생성 시 64슬롯 fallback 기록, 텍스처 업로드·해제 시 해당 슬롯 갱신 |
-| 1 | 1 | `MaterialBuffer` (`materials[64]`) | uniform buffer | 슬롯마다 descriptor는 생성 시 1회 기록, 재질 uniform 내용은 프레임마다 갱신 |
+| 1 | 0 | `baseColorTextures[64]` (on) / `baseColorTexture` (off) | combined image sampler 배열 또는 단일 sampler | on: 생성 시 64슬롯 fallback 기록, 텍스처 업로드·해제 시 해당 슬롯 갱신. off: 텍스처 업로드 시 set 발급·기록 |
+| 1 | 1 | `MaterialBuffer` (`materials[64]`, on 전용) | uniform buffer | 슬롯마다 descriptor는 생성 시 1회 기록, 재질 uniform 내용은 프레임마다 갱신 |
 | 2 | 0 | `ShadowParams` uniform buffer | 112바이트 | 슬롯마다 descriptor는 생성 시 1회 기록, 내용은 프레임마다 memcpy |
 | 2 | 1 | `uShadowMap` 비교 샘플러 | `sampler2DShadow` | Renderer 생성 시 1회 기록 |
 
@@ -54,8 +56,12 @@ set 0과 set 1은 프레임 레인마다 하나씩 쓰도록 `kFrameUniformSlots
 descriptor set은 슬롯마다 생성 시 한 번만 기록하고, 프레임 기록 중에는 해당 슬롯의 상시 매핑 메모리에 `FrameUniforms`와 `MaterialData`를 복사합니다.
 set 1의 텍스처 배열은 생성 직후 64개 슬롯을 모두 1x1 흰색 fallback 텍스처로 채웁니다.
 텍스처 업로드·해제는 미사용 슬롯만 갱신합니다(인덱스 0은 fallback 텍스처, 업로드된 텍스처는 1부터 할당).
+재질 슬롯은 레인 로컬 배열의 0번 fallback과 최대 63개 사용자 슬롯이며, `beginFrame()`이 이전
+프레임의 사용자 슬롯을 초기화합니다. 힙 재할당은 없습니다.
 slot은 `context.frameIndex % 16`으로 고릅니다.
 같은 슬롯을 다시 쓰는 시점에는 그 레인의 이전 제출이 fence로 끝나 있으므로 in-flight 제출과 경쟁하지 않습니다.
+bindless off에서는 set 1이 텍스처별 단일 sampler set로 바뀌고, 텍스처 핸들이 바뀔 때마다
+bind 캐시를 갱신합니다. 텍스처가 없으면 1x1 흰색 fallback set을 bind합니다.
 
 `FrameUniforms`의 256바이트 배치는 다음과 같습니다.
 
@@ -73,21 +79,26 @@ slot은 `context.frameIndex % 16`으로 고릅니다.
 `lightColor`가 모두 0이면 셰이더는 직접광을 끄고 ambient만 적용합니다.
 `ambient.w`는 현재 대상 색 형식이 `FrameContext::colorFormat`과 다를 때, 즉 offscreen RGBA에 그릴 때 1.0이 됩니다.
 
-push constant는 `ObjectPushConstants` 80바이트입니다.
+bindless on의 push constant는 `ObjectPushConstants` 80바이트입니다.
 
 | 필드 | 바이트 | 일반 경로 | 인스턴스 경로 |
 |---|---:|---|---|
 | `transform` | 64 | 오브젝트 모델 행렬 또는 Clip 변환 | 사용하지 않고 0 행렬을 넣음 |
 | `indices` | 16 | uvec4: x=textureIndex, y=materialIndex, z=공간(0=World, 1=Clip), w=0 | 배치 공통 인덱스 |
 
-색·metallic·roughness·useTexture는 set 1의 재질 uniform 배열에서 읽습니다.
-인스턴스 경로에서도 push constant 블록 크기와 layout은 그대로 유지하고, 인스턴스마다 다른 변환과 색은 정점 속성과 재질 배열에서 읽습니다.
+bindless off는 `PerTextureObjectPushConstants` 96바이트를 씁니다.
+`transform` 64바이트 뒤에 `color` vec4(16), `params` vec4(16)가 이어지며
+`params = {useTexture, metallic, roughness, space}`입니다.
+
+bindless on은 색·metallic·roughness·useTexture를 set 1의 재질 uniform 배열에서 읽고,
+off는 push constant에서 읽습니다. 인스턴스 경로에서도 접근 방식은 같으며, 변환은 정점 속성에서 읽습니다.
 
 ### 3.1 텍스처가 없거나 아직 로딩 중일 때
 
-ScenePass는 텍스처 핸들이 무효이거나 `TextureRegistry::find()`가 nullptr이면 fallback 텍스처 인덱스(0)를
-재질 키에 넣고 `useTexture = 0`으로 material UBO를 기록합니다.
-`scene.frag`는 `useTexture`가 0이면 텍스처를 샘플링하지 않고 `baseColorFactor`만 사용합니다.
+ScenePass는 텍스처 핸들이 무효이거나 `TextureRegistry::find()`가 nullptr이면 bindless on에서는
+fallback 텍스처 인덱스(0)를 재질 키에 넣고 `useTexture = 0`으로 material UBO를 기록하며,
+off에서는 fallback 흰색 텍스처의 per-texture set을 bind하고 `useTexture = 0`을 push constant에 씁니다.
+두 경우 모두 프래그먼트 셰이더는 텍스처를 샘플링하지 않고 색만 사용합니다.
 그래서 예약만 된 텍스처 슬롯이나 단색 오브젝트도 같은 파이프라인으로 그릴 수 있습니다.
 
 
@@ -122,8 +133,8 @@ PipelineKey = { kind, colorFormat, depthFormat, depthEnabled }
 - 래스터라이저: 컬링 없음, front face counter-clockwise
 - 깊이: `depthEnabled`에 따라 테스트·쓰기를 함께 켜거나 끔, compare op `Less`
 - 블렌딩: 없음
-- descriptor set layout: set 0 frame uniform, set 1 bindless texture/material arrays, set 2 shadow
-- push constant: vertex+fragment, offset 0, 크기 80바이트
+- descriptor set layout: set 0 frame uniform, set 1 bindless texture/material arrays 또는 단일 per-texture sampler, set 2 shadow
+- push constant: vertex+fragment, offset 0, bindless on 80바이트 / off 96바이트
 
 ### 4.2 SPIR-V 계약 검증
 
@@ -135,14 +146,14 @@ ScenePass 생성자는 파이프라인을 만들기 전에 `scene_shader_contrac
 - entry point가 vertex model인지
 - 입력 location 0=vec3, 1=vec2, 2=vec3인지 (인스턴스 셰이더는 3~7 각각 vec4도 추가)
 - 그 밖의 예상하지 않은 입력이 없는지
-- push constant 블록 크기가 80바이트인지
+- push constant 블록 크기가 bindless on 80바이트 / off 96바이트인지
 - frame uniform 블록이 set 0, binding 0에 있고 크기가 256바이트인지
 
 프래그먼트 셰이더:
 
 - entry point가 fragment model인지
-- base color 샘플러 배열이 set 1, binding 0에 있는지
-- `MaterialBuffer` uniform이 set 1, binding 1에 있고 크기가 2048바이트인지
+- bindless on은 base color 샘플러 배열(64)이 set 1, binding 0에 있고 `MaterialBuffer` uniform이 set 1, binding 1에 2048바이트로 있는지
+- bindless off는 단일 sampler2D가 set 1, binding 0에 있고 `MaterialBuffer`가 없는지
 - `ShadowParams` uniform이 set 2, binding 0에 있고 크기가 112바이트인지
 - 그림자 맵 샘플러가 set 2, binding 1에 있는지
 - 그 밖의 예상하지 않은 샘플러가 없는지
@@ -161,8 +172,11 @@ ScenePass 생성자는 파이프라인을 만들기 전에 `scene_shader_contrac
 
 ```cpp
 const std::size_t frameSlot = context.frameIndex % kFrameUniformSlots;
-resources.materials.beginFrame(frameSlot); // 해당 레인의 이전 재질 인덱스 반환
-const rhi::DescriptorSet materialSet = resources.materials.setForSlot(frameSlot);
+if (bindless) {
+    resources.materials->beginFrame(frameSlot); // 레인 로컬 재질 슬롯 초기화
+}
+const rhi::DescriptorSet materialSet =
+    bindless ? resources.materials->setForSlot(frameSlot) : rhi::DescriptorSet{};
 FrameUniforms frameUniforms = makeFrameUniforms(context);
 frameUniforms.ambient.w = (target.colorFormat != context.colorFormat) ? 1.0f : 0.0f;
 std::memcpy(frameUniformMapped_[frameSlot], &frameUniforms, sizeof(frameUniforms));
@@ -197,12 +211,18 @@ Clip 공간 회귀 모드면 `indices.z = 1`이고, 셰이더는 프레임 행�
 그래서 `--scene objects` 10만 삼각형 모드가 Phase 1과 같은 경로를 유지합니다.
 
 `ScenePassStats`는 이번 호출에서 기록한 `draws`, `subDraws`, `vertices`, `instances`,
-`materialBinds`, `frameSetBinds`, `pipelineCreations`를 남깁니다.
+`materialBinds`, `frameSetBinds`, `descriptorBinds`, `pipelineCreations`를 남깁니다.
 `draws`는 RHI draw 엔트리 수이고, `drawMulti` 번들은 1로 셉니다. `subDraws`는 번들 안의 실제
 개별 draw 수입니다 (5-A3). `vertices`와 `instances`는 제출한 정점/인덱스 수와 인스턴스 수입니다.
-`materialBinds`는 set 1 bindless 재질 세트를 bind한 횟수이고, 파이프라인이 바뀔 때만 다시 bind합니다.
+`materialBinds`는 set 1을 bind한 횟수이고, bindless on은 파이프라인이 바뀔 때만, off는
+텍스처 descriptor set이 바뀔 때마다 다시 bind합니다. `descriptorBinds`는 frame·shadow·set 1을
+모두 합친 `bindDescriptorSet` 횟수입니다 (5-A4).
 `frameSetBinds`는 파이프라인이 바뀐 뒤 set 0을 다시 bind한 횟수입니다.
 `pipelineCreations`는 record 시작 시점과 끝 시점의 누적 생성 수 차이이며 0이어야 합니다.
+
+bindless off의 `recordMultiDraw`는 같은 pipeline·vertex/index buffer뿐 아니라 같은 set 1
+descriptor set이 연속인 구간만 번들로 묶습니다. 텍스처가 바뀌면 번들을 나눠 draw 사이에
+set을 변경하지 않습니다.
 
 ### 6.1 정점 입력 배치
 
@@ -255,7 +275,8 @@ GPU는 binding 1의 stride 80바이트 버퍼에서 인스턴스마다 데이터
 
 `InstanceData`는 `Mat4`(64바이트) + `Vec4`(16바이트) = 80바이트이고 `alignas(16)`입니다.
 `scene_instanced.vert`는 location 3~6을 `mat4(transform0, transform1, transform2, transform3)`의 열로 만듭니다.
-location 7(색)은 레이아웃 호환용으로 남아 있고 5-A2 셰이더는 재질 uniform 배열의 색을 씁니다.
+bindless on에서 location 7(색)은 레이아웃 호환용으로 남아 있고 재질 uniform 배열의 색을 쓰며,
+bindless off의 `scene_pertexture_instanced.vert`는 location 7 색과 push constant의 metallic·roughness를 씁니다.
 그 뒤 계산은 일반 경로와 동일합니다.
 
 ---
@@ -264,7 +285,8 @@ location 7(색)은 레이아웃 호환용으로 남아 있고 5-A2 셰이더는 
 
 ### 8.1 정점 셰이더
 
-`scene.vert`와 `scene_instanced.vert`는 같은 출력을 만듭니다.
+bindless on은 `scene.vert`/`scene_instanced.vert` + `scene.frag`, off는
+`scene_pertexture.vert`/`scene_pertexture_instanced.vert` + `scene_pertexture.frag`가 같은 출력을 만듭니다.
 
 - `fragColor`: 오브젝트 또는 인스턴스 base color factor
 - `fragTexCoord`: UV
@@ -280,9 +302,10 @@ World 공간이면 `gl_Position = uViewProjection * worldPos`이고, Clip 공간
 
 ### 8.2 프래그먼트 셰이더
 
-`scene.frag`는 다음 순서로 색을 계산합니다.
+`scene.frag`(bindless on)는 다음 순서로 색을 계산합니다.
 
 1. `materialBuffer.materials[indices.y]`에서 재질을 읽고 `baseColor = fragColor * baseColorFactor.rgb`에서 시작합니다. `material.params.z > 0.5`일 때 `baseColorTextures[indices.x]`를 곱합니다. sRGB 이미지는 하드웨어가 선형화하며 UV를 뒤집지 않습니다.
+   bindless off의 `scene_pertexture.frag`는 같은 계산을 push constant의 `color`·`params`와 단일 `sampler2D baseColorTexture`로 수행합니다.
 2. Clip 공간 경로(`fragClipSpace > 0.5`)면 조명 없이 `baseColor`를 그대로 출력하고 끝냅니다.
 3. 재질 파라미터로 `metallic = material.params.x`와 `roughness = max(material.params.y, 0.04)`를 읽고, `F0 = mix(0.04, baseColor, metallic)`를 만듭니다.
 4. `lightColor` 합이 0보다 크면 방향광을 계산합니다.
@@ -306,7 +329,8 @@ swapchain이 sRGB 형식이므로 최종 출력 인코딩은 하드웨어가 맡
 현재 ScenePass의 한계는 다음과 같습니다.
 
 - 재질은 base color factor, base color texture, metallic, roughness만 지원합니다. normal map·emissive·transparency·OIT는 없습니다.
-- 재질에 따라 파이프라인 수는 늘지 않지만, 텍스처·재질 descriptor 배열은 각각 64슬롯으로 고정되어 있어 그 이상은 fallback으로 처리합니다.
+- 재질에 따라 파이프라인 수는 늘지 않지만, 텍스처·재질 descriptor 배열은 각각 64슬롯으로 고정되어 있습니다. 재질은 fallback 1슬롯을 포함하므로 레인당 고유 재질 63개까지 담고 그 이상은 fallback으로 처리합니다.
+- bindless off 경로는 per-texture descriptor pool 256개 set 상한과 96바이트 push constant를 씁니다.
 - 그림자 샘플러는 `ShadowPass`가 만든 단일 방향광 맵 하나만 바라봅니다.
 - 투명 오브젝트 정렬이나 별도 투명 패스가 없어 모두 불투명 경로로 그립니다.
 - 인스턴스 경로는 ShadowPass가 아직 사용하지 않습니다. 그림자 패스는 여전히 오브젝트마다 draw를 기록합니다.
@@ -320,8 +344,9 @@ swapchain이 sRGB 형식이므로 최종 출력 인코딩은 하드웨어가 맡
 | [`src/nxt/renderer/passes/scene_pass.hpp`](../../../../src/nxt/renderer/passes/scene_pass.hpp) | 공개 API, `ScenePassResources`, `ScenePassStats`, 파이프라인 키 |
 | [`src/nxt/renderer/passes/scene_pass.cpp`](../../../../src/nxt/renderer/passes/scene_pass.cpp) | 파이프라인 생성, 일반·인스턴스 기록, 그래프 선언 |
 | [`src/nxt/renderer/passes/frame_uniforms.hpp`](../../../../src/nxt/renderer/passes/frame_uniforms.hpp) | set 0 `FrameUniforms` 배치 |
-| [`src/nxt/renderer/passes/object_push_constants.hpp`](../../../../src/nxt/renderer/passes/object_push_constants.hpp) | 80바이트 push constant 배치 |
+| [`src/nxt/renderer/passes/object_push_constants.hpp`](../../../../src/nxt/renderer/passes/object_push_constants.hpp) | 80바이트 bindless / 96바이트 per-texture push constant 배치 |
 | [`src/nxt/renderer/descriptor/material_set.hpp`](../../../../src/nxt/renderer/descriptor/material_set.hpp) / [`material_set.cpp`](../../../../src/nxt/renderer/descriptor/material_set.cpp) | set 1 bindless 텍스처·재질 배열과 재질 UBO |
 | [`src/nxt/renderer/passes/scene_shader_contract.cpp`](../../../../src/nxt/renderer/passes/scene_shader_contract.cpp) | SPIR-V 계약 검증 |
 | [`shaders/scene.vert`](../../../../shaders/scene.vert), [`shaders/scene_instanced.vert`](../../../../shaders/scene_instanced.vert) | 정점 변환과 인스턴스 속성 |
-| [`shaders/scene.frag`](../../../../shaders/scene.frag) | 재질·조명·그림자 계산과 채널 스왑 |
+| [`shaders/scene.frag`](../../../../shaders/scene.frag) | bindless 재질·조명·그림자 계산과 채널 스왑 |
+| [`shaders/scene_pertexture.vert`](../../../../shaders/scene_pertexture.vert), [`shaders/scene_pertexture_instanced.vert`](../../../../shaders/scene_pertexture_instanced.vert), [`shaders/scene_pertexture.frag`](../../../../shaders/scene_pertexture.frag) | per-texture 대체 셰이더 (5-A4) |

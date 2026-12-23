@@ -45,6 +45,10 @@ struct ScenePassDesc {
 
     /// @brief 인스턴스 드로우용 버텍스 셰이더이다. 비어 있으면 instanced 경로를 만들지 않는다.
     std::span<const std::uint32_t> instancedVertexShader;
+
+    /// @brief set 1과 push constant를 bindless 배열 경로로 쓸지 여부이다 (5-A4).
+    ///        false면 per-texture descriptor set과 96바이트 push constant를 쓴다.
+    bool bindless{true};
 };
 
 /**
@@ -59,8 +63,11 @@ struct ScenePassResources {
     /// @brief GPU Texture 핸들 레지스트리.
     const TextureRegistry& textures;
 
-    /// @brief set 1의 bindless 텍스처·재질 배열이다 (5-A2).
-    BindlessMaterialSet& materials;
+    /// @brief set 1의 bindless 텍스처·재질 배열이다 (5-A2). bindless=false면 null이다.
+    BindlessMaterialSet* materials{nullptr};
+
+    /// @brief bindless=false일 때 텍스처 없는 오브젝트가 bind할 fallback descriptor set이다 (5-A4).
+    rhi::DescriptorSet fallbackTextureSet{};
 
     /// @brief 그림자 샘플링 descriptor set이다 (set 2).
     rhi::DescriptorSet shadowParamsSet{};
@@ -85,11 +92,15 @@ struct ScenePassStats {
     /// @brief 제출한 인스턴스 수이다 (5-A3).
     std::uint64_t instances{0};
 
-    /// @brief 재질(set 1 bindless 배열) set을 bind한 횟수이다.
+    /// @brief 재질(set 1 bindless 배열 또는 per-texture) set을 bind한 횟수이다.
     std::size_t materialBinds{0};
 
     /// @brief 프레임 공통 uniform set을 bind한 횟수이다.
     std::size_t frameSetBinds{0};
+
+    /// @brief record()가 bindDescriptorSet을 기록한 총 횟수이다 (5-A4).
+    ///        frame·shadow·set 1을 모두 포함한다.
+    std::size_t descriptorBinds{0};
 
     /// @brief record() 안에서 만든 파이프라인 수이다. 계약상 0이다.
     std::size_t pipelineCreations{0};
@@ -259,6 +270,10 @@ private:
                          const ScenePassResources& resources, const rhi::DescriptorSet& frameSet, std::size_t frameSlot,
                          const rhi::DescriptorSet& materialSet) const;
 
+    void recordMultiDrawPerTexture(rhi::CommandEncoder& encoder, const rhi::RenderPassDesc& target,
+                                   const FrameContext& context, const ScenePassResources& resources,
+                                   const rhi::DescriptorSet& frameSet) const;
+
     /// @brief 프레임 공통 uniform의 layout·pool·슬롯을 만든다. 생성자에서만 부른다.
     void createFrameUniforms();
 
@@ -267,6 +282,9 @@ private:
 
     /// @brief 파이프라인과 버퍼를 만들 디바이스. 이 객체보다 오래 산다.
     const rhi::Device& device_;
+
+    /// @brief set 1과 push constant를 bindless 배열 경로로 쓸지 여부이다 (5-A4).
+    bool bindless_{true};
 
     /// @brief 모든 파이프라인 키의 기본값이다.
     PipelineKey baseKey_;

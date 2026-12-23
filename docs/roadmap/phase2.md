@@ -37,7 +37,7 @@ Phase 1 인계 → 2-A → [게이트 A] → 2-B → [게이트 B] → 2-C → [
 - 기존 10만 삼각형 모드를 회귀 비교용으로 유지한다.
   콘텐츠 모드의 성능과 직접 우열을 비교하지 않는다.
 - Phase 1은 1-D까지 완료됐다([phase1.md](phase1.md) §7).
-  1-D 기준선과 게이트 A · B · C 판정을 인계받아 착수한다([phase1-baseline.md](../benchmarks/phase1-baseline.md) §8).
+  1-D 기준선과 게이트 A · B · C 판정을 인계받아 착수한다([phase1-baseline.md](../benchmarks/phase1/phase1-baseline.md) §8).
 
 ---
 
@@ -254,7 +254,7 @@ GPU 업로드에 필요한 CPU 데이터는 별도의 명시적 소유권 인계
   메시·텍스처 in-flight와 업로드 예산이 서로를 굶기지 않는지도 함께 기록한다.
 - **완료 조건:** 작은 텍스처와 큰 텍스처의 비교 표가 있고, 업로드량을 제한했을 때 메모리 상한과 프레임 예산이 지켜진다.
   비동기 요청 반환 지연이 디코딩 크기와 무관하게 유지된다.
-- **측정 결과:** [phase2-b4.md](../benchmarks/phase2-b4.md) — 4x2/1024x1024 메모리·지연·프레임 비교, 4 MiB/자원·1회/프레임 예산, 요청 반환 지연의 크기 독립을 테스트로 고정.
+- **측정 결과:** [phase2-b4.md](../benchmarks/phase2/phase2-b4.md) — 4x2/1024x1024 메모리·지연·프레임 비교, 4 MiB/자원·1회/프레임 예산, 요청 반환 지연의 크기 독립을 테스트로 고정.
 
 **게이트 B — 여러 씬을 전환할 것인가**
 
@@ -319,7 +319,7 @@ GPU 업로드에 필요한 CPU 데이터는 별도의 명시적 소유권 인계
 - **작업 내용:** 정상·손상 씬을 섞어 100회 전환하고 로딩·업로드·전환 각 시점에 종료를 주입한다.
   CPU/GPU 생존 자원 수와 바이트가 정리 완료 후 기준 상태로 돌아오는지 확인한다.
 - **완료 조건:** 완료 유실·stale 결과 게시·검증 레이어 오류가 0이고 지속적인 메모리 증가가 없다.
-- **검증 결과:** [phase2-c5.md](../benchmarks/phase2-c5.md) — 100회 전환(손상 25·중단 14), 종료 주입 3시점 × 2회, 기준선 복귀, VUID/ERROR 0.
+- **검증 결과:** [phase2-c5.md](../benchmarks/phase2/phase2-c5.md) — 100회 전환(손상 25·중단 14), 종료 주입 3시점 × 2회, 기준선 복귀, VUID/ERROR 0.
 
 **게이트 C — 기준선으로 고정할 것인가**
 
@@ -372,9 +372,9 @@ GPU 업로드에 필요한 CPU 데이터는 별도의 명시적 소유권 인계
 ### 2-D4 — 기준선과 4-조명·다중 패스 인계 (완료)
 
 - **목표:** 다음 최적화의 근거와 남은 제한을 고정한다.
-- **작업 내용:** `docs/benchmarks/phase2-baseline.md`에 지원 범위, fixture, 게이트 A·B·C 판정, 성능·메모리 표, 캐시 조건과 미해결을 기록한다.
+- **작업 내용:** `docs/benchmarks/phase2/phase2-baseline.md`에 지원 범위, fixture, 게이트 A·B·C 판정, 성능·메모리 표, 캐시 조건과 미해결을 기록한다.
 - **완료 조건:** 콘텐츠별 병목이 파일 읽기·파싱·디코딩·업로드·그리기 중 어디인지 근거로 설명된다.
-- **검증 결과:** [phase2-baseline.md](../benchmarks/phase2-baseline.md) — 정적/로딩/전환/ worker 1·4/메시 1·4/10만 삼각형 회귀를 3회씩 비교하고, 피크 CPU·GPU 메모리, 게이트 A·B·C 판정과 Phase 3·4 인계를 기록했다.
+- **검증 결과:** [phase2-baseline.md](../benchmarks/phase2/phase2-baseline.md) — 정적/로딩/전환/ worker 1·4/메시 1·4/10만 삼각형 회귀를 3회씩 비교하고, 피크 CPU·GPU 메모리, 게이트 A·B·C 판정과 Phase 3·4 인계를 기록했다.
 
 **Phase 2 완료 정의**
 
@@ -386,12 +386,12 @@ GPU 업로드에 필요한 CPU 데이터는 별도의 명시적 소유권 인계
 - [x] 반복 전환·언로드·종료에서 stale 결과 게시와 자원 누수가 없다.
 - [x] Debug 검증 레이어 VUID/ERROR가 0건이다.
 - [x] 동시성 스트레스와 가능한 환경의 TSan 또는 대체 검증 결과가 기록된다.
-  (2-C5 스트레스 + [phase1-concurrency.md](../benchmarks/phase1-concurrency.md).
+  (2-C5 스트레스 + [phase1-concurrency.md](../benchmarks/phase1/phase1-concurrency.md).
   )
 - [x] Release/RelWithDebInfo 기준선과 기존 삼각형 모드 회귀 결과가 있다.
-  ([phase2-baseline.md](../benchmarks/phase2-baseline.md))
+  ([phase2-baseline.md](../benchmarks/phase2/phase2-baseline.md))
 - [x] 4-조명·다중 패스가 쓸 병목 판정과 지원 제한이 문서에 있다.
-  ([phase2-baseline.md](../benchmarks/phase2-baseline.md) §5·§8)
+  ([phase2-baseline.md](../benchmarks/phase2/phase2-baseline.md) §5·§8)
 
 ---
 

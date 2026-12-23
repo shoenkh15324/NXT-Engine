@@ -73,11 +73,12 @@ std::string settingsJson(const Options& options, const BenchmarkReportInfo& info
     return std::format(
         "\"scene\":\"{}\",\"content\":\"{}\",\"objects\":{},\"instances\":{},\"meshes\":{},\"materials\":{},"
         "\"requestedFrames\":{},\"warmup\":{},\"workers\":{},\"loadWorkers\":{},\"uploadBytesPerFrame\":{},"
-        "\"present\":\"{}\",\"instancing\":\"{}\",\"multiDraw\":\"{}\"",
+        "\"present\":\"{}\",\"instancing\":\"{}\",\"multiDraw\":\"{}\",\"bindless\":\"{}\"",
         sceneKindName(sceneKind), jsonEscape(options.contentRoot.string()), sceneObjects, sceneInstances,
         info.meshCount, info.materialCount, options.benchmarkFrames, warmupFrames, info.actualWorkers,
         options.loadWorkerCount, options.uploadBytesPerFrame, presentModeName(options.presentMode),
-        options.features.instancing ? "on" : "off", options.features.multiDraw ? "on" : "off");
+        options.features.instancing ? "on" : "off", options.features.multiDraw ? "on" : "off",
+        options.features.bindless ? "on" : "off");
 }
 
 [[nodiscard]]
@@ -104,13 +105,16 @@ std::string resultJson(const engine::BenchmarkResult& result) {
     return std::format(
         "\"windowClosed\":{},\"frames\":{},\"wallSeconds\":{:.3f},\"fps\":{:.1f},\"fpsUpper\":{:.1f},"
         "\"draws\":{},\"subDraws\":{},\"vertices\":{},\"instances\":{},\"batches\":{},\"instancesPerDraw\":{:.2},"
-        "\"materialBinds\":{},\"descriptorUpdates\":{},\"pipelines\":{},\"pipelineCreates\":{},"
-        "\"instanceUploadBytes\":{},\"instanceBuffers\":{},\"instanceBufferBytes\":{},\"instanceAllocations\":{}",
+        "\"materialBinds\":{},\"descriptorBinds\":{},\"descriptorUpdates\":{},\"pipelines\":{},"
+        "\"pipelineCreates\":{},\"instanceUploadBytes\":{},\"instanceBuffers\":{},\"instanceBufferBytes\":{},"
+        "\"instanceAllocations\":{},\"bindlessAllocations\":{},\"bindlessReallocations\":{},"
+        "\"bindlessMemoryBytes\":{}",
         result.windowClosed ? "true" : "false", summary.frames, result.wallSeconds, result.fps, result.fpsUpper,
         graph.draws, graph.subDraws, graph.vertices, graph.instances, graph.batches, graph.instancesPerDraw,
-        graph.materialBinds, graph.descriptorUpdates, graph.pipelineCount, graph.pipelineCreations,
-        graph.instanceUploadBytes, graph.instanceBufferCount, graph.instanceBufferBytes,
-        graph.instanceAllocationCount);
+        graph.materialBinds, graph.descriptorBinds, graph.descriptorUpdates, graph.pipelineCount,
+        graph.pipelineCreations, graph.instanceUploadBytes, graph.instanceBufferCount, graph.instanceBufferBytes,
+        graph.instanceAllocationCount, graph.bindlessAllocations, graph.bindlessReallocations,
+        graph.bindlessMemoryBytes);
 }
 
 [[nodiscard]]

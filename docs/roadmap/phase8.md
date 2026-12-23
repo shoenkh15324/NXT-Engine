@@ -270,7 +270,7 @@ Phase 7-D 인계
 ### 8-D4 — 기준선과 인계
 
 - **목표:** 도메인 실행의 정확성·비용·한계를 문서로 고정한다.
-- **작업 내용:** `docs/benchmarks/phase8-baseline.md`를 작성한다.
+- **작업 내용:** `docs/benchmarks/phase8/phase8-baseline.md`를 작성한다.
   궤도·에너지 오차, 볼륨 비용·메모리, 포맷별 지연, 상태 해시 재현성을 표로 남긴다.
   남은 한계 (은하 규모, 정밀 GR, 실시간 연체)를 부채 등록부에 넣는다.
 - **완료 조건:** 도메인 기준선 표와 게이트 A·B·C 판정이 문서에 있고, 후속 후보와 한계가 명시된다.
@@ -333,4 +333,4 @@ Phase 7-D 인계
 - [phase4.md](phase4.md) — 패스 그래프·재질·인스턴싱 인계 조건
 - [README.md](README.md) — 트랙·유지보수 게이트·외부 라이브러리 정책
 - [CODING_RULES.md](../CODING_RULES.md) — §9 Ownership, §10 API, §16 성능, §17 동시성, §19 구조
-- [phase1-baseline.md](../benchmarks/phase1-baseline.md) — 기준선·게이트 정책 예시
+- [phase1-baseline.md](../benchmarks/phase1/phase1-baseline.md) — 기준선·게이트 정책 예시

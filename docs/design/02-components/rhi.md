@@ -144,7 +144,7 @@ Vulkan 백엔드의 `fillVertexInput()`은 이 목록을 `vk::VertexInputBinding
 5. Swapchain → Device → Instance/Surface → Window 순으로 파괴한다.
 
 `Renderer`는 디바이스보다 먼저, `FrameLoop`은 swapchain과 디바이스보다 먼저 파괴되어야 한다.
-자세한 4-D5 검증 결과는 [phase4-maintenance.md](../../benchmarks/phase4-maintenance.md)에 있다.
+자세한 4-D5 검증 결과는 [phase4-maintenance.md](../../benchmarks/phase4/phase4-maintenance.md)에 있다.
 
 ---
 

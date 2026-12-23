@@ -121,7 +121,7 @@ Phase 4에서 추가된 자원의 해제 순서는 다음과 같습니다.
 | ScenePass 파이프라인 최대 8개·단위 삼각형 버퍼·frame uniform 16슬롯 | `ScenePass` | Renderer 소멸 시 `pass_->destroy()` |
 
 Phase 4 유지보수 게이트에서 300프레임 수명 stress와 scene 전환·종료 반복 뒤 위 자원 수·바이트가 기대 상태로 돌아오는지 검증했습니다.
-자세한 결과는 [phase4-maintenance.md](../../benchmarks/phase4-maintenance.md)에 있습니다.
+자세한 결과는 [phase4-maintenance.md](../../benchmarks/phase4/phase4-maintenance.md)에 있습니다.
 
 ---
 

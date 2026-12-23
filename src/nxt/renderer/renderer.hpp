@@ -76,6 +76,9 @@ struct RendererDesc {
     /// @brief 인스턴스 업로드 슬롯을 미리 준비할지 여부이다 (4-D2).
     bool instancingEnabled{false};
 
+    /// @brief set 1과 push constant를 bindless 배열 경로로 쓸지 여부이다 (5-A4).
+    bool bindless{true};
+
     /// @brief 씬 패스 버텍스 단계 SPIR-V 워드 배열.
     std::span<const std::uint32_t> vertexShader;
 
@@ -84,6 +87,15 @@ struct RendererDesc {
 
     /// @brief 인스턴스 드로우용 버텍스 단계 SPIR-V 워드 배열이다 (4-D3).
     std::span<const std::uint32_t> instancedVertexShader;
+
+    /// @brief bindless=false일 때 쓰는 per-texture 씬 버텍스 셰이더이다 (5-A4).
+    std::span<const std::uint32_t> perTextureVertexShader;
+
+    /// @brief bindless=false일 때 쓰는 per-texture 씬 프래그먼트 셰이더이다 (5-A4).
+    std::span<const std::uint32_t> perTextureFragmentShader;
+
+    /// @brief bindless=false일 때 쓰는 per-texture 인스턴스 셰이더이다 (5-A4).
+    std::span<const std::uint32_t> perTextureInstancedVertexShader;
 
     /// @brief 스카이 버텍스 단계 SPIR-V 워드 배열.
     std::span<const std::uint32_t> skyVertexShader;
@@ -141,8 +153,10 @@ public:
         /// @brief 계획된 배리어 단계 수이다. 실행 시 첨부 전이는 렌더 패스가 맡아 기록되지 않는다.
         std::size_t barrierCount{0};
         std::uint64_t transientBytes{0};
-        /// @brief 이번 프레임에 재질(set 1 bindless 배열) set을 bind한 횟수이다 (4-B2, 5-A2).
+        /// @brief 이번 프레임에 재질(set 1 bindless 배열 또는 per-texture) set을 bind한 횟수이다 (4-B2, 5-A2).
         std::size_t materialBinds{0};
+        /// @brief 이번 프레임에 씬 패스가 모든 descriptor set을 bind한 총 횟수이다 (5-A4).
+        std::size_t descriptorBinds{0};
         /// @brief RHI draw 엔트리 수이다. drawMulti 번들은 1로 센다 (5-A3).
         std::size_t draws{0};
         /// @brief 실제 개별 draw 수이다. drawMulti 번들 안의 draw를 모두 센다 (5-A3).
@@ -177,6 +191,12 @@ public:
         /// @brief 인스턴스 버퍼를 (재)할당한 누적 횟수이다 (4-D2).
         ///        워밍업 뒤에는 늘어나지 않아야 한다.
         std::uint64_t instanceAllocationCount{0};
+        /// @brief bindless 힙이 지금까지 발급한 누적 할당 수이다 (5-A4).
+        std::uint64_t bindlessAllocations{0};
+        /// @brief bindless 힙이 프레임 중 풀을 재할당한 횟수이다 (5-A4). 0이어야 한다.
+        std::uint64_t bindlessReallocations{0};
+        /// @brief bindless 힙 메타데이터와 재질 uniform buffer가 차지하는 CPU 바이트이다 (5-A4).
+        std::uint64_t bindlessMemoryBytes{0};
     };
 
     /**
@@ -342,6 +362,12 @@ public:
         return bindlessHeap_;
     }
 
+    /// @brief bindless 모드가 켜져 있는지 반환한다 (5-A4).
+    [[nodiscard]]
+    bool bindlessEnabled() const noexcept {
+        return bindless_;
+    }
+
     /**
      * @brief 지연 파괴 목록을 주입한다. 프레임 루프 생성 뒤에 부른다.
      *
@@ -408,8 +434,15 @@ private:
     /// @brief 그림자 샘플링 descriptor layout·pool·set과 fallback 자원을 만든다.
     void createShadowDescriptors();
 
+    /// @brief 현재 모드에 맞는 ScenePass 자원 묶음을 만든다 (5-A4).
+    [[nodiscard]]
+    ScenePassResources makeScenePassResources(std::size_t frameSlot) const;
+
     /// @brief 컬링 잡을 제출할 스케줄러이다. 이 객체보다 오래 산다.
     jobs::Scheduler& scheduler_;
+
+    /// @brief bindless 모드 여부이다 (5-A4). false면 per-texture descriptor 경로를 쓴다.
+    bool bindless_{true};
 
     /// @brief bindless descriptor 인덱스 풀이다 (5-A1, 5-A2). 고정 배열 슬롯 수로 활성화한다.
     BindlessHeap bindlessHeap_;
@@ -420,9 +453,14 @@ private:
     /// @brief 모든 base color 텍스처가 공유하는 sampler이다. bindless 세트보다 오래 산다.
     rhi::Sampler baseColorSampler_;
 
+    /// @brief bindless=false일 때 쓰는 per-texture descriptor set layout과 pool이다 (5-A4).
+    rhi::DescriptorSetLayout perTextureSetLayout_{};
+    rhi::DescriptorPool perTexturePool_{};
+
     /// @brief set 1 bindless descriptor 배열과 재질 uniform 배열이다 (5-A2).
     ///        record()가 const라 재질 uniform을 채우기 위해 mutable이다.
-    mutable BindlessMaterialSet bindlessMaterialSet_;
+    ///        bindless=false면 nullptr이다.
+    mutable std::unique_ptr<BindlessMaterialSet> bindlessMaterialSet_;
 
     /// @brief 그림자 샘플링 descriptor set 2의 layout이다. ScenePass가 pipeline layout에 넣는다.
     rhi::DescriptorSetLayout shadowParamsLayout_{};
@@ -503,7 +541,7 @@ private:
     MeshRegistry meshes_;
 
     /// @brief staging → device-local image 복사와 mipmap 생성을 수행한다.
-    TextureUploader textureUploader_;
+    std::unique_ptr<TextureUploader> textureUploader_;
 
     /// @brief GPU Texture 핸들과 image·view를 소유한다.
     TextureRegistry textures_;

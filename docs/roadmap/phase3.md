@@ -3,7 +3,7 @@
 > **목표**: 고정 clip-space 카메라를 **3D 카메라(뷰·프로젝션 행렬)**로 바꾸고, 월드→뷰→프로젝션 변환 파이프라인을 검증한다.
 > 최종 산출물은 "완전한 3D 카메라 시스템"이 아니라 **3D 변환·투영·깊이 버퍼의 경계, 재현 가능한 3D 씬 표시 기준선**이다.
 
-**상태**: 3-D까지 완료 (기준선은 [phase3-baseline.md](../benchmarks/phase3-baseline.md)).
+**상태**: 3-D까지 완료 (기준선은 [phase3-baseline.md](../benchmarks/phase3/phase3-baseline.md)).
 3-E1(입력 상태 확장)은 완료됐고, 3-E2(조작 회귀와 문서)는 계획 상태다.
 완료 표시가 없는 항목은 아직 완료된 기능을 뜻하지 않는다.
 
@@ -243,7 +243,7 @@ Phase 4는 3-E 없이도 착수할 수 있다.
 - **작업 내용:** 변환 on/off, 깊이 on/off, 컬링 on/off를 같은 카메라·콘텐츠에서 비교한다.
   `cpu record`, `gpu frame`, `draw calls`, `depth precision`을 기록한다.
 - **완료 조건:** 비교 표와 기본값이 정해지고, 기본 설정이 프레임 예산 안에 있다.
-- **측정 결과:** [phase3-c4.md](../benchmarks/phase3-c4.md) — 같은 씬에서 변환·깊이·컬링 on/off를 3회씩 비교했다.
+- **측정 결과:** [phase3-c4.md](../benchmarks/phase3/phase3-c4.md) — 같은 씬에서 변환·깊이·컬링 on/off를 3회씩 비교했다.
   8%다.
   변환 off는 배치가 무시되어 오브젝트가 원점에 겹치고, 깊이 off는 draw 순서가 가림을 정하며, 컬링 on은 draw를 3 → 2로 줄인다.
   1/100이다.
@@ -332,7 +332,7 @@ Phase 4는 3-E 없이도 착수할 수 있다.
 ### 3-D4 — 기준선과 Phase 4·7 인계 (완료)
 
 - **목표:** 다음 최적화(조명·다중 패스)와 응용 트랙(상호작용·시뮬레이션)의 근거와 남은 제한을 고정한다.
-- **작업 내용:** `docs/benchmarks/phase3-baseline.md`를 신규 작성한다.
+- **작업 내용:** `docs/benchmarks/phase3/phase3-baseline.md`를 신규 작성한다.
   지원 범위, fixture, 게이트 A·B·C 판정, 성능·메모리 표와 미해결을 기록한다.
   콘텐츠별 병목이 카메라·투영·변환·깊이·그리기 중 어디인지 근거로 설명한다.
   3-D0에서 정리한 부채와 남은 항목을 **부채 등록부**로 남기고, Phase 4와 Phase 7의 착수 조건을 명시한다.
@@ -454,5 +454,5 @@ Phase 4는 3-E 없이도 착수할 수 있다.
 - [README.md](README.md) — 트랙·유지보수 게이트·외부 라이브러리 정책
 - [phase1.md](phase1.md) — 계측·기준선·이벤트·게이트 정책
 - [CODING_RULES.md](../CODING_RULES.md) — §9 Ownership, §10 API, §16 성능, §17 동시성, §19 구조
-- [phase1-baseline.md](../benchmarks/phase1-baseline.md) — 10만 오브젝트 기준선과 한계
+- [phase1-baseline.md](../benchmarks/phase1/phase1-baseline.md) — 10만 오브젝트 기준선과 한계
 - [math 라이브러리](../design/02-components/math.md) — vec3·mat4·프러스텀 (참고: docs/design 구조에 따라 경로 조정 필요)

@@ -172,14 +172,14 @@ flowchart TB
 - **Material data** — base color factor, base color texture, metallic, and roughness carried per `SceneProxy`
 - **Directional lighting** — one directional light with Lambert diffuse, GGX specular, and constant ambient; `--lighting on|off`
 - **Descriptor layout** — set 0 frame uniforms, set 1 base color texture, set 2 shadow parameters and shadow map; material scalars use push constants so pipeline count does not grow with material count
-- **Measurements** — [Phase 4-B4](docs/benchmarks/phase4-b4.md)
+- **Measurements** — [Phase 4-B4](docs/benchmarks/phase4/phase4-b4.md)
 
 ### Shadows
 
 - **Directional shadow map** — depth-only `ShadowPass` with 2048² `D32_SFLOAT_S8_UINT` shadow map by default
 - **Bias and filtering** — slope-scaled depth bias, normal offset, and 3×3 PCF comparison sampling; `--shadow on|off`, `--shadow-size`, `--shadow-pcf`
 - **Caster control** — `SceneProxy::castsShadow` excludes receiver-only objects such as the floor
-- **Measurements** — [Phase 4-C4](docs/benchmarks/phase4-c4.md)
+- **Measurements** — [Phase 4-C4](docs/benchmarks/phase4/phase4-c4.md)
 
 ### Instancing and Batching
 
@@ -187,7 +187,7 @@ flowchart TB
 - **Instance upload** — `InstanceUploader` keeps persistent mapped slot buffers per frame lane and uploads 80-byte `InstanceData` records without per-frame allocation
 - **Instanced draw path** — per-instance vertex attributes on binding 1 drive `scene_instanced.vert`; one batch is one draw
 - **Default and fallback** — instancing is enabled by default; `--instancing off` keeps the per-object comparison path and failed uploads fall back to per-object drawing
-- **Measurements and handoff** — [Phase 4 baseline](docs/benchmarks/phase4-baseline.md), [Phase 4 maintenance](docs/benchmarks/phase4-maintenance.md)
+- **Measurements and handoff** — [Phase 4 baseline](docs/benchmarks/phase4/phase4-baseline.md), [Phase 4 maintenance](docs/benchmarks/phase4/phase4-maintenance.md)
 
 ### App Common Library
 
@@ -393,14 +393,15 @@ In `--benchmark` mode the per-second summaries are replaced by one `benchmark:` 
 | [Roadmap Phase 6](docs/roadmap/phase6.md)                         | Scientific visualization foundation: compute, volumetric, data, exploration |
 | [Roadmap Phase 7](docs/roadmap/phase7.md)                         | Interaction UX, simulation core, Bullet physics                  |
 | [Roadmap Phase 8](docs/roadmap/phase8.md)                         | Domain expansion: astronomy, advanced volumes, FITS/HDF5/DICOM   |
-| [Benchmark: Phase 1 Baseline](docs/benchmarks/phase1-baseline.md) | 100k objects, culling on/off, immediate/FIFO                     |
-| [Benchmark: Phase 3-C4](docs/benchmarks/phase3-c4.md)             | Transform, depth, and culling toggle measurements                |
-| [Benchmark: Phase 4-B4](docs/benchmarks/phase4-b4.md)             | Material count 1/8 and lighting on/off cost table                 |
-| [Benchmark: Phase 4-C4](docs/benchmarks/phase4-c4.md)             | Shadow quality, resolution, PCF, and bias measurements            |
-| [Benchmark: Phase 4 Baseline](docs/benchmarks/phase4-baseline.md) | 100k objects per-object vs instanced, toggles, Phase 5 handoff       |
-| [Benchmark: Phase 4 Maintenance](docs/benchmarks/phase4-maintenance.md) | Sanitizers, 300-frame stress, regression, debt, device-loss policy |
-| [Benchmark: Concurrency](docs/benchmarks/phase1-concurrency.md)   | 100-round stress, TSan results, invariants                       |
-| [Benchmark: Frame Capture](docs/benchmarks/frame-capture.md)      | Deterministic frame hashes and capture comparison baseline       |
+| [Benchmark: Phase 1 Baseline](docs/benchmarks/phase1/phase1-baseline.md) | 100k objects, culling on/off, immediate/FIFO                     |
+| [Benchmark: Phase 3-C4](docs/benchmarks/phase3/phase3-c4.md)             | Transform, depth, and culling toggle measurements                |
+| [Benchmark: Phase 4-B4](docs/benchmarks/phase4/phase4-b4.md)             | Material count 1/8 and lighting on/off cost table                 |
+| [Benchmark: Phase 4-C4](docs/benchmarks/phase4/phase4-c4.md)             | Shadow quality, resolution, PCF, and bias measurements            |
+| [Benchmark: Phase 4 Baseline](docs/benchmarks/phase4/phase4-baseline.md) | 100k objects per-object vs instanced, toggles, Phase 5 handoff       |
+| [Benchmark: Phase 4 Maintenance](docs/benchmarks/phase4/phase4-maintenance.md) | Sanitizers, 300-frame stress, regression, debt, device-loss policy |
+| [Benchmark: Phase 5-A4](docs/benchmarks/phase5/phase5-a4.md)             | Bindless on/off and material count 1/8/64 cost table             |
+| [Benchmark: Concurrency](docs/benchmarks/phase1/phase1-concurrency.md)   | 100-round stress, TSan results, invariants                       |
+| [Benchmark: Frame Capture](docs/benchmarks/phase3/frame-capture.md)      | Deterministic frame hashes and capture comparison baseline       |
 | [Getting Started](docs/GETTING_STARTED.md)                        | Setup, build, sandbox usage, testing, contribution guidelines    |
 | [Known Issues](docs/issues/0002-dzn-b8g8r8a8srgb-offscreen-device-lost.md) | dzn offscreen device-lost issue and llvmpipe workaround |
 | [Coding Rules](docs/CODING_RULES.md)                              | Naming, formatting, API, concurrency conventions                 |
@@ -530,7 +531,7 @@ The small 3D scene is dominated by fixed CPU submission cost on llvmpipe. The 10
 - **Scene switching** — a scene switch raises CPU p95 from 2.29 ms to 2.64 ms while peak CPU/GPU resource usage returns to the same baseline with no accumulation.
 - **Deterministic frames** — the current default capture hash is `f98c72d6fd4fcf94`; repeated runs, culling on/off, and multipass on/off produce identical pixels, with validation errors at 0.
 
-> Methodology and raw measurements: [100k object baseline](docs/benchmarks/phase1-baseline.md), [loading and scene-switch baseline](docs/benchmarks/phase2-baseline.md), [3D scene baseline](docs/benchmarks/phase3-baseline.md), and [frame capture](docs/benchmarks/frame-capture.md).
+> Methodology and raw measurements: [100k object baseline](docs/benchmarks/phase1/phase1-baseline.md), [loading and scene-switch baseline](docs/benchmarks/phase2/phase2-baseline.md), [3D scene baseline](docs/benchmarks/phase3/phase3-baseline.md), and [frame capture](docs/benchmarks/phase3/frame-capture.md).
 
 ---
 
@@ -576,7 +577,7 @@ glTF loading, texture and mesh registry, scene lifetime, asynchronous asset load
 are complete through 3-D. 3-E1 free-fly camera controls are implemented; 3-E2 regression and documentation work remains.
 
 **Phase 4: Complete** ✅
-Render graph and transient pool, multipass proof, procedural sky/grid environment, materials and lighting, directional shadows, batching and instancing, baseline measurements, and the maintenance gate are complete. See the [Architecture Overview](docs/design/01-overview/architecture.md), [baseline](docs/benchmarks/phase4-baseline.md), and [maintenance](docs/benchmarks/phase4-maintenance.md) documents.
+Render graph and transient pool, multipass proof, procedural sky/grid environment, materials and lighting, directional shadows, batching and instancing, baseline measurements, and the maintenance gate are complete. See the [Architecture Overview](docs/design/01-overview/architecture.md), [baseline](docs/benchmarks/phase4/phase4-baseline.md), and [maintenance](docs/benchmarks/phase4/phase4-maintenance.md) documents.
 
 **Phase 5: Planning** 📋
 Bindless, indirect/GPU-driven, async compute, IBL, post-processing.
