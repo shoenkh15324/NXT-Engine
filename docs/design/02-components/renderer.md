@@ -73,6 +73,7 @@ flowchart TD
 | `--multipass on|off` | `off`면 swapchain 이미지에 직접 그리고 `CopyPass`를 쓰지 않습니다. |
 | `--lighting on|off` | `off`면 직접광 색을 0으로 만들어 ambient만 남깁니다. |
 | `--instancing on|off` | `off`면 배치 목록을 만들지 않고 오브젝트마다 draw를 기록합니다. |
+| `--multidraw on|off` | `on`이면 컬링 목록의 연속된 같은 mesh·pipeline 구간을 RHI `drawMulti` 번들 하나로 기록합니다 (5-A3). |
 
 기본 설정에서는 `shadow → sky → scene → grid → copy` 순서로 실행됩니다.
 패스 순서 자체는 `Renderer::buildGraph()`가 선언하고, 실제 실행 순서와 배리어는 `RenderGraph::compile()`이 결정합니다.
@@ -233,7 +234,10 @@ base color factor와 metallic·roughness·useTexture는 set 1의 재질 uniform 
 
 `ScenePassStats`는 마지막 기록에서 다음 값을 남깁니다.
 
-- `draws`: 이번 프레임에 기록한 씬 draw 수
+- `draws`: 이번 프레임에 기록한 RHI draw 엔트리 수. `drawMulti` 번들은 1로 셉니다 (5-A3).
+- `subDraws`: 번들 안의 실제 개별 draw 수입니다 (5-A3).
+- `vertices`: 제출한 정점/인덱스 수(인스턴스 곱 포함)입니다 (5-A3).
+- `instances`: 제출한 인스턴스 수입니다 (5-A3).
 - `materialBinds`: set 1 bindless 재질 세트를 bind한 횟수
 - `frameSetBinds`: set 0을 bind한 횟수
 - `pipelineCreations`: 기록 중 만든 파이프라인 수. 0이어야 합니다.
@@ -522,7 +526,9 @@ Renderer와 Engine은 매 프레임과 벤치마크 끝에 다음 값을 남깁�
 
 | 지표 | 의미 |
 |---|---|
-| `draws` | 마지막 프레임에 기록한 씬 draw 수입니다. 그림자·하늘·그리드·복사 draw는 따로 셉니다. |
+| `draws` | 마지막 프레임에 기록한 RHI draw 엔트리 수입니다. `drawMulti` 번들은 1로 셉니다. 그림자·하늘·그리드·복사 draw는 따로 셉니다. |
+| `subDraws` | `drawMulti` 번들 안의 실제 개별 draw 수입니다 (5-A3). |
+| `vertices` / `instances` | 제출한 정점/인덱스 수와 인스턴스 수입니다 (5-A3). |
 | `batches` | 배치 수입니다. 인스턴싱이 켜져 있으면 `draws == batches`여야 합니다. |
 | `instancesPerDraw` | 배치당 인스턴스 수의 중앙값입니다. |
 | `materialBinds` | base color descriptor set을 bind한 횟수입니다. |

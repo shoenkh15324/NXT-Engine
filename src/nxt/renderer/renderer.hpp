@@ -143,6 +143,14 @@ public:
         std::uint64_t transientBytes{0};
         /// @brief 이번 프레임에 재질(set 1 bindless 배열) set을 bind한 횟수이다 (4-B2, 5-A2).
         std::size_t materialBinds{0};
+        /// @brief RHI draw 엔트리 수이다. drawMulti 번들은 1로 센다 (5-A3).
+        std::size_t draws{0};
+        /// @brief 실제 개별 draw 수이다. drawMulti 번들 안의 draw를 모두 센다 (5-A3).
+        std::size_t subDraws{0};
+        /// @brief 이번 프레임에 제출한 정점/인덱스 수(인스턴스 곱 포함)이다 (5-A3).
+        std::uint64_t vertices{0};
+        /// @brief 이번 프레임에 제출한 인스턴스 수이다 (5-A3).
+        std::uint64_t instances{0};
         /// @brief 지금까지 기록한 descriptor 수이다 (4-B2, 5-A2). 프레임 공통 set과
         ///        bindless 텍스처·재질 배열 set 기록을 합친 값이며, 프레임 기록 중에는
         ///        재질 uniform 내용만 바꾸고 descriptor는 갱신하지 않는다.

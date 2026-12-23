@@ -73,13 +73,22 @@ struct ScenePassResources {
  * @brief 씬 패스가 마지막 record()에서 한 바인딩·생성 횟수이다 (4-B2).
  */
 struct ScenePassStats {
-    /// @brief 이번 프레임에 기록한 draw call 수이다.
+    /// @brief RHI draw 엔트리 수이다. drawMulti 번들은 1로 센다 (5-A3).
     std::size_t draws{0};
 
-    /// @brief 재질(set 1 bindless 배열) set을 bind한 횟수이다. 파이프라인이 바뀔 때만 센다.
+    /// @brief 실제 개별 draw 인수 수이다. drawMulti 번들 안의 draw를 모두 센다 (5-A3).
+    std::size_t subDraws{0};
+
+    /// @brief 제출한 정점/인덱스 수(인스턴스 곱 포함)이다 (5-A3).
+    std::uint64_t vertices{0};
+
+    /// @brief 제출한 인스턴스 수이다 (5-A3).
+    std::uint64_t instances{0};
+
+    /// @brief 재질(set 1 bindless 배열) set을 bind한 횟수이다.
     std::size_t materialBinds{0};
 
-    /// @brief 프레임 공통 uniform set을 bind한 횟수이다. 파이프라인이 바뀔 때만 센다.
+    /// @brief 프레임 공통 uniform set을 bind한 횟수이다.
     std::size_t frameSetBinds{0};
 
     /// @brief record() 안에서 만든 파이프라인 수이다. 계약상 0이다.
@@ -243,8 +252,12 @@ private:
                                          const rhi::DescriptorSetLayout& shadowParamsLayout) const;
 
     void recordInstanced(rhi::CommandEncoder& encoder, const rhi::RenderPassDesc& target, const FrameContext& context,
-                         const ScenePassResources& resources, const rhi::DescriptorSet& frameSet,
-                         std::size_t frameSlot, const rhi::DescriptorSet& materialSet) const;
+                         const ScenePassResources& resources, const rhi::DescriptorSet& frameSet, std::size_t frameSlot,
+                         const rhi::DescriptorSet& materialSet) const;
+
+    void recordMultiDraw(rhi::CommandEncoder& encoder, const rhi::RenderPassDesc& target, const FrameContext& context,
+                         const ScenePassResources& resources, const rhi::DescriptorSet& frameSet, std::size_t frameSlot,
+                         const rhi::DescriptorSet& materialSet) const;
 
     /// @brief 프레임 공통 uniform의 layout·pool·슬롯을 만든다. 생성자에서만 부른다.
     void createFrameUniforms();

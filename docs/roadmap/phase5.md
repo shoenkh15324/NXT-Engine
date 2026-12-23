@@ -160,13 +160,20 @@ graphics/backends/vulkan        bindless descriptor · indirect · transfer/comp
   노멀 없는 메시·텍스처 누락은 대체 값으로 처리한다.
 - **완료 조건:** 서로 다른 재질·텍스처가 bindless 인덱스로 올바르게 샘플링되고, 텍스처 누락은 대체 색으로 끝나며, 검증 오류가 0이다.
 
-### 5-A3 — 다중 드로우 경로
+### 5-A3 — 다중 드로우 경로 (완료)
 
 - **목표:** draw 호출을 묶어 CPU 제출 비용을 줄인다.
 - **작업 내용:** `Renderer`에 다중 드로우 경로를 추가하고, 컬링 결과에서 draw 인수 배열을 만든다.
   기존 per-object draw 경로와 출력이 같게 유지한다.
   draw 수·버텍스 수·인스턴스 수를 센다.
 - **완료 조건:** draw 수 감소와 `cpu submit` 감소가 측정되고, per-object 경로와 출력이 허용 오차 안에서 일치한다.
+- **검증 결과:** `--scene objects --objects 12 --instancing off`에서 `--multidraw on`은 `draws` 12→1,
+  `subDraws=12`, `vertices=36`, `instances=12`로 같았고, indexed 경로(`--scene shadow-fixture --shadow on`)는
+  `draws` 4→2, `subDraws=4`, `vertices=114`, `instances=4`로 같았다. 두 씬 모두 프레임 캡처 비교가
+  `maxDiff=0`(921600픽셀 중 차이 0)이고 검증 ERROR 0건이다.
+  다만 `CommandEncoder::drawMulti` 기본 구현은 번들 안 명령마다 push constant와 개별 draw를 기록하므로
+  300프레임 측정에서 `cpu record` p50은 1.754→1.737ms, `cpu submit` p50은 0.084→0.083ms로
+  유의미한 감소가 없었다. 이 제출 비용과 인수 배열 비용은 Gate A 판정에 남긴다.
 
 ### 5-A4 — 바인드리스 측정
 

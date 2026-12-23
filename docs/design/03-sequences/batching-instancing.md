@@ -276,6 +276,25 @@ mat4 instanceTransform = mat4(inTransform0, inTransform1, inTransform2, inTransf
 폴백은 로그를 남기지 않고 조용히 일반 경로를 기록합니다.
 `instanceUploadBytes=0`, `batches=0` 같은 통계나 로그로 원인을 추적할 수 있습니다.
 
+### 5.1 다중 드로우 번들 경로 (5-A3)
+
+`--multidraw on`이면 `FrameContext::multiDraw`가 켜지고 ScenePass는 instanced 경로보다 먼저
+`recordMultiDraw()`를 기록합니다. 이 경로는 컬링된 `context.drawList`를 앞에서부터 훑어
+**같은 mesh(pipeline)가 연속된 run**을 만듭니다. run 안의 각 오브젝트는 기존 per-object
+경로와 같은 `ObjectPushConstants`(모델 행렬·texture/material/공간 인덱스)를 만들고,
+`rhi::DrawCommand` / `rhi::DrawIndexedCommand` 배열에 push constant 뷰와 함께 담습니다.
+
+`CommandEncoder::drawMulti()` / `drawMultiIndexed()`의 기본 구현은 명령마다 해당 push constant를
+기록하고 개별 `draw()` / `drawIndexed()`를 기록합니다. 따라서 draw 순서와 상태 전이는 기존
+per-object 경로와 같고, 깊이 on/off 모두 출력이 유지됩니다. ScenePass는 run 하나를 RHI draw
+엔트리 하나로 세므로 `draws`가 줄고, 번들 안의 개별 draw는 `subDraws`로 따로 셉니다.
+`vertices`와 `instances`는 제출한 정점/인덱스 수와 인스턴스 수를 그대로 누적합니다.
+백엔드가 실제 다중 드로우 확장을 쓰려면 서브 draw별 push constant를 GPU 버퍼로 옮겨야 하므로,
+현재 단계에서는 RHI 번들 경계와 인수 배열만 만들고 드라이버 제출 명령 수는 개별 draw와 같습니다.
+
+`--multidraw off`면 기존 배치 인스턴싱 또는 per-object 경로를 그대로 씁니다.
+`--instancing off --multidraw on`으로 같은 visible 집합의 두 경로를 비교할 수 있습니다.
+
 ---
 
 ## 6. 현재 한계
