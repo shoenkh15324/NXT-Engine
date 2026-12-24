@@ -576,6 +576,28 @@ public:
         commandBuffer_.drawIndexed(indexCount, instanceCount, firstIndex, vertexOffset, firstInstance);
     }
 
+    void drawIndirect(const rhi::Buffer& buffer, std::uint64_t offset, std::uint32_t drawCount,
+                      std::uint32_t stride) override {
+        NXT_ASSERT_MSG(passActive_, "render pass 밖에서 drawIndirect를 기록하려 했다.");
+        NXT_ASSERT_MSG(buffer.valid(), "유효하지 않은 간접 버퍼를 넘겼다.");
+        NXT_ASSERT_MSG(drawCount > 0, "간접 draw 수가 0이다.");
+        NXT_ASSERT_MSG((offset % 4) == 0, "간접 draw 오프셋은 4바이트 배수여야 한다.");
+        NXT_ASSERT_MSG((stride % 4) == 0, "간접 draw stride는 4바이트 배수여야 한다.");
+
+        commandBuffer_.drawIndirect(toVkHandle<vk::Buffer>(buffer), offset, drawCount, stride);
+    }
+
+    void drawIndexedIndirect(const rhi::Buffer& buffer, std::uint64_t offset, std::uint32_t drawCount,
+                             std::uint32_t stride) override {
+        NXT_ASSERT_MSG(passActive_, "render pass 밖에서 drawIndexedIndirect를 기록하려 했다.");
+        NXT_ASSERT_MSG(buffer.valid(), "유효하지 않은 인덱스 간접 버퍼를 넘겼다.");
+        NXT_ASSERT_MSG(drawCount > 0, "인덱스 간접 draw 수가 0이다.");
+        NXT_ASSERT_MSG((offset % 4) == 0, "인덱스 간접 draw 오프셋은 4바이트 배수여야 한다.");
+        NXT_ASSERT_MSG((stride % 4) == 0, "인덱스 간접 draw stride는 4바이트 배수여야 한다.");
+
+        commandBuffer_.drawIndexedIndirect(toVkHandle<vk::Buffer>(buffer), offset, drawCount, stride);
+    }
+
 private:
     /// @brief command buffer를 만든 디바이스. 이 객체보다 오래 산다.
     const VulkanDevice& device_;

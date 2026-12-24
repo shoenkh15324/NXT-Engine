@@ -9,14 +9,17 @@
 ## 1. ScenePass의 역할
 
 `ScenePass`는 이번 프레임에 보이는 오브젝트를 색 부착물과 깊이 부착물에 그리는 메인 패스입니다.
-다음 두 가지 그리기 경로를 가집니다.
+다음 네 가지 그리기 경로를 가집니다.
 
-- **일반 경로**: `DrawList`의 `SceneProxy`를 하나씩 돌며 draw를 기록합니다.
+- **간접 경로**: `IndirectDrawPath`가 visible 목록에서 만든 GPU 간접 버퍼를 읽어 오브젝트마다 `drawIndirect`/`drawIndexedIndirect`로 기록합니다 (5-B2).
+- **다중 드로우 경로**: `DrawList`의 연속된 같은 mesh·재질 구간을 RHI `drawMulti`/`drawMultiIndexed` 번들 하나로 기록합니다 (5-A3).
 - **인스턴스 경로**: `BatchList`의 배치 하나를 instanced draw 하나로 기록합니다.
+- **일반 경로**: 위 경로를 쓸 수 없을 때 `DrawList`의 `SceneProxy`를 하나씩 돌며 draw를 기록합니다.
 
-두 경로 모두 같은 셰이더 쌍을 공유합니다. bindless on은 `scene.vert` /
-`scene_instanced.vert` + `scene.frag`, bindless off는 `scene_pertexture.vert` /
-`scene_pertexture_instanced.vert` + `scene_pertexture.frag`입니다 (5-A4).
+선택 우선순위는 간접 → 다중 드로우 → 인스턴스 → 일반이며, 뒤 경로는 앞 경로가
+준비되지 않았을 때 폴백으로 남습니다. 네 경로 모두 같은 셰이더 쌍을 공유합니다.
+bindless on은 `scene.vert` / `scene_instanced.vert` + `scene.frag`, bindless off는
+`scene_pertexture.vert` / `scene_pertexture_instanced.vert` + `scene_pertexture.frag`입니다 (5-A4).
 그림자·재질·조명 계산은 프래그먼트 셰이더 한 곳에 모여 있습니다.
 
 ---
@@ -37,6 +40,8 @@
 프레임 공통 uniform, bindless base color 텍스처·재질 배열(또는 per-texture set layout·pool), 그림자 파라미터 descriptor는 `Renderer`나 `BindlessMaterialSet`이 오래 소유하는 persistent 자원입니다.
 그래서 그래프의 읽기·쓰기 선언에는 넣지 않습니다.
 그래프가 관리하는 것은 프레임 안에서 layout 전이가 필요한 부착물 이미지와 그림자 맵뿐입니다.
+`ScenePassResources`는 프레임 안에서만 빌려 쓰는 `InstanceUploadView`와 간접 경로용
+`indirectReady`·`indirectDraw`·`indirectIndexedDraw` 뷰를 함께 넘깁니다 (5-B2).
 
 ---
 
@@ -118,8 +123,8 @@ PipelineKey = { kind, colorFormat, depthFormat, depthEnabled }
 
 | kind | 정점 입력 | draw 방식 |
 |---|---|---|
-| `UnitTriangle` | binding 0, `MeshVertex` 3속성 | `draw(3, 1)` |
-| `IndexedMesh` | binding 0, 업로드 메시 3속성 | `drawIndexed` 또는 `draw` |
+| `UnitTriangle` | binding 0, `MeshVertex` 3속성 | `draw(3, 1)` 또는 `drawIndirect` |
+| `IndexedMesh` | binding 0, 업로드 메시 3속성 | `drawIndexed`·`draw` 또는 `drawIndexedIndirect` |
 | `InstancedUnitTriangle` | binding 0 정점 + binding 1 인스턴스 | `draw(3, instanceCount, firstInstance)` |
 | `InstancedIndexedMesh` | binding 0 정점 + binding 1 인스턴스 | `drawIndexed` 또는 `draw(..., instanceCount, ..., firstInstance)` |
 
@@ -185,15 +190,24 @@ std::memcpy(frameUniformMapped_[frameSlot], &frameUniforms, sizeof(frameUniforms
 `target.colorFormat != context.colorFormat`이면 offscreen에 그리는 중입니다.
 이 플래그는 프래그먼트 셰이더가 출력 채널 R/B를 바꿀지 결정합니다.
 
-그리고 `DrawList`나 인스턴스 경로 중 하나를 선택합니다.
-오브젝트가 있거나 인스턴스 경로를 쓸 때만 viewport와 scissor를 설정하고, 목록이 비어 있으면 clear만 하고 draw는 기록하지 않습니다.
+그리고 다음 우선순위로 그리기 경로를 고릅니다 (`ScenePass::record`).
+
+1. `context.indirect && resources.indirectReady`이면 **간접 경로** `recordPerObject(..., indirect=true)`를 기록합니다 (5-B2).
+2. 그렇지 않고 `context.multiDraw`이면 **다중 드로우 경로** `recordMultiDraw`를 기록합니다 (5-A3).
+3. 그렇지 않고 인스턴스 배치가 준비되어 있으면 **인스턴스 경로** `recordInstanced`를 기록합니다 (4-D3).
+4. 나머지는 **일반 경로** `recordPerObject(..., indirect=false)`로 폴백합니다.
+
+앞 경로가 준비되지 않았거나 업로드가 실패하면 다음 경로로 내려갑니다.
+간접 경로의 `indirectReady`와 GPU 제출 뷰는 `Renderer::record()`가 먼저 호출한
+`IndirectDrawPath::prepare()`가 채웁니다. 오브젝트가 있거나 인스턴스 경로를 쓸 때만 viewport와 scissor를 설정하고, 목록이 비어 있으면 clear만 하고 draw는 기록하지 않습니다.
 swapchain 이미지 내용은 acquire마다 보장되지 않으므로 빈 씬도 최소한 clear는 해야 합니다.
 
 ---
 
-## 6. 일반 경로
+## 6. 일반 경로와 간접 경로
 
-일반 경로는 다음 순서로 `DrawList`의 포인터를 순회합니다.
+일반 경로와 간접 경로는 `ScenePass::recordPerObject(..., indirect)` 하나를 공유하며
+다음 순서로 `DrawList`의 포인터를 순회합니다.
 
 1. 오브젝트의 `mesh` 핸들로 `MeshRegistry::find()`를 조회합니다.
 2. 오브젝트의 `texture` 핸들로 `TextureRegistry::find()`를 조회합니다.
@@ -203,7 +217,7 @@ swapchain 이미지 내용은 acquire마다 보장되지 않으므로 빈 씬도
 6. 메시가 바뀌면 정점 버퍼 binding 0을, 인덱스 메시면 인덱스 버퍼도 묶습니다.
 7. 오브젝트 재질을 `MaterialKey`로 `BindlessMaterialSet::intern()`에 등록해 텍스처·재질 인덱스를 얻습니다.
 8. push constant에 모델 행렬과 texture/material/공간 인덱스를 기록합니다.
-9. 메시 있으면 `drawIndexed(indexCount, 1, ...)` 또는 `draw(vertexCount, 1, ...)`, 메시 없으면 `draw(3, 1, 0, 0)`을 기록합니다.
+9. `indirect=false`면 메시 있으면 `drawIndexed(indexCount, 1, ...)` 또는 `draw(vertexCount, 1, ...)`, 메시 없으면 `draw(3, 1, 0, 0)`을 기록합니다. `indirect=true`면 메시 종류에 맞는 간접 뷰에서 `drawIndexedIndirect` 또는 `drawIndirect`를 `drawCount = 1`로 기록합니다.
 
 `SceneProxy`가 World 공간이면 `transform = object.model`, `indices.z = 0`입니다.
 셰이더는 `viewProjection * transform * position`으로 최종 clip 위치를 만듭니다.
@@ -211,7 +225,7 @@ Clip 공간 회귀 모드면 `indices.z = 1`이고, 셰이더는 프레임 행�
 그래서 `--scene objects` 10만 삼각형 모드가 Phase 1과 같은 경로를 유지합니다.
 
 `ScenePassStats`는 이번 호출에서 기록한 `draws`, `subDraws`, `vertices`, `instances`,
-`materialBinds`, `frameSetBinds`, `descriptorBinds`, `pipelineCreations`를 남깁니다.
+`materialBinds`, `frameSetBinds`, `descriptorBinds`, `pipelineCreations`, `indirectDraws`를 남깁니다.
 `draws`는 RHI draw 엔트리 수이고, `drawMulti` 번들은 1로 셉니다. `subDraws`는 번들 안의 실제
 개별 draw 수입니다 (5-A3). `vertices`와 `instances`는 제출한 정점/인덱스 수와 인스턴스 수입니다.
 `materialBinds`는 set 1을 bind한 횟수이고, bindless on은 파이프라인이 바뀔 때만, off는
@@ -219,9 +233,12 @@ Clip 공간 회귀 모드면 `indices.z = 1`이고, 셰이더는 프레임 행�
 모두 합친 `bindDescriptorSet` 횟수입니다 (5-A4).
 `frameSetBinds`는 파이프라인이 바뀐 뒤 set 0을 다시 bind한 횟수입니다.
 `pipelineCreations`는 record 시작 시점과 끝 시점의 누적 생성 수 차이이며 0이어야 합니다.
+`indirectDraws`는 간접 경로가 `drawIndirect`/`drawIndexedIndirect`로 기록한 draw 수입니다 (5-B2).
 
-bindless off의 `recordMultiDraw`는 같은 pipeline·vertex/index buffer뿐 아니라 같은 set 1
-descriptor set이 연속인 구간만 번들로 묶습니다. 텍스처가 바뀌면 번들을 나눠 draw 사이에
+`recordMultiDraw`는 bindless on/off를 한 함수에서 처리합니다. `PipelineBindingState`로
+bind 캐시를 공유하고, 같은 pipeline·vertex/index buffer 구간만 `recordMultiDrawBatch`
+helper로 묶어 indexed/non-indexed 명령 벡터와 통계를 기록합니다. bindless off에서는 같은
+set 1 descriptor set이 연속인 구간만 묶고, 텍스처가 바뀌면 번들을 나눠 draw 사이에
 set을 변경하지 않습니다.
 
 ### 6.1 정점 입력 배치
@@ -233,6 +250,37 @@ set을 변경하지 않습니다.
 
 단위 삼각형은 위치 `(-0.5,-0.5,0)`, `(0.5,-0.5,0)`, `(0,0.5,0)`이고 노멀은 +Z입니다.
 공유 정점 버퍼 하나를 모든 단위 삼각형 draw에 씁니다.
+
+### 6.2 간접 경로 (5-B2)
+
+`Renderer`는 프레임을 기록하기 전에 `IndirectDrawPath::prepare(context, meshes)`를
+호출합니다. 이 단계가 `context.drawList`의 월드 순서를 그대로 돌며 GPU 간접 인수를
+준비합니다.
+
+1. 인덱스 메시는 `indexCount`·`firstIndex`·`vertexOffset`을 담은 20바이트
+   `IndirectIndexedDrawCommand`로 인덱스 CPU 버퍼에 넣습니다.
+2. 비인덱스 메시는 `vertexCount`·`firstVertex`를 담은 16바이트 `IndirectDrawCommand`로
+   비인덱스 CPU 버퍼에 넣습니다.
+3. 메시를 찾지 못한 오브젝트는 단위 삼각형 `vertexCount = 3` 인수로 비인덱스 버퍼에 넣습니다.
+4. 모든 인수는 `instanceCount = 1`, `firstInstance = 0`입니다.
+5. CPU 계약 `IndirectBuffer`에 슬롯을 기록하고, `IndirectBufferUploader`가 해당 프레임
+   슬롯의 바이트만 GPU `BufferUsage::Indirect` 버퍼로 복사해 `IndirectGpuView`를 만듭니다.
+
+ScenePass는 우선순위 1에서 `recordPerObject(..., indirect=true)`를 실행합니다.
+파이프라인·정점/인덱스 버퍼·재질·push constant를 일반 경로와 같은 bind 캐시 규칙으로
+준비한 뒤, 오브젝트 종류에 맞는 간접 뷰를 고릅니다.
+
+- 인덱스 메시면 `resources.indirectIndexedDraw`의 `byteOffset + indexedOrdinal * stride`에서
+  `drawIndexedIndirect(buffer, offset, 1, stride)`를 기록하고 `indexedOrdinal`을 1 늘립니다.
+- 비인덱스 메시나 메시 없는 오브젝트면 `resources.indirectDraw`의
+  `byteOffset + plainOrdinal * stride`에서 `drawIndirect(buffer, offset, 1, stride)`를 기록하고
+  `plainOrdinal`을 1 늘립니다.
+
+push constant가 오브젝트마다 다르므로 간접 draw 하나가 `drawCount = 1`인 호출 하나입니다.
+draw가 끝나면 일반 경로와 같은 `accountDraw`로 정점/인덱스와 인스턴스를 누적하고,
+간접 기록마다 `indirectDraws`를 1 늘립니다. 기록이 끝나면 각 ordinal이 해당 뷰의
+`count`와 같은지 assert로 확인합니다. `indirectReady`가 false이거나 인수 기록·업로드가
+실패하면 ScenePass는 이 경로를 건너뛰고 다음 우선순위 경로로 내려갑니다.
 
 ---
 
@@ -341,8 +389,10 @@ swapchain이 sRGB 형식이므로 최종 출력 인코딩은 하드웨어가 맡
 
 | 파일 | 역할 |
 |---|---|
-| [`src/nxt/renderer/passes/scene_pass.hpp`](../../../../src/nxt/renderer/passes/scene_pass.hpp) | 공개 API, `ScenePassResources`, `ScenePassStats`, 파이프라인 키 |
-| [`src/nxt/renderer/passes/scene_pass.cpp`](../../../../src/nxt/renderer/passes/scene_pass.cpp) | 파이프라인 생성, 일반·인스턴스 기록, 그래프 선언 |
+| [`src/nxt/renderer/passes/scene_pass.hpp`](../../../../src/nxt/renderer/passes/scene_pass.hpp) | 공개 API, `ScenePassResources`(간접 뷰 포함), `ScenePassStats`(`indirectDraws` 포함), 파이프라인 키 |
+| [`src/nxt/renderer/passes/scene_pass.cpp`](../../../../src/nxt/renderer/passes/scene_pass.cpp) | 파이프라인 생성, 공유 per-object(일반·간접)·multiDraw·인스턴스 기록, 그래프 선언 |
+| [`src/nxt/renderer/indirect_buffer.hpp`](../../../../src/nxt/renderer/indirect_buffer.hpp) / [`indirect_buffer.cpp`](../../../../src/nxt/renderer/indirect_buffer.cpp) | 간접 인수 CPU 계약과 GPU 업로더 (5-B1, 5-B2) |
+| [`src/nxt/renderer/indirect_path.hpp`](../../../../src/nxt/renderer/indirect_path.hpp) / [`indirect_path.cpp`](../../../../src/nxt/renderer/indirect_path.cpp) | visible 목록 → 간접 인수 준비·GPU 업로드·통계 (5-B2) |
 | [`src/nxt/renderer/passes/frame_uniforms.hpp`](../../../../src/nxt/renderer/passes/frame_uniforms.hpp) | set 0 `FrameUniforms` 배치 |
 | [`src/nxt/renderer/passes/object_push_constants.hpp`](../../../../src/nxt/renderer/passes/object_push_constants.hpp) | 80바이트 bindless / 96바이트 per-texture push constant 배치 |
 | [`src/nxt/renderer/descriptor/material_set.hpp`](../../../../src/nxt/renderer/descriptor/material_set.hpp) / [`material_set.cpp`](../../../../src/nxt/renderer/descriptor/material_set.cpp) | set 1 bindless 텍스처·재질 배열과 재질 UBO |

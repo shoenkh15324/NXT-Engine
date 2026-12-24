@@ -114,6 +114,7 @@ TEST_SUITE("graphics::rhi::BufferUsage") {
         CHECK(static_cast<std::uint32_t>(BufferUsage::Storage) == (1u << 3));
         CHECK(static_cast<std::uint32_t>(BufferUsage::TransferSrc) == (1u << 4));
         CHECK(static_cast<std::uint32_t>(BufferUsage::TransferDst) == (1u << 5));
+        CHECK(static_cast<std::uint32_t>(BufferUsage::Indirect) == (1u << 6));
     }
 
     TEST_CASE("비트 OR 연산으로 여러 용도를 결합한다") {

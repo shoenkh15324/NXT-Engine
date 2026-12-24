@@ -94,6 +94,26 @@ Vulkan 백엔드의 `fillVertexInput()`은 이 목록을 `vk::VertexInputBinding
 그래서 draw 호출에 `instanceCount`와 `firstInstance`를 넘기면, GPU가 인스턴스마다 다른 변환과 색으로 같은 메시를 그립니다.
 슬롯 업로드와 배치별 draw 기록은 [batching-instancing.md](../03-sequences/batching-instancing.md)에 있습니다.
 
+### 4.1 간접 드로우 (5-B2)
+
+`BufferUsage::Indirect`은 `VkBufferUsageFlagBits::eIndirectBuffer`로 옮겨지는 간접
+draw 인수 전용 용도입니다. `BufferDesc::memoryProperty`의 기본값은
+`HostVisible | HostCoherent`라서 CPU가 채우는 인수 버퍼를 별도 스테이징 없이 매핑해
+복사할 수 있습니다.
+
+`CommandEncoder`는 render pass 안에서 다음 두 명령을 기록합니다.
+
+| API | 역할 | Vulkan 명령 |
+|---|---|---|
+| `drawIndirect(buffer, offset, drawCount, stride)` | 비인덱스 draw 인수 16바이트를 읽어 draw | `vkCmdDrawIndirect` |
+| `drawIndexedIndirect(buffer, offset, drawCount, stride)` | 인덱스 draw 인수 20바이트를 읽어 indexed draw | `vkCmdDrawIndexedIndirect` |
+
+두 API 모두 `buffer`가 유효한 `BufferUsage::Indirect` 버퍼여야 하고, `offset`과
+`stride`는 4바이트 배수이며 `drawCount`는 1 이상이어야 합니다. 이 계약을 어기면
+백엔드가 assert로 거부합니다. 간접 인수 필드 배치와 슬롯 계약은 Renderer 설계의
+[§5.8 간접 버퍼 계약과 업로드](renderer.md)와
+[ScenePass 상세](../03-sequences/passes/scene-pass.md)에 있습니다.
+
 ---
 
 ## 5. Vulkan 백엔드
@@ -153,12 +173,16 @@ Vulkan 백엔드의 `fillVertexInput()`은 이 목록을 `vk::VertexInputBinding
 | 파일 | 역할 |
 |---|---|
 | `src/nxt/graphics/rhi/rhi.hpp` | RHI 인터페이스 선언 |
+| `src/nxt/graphics/rhi/common/enums.hpp` | `BufferUsage::Indirect`·`ImageUsage`·기타 enum |
+| `src/nxt/graphics/rhi/resource/buffer.hpp` | 버퍼 기술과 memory property 계약 |
+| `src/nxt/graphics/rhi/frame/command_buffer.hpp` | `CommandEncoder` draw·간접 draw·복사 계약 |
 | `src/nxt/graphics/rhi/resource/sampler.hpp` | Sampler 생성·해제 |
 | `src/nxt/graphics/rhi/resource/descriptor.hpp` | descriptor set layout·pool·set |
 | `src/nxt/graphics/rhi/core/device_features.hpp` | DeviceFeatures 기능·한계·큐 판정 (5-A0) |
 | `src/nxt/engine/device_features.hpp` | 기능 판정 로그·리포트 문자열 (5-A0) |
 | `apps/sandbox/feature_report.cpp` | `--feature-report` JSON 출력 (5-A0) |
 | `src/nxt/graphics/backends/vulkan/` | Vulkan 백엔드 구현 |
+| `src/nxt/graphics/backends/vulkan/frame/vulkan_command_buffer.cpp` | `vkCmdDrawIndirect`·`vkCmdDrawIndexedIndirect` 번역 (5-B2) |
 
 ---
 

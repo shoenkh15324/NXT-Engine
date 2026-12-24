@@ -201,7 +201,7 @@ offscreen `sceneColor`는 프레임이 끝나면 파괴되지 않고 `TransientP
 | 파일 | 역할 |
 |---|---|
 | [`src/nxt/renderer/passes/copy_pass.hpp`](../../../../src/nxt/renderer/passes/copy_pass.hpp), [`copy_pass.cpp`](../../../../src/nxt/renderer/passes/copy_pass.cpp) | 그래프 선언과 `copyImage` 기록 |
-| [`src/nxt/renderer/renderer.hpp`](../../../../src/nxt/renderer/renderer.hpp) | `offscreenColorFormatFor()`, `RendererDesc::offscreenEnabled` |
+| [`src/nxt/renderer/renderer_desc.hpp`](../../../../src/nxt/renderer/renderer_desc.hpp) | `offscreenColorFormatFor()`, `RendererDesc::offscreenEnabled` |
 | [`src/nxt/renderer/renderer.cpp`](../../../../src/nxt/renderer/renderer.cpp) | offscreen 자원 import·생성, copy 선언, 채널 스왑 플래그 |
 | [`src/nxt/renderer/graph/transient_pool.cpp`](../../../../src/nxt/renderer/graph/transient_pool.cpp) | transient 이미지 풀과 배리어 기록 |
 | [`shaders/scene.frag`](../../../../shaders/scene.frag), [`shaders/sky.frag`](../../../../shaders/sky.frag), [`shaders/grid.frag`](../../../../shaders/grid.frag) | offscreen R/B 스왑 출력 |

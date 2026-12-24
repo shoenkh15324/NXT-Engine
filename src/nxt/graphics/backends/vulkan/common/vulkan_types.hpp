@@ -292,6 +292,9 @@ inline vk::BufferUsageFlags toVulkan(rhi::BufferUsage usage) noexcept {
     if (bits & static_cast<std::uint32_t>(rhi::BufferUsage::TransferDst)) {
         flags |= vk::BufferUsageFlagBits::eTransferDst;
     }
+    if (bits & static_cast<std::uint32_t>(rhi::BufferUsage::Indirect)) {
+        flags |= vk::BufferUsageFlagBits::eIndirectBuffer;
+    }
 
     return flags;
 }

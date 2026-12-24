@@ -84,6 +84,10 @@ struct RenderFeatures {
     /// @brief set 1과 push constant를 bindless 배열 경로로 쓸지 여부이다 (5-A4).
     ///        false면 per-texture descriptor set 경로로 비교한다.
     bool bindless = true;
+
+    /// @brief per-object draw를 간접 버퍼 기반 drawIndirect 경로로 기록할지 여부이다 (5-B2).
+    ///        기본값은 off이며 장치가 drawIndirect를 지원할 때만 켜진다.
+    bool indirect = false;
 };
 
 /**

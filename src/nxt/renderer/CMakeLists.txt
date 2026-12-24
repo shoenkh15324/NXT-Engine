@@ -9,6 +9,7 @@ add_library(nxt_renderer STATIC
     draw_list.cpp
     batch_list.cpp
     indirect_buffer.cpp
+    indirect_path.cpp
     camera/camera.cpp
     camera/camera_controller.cpp
     world/world.cpp
@@ -36,11 +37,14 @@ target_sources(nxt_renderer
         BASE_DIRS "${PROJECT_SOURCE_DIR}/src"
         FILES
             renderer.hpp
+            renderer_desc.hpp
+            renderer_stats.hpp
             frame_context.hpp
             draw_list.hpp
             batch_list.hpp
             instance_upload.hpp
             indirect_buffer.hpp
+            indirect_path.hpp
             camera/camera.hpp
             camera/camera_controller.hpp
             camera/projection.hpp

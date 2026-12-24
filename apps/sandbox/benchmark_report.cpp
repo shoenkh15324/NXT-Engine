@@ -73,12 +73,12 @@ std::string settingsJson(const Options& options, const BenchmarkReportInfo& info
     return std::format(
         "\"scene\":\"{}\",\"content\":\"{}\",\"objects\":{},\"instances\":{},\"meshes\":{},\"materials\":{},"
         "\"requestedFrames\":{},\"warmup\":{},\"workers\":{},\"loadWorkers\":{},\"uploadBytesPerFrame\":{},"
-        "\"present\":\"{}\",\"instancing\":\"{}\",\"multiDraw\":\"{}\",\"bindless\":\"{}\"",
+        "\"present\":\"{}\",\"instancing\":\"{}\",\"multiDraw\":\"{}\",\"bindless\":\"{}\",\"indirect\":\"{}\"",
         sceneKindName(sceneKind), jsonEscape(options.contentRoot.string()), sceneObjects, sceneInstances,
         info.meshCount, info.materialCount, options.benchmarkFrames, warmupFrames, info.actualWorkers,
         options.loadWorkerCount, options.uploadBytesPerFrame, presentModeName(options.presentMode),
         options.features.instancing ? "on" : "off", options.features.multiDraw ? "on" : "off",
-        options.features.bindless ? "on" : "off");
+        options.features.bindless ? "on" : "off", options.features.indirect ? "on" : "off");
 }
 
 [[nodiscard]]
@@ -108,13 +108,15 @@ std::string resultJson(const engine::BenchmarkResult& result) {
         "\"materialBinds\":{},\"descriptorBinds\":{},\"descriptorUpdates\":{},\"pipelines\":{},"
         "\"pipelineCreates\":{},\"instanceUploadBytes\":{},\"instanceBuffers\":{},\"instanceBufferBytes\":{},"
         "\"instanceAllocations\":{},\"bindlessAllocations\":{},\"bindlessReallocations\":{},"
-        "\"bindlessMemoryBytes\":{}",
+        "\"bindlessMemoryBytes\":{},\"indirectDraws\":{},\"indirectUploadBytes\":{},\"indirectBuffers\":{},"
+        "\"indirectBufferBytes\":{},\"indirectAllocations\":{}",
         result.windowClosed ? "true" : "false", summary.frames, result.wallSeconds, result.fps, result.fpsUpper,
         graph.draws, graph.subDraws, graph.vertices, graph.instances, graph.batches, graph.instancesPerDraw,
         graph.materialBinds, graph.descriptorBinds, graph.descriptorUpdates, graph.pipelineCount,
         graph.pipelineCreations, graph.instanceUploadBytes, graph.instanceBufferCount, graph.instanceBufferBytes,
         graph.instanceAllocationCount, graph.bindlessAllocations, graph.bindlessReallocations,
-        graph.bindlessMemoryBytes);
+        graph.bindlessMemoryBytes, graph.indirectDraws, graph.indirectUploadBytes, graph.indirectBufferCount,
+        graph.indirectBufferBytes, graph.indirectAllocationCount);
 }
 
 [[nodiscard]]

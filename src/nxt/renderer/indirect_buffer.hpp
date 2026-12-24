@@ -3,12 +3,15 @@
 #include <cstddef>
 #include <cstdint>
 #include <nxt/graphics/rhi/core/device_features.hpp>
+#include <nxt/graphics/rhi/rhi.hpp>
 #include <nxt/renderer/passes/frame_uniforms.hpp>
 #include <span>
 #include <type_traits>
 #include <vector>
 
 namespace nxt::renderer {
+
+namespace rhi = ::nxt::graphics::rhi;
 
 /// @brief 간접 버퍼의 프레임 슬롯 수이다.
 ///
@@ -293,6 +296,88 @@ private:
 
     /// @brief 마지막으로 성공한 기록의 바이트 수이다.
     std::uint64_t recordedBytes_{0};
+};
+
+/// @brief GPU에 올라간 간접 draw 인수 뷰이다.
+struct IndirectGpuView {
+    /// @brief BufferUsage::Indirect 버퍼이다.
+    rhi::Buffer buffer{};
+
+    /// @brief 버퍼 안에서 이 프레임 슬롯이 시작하는 바이트 오프셋이다.
+    std::uint64_t byteOffset{0};
+
+    /// @brief draw 인수 하나의 바이트 크기이다.
+    std::uint32_t stride{0};
+
+    /// @brief 이번 프레임에 업로드한 draw 인수 수이다.
+    std::uint32_t count{0};
+
+    /// @brief 인수 종류이다.
+    IndirectDrawMode mode{IndirectDrawMode::NonIndexed};
+
+    [[nodiscard]]
+    bool valid() const noexcept {
+        return buffer.valid() && (count > 0);
+    }
+};
+
+/// @brief 간접 버퍼 업로더의 마지막 프레임·할당 통계이다.
+struct IndirectGpuUploadStats {
+    std::uint32_t frameSlot{kInvalidIndirectSlot};
+    std::uint32_t uploadedDraws{0};
+    std::uint64_t uploadedBytes{0};
+    std::uint32_t bufferCount{0};
+    std::uint64_t allocatedBytes{0};
+    std::uint64_t allocationCount{0};
+};
+
+/**
+ * @brief CPU IndirectBuffer 바이트를 GPU 간접 버퍼로 복사한다.
+ *
+ * 5-B1의 논리 배치(byteOffset = frameSlot * slotBytes)를 그대로 쓰기 위해
+ * 모드별 연속 버퍼 하나를 첫 업로드 때 지연 할당하고, 프레임마다 해당 슬롯
+ * 구간만 복사한다. 버퍼는 HostVisible | HostCoherent로 매핑한다.
+ */
+class IndirectBufferUploader final {
+public:
+    explicit IndirectBufferUploader(const rhi::Device& device, const IndirectBufferDesc& desc) noexcept;
+    ~IndirectBufferUploader();
+
+    IndirectBufferUploader(const IndirectBufferUploader&) = delete;
+    IndirectBufferUploader& operator=(const IndirectBufferUploader&) = delete;
+    IndirectBufferUploader(IndirectBufferUploader&&) = delete;
+    IndirectBufferUploader& operator=(IndirectBufferUploader&&) = delete;
+
+    /// @brief 해당 프레임 슬롯의 CPU 바이트를 GPU 버퍼로 복사하고 제출 뷰를 반환한다.
+    [[nodiscard]]
+    IndirectGpuView upload(std::uint32_t frameIndex, const IndirectBuffer& buffer);
+
+    /// @brief 이번 프레임에 업로드한 것이 없도록 통계만 갱신한다.
+    void clearFrame(std::uint32_t frameIndex) noexcept;
+
+    /// @brief GPU 버퍼를 해제한다. device.waitIdle() 뒤에 부른다.
+    void destroy() noexcept;
+
+    [[nodiscard]]
+    const IndirectGpuUploadStats& stats() const noexcept {
+        return stats_;
+    }
+
+private:
+    [[nodiscard]]
+    bool ensureAllocation();
+
+    void refreshAllocationStats() noexcept;
+
+    const rhi::Device& device_;
+    IndirectBufferDesc desc_{};
+    bool enabled_{false};
+    std::uint32_t stride_{0};
+    std::uint64_t slotBytes_{0};
+    std::uint64_t totalBytes_{0};
+    rhi::BufferAllocation allocation_{};
+    void* mapped_{nullptr};
+    IndirectGpuUploadStats stats_{};
 };
 
 /**

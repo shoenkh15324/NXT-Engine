@@ -9,6 +9,7 @@
 #include <nxt/renderer/descriptor/material_set.hpp>
 #include <nxt/renderer/frame_context.hpp>
 #include <nxt/renderer/graph/render_graph.hpp>
+#include <nxt/renderer/indirect_buffer.hpp>
 #include <nxt/renderer/instance_upload.hpp>
 #include <nxt/renderer/mesh/mesh_registry.hpp>
 #include <nxt/renderer/passes/frame_uniforms.hpp>
@@ -74,6 +75,15 @@ struct ScenePassResources {
 
     /// @brief 이번 프레임의 인스턴스 버퍼 뷰이다. 무효면 per-object 경로를 쓴다.
     InstanceUploadView instanceUpload{};
+
+    /// @brief 이번 프레임 간접 경로를 실제로 쓸 수 있는지 여부이다 (5-B2).
+    bool indirectReady{false};
+
+    /// @brief 비인덱스 간접 draw 제출 뷰이다 (5-B2).
+    IndirectGpuView indirectDraw{};
+
+    /// @brief 인덱스 간접 draw 제출 뷰이다 (5-B2).
+    IndirectGpuView indirectIndexedDraw{};
 };
 
 /**
@@ -104,6 +114,9 @@ struct ScenePassStats {
 
     /// @brief record() 안에서 만든 파이프라인 수이다. 계약상 0이다.
     std::size_t pipelineCreations{0};
+
+    /// @brief drawIndirect/drawIndexedIndirect로 제출한 draw 수이다 (5-B2).
+    std::size_t indirectDraws{0};
 };
 
 /**
@@ -270,9 +283,9 @@ private:
                          const ScenePassResources& resources, const rhi::DescriptorSet& frameSet, std::size_t frameSlot,
                          const rhi::DescriptorSet& materialSet) const;
 
-    void recordMultiDrawPerTexture(rhi::CommandEncoder& encoder, const rhi::RenderPassDesc& target,
-                                   const FrameContext& context, const ScenePassResources& resources,
-                                   const rhi::DescriptorSet& frameSet) const;
+    void recordPerObject(rhi::CommandEncoder& encoder, const rhi::RenderPassDesc& target, const FrameContext& context,
+                         const ScenePassResources& resources, const rhi::DescriptorSet& frameSet, std::size_t frameSlot,
+                         const rhi::DescriptorSet& materialSet, bool indirect) const;
 
     /// @brief 프레임 공통 uniform의 layout·pool·슬롯을 만든다. 생성자에서만 부른다.
     void createFrameUniforms();
