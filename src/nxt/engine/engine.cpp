@@ -218,6 +218,7 @@ Engine::Engine(const EngineDesc& desc, std::unique_ptr<platform::window::Window>
                                .offscreenEnabled = desc.features.multipass && multipassSupported,
                                .instancingEnabled = desc.features.instancing,
                                .bindless = desc.features.bindless,
+                               .indirect = desc.features.indirect,
                                .vertexShader = desc.vertexShader,
                                .fragmentShader = desc.fragmentShader,
                                .instancedVertexShader = desc.instancedVertexShader,
@@ -370,6 +371,7 @@ std::uint32_t Engine::recordFrame(rhi::CommandEncoder& encoder, const FrameTarge
                                  .ambient = ambientFinal,
                                  .cameraPosition = cameraPos,
                                  .multiDraw = features_.multiDraw,
+                                 .indirect = features_.indirect,
                              },
                              world_);
 }

@@ -53,7 +53,8 @@ flowchart TD
     E --> G["FrameContext 구성 - 환경, 조명, DrawList, BatchList"]
     F --> G
     G --> H["Renderer::record"]
-    H --> I["InstanceUploader::upload - 인스턴스 데이터를 프레임 슬롯에 복사"]
+    H --> H1["IndirectDrawPath::prepare - visible 목록의 간접 인수 생성·GPU 슬롯 업로드 (5-B2)"]
+    H1 --> I["InstanceUploader::upload - 인스턴스 데이터를 프레임 슬롯에 복사"]
     I --> J["RenderGraph에 패스 선언"]
     J --> K["ShadowPass - 그림자 맵에 깊이 기록"]
     K --> L["EnvironmentPass sky - 하늘 Clear"]
@@ -75,6 +76,7 @@ flowchart TD
 | `--instancing on|off` | `off`면 배치 목록을 만들지 않고 오브젝트마다 draw를 기록합니다. |
 | `--multidraw on|off` | `on`이면 컬링 목록의 연속된 같은 mesh·pipeline 구간을 RHI `drawMulti` 번들 하나로 기록합니다 (5-A3). |
 | `--bindless on|off` | `off`이면 bindless 배열 대신 per-texture descriptor set과 96바이트 push constant를 쓰는 기존 경로로 비교합니다 (5-A4). |
+| `--indirect on|off` | `on`이고 업로드가 성공하면 visible 오브젝트마다 `drawIndirect`/`drawIndexedIndirect` 한 번으로 기록합니다. 기본값은 `off`입니다 (5-B2). |
 
 기본 설정에서는 `shadow → sky → scene → grid → copy` 순서로 실행됩니다.
 패스 순서 자체는 `Renderer::buildGraph()`가 선언하고, 실제 실행 순서와 배리어는 `RenderGraph::compile()`이 결정합니다.
@@ -85,10 +87,13 @@ flowchart TD
 
 | 부품 | 파일 | 역할 |
 |---|---|---|
-| `Renderer` | `renderer.hpp`, `renderer.cpp` | 컬링, 배칭, 인스턴스 업로드, 그래프 구성, 패스 연결, 통계를 총괄합니다. |
+| `Renderer` | `renderer.hpp`, `renderer.cpp` | 컬링, 그래프 구성, 패스 연결, 통계를 총괄합니다. |
+| `RendererDesc` / `offscreenColorFormatFor` | `renderer_desc.hpp` | 렌더러 생성 설정과 offscreen 색 형식 선택 규칙입니다. |
+| `RendererGraphStats` | `renderer_stats.hpp` | `Renderer::GraphStats` 별칭이 가리키는 프레임 통계입니다. |
+| `IndirectDrawPath` | `indirect_path.hpp`, `indirect_path.cpp` | 간접 인수 CPU 버퍼·GPU 업로더·제출 뷰와 간접 통계를 묶습니다 (5-B2). |
 | `RenderGraph` | `graph/render_graph.hpp`, `graph/render_graph.cpp` | 패스 읽기·쓰기 선언, 의존성 컴파일, 배리어 계획, transient 수명 계산을 합니다. |
 | `TransientPool` | `graph/transient_pool.hpp`, `graph/transient_pool.cpp` | 형식·크기·용도가 같은 transient 이미지를 재사용합니다. |
-| `ScenePass` | `passes/scene_pass.hpp`, `passes/scene_pass.cpp` | 메시·단위 삼각형을 일반 경로 또는 인스턴스 경로로 그립니다. |
+| `ScenePass` | `passes/scene_pass.hpp`, `passes/scene_pass.cpp` | 메시·단위 삼각형을 간접·다중·인스턴스·일반 경로로 그립니다. |
 | `EnvironmentPass` | `passes/environment_pass.hpp`, `passes/environment_pass.cpp` | 절차적 하늘과 그리드를 그립니다. |
 | `ShadowPass` | `passes/shadow_pass.hpp`, `passes/shadow_pass.cpp` | 빛 시점의 깊이 전용 그림자 맵을 만듭니다. |
 | `CopyPass` | `passes/copy_pass.hpp`, `passes/copy_pass.cpp` | offscreen 색 이미지를 swapchain 이미지로 복사합니다. |
@@ -231,20 +236,31 @@ bindless off용 셰이더는 `shaders/scene_pertexture.vert`,
 프레임을 기록하는 동안에는 파이프라인을 새로 만들지 않고 캐시에서 골라 쓰기만 합니다.
 `pipelineCreates`는 이 계약이 지켜졌는지 확인하는 지표입니다.
 
-### 5.5 일반 경로와 인스턴스 경로 선택
+### 5.5 그리기 경로 선택 우선순위
 
-`ScenePass::record`는 다음 조건이 모두 맞으면 인스턴스 경로를 선택합니다.
+`ScenePass::record`는 다음 우선순위로 경로를 고릅니다 (5-B2).
 
-- `FrameContext::batchList`가 null이 아니다.
-- 인스턴스 업로드 뷰가 유효하고, 업로드한 인스턴스 수가 배치 목록의 인스턴스 수와 같다.
-- 배치가 하나 이상 있다.
-- 인스턴스용 파이프라인이 준비되어 있다.
+1. **간접 경로**: `context.indirect`가 켜져 있고 `resources.indirectReady`가 참이다.
+2. **다중 드로우 경로**: `context.multiDraw`가 켜져 있다.
+3. **인스턴스 경로**: 아래 조건이 모두 맞는다.
+   - `FrameContext::batchList`가 null이 아니다.
+   - 인스턴스 업로드 뷰가 유효하고, 업로드한 인스턴스 수가 배치 목록의 인스턴스 수와 같다.
+   - 배치가 하나 이상 있다.
+   - 인스턴스용 파이프라인이 준비되어 있다.
+4. **일반 경로**: 나머지 경우 `recordPerObject(..., indirect=false)`로 폴백한다.
 
-아니면 일반 경로로 폴백합니다.
+간접 경로가 준비되지 않았거나 GPU 버퍼 업로드가 실패하면 `indirectReady`가 false가 되어
+다음 경로로 내려갑니다. `--indirect`는 기본값이 `off`이며, 장치가 `drawIndirect`를
+지원하지 않아도 같은 빌드가 일반 경로로 동작합니다.
 
 인스턴스 경로는 배치마다 정점 버퍼 binding 0에 메시(또는 단위 삼각형 버퍼)를, binding 1에 인스턴스 버퍼를 묶습니다.
 그리고 배치의 `firstInstance`와 `instanceCount`를 draw 호출에 넘겨 GPU가 인스턴스마다 다른 변환·색으로 그리게 합니다.
 배치의 메시·재질·파이프라인 상태는 key에 들어 있으므로, 배치 하나를 그리는 데 descriptor set 변경도 최소화됩니다.
+
+간접 경로와 다중 드로우 경로는 shared helper `recordPerObject` / `recordMultiDraw`의
+bind·재질·push constant 캐시를 공유해 일반 경로와 같은 상태 전이 규칙을 유지합니다.
+간접 기록은 오브젝트당 RHI 간접 draw를 하나씩 제출하므로 push constant를 오브젝트마다 바꿀 수 있고,
+월드 순서와 visible 집합은 일반 경로와 같습니다.
 
 자세한 배칭·업로드 규칙은 아래 §10에서 이어서 설명하고, 실제 순서와 실패 폴백은 [batching-instancing.md](../03-sequences/batching-instancing.md), descriptor·파이프라인·셰이더 계산은 [passes/scene-pass.md](../03-sequences/passes/scene-pass.md)에 있습니다.
 
@@ -260,6 +276,7 @@ bindless off용 셰이더는 `shaders/scene_pertexture.vert`,
 - `frameSetBinds`: set 0을 bind한 횟수
 - `descriptorBinds`: frame·shadow·set 1을 모두 합친 `bindDescriptorSet` 횟수 (5-A4)
 - `pipelineCreations`: 기록 중 만든 파이프라인 수. 0이어야 합니다.
+- `indirectDraws`: `drawIndirect`/`drawIndexedIndirect`로 제출한 draw 수입니다 (5-B2).
 
 ---
 
@@ -303,11 +320,11 @@ per-texture 경로는 256개 set까지 발급하는 별도 pool을 씁니다.
 
 ---
 
-### 5.8 간접 버퍼 계약 (5-B1)
+### 5.8 간접 버퍼 계약과 업로드 (5-B1, 5-B2)
 
 `IndirectBuffer`(`indirect_buffer.hpp` / `.cpp`)은 간접 draw 인수 배열을
-프레임 슬롯별로 관리하는 결정적 CPU 계약입니다. `Renderer`가 비인덱스용과
-인덱스용 두 인스턴스를 소유하며, 5-A0의 `DeviceFeatures::drawIndirect`가
+프레임 슬롯별로 관리하는 결정적 CPU 계약입니다. `Renderer`의 `IndirectDrawPath`가
+비인덱스용과 인덱스용 두 인스턴스를 소유하며, 5-A0의 `DeviceFeatures::drawIndirect`가
 false면 비활성 상태로 남습니다.
 
 | 항목 | 규칙 |
@@ -323,8 +340,32 @@ false면 비활성 상태로 남습니다.
 | 미지원 환경 | `enabled=false`, 모든 기록이 `Unsupported` |
 
 `viewFor(frameIndex)`가 슬롯·바이트 오프셋·stride·count·인수 바이트를 담은
-제출 뷰를 돌려줍니다. 5-B1은 인수 계약과 CPU 스토리지 수명만 고정하고,
-실제 GPU 버퍼 생성·RHI `drawIndirect` 기록·컬링 결과 연결은 5-B2에서 맡습니다.
+제출 뷰를 돌려줍니다. 5-B1은 인수 계약과 CPU 스토리지 수명만 고정했고,
+5-B2가 실제 GPU 버퍼 생성·RHI `drawIndirect` 기록·컬링 결과 연결을 맡았습니다.
+
+5-B2부터 `IndirectBufferUploader`(`indirect_buffer.hpp` / `.cpp`)가 이 CPU
+바이트를 GPU 간접 버퍼로 옮기고, `IndirectDrawPath`(`indirect_path.hpp` /
+`.cpp`)가 두 모드의 버퍼·업로더·제출 뷰를 묶어 `Renderer`의 `record()` 안에서
+매 프레임 `prepare()`를 호출합니다.
+
+| 항목 | 5-B2 규칙 |
+|---|---|
+| GPU 버퍼 | 모드별로 `BufferUsage::Indirect` 연속 버퍼 하나를 첫 업로드 때 지연 할당 |
+| 버퍼 크기 | `frameSlots * slotBytes` = `16 * (131072 * stride)` |
+| 슬롯 배치 | CPU 계약과 같은 `byteOffset = frameSlot * slotBytes` |
+| 업로드 | 해당 프레임 슬롯의 기록된 draw 인수 바이트만 복사하고 `IndirectGpuView`를 반환 |
+| 메모리 성질 | 기본 `HostVisible \| HostCoherent` 매핑, `device.waitIdle()` 뒤 해제 |
+| 인수 생성 | `context.drawList` 월드 순서를 그대로 돌며 인덱스 메시는 `drawIndexedIndirect`, 나머지는 `drawIndirect` 인수로 나눠 기록 |
+| 제출 | push constant가 오브젝트마다 달라 오브젝트당 간접 draw 호출 하나(`drawCount = 1`)를 기록 |
+| 준비 실패 | 인수 기록·할당·업로드 실패 시 `ready = false`로 두고 ScenePass가 다중·인스턴스·일반 경로로 폴백 |
+| 기본값 | `--indirect off`이며 장치가 `drawIndirect`를 지원하지 않으면 경로 자체가 비활성 |
+| 통계 | `indirectDraws`, `indirectUploadBytes`, `indirectBuffers`, `indirectBufferBytes`, `indirectAllocations` |
+
+`IndirectDrawPath::prepare()`는 `context.indirect`가 꺼져 있거나 업로드할 인수가
+없으면 해당 슬롯의 뷰와 통계를 비웁니다. 비인덱스와 인덱스 인수는 서로 다른
+GPU 버퍼에 나뉘어 올라가며, ScenePass의 간접 기록은 각 버퍼의 `byteOffset`과
+stride로 오브젝트 순서에 맞는 인수를 읽습니다. 간접 기록 자체의 비용 비교와
+기본값 확정은 5-B4에서 측정합니다.
 
 ---
 
@@ -592,6 +633,9 @@ Renderer와 Engine은 매 프레임과 벤치마크 끝에 다음 값을 남깁�
 | `transientBytes` | transient 풀에 캐시된 이미지 바이트 추정치입니다. |
 | `bindlessAllocations` / `bindlessReallocations` | bindless 힙의 누적 할당 수와 풀 재할당 수입니다. 재할당은 0이어야 합니다 (5-A4). |
 | `bindlessMemoryBytes` | bindless 힙 메타데이터와 레인별 재질 UBO 바이트입니다 (5-A4). |
+| `indirectDraws` | 이번 프레임에 `drawIndirect`/`drawIndexedIndirect`로 기록한 draw 수입니다 (5-B2). |
+| `indirectUploadBytes` | 이번 프레임에 간접 GPU 버퍼로 복사한 바이트입니다 (5-B2). |
+| `indirectBuffers` / `indirectBufferBytes` / `indirectAllocations` | 살아 있는 간접 GPU 버퍼 수, 총 바이트, 누적 할당 횟수입니다 (5-B2). |
 | `cpu p50/p95`, `gpu p50/p95`, `fence p50/p95` | 프레임 시간 통계입니다. `p50`은 중앙값, `p95`는 95% 프레임이 이 시간 안에 들어온다는 뜻입니다. |
 | `segments` | `record`, `cull`, `batch`, `graph`, `submit` 같은 구간별 시간입니다. |
 
@@ -603,11 +647,13 @@ Renderer와 Engine은 매 프레임과 벤치마크 끝에 다음 값을 남깁�
 
 | 파일 | 역할 |
 |---|---|
-| `src/nxt/renderer/renderer.hpp` / `renderer.cpp` | Renderer, 컬링·배칭·인스턴스 업로드·그래프 구성·패스 연결 |
+| `src/nxt/renderer/renderer.hpp` / `renderer.cpp` | Renderer, 컬링·그래프 구성·패스 연결·통계 |
+| `src/nxt/renderer/renderer_desc.hpp` / `renderer_stats.hpp` | 렌더러 생성 설정·offscreen 형식 선택과 프레임 통계 구조체 |
 | `src/nxt/renderer/frame_context.hpp` | 프레임 입력, 환경 설정, DrawList, BatchList, 조명 값 |
 | `src/nxt/renderer/batch_list.hpp` / `batch_list.cpp` | 배치 키, 인스턴스 데이터, 배치 목록 생성 |
 | `src/nxt/renderer/instance_upload.hpp` / `instance_upload.cpp` | 인스턴스 슬롯 업로더 |
-| `src/nxt/renderer/indirect_buffer.hpp` / `indirect_buffer.cpp` | 간접 draw 인수 슬롯 버퍼와 결정적 기록 계약 (5-B1) |
+| `src/nxt/renderer/indirect_buffer.hpp` / `indirect_buffer.cpp` | 간접 draw 인수 슬롯 계약과 GPU 업로더 (5-B1, 5-B2) |
+| `src/nxt/renderer/indirect_path.hpp` / `indirect_path.cpp` | 간접 경로 버퍼·업로더·제출 뷰·통계 소유 (5-B2) |
 | `src/nxt/renderer/graph/render_graph.hpp` / `render_graph.cpp` | 패스 선언, 컴파일, 배리어, 수명 계산 |
 | `src/nxt/renderer/graph/transient_pool.hpp` / `transient_pool.cpp` | transient 이미지 풀 |
 | `src/nxt/renderer/passes/scene_pass.hpp` / `scene_pass.cpp` | 씬 패스, 재질·인스턴스 draw, 셰이더 계약 연결 |
@@ -637,7 +683,9 @@ Renderer와 Engine은 매 프레임과 벤치마크 끝에 다음 값을 남깁�
 
 - 텍스처·재질 descriptor는 5-A2에서 고정 크기 배열(64 슬롯)로 연결했습니다. 재질 배열은 fallback 1슬롯을 포함해 한 프레임 레인에서 최대 63개 고유 재질을 담고, 초과분은 fallback으로 처리합니다.
 - bindless off 경로는 텍스처 descriptor set을 최대 256개까지 발급할 수 있는 per-texture pool을 씁니다 (5-A4).
-- 간접 버퍼는 5-B1에서 CPU 인수 슬롯 계약만 고정했고, RHI `drawIndirect` 기록과 컬링 결과 연결은 5-B2에서 합니다.
+- 간접 경로는 5-B2에서 `IndirectDrawPath`와 `ScenePass` 간접 기록으로 연결했습니다.
+  오브젝트마다 push constant가 달라 `drawCount = 1` 간접 draw를 제출하며, 기본값은 `off`입니다.
+  per-object 대비 비용 비교와 최종 기본값은 5-B4에서 측정합니다.
 - 방향광 하나와 상수 ambient만 있고, IBL·점광·스폿광·CSM·후처리는 아직 없습니다.
 - 그림자 패스는 아직 오브젝트마다 draw를 기록하므로, 10만 캐스터에서는 그림자 패스가 병목으로 남습니다.
 - WSLg dzn에서는 immediate present가 FIFO로 폴백되고, offscreen RGBA 우회와 인스턴스 슬롯 사전 할당이 필요합니다.

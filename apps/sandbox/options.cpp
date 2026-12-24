@@ -382,6 +382,7 @@ bool parseArguments(int argc, char* argv[], Options& options) {
         {"--instancing", 1, featureOnOff("--instancing", &engine::RenderFeatures::instancing)},
         {"--multidraw", 1, featureOnOff("--multidraw", &engine::RenderFeatures::multiDraw)},
         {"--bindless", 1, featureOnOff("--bindless", &engine::RenderFeatures::bindless)},
+        {"--indirect", 1, featureOnOff("--indirect", &engine::RenderFeatures::indirect)},
         {"--skybox", 1, featureOnOff("--skybox", &engine::RenderFeatures::skybox)},
         {"--grid", 1, featureOnOff("--grid", &engine::RenderFeatures::grid)},
         {"--env", 1,

@@ -151,6 +151,9 @@ struct FrameContext {
 
     /// @brief per-object draw를 RHI drawMulti 번들로 기록할지 여부이다.
     bool multiDraw{false};
+
+    /// @brief per-object draw를 간접 버퍼 기반 drawIndirect 경로로 기록할지 여부이다.
+    bool indirect{false};
 };
 
 /**

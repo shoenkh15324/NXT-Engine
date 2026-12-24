@@ -649,6 +649,23 @@ public:
         }
     }
 
+    /**
+     * @brief 간접 버퍼에서 draw 인수 하나를 읽어 비인덱스 draw를 기록한다 (5-B2).
+     *
+     * @param[in] buffer    BufferUsage::Indirect로 만든 버퍼.
+     * @param[in] offset    버퍼 안의 시작 바이트. 4바이트 배수여야 한다.
+     * @param[in] drawCount 읽을 draw 인수 수. 1 이상이어야 한다.
+     * @param[in] stride    인수 하나의 바이트 크기. 4바이트 배수여야 한다.
+     */
+    virtual void drawIndirect(const Buffer& buffer, std::uint64_t offset, std::uint32_t drawCount,
+                              std::uint32_t stride) = 0;
+
+    /**
+     * @brief 간접 버퍼에서 draw 인수 하나를 읽어 인덱스 draw를 기록한다.
+     */
+    virtual void drawIndexedIndirect(const Buffer& buffer, std::uint64_t offset, std::uint32_t drawCount,
+                                     std::uint32_t stride) = 0;
+
 protected:
     /**
      * @brief backend 파생 클래스만 만들 수 있다.

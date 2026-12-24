@@ -42,6 +42,7 @@ TEST_CASE("sandbox options default to the latest product features (3-D0-1)") {
     CHECK(options.features.instancing);
     CHECK_FALSE(options.features.multiDraw);
     CHECK(options.features.bindless);
+    CHECK_FALSE(options.features.indirect);
 }
 
 TEST_CASE("sandbox feature switches share one definition (3-D0-1)") {
@@ -517,6 +518,22 @@ TEST_CASE("sandbox clip world disables default shadow unless explicitly set (4-D
     }
 }
 
+TEST_CASE("sandbox indirect option is parsed (5-B2)") {
+    std::vector<std::string> storage;
+    {
+        nxt::sandbox::Options options;
+        REQUIRE(parse(storage, {"sandbox", "--indirect", "on"}, options));
+        CHECK(options.features.indirect);
+    }
+    {
+        nxt::sandbox::Options options;
+        REQUIRE(parse(storage, {"sandbox", "--indirect", "off"}, options));
+        CHECK_FALSE(options.features.indirect);
+    }
+    nxt::sandbox::Options options;
+    CHECK_FALSE(parse(storage, {"sandbox", "--indirect", "maybe"}, options));
+}
+
 TEST_CASE("sandbox benchmark report json includes instance upload fields (4-D2)") {
     std::vector<std::string> storage;
     nxt::sandbox::Options options;
@@ -538,6 +555,11 @@ TEST_CASE("sandbox benchmark report json includes instance upload fields (4-D2)"
     result.graphStats.bindlessAllocations = 3;
     result.graphStats.bindlessReallocations = 0;
     result.graphStats.bindlessMemoryBytes = 33'408;
+    result.graphStats.indirectDraws = 4;
+    result.graphStats.indirectUploadBytes = 8'000'064;
+    result.graphStats.indirectBufferCount = 2;
+    result.graphStats.indirectBufferBytes = 20'971'520;
+    result.graphStats.indirectAllocationCount = 2;
 
     nxt::sandbox::BenchmarkReportInfo info;
     info.fixtureHash = 0x1234abcdULL;
@@ -564,6 +586,7 @@ TEST_CASE("sandbox benchmark report json includes instance upload fields (4-D2)"
     CHECK(json.find("\"vertices\":300000") != std::string::npos);
     CHECK(json.find("\"instances\":100000") != std::string::npos);
     CHECK(json.find("\"multiDraw\":\"off\"") != std::string::npos);
+    CHECK(json.find("\"indirect\":\"off\"") != std::string::npos);
     CHECK(json.find("\"batches\":7") != std::string::npos);
     CHECK(json.find("\"instanceUploadBytes\":8000000") != std::string::npos);
     CHECK(json.find("\"instanceBuffers\":2") != std::string::npos);
@@ -574,5 +597,10 @@ TEST_CASE("sandbox benchmark report json includes instance upload fields (4-D2)"
     CHECK(json.find("\"bindlessReallocations\":0") != std::string::npos);
     CHECK(json.find("\"bindlessMemoryBytes\":33408") != std::string::npos);
     CHECK(json.find("\"bindless\":\"on\"") != std::string::npos);
+    CHECK(json.find("\"indirectDraws\":4") != std::string::npos);
+    CHECK(json.find("\"indirectUploadBytes\":8000064") != std::string::npos);
+    CHECK(json.find("\"indirectBuffers\":2") != std::string::npos);
+    CHECK(json.find("\"indirectBufferBytes\":20971520") != std::string::npos);
+    CHECK(json.find("\"indirectAllocations\":2") != std::string::npos);
     CHECK(json.ends_with("}\n"));
 }

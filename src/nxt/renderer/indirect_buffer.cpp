@@ -1,4 +1,5 @@
 #include <cstring>
+#include <nxt/core/diagnostics/log.hpp>
 #include <nxt/renderer/indirect_buffer.hpp>
 
 namespace nxt::renderer {
@@ -175,6 +176,128 @@ IndirectBufferDesc makeIndirectBufferDesc(const ::nxt::graphics::rhi::DeviceFeat
     desc.maxDrawsPerFrame = maxDrawsPerFrame;
     desc.mode = mode;
     return desc;
+}
+
+IndirectBufferUploader::IndirectBufferUploader(const rhi::Device& device, const IndirectBufferDesc& desc) noexcept
+    : device_(device), desc_(desc) {
+    if (!desc.enabled || (desc.frameSlots == 0) || (desc.maxDrawsPerFrame == 0)) {
+        return;
+    }
+
+    enabled_ = true;
+    stride_ = indirectDrawCommandSize(desc.mode);
+    slotBytes_ = static_cast<std::uint64_t>(desc.maxDrawsPerFrame) * stride_;
+    totalBytes_ = static_cast<std::uint64_t>(desc.frameSlots) * slotBytes_;
+}
+
+IndirectBufferUploader::~IndirectBufferUploader() {
+    destroy();
+}
+
+IndirectGpuView IndirectBufferUploader::upload(std::uint32_t frameIndex, const IndirectBuffer& buffer) {
+    stats_.frameSlot = indirectBufferSlot(frameIndex, enabled_ ? desc_.frameSlots : 0u);
+    stats_.uploadedDraws = 0;
+    stats_.uploadedBytes = 0;
+
+    if (!enabled_ || !buffer.enabled() || (buffer.mode() != desc_.mode)) {
+        refreshAllocationStats();
+        return {};
+    }
+
+    const IndirectBufferView view = buffer.viewFor(frameIndex);
+    if (!view.valid()) {
+        refreshAllocationStats();
+        return {};
+    }
+    if ((view.mode != desc_.mode) || (view.stride != stride_)) {
+        NXT_LOG_ERROR(Renderer, None, "indirect upload rejected: mode/stride mismatch viewStride={} stride={}",
+                      view.stride, stride_);
+        refreshAllocationStats();
+        return {};
+    }
+
+    if (!ensureAllocation()) {
+        refreshAllocationStats();
+        return {};
+    }
+
+    const std::uint64_t endByte = view.byteOffset + static_cast<std::uint64_t>(view.bytes.size());
+    if (endByte > totalBytes_) {
+        NXT_LOG_ERROR(Renderer, None, "indirect upload range exceeds GPU buffer: offset={} bytes={} total={}",
+                      view.byteOffset, view.bytes.size(), totalBytes_);
+        refreshAllocationStats();
+        return {};
+    }
+
+    auto* destination = static_cast<std::byte*>(mapped_) + view.byteOffset;
+    std::memcpy(destination, view.bytes.data(), view.bytes.size());
+
+    stats_.uploadedDraws = view.count;
+    stats_.uploadedBytes = static_cast<std::uint64_t>(view.bytes.size());
+    refreshAllocationStats();
+
+    return IndirectGpuView{
+        .buffer = allocation_.buffer,
+        .byteOffset = view.byteOffset,
+        .stride = view.stride,
+        .count = view.count,
+        .mode = view.mode,
+    };
+}
+
+void IndirectBufferUploader::clearFrame(std::uint32_t frameIndex) noexcept {
+    stats_.frameSlot = indirectBufferSlot(frameIndex, enabled_ ? desc_.frameSlots : 0u);
+    stats_.uploadedDraws = 0;
+    stats_.uploadedBytes = 0;
+    refreshAllocationStats();
+}
+
+void IndirectBufferUploader::destroy() noexcept {
+    if (mapped_ != nullptr) {
+        rhi::unmapMemory(device_, allocation_.memory);
+        mapped_ = nullptr;
+    }
+    if (allocation_.buffer.valid()) {
+        rhi::destroyBuffer(device_, allocation_);
+    }
+    allocation_ = {};
+    stats_ = {};
+}
+
+bool IndirectBufferUploader::ensureAllocation() {
+    if (allocation_.buffer.valid() && (mapped_ != nullptr)) {
+        return true;
+    }
+    if (!enabled_ || (totalBytes_ == 0)) {
+        return false;
+    }
+
+    allocation_ = rhi::createBuffer(device_, rhi::BufferDesc{
+                                                 .size = totalBytes_,
+                                                 .usage = rhi::BufferUsage::Indirect,
+                                             });
+    if (!allocation_.buffer.valid()) {
+        NXT_LOG_ERROR(Renderer, None, "indirect GPU buffer allocation failed: bytes={}", totalBytes_);
+        allocation_ = {};
+        return false;
+    }
+
+    mapped_ = rhi::mapMemory(device_, allocation_.memory, 0, static_cast<std::size_t>(totalBytes_));
+    if (mapped_ == nullptr) {
+        NXT_LOG_ERROR(Renderer, None, "indirect GPU buffer map failed: bytes={}", totalBytes_);
+        rhi::destroyBuffer(device_, allocation_);
+        allocation_ = {};
+        return false;
+    }
+
+    ++stats_.allocationCount;
+    return true;
+}
+
+void IndirectBufferUploader::refreshAllocationStats() noexcept {
+    const bool allocated = allocation_.buffer.valid();
+    stats_.bufferCount = allocated ? 1u : 0u;
+    stats_.allocatedBytes = allocated ? totalBytes_ : 0u;
 }
 
 } // namespace nxt::renderer

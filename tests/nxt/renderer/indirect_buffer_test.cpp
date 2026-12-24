@@ -15,7 +15,10 @@ using nxt::renderer::IndirectBufferDesc;
 using nxt::renderer::IndirectBufferError;
 using nxt::renderer::indirectBufferSlot;
 using nxt::renderer::IndirectBufferView;
+using nxt::renderer::IndirectBufferUploader;
 using nxt::renderer::IndirectDrawCommand;
+using nxt::renderer::IndirectGpuUploadStats;
+using nxt::renderer::IndirectGpuView;
 using nxt::renderer::indirectDrawCommandSize;
 using nxt::renderer::IndirectDrawMode;
 using nxt::renderer::IndirectIndexedDrawCommand;
@@ -25,6 +28,28 @@ using nxt::renderer::kIndirectDrawCommandSize;
 using nxt::renderer::kIndirectIndexedDrawCommandSize;
 using nxt::renderer::kInvalidIndirectSlot;
 using nxt::renderer::makeIndirectBufferDesc;
+
+class StubDevice final : public nxt::graphics::rhi::Device {
+public:
+    [[nodiscard]]
+    nxt::graphics::rhi::Queue graphicsQueue() const noexcept override {
+        return {};
+    }
+
+    [[nodiscard]]
+    nxt::graphics::rhi::Queue presentQueue() const noexcept override {
+        return {};
+    }
+
+    [[nodiscard]]
+    const nxt::graphics::rhi::DeviceFeatures& features() const noexcept override {
+        return deviceFeatures;
+    }
+
+    void waitIdle() const override {}
+
+    nxt::graphics::rhi::DeviceFeatures deviceFeatures{};
+};
 
 [[nodiscard]]
 IndirectBufferDesc bufferDesc(IndirectDrawMode mode, std::uint32_t frameSlots, std::uint32_t maxDraws) {
@@ -65,6 +90,22 @@ TEST_CASE("IndirectBuffer command layouts match Vulkan indirect argument sizes (
     CHECK(view.stride == 0u);
     CHECK(view.count == 0u);
     CHECK(view.bytes.empty());
+
+    const IndirectGpuView gpuView{};
+    CHECK_FALSE(gpuView.valid());
+    CHECK_FALSE(gpuView.buffer.valid());
+    CHECK(gpuView.byteOffset == 0u);
+    CHECK(gpuView.stride == 0u);
+    CHECK(gpuView.count == 0u);
+    CHECK(gpuView.mode == IndirectDrawMode::NonIndexed);
+
+    const IndirectGpuUploadStats uploadStats{};
+    CHECK(uploadStats.frameSlot == kInvalidIndirectSlot);
+    CHECK(uploadStats.uploadedDraws == 0u);
+    CHECK(uploadStats.uploadedBytes == 0u);
+    CHECK(uploadStats.bufferCount == 0u);
+    CHECK(uploadStats.allocatedBytes == 0u);
+    CHECK(uploadStats.allocationCount == 0u);
 }
 
 TEST_CASE("IndirectBuffer disabled rejects recording with Unsupported (5-B1)") {
@@ -249,4 +290,29 @@ TEST_CASE("makeIndirectBufferDesc follows drawIndirect support (5-B1)") {
     CHECK(desc.frameSlots == 4u);
     CHECK(desc.maxDrawsPerFrame == 8u);
     CHECK(desc.mode == IndirectDrawMode::Indexed);
+}
+
+TEST_CASE("IndirectBufferUploader rejects upload when indirect draws are unsupported (5-B2)") {
+    StubDevice device;
+    nxt::graphics::rhi::DeviceFeatures unsupported;
+    const IndirectBufferDesc desc = makeIndirectBufferDesc(unsupported, IndirectDrawMode::NonIndexed);
+    IndirectBuffer buffer(desc);
+    IndirectBufferUploader uploader(device, desc);
+
+    const IndirectGpuView view = uploader.upload(3, buffer);
+    CHECK_FALSE(view.valid());
+    CHECK_FALSE(view.buffer.valid());
+
+    const IndirectGpuUploadStats stats = uploader.stats();
+    CHECK(stats.frameSlot == kInvalidIndirectSlot);
+    CHECK(stats.uploadedDraws == 0u);
+    CHECK(stats.uploadedBytes == 0u);
+    CHECK(stats.bufferCount == 0u);
+    CHECK(stats.allocatedBytes == 0u);
+    CHECK(stats.allocationCount == 0u);
+
+    uploader.clearFrame(3);
+    CHECK(uploader.stats().frameSlot == kInvalidIndirectSlot);
+    uploader.destroy();
+    CHECK(uploader.stats().bufferCount == 0u);
 }

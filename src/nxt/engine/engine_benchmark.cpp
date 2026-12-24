@@ -96,7 +96,9 @@ BenchmarkResult Engine::runBenchmark(std::size_t warmupFrames, std::size_t frame
                  "profiler={} graphPasses={} barriers={} transientBytes={} materialBinds={} descriptorBinds={} "
                  "descriptorUpdates={} pipelines={} pipelineCreates={} shadowResolution={} shadowBytes={} "
                  "instanceUploadBytes={} instanceBuffers={} instanceBufferBytes={} instanceAllocations={} "
-                 "bindlessAllocations={} bindlessReallocations={} bindlessMemoryBytes={}",
+                 "bindlessAllocations={} bindlessReallocations={} bindlessMemoryBytes={} "
+                 "indirectDraws={} indirectUploadBytes={} indirectBuffers={} indirectBufferBytes={} "
+                 "indirectAllocations={}",
                  windowClosed ? "window-closed" : "ok", summary.frames, warmupFrames, wallSeconds, fps, fpsUpper,
                  objectsPerSecond / 1.0e6, graphStats.draws, graphStats.subDraws, graphStats.vertices,
                  graphStats.instances, graphStats.batches, graphStats.instancesPerDraw,
@@ -105,7 +107,9 @@ BenchmarkResult Engine::runBenchmark(std::size_t warmupFrames, std::size_t frame
                  graphStats.descriptorUpdates, graphStats.pipelineCount, graphStats.pipelineCreations,
                  graphStats.shadowResolution, graphStats.shadowMemoryBytes, graphStats.instanceUploadBytes,
                  graphStats.instanceBufferCount, graphStats.instanceBufferBytes, graphStats.instanceAllocationCount,
-                 graphStats.bindlessAllocations, graphStats.bindlessReallocations, graphStats.bindlessMemoryBytes);
+                 graphStats.bindlessAllocations, graphStats.bindlessReallocations, graphStats.bindlessMemoryBytes,
+                 graphStats.indirectDraws, graphStats.indirectUploadBytes, graphStats.indirectBufferCount,
+                 graphStats.indirectBufferBytes, graphStats.indirectAllocationCount);
     NXT_LOG_INFO(Engine, FrameLoop,
                  "benchmark: cpu p50={:.3f} p95={:.3f}ms gpu{} p50={:.3f} p95={:.3f}ms shadowGpu {} fence p50={:.3f} "
                  "p95={:.3f}ms",
@@ -239,7 +243,8 @@ void Engine::logFrameSummary() {
                  "graphPasses={} barriers={} transientBytes={} materialBinds={} descriptorBinds={} "
                  "descriptorUpdates={} pipelines={} pipelineCreates={} instanceUploadBytes={} instanceBuffers={} "
                  "instanceBufferBytes={} instanceAllocations={} bindlessAllocations={} bindlessReallocations={} "
-                 "bindlessMemoryBytes={}",
+                 "bindlessMemoryBytes={} indirectDraws={} indirectUploadBytes={} indirectBuffers={} "
+                 "indirectBufferBytes={} indirectAllocations={}",
                  summary.frames, summary.cpuFrameMs, summary.cpuFrameP95Ms, summary.gpuApproximate ? "~" : "",
                  summary.gpuFrameMs, summary.gpuFrameP95Ms, summary.fenceWaitMs, summary.fenceWaitP95Ms,
                  graphStats.draws, graphStats.subDraws, graphStats.vertices, graphStats.instances,
@@ -249,7 +254,8 @@ void Engine::logFrameSummary() {
                  graphStats.descriptorUpdates, graphStats.pipelineCount, graphStats.pipelineCreations,
                  graphStats.instanceUploadBytes, graphStats.instanceBufferCount, graphStats.instanceBufferBytes,
                  graphStats.instanceAllocationCount, graphStats.bindlessAllocations, graphStats.bindlessReallocations,
-                 graphStats.bindlessMemoryBytes);
+                 graphStats.bindlessMemoryBytes, graphStats.indirectDraws, graphStats.indirectUploadBytes,
+                 graphStats.indirectBufferCount, graphStats.indirectBufferBytes, graphStats.indirectAllocationCount);
 
     if (summary.segmentCount == 0) {
         return;

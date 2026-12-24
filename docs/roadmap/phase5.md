@@ -216,13 +216,20 @@ graphics/backends/vulkan        bindless descriptor · indirect · transfer/comp
   프레임 슬롯 수·최대 draw 수·인덱스 드로우 지원을 정한다.
 - **완료 조건:** 간접 버퍼 할당·기록·제출이 결정적이고, 상한 초과가 명시적 오류다.
 
-### 5-B2 — CPU culling → 간접 기록
+### 5-B2 — CPU culling → 간접 기록 (완료)
 
 - **목표:** 컬링 결과를 간접 버퍼에 쓰고, 간접 드로우로 그린다.
 - **작업 내용:** `Renderer`가 컬링 결과에서 간접 draw 인수를 생성하고 버퍼에 기록한다.
   `DrawIndirect` 파이프라인 경로를 추가한다.
   draw 순서는 월드 순서를 유지한다.
+- **구현:** `IndirectBufferUploader`(`indirect_buffer.*`)가 모드별 `BufferUsage::Indirect` 연속
+  버퍼에 프레임 슬롯 바이트를 업로드하고, `IndirectDrawPath`(`indirect_path.*`)가 CPU
+  인수 생성·업로드·제출 뷰·통계를 묶는다. RHI `drawIndirect`/`drawIndexedIndirect`와
+  Vulkan 번역을 추가했다. `ScenePass`는 우선순위에 따라 간접 → 다중 드로우 → 인스턴스 →
+  일반 경로로 기록하고, `--indirect on|off` 기본값은 `off`다. 오브젝트별 push constant
+  차이 때문에 간접 draw는 `drawCount = 1`로 제출한다.
 - **완료 조건:** 간접 드로우의 visible 집합이 per-object 경로와 같고, draw 수가 일치하며, 검증 오류가 0이다.
+- **비교·기본값:** per-object 대비 비용 비교와 최종 기본값 확정은 5-B4에서 측정한다.
 
 ### 5-B3 — GPU draw 인수 작성(후보)
 

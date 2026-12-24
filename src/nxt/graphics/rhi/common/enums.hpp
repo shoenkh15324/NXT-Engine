@@ -269,6 +269,8 @@ enum class BufferUsage : std::uint32_t {
     TransferSrc = 1u << 4,
     /// @brief 다른 리소스로 복사되는 대상이다.
     TransferDst = 1u << 5,
+    /// @brief 간접 draw 인수 버퍼로 쓴다.
+    Indirect = 1u << 6,
 };
 
 /**
