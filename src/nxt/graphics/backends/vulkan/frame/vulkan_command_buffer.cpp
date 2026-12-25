@@ -247,6 +247,8 @@ public:
         NXT_ASSERT_MSG((desc.extent.width > 0) && (desc.extent.height > 0), "render area의 크기가 0이다.");
         NXT_ASSERT_MSG(!passActive_, "이전 render pass를 끝내지 않고 다시 시작하려 했다.");
         boundPipeline_ = rhi::GraphicsPipeline{};
+        boundComputePipeline_ = rhi::ComputePipeline{};
+        boundPipelineKind_ = PipelineKind::None;
 
         // render pass는 형식·종료 layout·load op에만 달려 있다. 한 커맨드 버퍼에
         // 패스가 여러 개 들어갈 수 있어(4-A5) 이전 패스를 여기서 파괴하지 않고
@@ -310,6 +312,9 @@ public:
 
         // render pass와 framebuffer는 캐시에 남긴다. 파괴는 encoder 소멸자에서만 한다.
         passActive_ = false;
+        boundPipeline_ = rhi::GraphicsPipeline{};
+        boundComputePipeline_ = rhi::ComputePipeline{};
+        boundPipelineKind_ = PipelineKind::None;
     }
 
     void setPipeline(const rhi::GraphicsPipeline& pipeline) override {
@@ -318,20 +323,34 @@ public:
 
         commandBuffer_.bindPipeline(vk::PipelineBindPoint::eGraphics, toVkHandle<vk::Pipeline>(pipeline));
         boundPipeline_ = pipeline;
+        boundPipelineKind_ = PipelineKind::Graphics;
+    }
+
+    void setComputePipeline(const rhi::ComputePipeline& pipeline) override {
+        NXT_ASSERT_MSG(!passActive_, "render pass 안에서 compute pipeline을 묶으려 했다.");
+        NXT_ASSERT_MSG(pipeline.valid(), "유효하지 않은 compute pipeline을 묶으려 했다.");
+
+        commandBuffer_.bindPipeline(vk::PipelineBindPoint::eCompute, toVkHandle<vk::Pipeline>(pipeline));
+        boundComputePipeline_ = pipeline;
+        boundPipeline_ = rhi::GraphicsPipeline{};
+        boundPipelineKind_ = PipelineKind::Compute;
     }
 
     void bindDescriptorSet(const rhi::DescriptorSet& set, std::uint32_t firstSet) override {
-        NXT_ASSERT_MSG(passActive_, "render pass 밖에서 descriptor set을 묶으려 했다.");
         NXT_ASSERT_MSG(set.valid(), "유효하지 않은 descriptor set을 묶으려 했다.");
-        NXT_ASSERT_MSG(boundPipeline_.valid(), "pipeline을 묶기 전에 descriptor set을 묶으려 했다.");
 
-        // Vulkan은 set을 바인딩할 때 pipeline layout이 필요하다. 그 layout은
-        // createGraphicsPipeline()이 디바이스에 등록해 둔 것이다 (vulkan_pipeline.cpp).
-        const vk::PipelineLayout layout = device_.pipelineLayout(boundPipeline_.value());
+        const bool graphics = (boundPipelineKind_ == PipelineKind::Graphics) && passActive_ && boundPipeline_.valid();
+        const bool compute =
+            (boundPipelineKind_ == PipelineKind::Compute) && !passActive_ && boundComputePipeline_.valid();
+        NXT_ASSERT_MSG(graphics || compute, "pipeline을 묶기 전에 descriptor set을 묶으려 했다.");
+
+        const vk::PipelineLayout layout = graphics ? device_.pipelineLayout(boundPipeline_.value())
+                                                   : device_.pipelineLayout(boundComputePipeline_.value());
         NXT_ASSERT_MSG(static_cast<bool>(layout), "pipeline layout을 찾지 못했다.");
 
         const vk::DescriptorSet vkSet = toVkHandle<vk::DescriptorSet>(set);
-        commandBuffer_.bindDescriptorSets(vk::PipelineBindPoint::eGraphics, layout, firstSet, 1, &vkSet, 0, nullptr);
+        commandBuffer_.bindDescriptorSets(graphics ? vk::PipelineBindPoint::eGraphics : vk::PipelineBindPoint::eCompute,
+                                          layout, firstSet, 1, &vkSet, 0, nullptr);
     }
 
     void setViewport(const rhi::Extent2D& extent) override {
@@ -533,11 +552,15 @@ public:
     }
 
     void pushConstants(rhi::ShaderStage stage, std::span<const std::byte> data, std::uint32_t offset) override {
-        NXT_ASSERT_MSG(passActive_, "render pass 밖에서 push constant를 쓰려 했다.");
-        NXT_ASSERT_MSG(boundPipeline_.valid(), "pipeline을 묶기 전에 push constant를 쓰려 했다.");
         NXT_ASSERT_MSG(!data.empty(), "빈 push constant를 쓰려 했다.");
 
-        const vk::PipelineLayout layout = device_.pipelineLayout(boundPipeline_.value());
+        const bool graphics = (boundPipelineKind_ == PipelineKind::Graphics) && passActive_ && boundPipeline_.valid();
+        const bool compute =
+            (boundPipelineKind_ == PipelineKind::Compute) && !passActive_ && boundComputePipeline_.valid();
+        NXT_ASSERT_MSG(graphics || compute, "pipeline을 묶기 전에 push constant를 쓰려 했다.");
+
+        const vk::PipelineLayout layout = graphics ? device_.pipelineLayout(boundPipeline_.value())
+                                                   : device_.pipelineLayout(boundComputePipeline_.value());
         NXT_ASSERT_MSG(static_cast<bool>(layout), "pipeline layout을 찾지 못했다.");
 
         commandBuffer_.pushConstants(layout, toVulkan(stage), offset, static_cast<std::uint32_t>(data.size()),
@@ -598,7 +621,23 @@ public:
         commandBuffer_.drawIndexedIndirect(toVkHandle<vk::Buffer>(buffer), offset, drawCount, stride);
     }
 
+    void dispatch(std::uint32_t groupCountX, std::uint32_t groupCountY, std::uint32_t groupCountZ) override {
+        NXT_ASSERT_MSG(!passActive_, "render pass 안에서 dispatch를 기록하려 했다.");
+        NXT_ASSERT_MSG((boundPipelineKind_ == PipelineKind::Compute) && boundComputePipeline_.valid(),
+                       "compute pipeline을 묶기 전에 dispatch를 기록하려 했다.");
+        NXT_ASSERT_MSG((groupCountX > 0) && (groupCountY > 0) && (groupCountZ > 0), "dispatch group 수가 0이다.");
+
+        commandBuffer_.dispatch(groupCountX, groupCountY, groupCountZ);
+    }
+
 private:
+    /// @brief 마지막으로 묶은 pipeline의 종류이다. bind·push constant의 layout 해석을 가른다.
+    enum class PipelineKind : std::uint8_t {
+        None,
+        Graphics,
+        Compute,
+    };
+
     /// @brief command buffer를 만든 디바이스. 이 객체보다 오래 산다.
     const VulkanDevice& device_;
 
@@ -614,8 +653,14 @@ private:
     /// @brief beginRenderPass()와 endRenderPass()가 짝을 이루는지 확인한다.
     bool passActive_ = false;
 
-    /// @brief 마지막으로 묶은 pipeline이다. push constant의 layout을 찾는 데 쓴다.
+    /// @brief 마지막으로 묶은 graphics pipeline이다. push constant의 layout을 찾는 데 쓴다.
     rhi::GraphicsPipeline boundPipeline_{};
+
+    /// @brief 마지막으로 묶은 compute pipeline이다. push constant의 layout을 찾는 데 쓴다.
+    rhi::ComputePipeline boundComputePipeline_{};
+
+    /// @brief 지금 묶여 있는 pipeline 종류이다. render pass와 compute 상태가 섞이지 않게 가른다.
+    PipelineKind boundPipelineKind_ = PipelineKind::None;
 };
 
 } // namespace

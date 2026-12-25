@@ -387,6 +387,10 @@ void endCommandBuffer(const Device& device, const CommandBuffer& commandBuffer);
  *       동안 파괴할 수 없다. 그래서 endRenderPass()가 아니라 다음 beginRenderPass()와
  *       encoder 소멸자에서 파괴한다. 소멸자는 그 레인의 fence 신호와 device.waitIdle()
  *       뒤에만 불려야 한다 — 호출자(프레임 루프)의 계약이다.
+ * @note compute 경계: render pass 밖에서 compute pipeline·descriptor·push constant·
+ *       dispatch를 같은 command buffer에 기록한다. compute 전용 command buffer 제출,
+ *       대기, 비동기 compute queue와의 semaphore 동기화는 이 encoder가 아니라 상위
+ *       경로가 소유한다.
  * @note 소유권: CommandEncoder::create()가 만들고, 프레임 루프가 레인마다 하나씩
  *       소유한다. 프레임마다 만들고 버리지 않는다 — 버리는 순간 위의 파괴 시점 규칙을
  *       어기게 된다.
@@ -429,8 +433,10 @@ public:
     /**
      * @brief 묶인 파이프라인의 descriptor set을 바인딩한다.
      *
-     * setPipeline() 뒤에만 부를 수 있다. set의 layout은 그 파이프라인의
-     * descriptorSetLayouts 중 해당 set 번호와 호환되어야 한다.
+     * setPipeline() 또는 setComputePipeline() 뒤에만 부를 수 있다. set의 layout은
+     * 그 파이프라인의 descriptorSetLayouts 중 해당 set 번호와 호환되어야 한다.
+     * graphics pipeline은 render pass 안에서, compute pipeline은 render pass 밖에서
+     * 부른다.
      *
      * @param[in] set      바인딩할 set. 이미 기록되어 있어야 한다.
      * @param[in] firstSet 이 set이 놓이는 첫 set 번호. 2-B3은 항상 0이다.
@@ -570,7 +576,7 @@ public:
      * @param[in] data   기록할 바이트 배열. 파이프라인 layout 범위 안에 들어가야 한다.
      * @param[in] offset 범위 안에서의 시작 바이트 오프셋.
      *
-     * @note setPipeline() 뒤에만 부를 수 있다.
+     * @note setPipeline() 또는 setComputePipeline() 뒤에만 부를 수 있다.
      */
     virtual void pushConstants(ShaderStage stage, std::span<const std::byte> data, std::uint32_t offset = 0) = 0;
 
@@ -665,6 +671,29 @@ public:
      */
     virtual void drawIndexedIndirect(const Buffer& buffer, std::uint64_t offset, std::uint32_t drawCount,
                                      std::uint32_t stride) = 0;
+
+    /**
+     * @brief compute pipeline을 묶는다.
+     *
+     * render pass 밖에서만 부른다. 이후 bindDescriptorSet()과 pushConstants()는
+     * 묶인 compute pipeline의 layout으로 해석한다. compute 명령도 command buffer에
+     * 기록하는 명령이므로 이 encoder가 직접 소유한다. compute 전용 command buffer
+     * 제출과 비동기 compute queue·semaphore 동기화는 상위 경로가 소유한다.
+     *
+     * @param[in] pipeline 묶을 compute pipeline. 유효해야 한다.
+     */
+    virtual void setComputePipeline(const ComputePipeline& pipeline) = 0;
+
+    /**
+     * @brief compute pipeline로 workgroup dispatch를 기록한다.
+     *
+     * setComputePipeline() 뒤 render pass 밖에서만 부른다.
+     *
+     * @param[in] groupCountX X 방향 workgroup 수. 1 이상이어야 한다.
+     * @param[in] groupCountY Y 방향 workgroup 수. 1 이상이어야 한다.
+     * @param[in] groupCountZ Z 방향 workgroup 수. 1 이상이어야 한다.
+     */
+    virtual void dispatch(std::uint32_t groupCountX, std::uint32_t groupCountY, std::uint32_t groupCountZ) = 0;
 
 protected:
     /**
