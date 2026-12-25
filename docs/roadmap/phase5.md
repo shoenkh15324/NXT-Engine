@@ -15,7 +15,7 @@
 |---|---|---|
 | **5-A 바인드리스·다중 드로우** | 수천 재질·텍스처를 바인드 교체 없이 그릴 수 있나? | bindless descriptor 힙, 다중 드로우, 재질·텍스처 배열 |
 | **5-B 간접·GPU 구동 렌더링** | CPU가 draw 하나를 내보내는 병목을 줄일 수 있나? | indirect draw, GPU 드로우 인수 생성, DrawIndirect |
-| **5-C 비동기 컴퓨트·전용 큐** | 업로드·컴퓨트가 그래픽스 프레임을 막지 않나? | transfer/compute 큐, 비동기 업로드, 큐 간 동기화 |
+| **5-C 비동기 컴퓨트·전용 큐·GPU 구동 제출** | 업로드·컴퓨트가 그래픽스 프레임을 막지 않고 CPU draw 제출을 GPU로 옮길 수 있나? | transfer/compute 큐, 비동기 업로드, GPU 컬링, 다중 간접 드로우, 비동기 간접 인수 |
 | **5-D IBL·환경 맵·후처리** | 환경 광원과 화면 후처리를 재현 가능한 비용으로 넣을 수 있나? | irradiance map, pre-filtered map, BRDF LUT, bloom/tonemap |
 
 ```text
@@ -250,76 +250,147 @@ graphics/backends/vulkan        bindless descriptor · indirect · transfer/comp
   검증 오류가 0이다.
 - **검증:** 기본 demo(인덱스)와 `--scene objects`(비인덱스) 실행에서 `mismatchBytes=0`,
   `status=ok`, 검증 오류 0을 확인했다.
-- **후속:** 비동기 compute 제출·전용 compute queue·semaphore 동기화는 5-C1에서 확장한다.
-  per-object 대비 비용 측정과 기본값 확정은 5-B4에서 다룬다.
+- **후속:** 비동기 compute 제출·전용 compute queue·semaphore 동기화와 GPU 컬링·다중 간접 드로우는
+  5-C1·5-C4·5-C5에서 확장한다. per-object 대비 비용 측정과 기본값 확정은 5-B4에서 다룬다.
 
-### 5-B4 — 간접 드로우 측정
+### 5-B4 — 간접 드로우 측정 (완료)
 
 - **목표:** per-object와 간접 드로우를 같은 조건으로 비교한다.
 - **작업 내용:** `--indirect on|off`, draw 수 스윕을 잰다.
   `indirect draws`, `cpu record`, `cpu submit`, `gpu frame`, `instances / draw`를 기록한다.
 - **완료 조건:** 비교 표와 기본값이 정해지고, 간접 드로우가 `cpu submit`을 줄이며, 출력 차이가 허용 오차 안이다.
+- **측정 결과:** [phase5-b4.md](../benchmarks/phase5/phase5-b4.md) — 비인덱스 12~676 draw·인덱스 12~996 draw 스윕에서
+  간접 드로우는 per-object와 draw 수가 같고, `cpu submit` p50은 인덱스 4쌍 모두와 비인덱스 3쌍에서
+  0.001~0.020ms 감소했지만 비인덱스 12 draw에서는 0.127→0.140ms로 증가했다. 5-B3 동기 compute
+  검증 비용 때문에 `cpu record`는 모든 on 조합에서 0.5~2.6ms 증가했다. 8쌍 스윕 캡처와 demo 캡처는
+  모두 `maxDiff=0`, diffPixels 0/921600이고 검증 오류 0건이다.
+- **기본값:** `RenderFeatures::indirect = false` 유지(`--indirect on`은 opt-in). `cpu record` 증가와
+  작은 `cpu submit` 이득 때문에 기본 on으로 전환하지 않는다.
+- **게이트 B 판정:** 출력·계약 검증은 통과했으나 `cpu submit` 이득이 미미하고 `cpu record`가 증가하므로
+  "간접 드로우 이득이 미미하다 → 5-C에서 GPU 구동 제출을 보완한 뒤 재측정한다" 분기를 적용한다.
+  동기 compute 제출·fence 대기는 5-C4의 비동기 간접 인수·GPU 컬링에서 제거하고,
+  다중 간접 드로우를 5-C5에서 추가한 뒤 5-C6에서 고 draw 수까지 재측정한다.
 
 **게이트 B — 비동기 컴퓨트를 넣을 것인가**
 
 - 간접 드로우 계약·측정이 검증되고, 검증 오류 0, `cpu submit` 감소가 측정되면 → 5-C로 진행한다.
 - 간접 버퍼 기록이 프레임을 지배한다 → 버퍼 재사용·매핑 전략을 먼저 고친다.
 - GPU 작성 경로가 visible 집합을 다르게 만든다 → 5-B3를 먼저 고친다.
-- 간접 드로우 이득이 미미하다 → 5-C는 진행하되 GPU 구동 범위는 줄인다.
+- 간접 드로우 이득이 미미하다 → 5-C4~C6에서 비동기 간접 인수·GPU 컬링·다중 간접 드로우를 완성한 뒤 재측정한다.
 
 ---
 
-## 6. 5-C — 비동기 컴퓨트와 전용 큐
+## 6. 5-C — 비동기 컴퓨트·전용 큐와 GPU 구동 제출
 
-**목표**: 업로드·컴퓨트 작업을 그래픽스 큐와 분리된 compute/transfer 큐에서 수행하고, 큐 간 동기화 비용과 프레임 영향을 측정한다.
+**목표**: 업로드·컴퓨트 작업을 그래픽스 큐와 분리된 compute/transfer 큐에서 수행하고,
+프러스텀 컬링·간접 인수 작성·다중 간접 드로우 제출을 GPU로 옮겨 CPU 제출 비용을 줄인다.
 
 **제약**
 
 - 첫 구현은 **그래픽스 큐 + 전용 transfer/compute 큐** 두 개다.
-  async compute의 범위는 업로드·데노이즈·후처리 일부로 한정한다.
+  async compute의 범위는 업로드·데노이즈·후처리 일부와 GPU 컬링·간접 인수 작성이다.
 - 큐 간 배리어·세마포어 동기화를 명시하고, 그래픽스 제출이 compute 완료를 기다리는 지점을 문서화한다.
 - 전용 transfer queue는 staging 업로드를 그래픽스 제출과 분리한다.
   첫 구현은 graphics queue를 재사용하고, 업로드 병목이 측정되면 transfer queue를 추가한다.
-- 비동기 컴퓨트 패스는 그래픽스 패스와 겹치지 않는 작업(예: 후처리 일부, 업로드)을 맡는다.
-- `--async-compute on|off`, `--transfer-queue on|off`로 같은 빌드에서 비교한다.
+- GPU 컬링·간접 인수 작성은 프레임 슬롯을 이중화해 **프레임 N+1 인수를 프레임 N 그래픽스와 겹쳐**
+  compute 큐에서 만들고, 프레임 N+1 그래픽스 제출이 세마포어로 완료를 기다리게 한다.
+  CPU는 compute fence를 기다리지 않는다.
+- 5-B3의 CPU 검증용 동기 submit·fence 대기·매 프레임 readback 바이트 비교는 측정 경로에서 제거한다.
+  CPU와의 정확성 비교는 `--indirect-verify on|off`(기본 off)로 분리해 테스트·검증 실행에서만 수행한다.
+- 오브젝트별 push constant를 프레임 슬롯 storage buffer/인스턴스 데이터로 옮겨
+  `drawIndirect`/`drawIndexedIndirect`의 `drawCount > 1` 다중 간접 드로우로 제출할 수 있게 한다.
+  배치는 (pipeline kind, material set) 키로 안정 정렬하며 같은 키 안에서는 월드 순서를 유지한다.
+- GPU culling 결과는 CPU culling과 같은 visible 집합·draw 순서(배치 내부)를 내야 한다.
+  `drawIndirectCount`/`drawIndexedIndirectCount` 미지원 환경은 기능 탐지로 5-B3 CPU 작성 경로에 폴백한다.
+- `--async-compute on|off`, `--transfer-queue on|off`, `--gpu-cull on|off`,
+  `--multi-indirect on|off`, `--indirect-verify on|off`로 같은 빌드에서 비교한다.
 
-**순서**: 5-C1 → 5-C2 → 5-C3 → 5-C4
+**순서**: 5-C1 → 5-C2 → 5-C3 → 5-C4 → 5-C5 → 5-C6
 
 ### 5-C1 — 큐 계약
 
 - **목표:** 그래픽스·compute·transfer 큐의 역할과 동기화 지점을 고정한다.
 - **작업 내용:** RHI에 큐 생성·제출·대기 API를 추가한다.
   큐 패밀리·큐 인덱스·세마포어·펜스 연동을 정한다.
+  장치 기능 탐지(`asyncCompute`, `transferQueue`)와 단일 큐 폴백, `queue wait` 계측을 함께 넣는다.
 - **완료 조건:** 큐 생성·제출이 결정적이고, 그래픽스·compute 동기화가 검증 레이어에서 오류 없이 통과한다.
+  미지원 환경에서 기존 그래픽스 큐 경로가 그대로 동작한다.
 
 ### 5-C2 — 비동기 업로드
 
 - **목표:** staging 업로드를 전용 큐에서 수행하고, 그래픽스 프레임과 분리한다.
 - **작업 내용:** 업로드 요청을 compute/transfer 큐에 제출하고, 그래픽스 draw가 해당 자원을 사용하기 전에 완료를 기다린다.
   업로드 중인 staging을 그래픽스가 덮어쓰지 않는다.
+  프레임별 인스턴스·간접 입력·월드 오브젝트 데이터 업로드도 이 경로로 옮길 수 있게 한다.
 - **완료 조건:** 업로드 중에도 그래픽스 프레임이 계속되고, `upload CPU/GPU`, `queue wait`를 기록한다.
   검증 오류 0.
 
 ### 5-C3 — 비동기 컴퓨트
 
-- **목표:** 후처리·데노이즈·업스케일 일부를 compute 큐에서 수행한다.
+- **목표:** 후처리·데노이즈·업스케일 일부를 compute 큐에서 수행하고,
+  GPU 컬링·간접 인수 작성이 재사용할 compute 제출·타임스탬프 기반을 만든다.
 - **작업 내용:** compute 패스를 패스 그래프에 추가하고, 그래픽스 main 패스와의 배리어를 정한다.
+  compute 큐 제출·세마포어 대기·`compute ms` 계측을 공통 경로로 만들고,
+  `--async-compute on|off`로 같은 패스를 그래픽스 큐에서도 실행할 수 있게 한다.
 - **완료 조건:** compute 패스가 그래픽스 패스와 순서가 맞고, `compute ms`, `queue wait`를 기록한다.
   검증 오류 0.
 
-### 5-C4 — 비동기 측정
+### 5-C4 — GPU 컬링·비동기 간접 인수
 
-- **목표:** 큐 구성·업로드 크기·컴퓨트 작업을 바꿔 비용을 분리한다.
-- **작업 내용:** `--async-compute on|off`, `--transfer-queue on|off`, 업로드 바이트 스윕을 잰다.
-  `queue wait`, `cpu record`, `cpu submit`, `gpu frame`, `memory`를 기록한다.
-- **완료 조건:** 큐 구성별 비교 표가 있고, 그래픽스 프레임이 compute/transfer로 block되지 않으며, 300프레임 뒤 메모리 증가가 없다.
+- **목표:** 프러스텀 컬링과 간접 인수 작성을 GPU compute로 옮기고,
+  5-B3의 동기 submit·CPU fence 대기·매 프레임 검증 readback을 측정 경로에서 제거한다.
+- **작업 내용:** 월드 오브젝트의 bounds·transform·mesh·재질 정보를 프레임 슬롯 storage buffer에 올리고,
+  컴퓨트 셰이더가 프러스텀 컬링과 순서 보존 compaction을 수행해 간접 draw 인수,
+  draw별 오브젝트 레코드(storage buffer), visible count를 GPU에서 직접 작성하게 한다.
+  `IndirectGpuWriter`는 전용 command buffer 동기 제출 대신 compute 큐 + 세마포어로 실행하고,
+  프레임 N+1 슬롯을 프레임 N 그래픽스와 겹쳐 제출한다.
+  CPU 비교·바이트 검증은 `--indirect-verify on|off`(기본 off)로만 수행하고,
+  `drawIndirectCount`/`drawIndexedIndirectCount` 기능 탐지와 5-B3 폴백을 추가한다.
+- **완료 조건:** `--indirect-verify on`에서 GPU 작성 결과가 CPU 경로와 같은 visible 집합·
+  draw 인수(`mismatchBytes=0`)를 내고, 기본 측정 경로에는 CPU fence 대기·readback이 없다.
+  검증 오류 0이며, `--gpu-cull on`에서 `cpu cull`과 `cpu record`가 5-B4 대비 감소하고
+  `compute ms`·`queue wait`가 기록된다.
+
+### 5-C5 — 다중 간접 드로우 배치
+
+- **목표:** 오브젝트별 push constant와 draw 1회 제출을 없애고,
+  배치당 한 번의 `drawIndirect`/`drawIndexedIndirect`(`drawCount > 1`)로 묶는다.
+- **작업 내용:** per-object `ObjectRecord`를 push constant에서 프레임 슬롯 storage buffer/인스턴스 데이터로 옮기고,
+  scene 셰이더가 `gl_DrawID`/`DrawIndex`로 draw별 레코드를 읽게 한다.
+  GPU compaction 출력을 (pipeline kind, material set) 키로 안정 정렬해 연속 구간으로 만들고,
+  구간마다 다중 간접 드로우를 제출한다. `--bindless off`에서는 material set이 바뀔 때마다 구간을 나눈다.
+  RHI·Vulkan 번역에 `drawCount > 1` 간접 제출과 `--multi-indirect on|off` 스위치를 추가하고,
+  리포트에 `draws`, 배치 수, `indirectDraws`, `instances / draw`를 남긴다.
+- **완료 조건:** 같은 visible 집합과 화면(허용 오차 안)을 유지하면서 `draws`가 배치 수로 줄고,
+  `cpu record`·`cpu submit`이 5-B4 대비 감소하며 검증 오류 0이다.
+  `--multi-indirect off`는 5-B 경로로 폴백한다.
+
+### 5-C6 — 비동기·GPU 구동 측정
+
+- **목표:** 큐 구성·업로드 크기·compute·GPU 컬링·다중 간접 드로우 배치의 비용을 분리해 측정하고
+  기본값과 게이트 C를 결정한다.
+- **작업 내용:** `--async-compute on|off`, `--transfer-queue on|off`, `--indirect on|off`,
+  `--gpu-cull on|off`, `--multi-indirect on|off`, `--indirect-verify on|off`, 업로드 바이트 스윕을 잰다.
+  draw 수 스윕은 5-B4의 1k 수준을 넘어 10k·100k 오브젝트(Phase 4 기준선과 같은 조건 포함)까지 확장해
+  submit/record 이득이 드러나는 구간을 찾는다.
+  성능 표는 RelWithDebInfo(Release 계열)에서, 정확성·검증은 Debug+검증 레이어에서 300프레임/워밍업 90,
+  present immediate(폴백 기록), 캡처 비교로 기록한다.
+  `indirect draws`, 배치 수, `cpu cull`, `cpu record`, `cpu submit`, `gpu frame`, `compute ms`,
+  `queue wait`, `upload CPU/GPU`, `memory`, 시각적 차이를 남긴다.
+- **완료 조건:** 큐·컬링·배치 구성별 비교 표가 있고, 10k 이상 draw 스윕에서 5-B4 대비
+  `cpu record`·`cpu submit` 감소가 수치로 확인되며, 그래픽스 프레임이 compute/transfer로 block되지 않고
+  (`queue wait`가 프레임을 지배하지 않음), 300프레임 뒤 메모리 증가가 없고 검증 오류 0이다.
+  각 경로의 기본값을 정한다.
 
 **게이트 C — IBL·환경 맵을 넣을 것인가**
 
-- 비동기 큐 계약·업로드·컴퓨트가 검증되고, 검증 오류 0, 그래픽스 프레임 영향이 문서에 → 5-D로 진행한다.
-- `queue wait`가 크다 → 배리어·세마포어 설계를 먼저 고친다.
+- 비동기 큐·GPU 컬링·다중 간접 드로우가 검증되고, 검증 오류 0, 5-B4 대비 `cpu record`·`cpu submit` 감소와
+  그래픽스 프레임 비차단이 문서에 → 5-D로 진행한다.
+- `queue wait`가 크다 → 배리어·세마포어와 프레임 슬롯 이중화를 먼저 고친다.
 - 업로드가 그래픽스를 block한다 → transfer queue 우선순위·버퍼 이중화를 먼저 고친다.
-- compute 비용이 크다 → compute 패스 범위를 줄인다.
+- compute 비용이 크다 → 컬링 dispatch 범위·후처리 compute 범위를 줄이고 측정 결과를 기록한다.
+- 다중 간접 드로우 이득이 특정 draw 수에만 있다 → 기본값과 폴백 경로를 측정 결과로 정하고
+  조건을 벤치마크 문서에 남긴다.
 
 ---
 
@@ -373,16 +444,17 @@ graphics/backends/vulkan        bindless descriptor · indirect · transfer/comp
 
 ### 5-D5 — 유지보수 게이트
 
-- **목표:** Phase 5에서 늘어난 bindless·간접·비동기·후처리 경로의 부채를 닫고 Phase 6으로 넘긴다.
+- **목표:** Phase 5에서 늘어난 bindless·간접·GPU 컬링·다중 간접 드로우·비동기·후처리 경로의 부채를 닫고 Phase 6으로 넘긴다.
 - **작업 내용:** ASan/UBSan과 TSan stress를 그래픽스/컴퓨트 큐 동기화 경로에 적용한다.
-  300프레임 수명 stress에서 bindless 힙·간접 버퍼·환경 맵·후처리 자원이 기준 상태로 돌아오는지 확인한다.
+  300프레임 수명 stress에서 bindless 힙·간접 버퍼·GPU 컬링/오브젝트 레코드 버퍼·환경 맵·후처리 자원이 기준 상태로 돌아오는지 확인한다.
   기능 탐지 표와 실제 실행 경로가 일치하는지 재확인하고, 파일·함수 크기·모듈 경계·벤치마크 회귀 임계값을 점검한다.
   남은 항목을 부채 등록부에 넣는다.
 - **완료 조건:** sanitizer 오류 0, 수명 stress 통과, 프레임 중 힙·버퍼 재할당 0, 기준선 대비 p50/p95 회귀가 임계값 이내, 부채 등록부 갱신.
 
 **Phase 5 완료 정의**
 
-- [ ] 같은 visible 집합·카메라·콘텐츠 해시에서 bindless·간접·per-object 경로가 비교된다.
+- [ ] 같은 visible 집합·카메라·콘텐츠 해시에서 bindless·간접·GPU 컬링·다중 간접 드로우·per-object 경로가 비교된다.
+- [ ] GPU 컬링·다중 간접 드로우 경로가 같은 visible 집합·화면을 내며, 5-B4 대비 `cpu record`·`cpu submit` 감소가 수치로 확인된다.
 - [ ] 미지원 기능이 폴백으로 내려가고, 기능 판정이 로그·리포트·문서에서 일치한다.
 - [ ] 그래픽스/컴퓨트/transfer 큐 동기화가 검증 레이어에서 오류 없이 동작한다.
 - [ ] IBL·후처리 on/off 품질 차이와 비용 표가 문서에 있다.
@@ -421,9 +493,11 @@ graphics/backends/vulkan        bindless descriptor · indirect · transfer/comp
 |---|---|---|
 | bindless 힙 상한은? | 5-A1 | 대상 환경의 descriptor 인덱스 상한에 맞춤 |
 | 간접 버퍼 프레임 슬롯 수는? | 5-B1 | 16슬롯 링(`kFrameUniformSlots`와 동일, 스왑체인 이미지 수 이상) |
-| GPU culling을 넣을 때? | 5-B3 | CPU culling → indirect 기록이 먼저, 측정 뒤 |
+| GPU culling을 넣을 때? | 5-C4 | 5-B3 CPU 작성 경로를 기준선으로 두고 compute 큐·storage buffer로 전환 |
 | 전용 transfer queue를 쓸 때? | 5-C2 | graphics queue 재사용, 업로드 병목 측정 뒤 |
-| compute 패스 범위는? | 5-C3 | 후처리 일부·업로드, 그래픽스와 겹치지 않음 |
+| compute 패스 범위는? | 5-C3~C4 | 후처리 일부·업로드 + GPU 컬링·비동기 간접 인수, 프레임 파이프라이닝 |
+| 다중 간접 드로우를 넣을 때? | 5-C5 | per-object push constant를 storage buffer로 옮긴 뒤 배치당 1회 제출 |
+| 성능·정확성 측정 빌드는? | 5-C6 | 성능은 RelWithDebInfo, 정확성·검증은 Debug+검증 레이어 |
 | 환경 맵 해상도 기본값은? | 5-D1 | irradiance 32, pre-filter 128, BRDF LUT 512 |
 | 후처리 기본값은? | 5-D3 | bloom on, tonemap on, FXAA/TAA off |
 | HDR 버퍼 형식을? | 5-D3 | 출력 형식과 호환되는 부동점 형식 |

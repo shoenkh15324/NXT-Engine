@@ -171,6 +171,7 @@ Options:
   --instances N         --scene instances 월드에 배치할 인스턴스 수 (기본: 100000, 최소: 1, 4-D2)
   --materials N         기본 데모 재질 수 (미지정 시 기본 4개, 4-B4)
   --bindless on|off     bindless 배열 vs per-texture descriptor 경로 비교 (기본: on, 5-A4)
+  --indirect on|off     간접 드로우 vs per-object draw 경로 비교 (기본: off, 5-B4)
   --culling on|off      프러스텀 컬링 (기본: on)
   --workers N           프레임 worker 스레드 수, 0 = 자동 (기본: 0)
   --load-workers N      로딩 worker 스레드 수 (기본: 1)
