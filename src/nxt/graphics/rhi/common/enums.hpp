@@ -55,6 +55,9 @@ enum class ShaderStage : std::uint8_t {
 
     /// @brief 두 단계 모두이다. push constant를 두 단계가 함께 읽을 때 쓴다.
     VertexFragment,
+
+    /// @brief compute 셰이더 단계이다. compute pipeline과 dispatch가 쓴다.
+    Compute,
 };
 
 /**
@@ -164,8 +167,8 @@ enum class AddressMode : std::uint8_t {
 /**
  * @brief descriptor 하나가 셰이더에 무엇을 넘기는지 나타낸다.
  *
- * 2-B3은 base color 텍스처 하나만 연결하므로 combined image sampler 하나만 있다.
- * uniform buffer·storage image는 필요해질 때 추가한다.
+ * 2-B3은 combined image sampler, 3-A3은 uniform buffer, 5-B3은 compute용
+ * storage buffer를 쓴다. 저장 이미지는 필요해질 때 추가한다.
  */
 enum class DescriptorType : std::uint8_t {
     /// @brief sampler와 image view를 함께 묶은 텍스처 바인딩이다.
@@ -173,13 +176,15 @@ enum class DescriptorType : std::uint8_t {
 
     /// @brief 셰이더가 읽는 uniform buffer 바인딩이다. 3-A3의 카메라 행렬이 쓴다.
     UniformBuffer,
+
+    /// @brief 셰이더가 읽고 쓰는 storage buffer 바인딩이다. 5-B3 compute 입력·출력이 쓴다.
+    StorageBuffer,
 };
 
 /**
  * @brief buffer barrier에서 동기화할 파이프라인 단계이다.
  *
- * 2-A4는 업로드 복사(Transfer)와 정점·인덱스 읽기(VertexInput)만 쓴다.
- * 2-B에서 이미지 전이 단계가 늘어난다.
+ * 업로드·렌더링 전이에 더해 5-B3 compute 작성과 간접 draw 읽기 단계를 둔다.
  */
 enum class PipelineStage : std::uint8_t {
     /// @brief 단계를 지정하지 않는다.
@@ -200,6 +205,10 @@ enum class PipelineStage : std::uint8_t {
     LateFragmentTests,
     /// @brief 모든 단계 이후이다. Present 전이의 도착 단계로 쓴다.
     BottomOfPipe,
+    /// @brief compute 셰이더 실행 단계이다. 5-B3 compute 작성 뒤 배리어에 쓴다.
+    ComputeShader,
+    /// @brief 간접 draw 인수를 읽는 단계이다. GPU 작성 인수의 가시성을 맞춘다.
+    DrawIndirect,
 };
 
 /// @brief buffer barrier에서 맞출 접근 종류이다.
@@ -222,8 +231,10 @@ enum class Access : std::uint8_t {
     DepthStencilAttachmentRead,
     /// @brief 깊이·스텐실 부착물 쓰기이다.
     DepthStencilAttachmentWrite,
-    /// @brief 셰이더 쓰기이다. 저장 이미지 쓰기에 쓴다.
+    /// @brief 셰이더 쓰기이다. 저장 이미지·storage buffer 쓰기에 쓴다.
     ShaderWrite,
+    /// @brief 간접 draw 인수 읽기이다. drawIndirect가 인수를 소비할 때 쓴다.
+    IndirectCommandRead,
 };
 
 /**

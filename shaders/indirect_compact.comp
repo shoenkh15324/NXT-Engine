@@ -1,0 +1,53 @@
+#version 450
+
+layout(local_size_x = 1) in;
+
+struct Source {
+    uint visible;
+    uint kind;        // 0 = plain, 1 = indexed
+    uint count;       // vertexCount or indexCount
+    uint first;       // firstVertex or firstIndex
+    uint vertexOffset; // indexed only
+};
+
+layout(std430, set = 0, binding = 0) readonly buffer Sources {
+    Source sources[];
+};
+
+layout(std430, set = 0, binding = 1) writeonly buffer PlainOut {
+    uvec4 plainOut[];
+};
+
+layout(std430, set = 0, binding = 2) writeonly buffer IndexedOut {
+    uint indexedOut[];
+};
+
+layout(push_constant) uniform PushConstants {
+    uint count;
+}
+pc;
+
+void main() {
+    uint plainOrdinal = 0u;
+    uint indexedOrdinal = 0u;
+
+    for (uint i = 0u; i < pc.count; ++i) {
+        Source s = sources[i];
+        if (s.visible == 0u) {
+            continue;
+        }
+
+        if (s.kind == 0u) {
+            plainOut[plainOrdinal] = uvec4(s.count, 1u, s.first, 0u);
+            ++plainOrdinal;
+        } else {
+            uint base = indexedOrdinal * 5u;
+            indexedOut[base + 0u] = s.count;
+            indexedOut[base + 1u] = 1u;
+            indexedOut[base + 2u] = s.first;
+            indexedOut[base + 3u] = s.vertexOffset;
+            indexedOut[base + 4u] = 0u;
+            ++indexedOrdinal;
+        }
+    }
+}

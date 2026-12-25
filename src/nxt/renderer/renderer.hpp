@@ -11,6 +11,7 @@
 #include <nxt/renderer/draw_list.hpp>
 #include <nxt/renderer/frame_context.hpp>
 #include <nxt/renderer/graph/transient_pool.hpp>
+#include <nxt/renderer/indirect_gpu_writer.hpp>
 #include <nxt/renderer/indirect_path.hpp>
 #include <nxt/renderer/instance_upload.hpp>
 #include <nxt/renderer/mesh/mesh_registry.hpp>
@@ -26,7 +27,6 @@
 #include <nxt/renderer/texture/texture_upload.hpp>
 #include <nxt/renderer/world/world.hpp>
 #include <optional>
-#include <span>
 #include <string>
 #include <vector>
 
@@ -336,6 +336,9 @@ private:
 
     /// @brief 간접 인수 CPU 버퍼·GPU 업로더·제출 뷰이다. record()가 const라 mutable 상태를 가진다.
     IndirectDrawPath indirectPath_;
+
+    /// @brief GPU draw 인수 작성·검증 compute 경로이다. record()가 const라 mutable 상태를 가진다.
+    IndirectGpuWriter indirectGpuWriter_;
 
     // --- bindless / per-texture descriptor 자원 (5-A2, 5-A4) ---
 

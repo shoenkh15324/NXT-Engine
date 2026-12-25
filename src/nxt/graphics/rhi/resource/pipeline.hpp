@@ -14,6 +14,9 @@ class Device;
 /// @brief GraphicsPipeline을 다른 종류의 리소스와 구분하기 위한 빈 태그이다.
 struct GraphicsPipelineTag {};
 
+/// @brief ComputePipeline을 다른 리소스와 구분하기 위한 빈 태그이다.
+struct ComputePipelineTag {};
+
 /// @brief 정점 버퍼의 입력 보폭 설정이다.
 enum class VertexInputRate : std::uint8_t {
     /// @brief 정점 하나마다 다음 속성으로 이동한다.
@@ -187,6 +190,23 @@ struct GraphicsPipelineDesc {
 };
 
 /**
+ * @brief compute pipeline을 만드는 데 필요한 설정이다.
+ *
+ * compute 셰이더 하나와 그 셰이더가 읽는 push constant 범위, descriptor set
+ * layout을 받는다. graphics 단계·정점 입력·render pass 호환성은 필요 없다.
+ */
+struct ComputePipelineDesc {
+    /// @brief compute 셰이더이다. 유효해야 한다.
+    Shader computeShader;
+
+    /// @brief compute 셰이더가 읽는 push constant 범위이다. size가 0인 범위는 쓰지 않는다.
+    std::span<const PushConstantRange> pushConstants;
+
+    /// @brief compute 파이프라인이 쓰는 descriptor set layout들이다. set 번호 순서다.
+    std::span<const DescriptorSetLayout> descriptorSetLayouts;
+};
+
+/**
  * @brief 정점을 화면에 그리는 데 필요한 상태를 묶은 객체이다.
  *
  * viewport와 scissor는 동적 상태다. 파이프라인에 크기를 박지 않으므로 창 크기가
@@ -198,6 +218,9 @@ struct GraphicsPipelineDesc {
  *       destroyGraphicsPipeline()이 해제한다.
  */
 using GraphicsPipeline = ResourceHandle<GraphicsPipelineTag>;
+
+/// @brief compute dispatch에 쓰는 파이프라인이다. 핸들 외에 자체 상태가 없다.
+using ComputePipeline = ResourceHandle<ComputePipelineTag>;
 
 /**
  * @brief graphics pipeline을 만든다.
@@ -216,6 +239,19 @@ using GraphicsPipeline = ResourceHandle<GraphicsPipelineTag>;
 GraphicsPipeline createGraphicsPipeline(const Device& device, const GraphicsPipelineDesc& desc);
 
 /**
+ * @brief compute pipeline을 만든다.
+ *
+ * graphics pipeline과 달리 render pass와 호환될 필요가 없으므로 호환용 render pass를
+ * 만들지 않는다. pipeline layout은 파이프라인과 함께 등록해 두고 해제할 때 파괴한다.
+ *
+ * @param[in] device compute pipeline을 만들 디바이스.
+ * @param[in] desc   compute 셰이더·push constant 범위·descriptor set layout 설정.
+ * @return 만들어진 compute pipeline.
+ */
+[[nodiscard]]
+ComputePipeline createComputePipeline(const Device& device, const ComputePipelineDesc& desc);
+
+/**
  * @brief graphics pipeline을 해제한다.
  *
  * recording 중인 command buffer가 이 파이프라인을 참조하고 있으면 안 된다.
@@ -225,5 +261,16 @@ GraphicsPipeline createGraphicsPipeline(const Device& device, const GraphicsPipe
  * @param[in] pipeline 해제할 파이프라인.
  */
 void destroyGraphicsPipeline(const Device& device, const GraphicsPipeline& pipeline);
+
+/**
+ * @brief compute pipeline을 해제한다.
+ *
+ * recording 중인 command buffer가 이 파이프라인을 참조하고 있으면 안 된다.
+ * 파이프라인과 함께 등록해 둔 pipeline layout도 함께 파괴한다.
+ *
+ * @param[in] device   compute pipeline을 만든 디바이스.
+ * @param[in] pipeline 해제할 compute pipeline.
+ */
+void destroyComputePipeline(const Device& device, const ComputePipeline& pipeline);
 
 } // namespace nxt::graphics::rhi

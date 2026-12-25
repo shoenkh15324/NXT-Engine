@@ -87,17 +87,21 @@ void destroyDescriptorSetLayout(const Device& device, const DescriptorSetLayout&
 /**
  * @brief descriptor pool을 만드는 설정이다.
  *
- * 2-B3은 combined image sampler만 쓰므로 종류별 개수도 그것 하나다.
+ * 종류별로 0보다 큰 개수만 Vulkan pool 크기에 넣는다. 5-B3은 compute
+ * storage buffer descriptor를 위해 storageBuffers를 함께 받는다.
  */
 struct DescriptorPoolDesc {
     /// @brief pool이 발급할 수 있는 set 수이다. 1 이상이어야 한다.
     std::uint32_t maxSets = 0;
 
-    /// @brief combined image sampler descriptor 수이다. 1 이상이어야 한다.
+    /// @brief combined image sampler descriptor 수이다.
     std::uint32_t combinedImageSamplers = 0;
 
     /// @brief uniform buffer descriptor 수이다. 3-A3의 프레임 uniform이 쓴다.
     std::uint32_t uniformBuffers = 0;
+
+    /// @brief storage buffer descriptor 수이다. 5-B3 compute 입력·출력이 쓴다.
+    std::uint32_t storageBuffers = 0;
 };
 
 /**
@@ -177,6 +181,23 @@ void updateCombinedImageSampler(const Device& device, const DescriptorSet& set, 
  * @param[in] arrayElement descriptor 배열 안의 요소 번호이다. 단일 binding이면 0이다.
  */
 void updateUniformBuffer(const Device& device, const DescriptorSet& set, std::uint32_t binding, const Buffer& buffer,
+                         std::uint64_t offset, std::uint64_t range, std::uint32_t arrayElement = 0);
+
+/**
+ * @brief set의 한 binding에 storage buffer를 묶는다.
+ *
+ * set은 기록 전에만 갱신한다. 5-B3은 프레임 슬롯마다 set을 만들어 두고 compute
+ * 셰이더가 읽고 쓸 storage buffer를 묶는다.
+ *
+ * @param[in] device  set을 만든 디바이스.
+ * @param[in] set     갱신할 set.
+ * @param[in] binding storage buffer binding 번호.
+ * @param[in] buffer  셰이더가 읽고 쓸 storage buffer.
+ * @param[in] offset       buffer 안에서 쓰기 시작할 바이트 오프셋.
+ * @param[in] range        접근할 바이트 수. 0이면 안 된다.
+ * @param[in] arrayElement descriptor 배열 안의 요소 번호이다. 단일 binding이면 0이다.
+ */
+void updateStorageBuffer(const Device& device, const DescriptorSet& set, std::uint32_t binding, const Buffer& buffer,
                          std::uint64_t offset, std::uint64_t range, std::uint32_t arrayElement = 0);
 
 } // namespace nxt::graphics::rhi

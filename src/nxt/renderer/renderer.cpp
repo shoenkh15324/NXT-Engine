@@ -43,9 +43,9 @@ rhi::DescriptorSetLayout createPerTextureLayout(const rhi::Device& device) {
 
 [[nodiscard]]
 rhi::DescriptorPool createPerTexturePool(const rhi::Device& device) {
-    return rhi::createDescriptorPool(
-        device, rhi::DescriptorPoolDesc{.maxSets = kTextureDescriptorCapacity,
-                                        .combinedImageSamplers = kTextureDescriptorCapacity});
+    return rhi::createDescriptorPool(device,
+                                     rhi::DescriptorPoolDesc{.maxSets = kTextureDescriptorCapacity,
+                                                             .combinedImageSamplers = kTextureDescriptorCapacity});
 }
 
 /**
@@ -65,6 +65,74 @@ math::Mat4 zeroMatrix() noexcept {
     return matrix;
 }
 
+/// @brief drawIndirect 지원 여부까지 반영한 간접 경로 활성값이다.
+[[nodiscard]]
+bool indirectPathEnabled(const rhi::Device& device, const RendererDesc& desc) noexcept {
+    return desc.indirect && device.features().drawIndirect;
+}
+
+/// @brief RendererDesc에서 환경 패스 기술자를 만든다.
+[[nodiscard]]
+EnvironmentPassDesc makeEnvironmentPassDesc(const RendererDesc& desc, rhi::Format offscreenColorFormat) noexcept {
+    return EnvironmentPassDesc{
+        .colorFormat = desc.colorFormat,
+        .offscreenColorFormat = offscreenColorFormat,
+        .depthFormat = desc.depthFormat,
+        .skyVertexShader = desc.skyVertexShader,
+        .skyFragmentShader = desc.skyFragmentShader,
+        .gridVertexShader = desc.gridVertexShader,
+        .gridFragmentShader = desc.gridFragmentShader,
+    };
+}
+
+/// @brief RendererDesc에서 그림자 패스 기술자를 만든다.
+[[nodiscard]]
+ShadowPassDesc makeShadowPassDesc(const RendererDesc& desc) noexcept {
+    return ShadowPassDesc{
+        .enabled = desc.shadowEnabled,
+        .size = desc.shadowSize,
+        .vertexShader = desc.shadowVertexShader,
+        .fragmentShader = desc.shadowFragmentShader,
+        .pcfEnabled = desc.shadowPcfEnabled,
+    };
+}
+
+/// @brief transient 풀의 이미지 생성 함수를 만든다. device는 렌더러보다 오래 산다.
+[[nodiscard]]
+TransientPool::CreateFunction makeTransientCreateFunction(const rhi::Device& device) {
+    return [&device](const TransientPoolKey& key) {
+        rhi::ImageAllocation allocation = rhi::createImage(device, rhi::ImageDesc{
+                                                                      .extent = key.extent,
+                                                                      .format = key.format,
+                                                                      .usage = key.usage,
+                                                                      .memoryProperty = rhi::MemoryProperty::DeviceLocal,
+                                                                      .mipLevels = key.mipLevels,
+                                                                  });
+        rhi::ImageView view = rhi::createImageView(device, rhi::ImageViewDesc{
+                                                               .image = allocation.image,
+                                                               .format = key.format,
+                                                               .baseMipLevel = 0,
+                                                               .mipLevelCount = key.mipLevels,
+                                                           });
+        return TransientAllocation{.allocation = allocation, .view = view};
+    };
+}
+
+/// @brief transient 풀의 이미지 해제 함수를 만든다. device는 렌더러보다 오래 산다.
+[[nodiscard]]
+TransientPool::DestroyFunction makeTransientDestroyFunction(const rhi::Device& device) {
+    return [&device](TransientAllocation& allocation) {
+        if (allocation.view.valid()) {
+            rhi::destroyImageView(device, allocation.view);
+            allocation.view = {};
+        }
+        if (allocation.allocation.image.valid()) {
+            rhi::destroyImage(device, allocation.allocation);
+            allocation.allocation = {};
+        }
+    };
+}
+
 } // namespace
 
 Renderer::Renderer(const rhi::Device& device, jobs::Scheduler& scheduler, const RendererDesc& desc)
@@ -73,53 +141,16 @@ Renderer::Renderer(const rhi::Device& device, jobs::Scheduler& scheduler, const 
       bindless_(desc.bindless),
       offscreenColorFormat_(offscreenColorFormatFor(desc.colorFormat)),
       offscreen_(desc.offscreenEnabled),
-      indirectPath_(device, desc.indirect && device.features().drawIndirect),
+      indirectPath_(device, indirectPathEnabled(device, desc)),
+      indirectGpuWriter_(device, indirectPathEnabled(device, desc), desc.indirectComputeShader),
       bindlessHeap_(desc.bindless ? makeBindlessArrayHeapDesc() : BindlessHeapDesc{}),
       baseColorSampler_(rhi::createSampler(device, baseColorSamplerDesc())),
       perTextureSetLayout_(desc.bindless ? rhi::DescriptorSetLayout{} : createPerTextureLayout(device)),
       perTexturePool_(desc.bindless ? rhi::DescriptorPool{} : createPerTexturePool(device)),
-      envPass_(device, EnvironmentPassDesc{.colorFormat = desc.colorFormat,
-                                           .offscreenColorFormat = offscreenColorFormatFor(desc.colorFormat),
-                                           .depthFormat = desc.depthFormat,
-                                           .skyVertexShader = desc.skyVertexShader,
-                                           .skyFragmentShader = desc.skyFragmentShader,
-                                           .gridVertexShader = desc.gridVertexShader,
-                                           .gridFragmentShader = desc.gridFragmentShader}),
-      shadowPass_(device, ShadowPassDesc{.enabled = desc.shadowEnabled,
-                                         .size = desc.shadowSize,
-                                         .vertexShader = desc.shadowVertexShader,
-                                         .fragmentShader = desc.shadowFragmentShader,
-                                         .pcfEnabled = desc.shadowPcfEnabled}),
+      envPass_(device, makeEnvironmentPassDesc(desc, offscreenColorFormat_)),
+      shadowPass_(device, makeShadowPassDesc(desc)),
       instanceUploader_(device),
-      transientPool_{
-          [this](const TransientPoolKey& key) {
-              rhi::ImageAllocation allocation =
-                  rhi::createImage(device_, rhi::ImageDesc{
-                                                .extent = key.extent,
-                                                .format = key.format,
-                                                .usage = key.usage,
-                                                .memoryProperty = rhi::MemoryProperty::DeviceLocal,
-                                                .mipLevels = key.mipLevels,
-                                            });
-              rhi::ImageView view = rhi::createImageView(device_, rhi::ImageViewDesc{
-                                                                      .image = allocation.image,
-                                                                      .format = key.format,
-                                                                      .baseMipLevel = 0,
-                                                                      .mipLevelCount = key.mipLevels,
-                                                                  });
-              return TransientAllocation{.allocation = allocation, .view = view};
-          },
-          [this](TransientAllocation& allocation) {
-              if (allocation.view.valid()) {
-                  rhi::destroyImageView(device_, allocation.view);
-                  allocation.view = {};
-              }
-              if (allocation.allocation.image.valid()) {
-                  rhi::destroyImage(device_, allocation.allocation);
-                  allocation.allocation = {};
-              }
-          },
-      },
+      transientPool_(makeTransientCreateFunction(device), makeTransientDestroyFunction(device)),
       uploader_(device) {
     if (bindless_) {
         bindlessMaterialSet_ = std::make_unique<BindlessMaterialSet>(device, bindlessHeap_, baseColorSampler_);
@@ -156,14 +187,12 @@ Renderer::Renderer(const rhi::Device& device, jobs::Scheduler& scheduler, const 
         instanceUploader_.reserveAll(kInstanceUploadInitialCapacity);
     }
 
-    const std::span<const std::uint32_t> vertexShader =
-        bindless_ ? desc.vertexShader : desc.perTextureVertexShader;
+    const std::span<const std::uint32_t> vertexShader = bindless_ ? desc.vertexShader : desc.perTextureVertexShader;
     const std::span<const std::uint32_t> fragmentShader =
         bindless_ ? desc.fragmentShader : desc.perTextureFragmentShader;
     const std::span<const std::uint32_t> instancedVertexShader =
         bindless_ ? desc.instancedVertexShader : desc.perTextureInstancedVertexShader;
-    const rhi::DescriptorSetLayout& textureLayout =
-        bindless_ ? bindlessMaterialSet_->layout() : perTextureSetLayout_;
+    const rhi::DescriptorSetLayout& textureLayout = bindless_ ? bindlessMaterialSet_->layout() : perTextureSetLayout_;
     pass_ = std::make_unique<ScenePass>(device,
                                         ScenePassDesc{.colorFormat = desc.colorFormat,
                                                       .offscreenColorFormat = offscreenColorFormatFor(desc.colorFormat),
@@ -197,6 +226,7 @@ Renderer::~Renderer() {
                  bindlessStats.peakAllocated);
 
     // 5-B2: 간접 GPU 버퍼와 CPU 슬롯 스토리지를 해제한다.
+    indirectGpuWriter_.destroy();
     indirectPath_.destroy();
 
     NXT_LOG_INFO(Renderer, Mesh, "gpu meshes cleared: count={} bytes={}", meshStats.count, meshStats.gpuBytes);
@@ -374,6 +404,8 @@ std::uint32_t Renderer::record(rhi::CommandEncoder& encoder, const FrameContext&
 
     // 5-B2: 이번 프레임의 visible 목록에서 간접 draw 인수를 만들어 GPU 버퍼에 올린다.
     indirectPath_.prepare(context, meshes_);
+    indirectGpuWriter_.prepare(context, meshes_, indirectPath_.drawBuffer(), indirectPath_.indexedDrawBuffer());
+    indirectGpuWriter_.recordBarrier(encoder);
 
     // offscreen 경로는 카피 대상 이미지가 있을 때만 성립한다. 없으면 직접 그리는
     // 경로로 남는다 — 스위치는 만들 때 지원 여부로 이미 걸렀으므로 여기서의
@@ -458,9 +490,9 @@ std::uint32_t Renderer::record(rhi::CommandEncoder& encoder, const FrameContext&
     stats.instances = passStats.instances;
     stats.pipelineCount = pass_->pipelineCount();
     stats.pipelineCreations = passStats.pipelineCreations;
-    const std::size_t materialDescriptorUpdates =
-        (bindless_ && bindlessMaterialSet_) ? bindlessMaterialSet_->descriptorUpdates()
-                                            : textureUploader_->descriptorUpdates();
+    const std::size_t materialDescriptorUpdates = (bindless_ && bindlessMaterialSet_)
+                                                      ? bindlessMaterialSet_->descriptorUpdates()
+                                                      : textureUploader_->descriptorUpdates();
     stats.descriptorUpdates = pass_->descriptorUpdates() + materialDescriptorUpdates;
     const BindlessHeapStats heapStats = bindlessHeap_.stats();
     stats.bindlessAllocations = heapStats.allocationCount;
@@ -483,12 +515,9 @@ std::uint32_t Renderer::record(rhi::CommandEncoder& encoder, const FrameContext&
 
     stats.indirectDraws = passStats.indirectDraws;
     const IndirectPathStats indirectStats = indirectPath_.stats();
-    stats.indirectUploadBytes =
-        indirectStats.drawUpload.uploadedBytes + indirectStats.indexedUpload.uploadedBytes;
-    stats.indirectBufferCount =
-        indirectStats.drawUpload.bufferCount + indirectStats.indexedUpload.bufferCount;
-    stats.indirectBufferBytes =
-        indirectStats.drawUpload.allocatedBytes + indirectStats.indexedUpload.allocatedBytes;
+    stats.indirectUploadBytes = indirectStats.drawUpload.uploadedBytes + indirectStats.indexedUpload.uploadedBytes;
+    stats.indirectBufferCount = indirectStats.drawUpload.bufferCount + indirectStats.indexedUpload.bufferCount;
+    stats.indirectBufferBytes = indirectStats.drawUpload.allocatedBytes + indirectStats.indexedUpload.allocatedBytes;
     stats.indirectAllocationCount =
         indirectStats.drawUpload.allocationCount + indirectStats.indexedUpload.allocationCount;
 
@@ -563,19 +592,18 @@ Renderer::GraphBuildResult Renderer::buildGraph(RenderGraph& graph, const FrameC
             }
 
             if (skyOn) {
-                (void)envPass_.declareSky(
-                    graph, sceneTarget,
-                    [this, sceneTarget, sceneTargetFormat, clearColor](rhi::CommandEncoder& encoder,
-                                                                       const FrameContext& frameContext,
-                                                                       const PassResources& resources) {
-                        rhi::RenderPassDesc target = makeRenderPassDesc(frameContext, clearColor);
-                        target.color = resources.view(sceneTarget);
-                        target.colorFormat = sceneTargetFormat;
-                        target.colorLoadOp = rhi::AttachmentLoadOp::Clear;
-                        target.depthLoadOp = rhi::AttachmentLoadOp::DontCare;
-                        target.colorFinalLayout = rhi::ImageLayout::ColorAttachmentOptimal;
-                        envPass_.recordSky(encoder, target, frameContext);
-                    });
+                (void)envPass_.declareSky(graph, sceneTarget,
+                                          [this, sceneTarget, sceneTargetFormat,
+                                           clearColor](rhi::CommandEncoder& encoder, const FrameContext& frameContext,
+                                                       const PassResources& resources) {
+                                              rhi::RenderPassDesc target = makeRenderPassDesc(frameContext, clearColor);
+                                              target.color = resources.view(sceneTarget);
+                                              target.colorFormat = sceneTargetFormat;
+                                              target.colorLoadOp = rhi::AttachmentLoadOp::Clear;
+                                              target.depthLoadOp = rhi::AttachmentLoadOp::DontCare;
+                                              target.colorFinalLayout = rhi::ImageLayout::ColorAttachmentOptimal;
+                                              envPass_.recordSky(encoder, target, frameContext);
+                                          });
             }
 
             const rhi::ImageLayout sceneFinalLayout =
@@ -600,9 +628,9 @@ Renderer::GraphBuildResult Renderer::buildGraph(RenderGraph& graph, const FrameC
             if (gridOn) {
                 (void)envPass_.declareGrid(
                     graph, sceneTarget, *depth,
-                    [this, sceneTarget, sceneTargetFormat, useOffscreen,
-                     clearColor](rhi::CommandEncoder& encoder, const FrameContext& frameContext,
-                                 const PassResources& resources) {
+                    [this, sceneTarget, sceneTargetFormat, useOffscreen, clearColor](rhi::CommandEncoder& encoder,
+                                                                                     const FrameContext& frameContext,
+                                                                                     const PassResources& resources) {
                         rhi::RenderPassDesc target = makeRenderPassDesc(frameContext, clearColor);
                         target.color = resources.view(sceneTarget);
                         target.colorFormat = sceneTargetFormat;
@@ -703,9 +731,9 @@ TextureHandle Renderer::createTexture(const TextureUploadData& data) {
 
     const GpuTexture* texture = textures_.find(handle);
     NXT_LOG_INFO(Renderer, Texture,
-                 "gpu texture ready: handle={} size={}x{} mips={} bytes={} bindlessIndex={} set={:#x}",
-                 handle.index(), texture->width, texture->height, texture->mipLevels, texture->gpuBytes,
-                 texture->bindlessIndex, texture->descriptorSet.value());
+                 "gpu texture ready: handle={} size={}x{} mips={} bytes={} bindlessIndex={} set={:#x}", handle.index(),
+                 texture->width, texture->height, texture->mipLevels, texture->gpuBytes, texture->bindlessIndex,
+                 texture->descriptorSet.value());
     return handle;
 }
 
@@ -730,9 +758,9 @@ bool Renderer::fillTexture(TextureHandle handle, const TextureUploadData& data) 
 
     const GpuTexture* texture = textures_.find(handle);
     NXT_LOG_INFO(Renderer, Texture,
-                 "gpu texture ready: handle={} size={}x{} mips={} bytes={} bindlessIndex={} set={:#x}",
-                 handle.index(), texture->width, texture->height, texture->mipLevels, texture->gpuBytes,
-                 texture->bindlessIndex, texture->descriptorSet.value());
+                 "gpu texture ready: handle={} size={}x{} mips={} bytes={} bindlessIndex={} set={:#x}", handle.index(),
+                 texture->width, texture->height, texture->mipLevels, texture->gpuBytes, texture->bindlessIndex,
+                 texture->descriptorSet.value());
     return true;
 }
 
@@ -812,9 +840,10 @@ ScenePassResources Renderer::makeScenePassResources(std::size_t frameSlot) const
         .fallbackTextureSet = fallbackSet,
         .shadowParamsSet = shadowParamsSets_[frameSlot],
         .instanceUpload = lastInstanceUpload_,
-        .indirectReady = indirectPath_.ready(),
-        .indirectDraw = indirectPath_.drawView(),
-        .indirectIndexedDraw = indirectPath_.indexedDrawView(),
+        .indirectReady = indirectGpuWriter_.ready() || indirectPath_.ready(),
+        .indirectDraw = indirectGpuWriter_.ready() ? indirectGpuWriter_.drawView() : indirectPath_.drawView(),
+        .indirectIndexedDraw =
+            indirectGpuWriter_.ready() ? indirectGpuWriter_.indexedDrawView() : indirectPath_.indexedDrawView(),
     };
 }
 

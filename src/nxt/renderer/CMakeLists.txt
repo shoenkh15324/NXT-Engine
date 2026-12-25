@@ -10,6 +10,7 @@ add_library(nxt_renderer STATIC
     batch_list.cpp
     indirect_buffer.cpp
     indirect_path.cpp
+    indirect_gpu_writer.cpp
     camera/camera.cpp
     camera/camera_controller.cpp
     world/world.cpp
@@ -45,6 +46,7 @@ target_sources(nxt_renderer
             instance_upload.hpp
             indirect_buffer.hpp
             indirect_path.hpp
+            indirect_gpu_writer.hpp
             camera/camera.hpp
             camera/camera_controller.hpp
             camera/projection.hpp

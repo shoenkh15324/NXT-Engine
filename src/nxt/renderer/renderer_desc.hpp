@@ -58,6 +58,9 @@ struct RendererDesc {
     /// @brief per-object draw를 간접 버퍼 기반 drawIndirect 경로로 기록할지 여부이다 (5-B2).
     bool indirect{false};
 
+    /// @brief GPU 간접 인수 작성용 compute 셰이더 SPIR-V 워드 배열이다 (5-B3). 비면 CPU 경로를 유지한다.
+    std::span<const std::uint32_t> indirectComputeShader;
+
     /// @brief 씬 패스 버텍스 단계 SPIR-V 워드 배열.
     std::span<const std::uint32_t> vertexShader;
 

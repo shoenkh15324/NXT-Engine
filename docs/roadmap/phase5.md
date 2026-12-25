@@ -231,13 +231,27 @@ graphics/backends/vulkan        bindless descriptor · indirect · transfer/comp
 - **완료 조건:** 간접 드로우의 visible 집합이 per-object 경로와 같고, draw 수가 일치하며, 검증 오류가 0이다.
 - **비교·기본값:** per-object 대비 비용 비교와 최종 기본값 확정은 5-B4에서 측정한다.
 
-### 5-B3 — GPU draw 인수 작성(후보)
+### 5-B3 — GPU draw 인수 작성 (완료)
 
-- **목표:** GPU가 직접 draw 인수를 작성하는 경로를 측정한다.
-  (선택 사항, 측정 뒤 결정)
-- **작업 내용:** GPU culling 결과(visible 마스크)를 간접 버퍼에 쓰는 컴퓨트 셰이더를 추가한다.
-  4-C의 비동기 컴퓨트와 연계한다.
-- **완료 조건:** GPU 작성 경로가 CPU 작성 경로와 같은 visible 집합을 내며, 검증 오류가 0이다.
+- **목표:** GPU가 CPU가 선별한 visible 목록에서 draw 인수를 직접 작성하는 경로를 검증한다.
+  (GPU culling 자체는 후보로 남긴다.)
+- **작업 내용:** `IndirectGpuWriter`(`indirect_gpu_writer.*`)가 프레임 슬롯별
+  `IndirectSource`(visible·kind·count·first·vertexOffset)를 준비하고,
+  `shaders/indirect_compact.comp` compute 셰이더가 이를 비인덱스·인덱스 draw 인수로
+  순서 보존 compaction한다. RHI에 compute shader/pipeline, storage buffer descriptor와
+  갱신, compute dispatch, `CommandEncoder` compute API를 추가하고 Vulkan compute pipeline·
+  storage buffer·`ComputeShader -> DrawIndirect` 배리어를 구현했다. 셰이더는 sandbox 로딩과
+  `EngineDesc`/`RendererDesc`를 통해 전달하며, `--indirect on`에서 CPU 경로 뒤에 실행한다.
+- **구현:** 5-B3는 측정용이므로 compute를 전용 command buffer에 동기 제출하고 fence로
+  완료를 기다린 뒤, host-visible 결과를 CPU `IndirectPath` 인수와 바이트 비교한다. 불일치하면
+  `mismatchBytes`를 기록하고 CPU 간접 경로로 폴백하며, 일치할 때만 `ScenePass`가 GPU 작성
+  뷰를 사용한다. compute→drawIndirect 가시성은 `recordBarrier()`로 보장한다.
+- **완료 조건:** GPU 작성 경로가 CPU 작성 경로와 같은 visible 집합과 인수 바이트를 내며,
+  검증 오류가 0이다.
+- **검증:** 기본 demo(인덱스)와 `--scene objects`(비인덱스) 실행에서 `mismatchBytes=0`,
+  `status=ok`, 검증 오류 0을 확인했다.
+- **후속:** 비동기 compute 제출·전용 compute queue·semaphore 동기화는 5-C1에서 확장한다.
+  per-object 대비 비용 측정과 기본값 확정은 5-B4에서 다룬다.
 
 ### 5-B4 — 간접 드로우 측정
 

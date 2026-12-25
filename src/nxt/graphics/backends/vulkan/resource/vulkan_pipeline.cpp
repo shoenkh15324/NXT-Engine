@@ -356,6 +356,12 @@ struct CreatedGraphicsPipeline {
     vk::PipelineLayout layout{};
 };
 
+/// @brief 만든 compute 파이프라인과 그 layout이다.
+struct CreatedComputePipeline {
+    vk::Pipeline pipeline{};
+    vk::PipelineLayout layout{};
+};
+
 /**
  * @brief 파이프라인을 만들고 vk 핸들을 돌려준다.
  *
@@ -389,6 +395,36 @@ CreatedGraphicsPipeline createGraphicsPipelineHandle(vk::Device device, const rh
     return CreatedGraphicsPipeline{.pipeline = created.value, .layout = layout};
 }
 
+/**
+ * @brief compute 파이프라인을 만들고 vk 핸들을 돌려준다.
+ *
+ * compute 파이프라인은 render pass와 호환될 필요가 없으므로 호환용 render pass를
+ * 만들지 않는다. layout은 push constant 명령에 쓰므로 파이프라인과 함께 돌려준다.
+ *
+ * @param[in] device 파이프라인을 만들 디바이스.
+ * @param[in] desc   compute 셰이더·push constant 범위·descriptor set layout 설정.
+ * @return 만들어진 compute 파이프라인과 그 layout.
+ */
+[[nodiscard]]
+CreatedComputePipeline createComputePipelineHandle(vk::Device device, const rhi::ComputePipelineDesc& desc) {
+    const vk::PipelineLayout layout = createPipelineLayout(device, desc.pushConstants, desc.descriptorSetLayouts);
+
+    vk::ComputePipelineCreateInfo createInfo{};
+    createInfo.stage.stage = vk::ShaderStageFlagBits::eCompute;
+    createInfo.stage.module = toVkHandle<vk::ShaderModule>(desc.computeShader);
+    createInfo.stage.pName = "main";
+    createInfo.layout = layout;
+
+    const auto created = device.createComputePipelines(nullptr, createInfo);
+    if (created.result != vk::Result::eSuccess) {
+        device.destroyPipelineLayout(layout);
+    }
+
+    VK_CHECK(created.result);
+    NXT_ASSERT_MSG(created.value.size() == 1, "compute 파이프라인을 하나 요청했는데 다른 수가 돌아왔다.");
+    return CreatedComputePipeline{.pipeline = created.value.front(), .layout = layout};
+}
+
 } // namespace
 
 } // namespace nxt::graphics::vulkan
@@ -418,6 +454,19 @@ GraphicsPipeline createGraphicsPipeline(const Device& device, const GraphicsPipe
     return pipeline;
 }
 
+ComputePipeline createComputePipeline(const Device& device, const ComputePipelineDesc& desc) {
+    NXT_ASSERT_MSG(desc.computeShader.valid(), "유효하지 않은 compute shader로 pipeline을 만들려 했다.");
+
+    const vk::Device vkDevice = vulkan::toVulkanDevice(device).device();
+    const auto created = vulkan::createComputePipelineHandle(vkDevice, desc);
+
+    const ComputePipeline pipeline = vulkan::fromVkHandle<ComputePipelineTag>(created.pipeline);
+    vulkan::toVulkanDevice(device).registerPipelineLayout(pipeline.value(), created.layout);
+
+    NXT_LOG_DEBUG(Graphics, Vulkan, "compute pipeline created: pipeline={:#x}", pipeline.value());
+    return pipeline;
+}
+
 void destroyGraphicsPipeline(const Device& device, const GraphicsPipeline& pipeline) {
     NXT_ASSERT_MSG(pipeline.valid(), "유효하지 않은 graphics pipeline을 해제하려 했다.");
 
@@ -431,6 +480,21 @@ void destroyGraphicsPipeline(const Device& device, const GraphicsPipeline& pipel
     }
 
     NXT_LOG_DEBUG(Graphics, Vulkan, "graphics pipeline destroyed: pipeline={:#x}", pipeline.value());
+}
+
+void destroyComputePipeline(const Device& device, const ComputePipeline& pipeline) {
+    NXT_ASSERT_MSG(pipeline.valid(), "유효하지 않은 compute pipeline을 해제하려 했다.");
+
+    const vulkan::VulkanDevice& vulkanDevice = vulkan::toVulkanDevice(device);
+    const vk::Pipeline vkPipeline = vulkan::toVkHandle<vk::Pipeline>(pipeline);
+    const vk::PipelineLayout layout = vulkanDevice.takePipelineLayout(pipeline.value());
+
+    vulkanDevice.device().destroyPipeline(vkPipeline);
+    if (layout) {
+        vulkanDevice.device().destroyPipelineLayout(layout);
+    }
+
+    NXT_LOG_DEBUG(Graphics, Vulkan, "compute pipeline destroyed: pipeline={:#x}", pipeline.value());
 }
 
 } // namespace nxt::graphics::rhi

@@ -60,6 +60,8 @@ inline vk::ShaderStageFlags toVulkan(rhi::ShaderStage stage) noexcept {
             return vk::ShaderStageFlagBits::eFragment;
         case rhi::ShaderStage::VertexFragment:
             return vk::ShaderStageFlagBits::eVertex | vk::ShaderStageFlagBits::eFragment;
+        case rhi::ShaderStage::Compute:
+            return vk::ShaderStageFlagBits::eCompute;
     }
 
     NXT_ASSERT(false && "rhi::ShaderStage 값이 매핑되지 않았다.");
@@ -118,6 +120,8 @@ inline vk::DescriptorType toVulkan(rhi::DescriptorType type) noexcept {
             return vk::DescriptorType::eCombinedImageSampler;
         case rhi::DescriptorType::UniformBuffer:
             return vk::DescriptorType::eUniformBuffer;
+        case rhi::DescriptorType::StorageBuffer:
+            return vk::DescriptorType::eStorageBuffer;
     }
 
     NXT_ASSERT(false && "rhi::DescriptorType 값이 매핑되지 않았다");
@@ -226,6 +230,10 @@ inline vk::PipelineStageFlags toVulkan(rhi::PipelineStage stage) noexcept {
             return vk::PipelineStageFlagBits::eLateFragmentTests;
         case rhi::PipelineStage::BottomOfPipe:
             return vk::PipelineStageFlagBits::eBottomOfPipe;
+        case rhi::PipelineStage::ComputeShader:
+            return vk::PipelineStageFlagBits::eComputeShader;
+        case rhi::PipelineStage::DrawIndirect:
+            return vk::PipelineStageFlagBits::eDrawIndirect;
     }
 
     NXT_ASSERT(false && "rhi::PipelineStage 값이 매핑되지 않았다");
@@ -256,6 +264,8 @@ inline vk::AccessFlags toVulkan(rhi::Access access) noexcept {
             return vk::AccessFlagBits::eDepthStencilAttachmentWrite;
         case rhi::Access::ShaderWrite:
             return vk::AccessFlagBits::eShaderWrite;
+        case rhi::Access::IndirectCommandRead:
+            return vk::AccessFlagBits::eIndirectCommandRead;
     }
 
     NXT_ASSERT(false && "rhi::Access 값이 매핑되지 않았다");
