@@ -421,8 +421,8 @@ WSLg dzn 드라이버에서는 `B8G8R8A8_SRGB` 일반 이미지를 offscreen 색
 
 | 순서 | 파일 | 이유 |
 |---|---|---|
-| 1 | [batch_list.hpp](../../../src/nxt/renderer/batch_list.hpp) | 배치 키와 인스턴스 데이터가 무엇인지 먼저 이해합니다. |
-| 2 | [instance_upload.hpp](../../../src/nxt/renderer/instance_upload.hpp) | 인스턴스 데이터가 GPU로 어떻게 올라가는지 봅니다. |
+| 1 | [batch_list.hpp](../../../src/nxt/renderer/scene/batch_list.hpp) | 배치 키와 인스턴스 데이터가 무엇인지 먼저 이해합니다. |
+| 2 | [instance_upload.hpp](../../../src/nxt/renderer/upload/instance_upload.hpp) | 인스턴스 데이터가 GPU로 어떻게 올라가는지 봅니다. |
 | 3 | [scene_pass.hpp](../../../src/nxt/renderer/passes/scene_pass.hpp) | 일반 경로와 인스턴스 경로가 draw를 어떻게 기록하는지 봅니다. |
 | 4 | [renderer.cpp](../../../src/nxt/renderer/renderer.cpp) | 인스턴스 업로드, 그래프 구성, 패스 연결을 봅니다. |
 | 5 | [render_graph.hpp](../../../src/nxt/renderer/graph/render_graph.hpp) | 패스 선언과 컴파일 규칙을 봅니다. |

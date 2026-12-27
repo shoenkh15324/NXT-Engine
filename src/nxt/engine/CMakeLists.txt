@@ -7,6 +7,7 @@
 add_library(nxt_engine STATIC
     engine.cpp
     engine_benchmark.cpp
+    benchmark_log.cpp
     render_features.cpp
     asset_loader.cpp
     frame_loop.cpp
@@ -22,6 +23,7 @@ target_sources(nxt_engine
         BASE_DIRS "${PROJECT_SOURCE_DIR}/src"
         FILES
             engine.hpp
+            benchmark_log.hpp
             asset_loader.hpp
             frame_loop.hpp
             frame_stats.hpp

@@ -246,6 +246,17 @@ World에 추가된 순서가 draw 순서이므로, 로딩이 여러 프레임에
 이 예약 핸들은 업로드 전까지 ScenePass에서 fallback 흰색으로 그려지고, `fillTexture()`가 성공하면 같은 핸들이 실제 텍스처 descriptor set을 갖게 됩니다.
 재질을 나중에 파괴하거나 수정해도 이미 게시된 `SceneProxy`는 스냅샷 값을 유지합니다.
 
+### 4.5 비동기 업로드 큐 경로 (5-C2)
+
+`Renderer`는 `AsyncUploadQueue`를 소유하며, `MeshUploader`가 업로드 요청을 그 큐에 기록한다.
+`MeshUploader::upload()`는 버퍼 생성·staging 복사·command 기록을 helper로 나눠 수행하고,
+업로드 큐가 활성이면 fence를 기다리지 않고 staging을 큐 슬롯에 맡긴 뒤 반환한다.
+`FrameLoop::frame()`은 acquire 직후 `Renderer::flushUploads()`로 열린 배치를 제출하고,
+반환된 세마포어를 그래픽스 submit의 `uploadWaitSemaphore`로 연결한다.
+CPU는 업로드 fence를 기다리지 않으며 업로드 슬롯 fence 대기만 `queueWaitNs`에 합산된다.
+텍스처 업로드는 bindless descriptor 배열 갱신과 `vkCmdBlitImage`의 그래픽스 큐 제약 때문에
+해당 조건에서 기존 동기 경로로 폴백한다.
+
 ---
 
 ## 5. 실패·취소·씬 전환

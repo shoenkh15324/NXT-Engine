@@ -29,14 +29,31 @@ git show <hash> -- <핵심 파일>
 | math | `src/nxt/math/` | `nxt_math_tests` (`tests/nxt/math/`) | `tools/linux/verify-module.sh math` |
 | platform | `src/nxt/platform/` (`window/*`, `input/*`, `filesystem/*`, `backends/*`) | `nxt_platform_tests` (`tests/nxt/platform/`) | `tools/linux/verify-module.sh platform` |
 | graphics / RHI | `src/nxt/graphics/rhi/`, `src/nxt/graphics/backends/vulkan/` | `nxt_graphics_tests` (`tests/nxt/graphics/`) | `tools/linux/verify-module.sh graphics` |
-| renderer | `src/nxt/renderer/` (`renderer.*`, `renderer_desc.hpp`, `renderer_stats.hpp`, `indirect_buffer.*`, `indirect_path.*`, `graph/*`, `passes/*`, `shadow/*`, `world/*`, `texture/*`, `mesh/*`, `camera/*`) | `nxt_renderer_tests`, `nxt_renderer_stress_tests` (`tests/nxt/renderer/`) | `tools/linux/verify-module.sh renderer` (stress: `renderer-stress`) |
-| engine | `src/nxt/engine/` (`engine.*`, `frame_loop.*`, `frame_stats.*`, `render_features.*`, `material_registry.*`, `scene/*`) | `nxt_engine_tests`, `nxt_engine_stress_tests` (`tests/nxt/engine/`) | `tools/linux/verify-module.sh engine` (stress: `engine-stress`) |
+| renderer | `src/nxt/renderer/` (루트 `renderer.*`·`renderer_desc.hpp`·`renderer_stats.hpp`, `frame/*`, `scene/*`, `upload/*`, `indirect/*`, `graph/*`, `passes/*`, `shadow/*`, `world/*`, `texture/*`, `mesh/*`, `camera/*`) | `nxt_renderer_tests`, `nxt_renderer_stress_tests` (`tests/nxt/renderer/`) | `tools/linux/verify-module.sh renderer` (stress: `renderer-stress`) |
+| engine | `src/nxt/engine/` (`engine.*`, `frame_loop.*`, `frame_stats.*`, `benchmark_log.*`, `render_features.*`, `material_registry.*`, `scene/*`) | `nxt_engine_tests`, `nxt_engine_stress_tests` (`tests/nxt/engine/`) | `tools/linux/verify-module.sh engine` (stress: `engine-stress`) |
 | assets | `src/nxt/assets/` (`gltf/*`, `loading/*`, `texture/*`, `image/*`, `types/*`) | `nxt_assets_tests` (`tests/nxt/assets/`) | `tools/linux/verify-module.sh assets` |
 | sandbox / app | `apps/sandbox/`, `apps/common/` | `nxt_sandbox_tests` (`tests/nxt/sandbox/`) | `tools/linux/verify-module.sh sandbox` |
 | shaders / content | `shaders/`, `content/` | 관련 모듈 테스트 (`renderer`, `sandbox`) | `tools/linux/verify-module.sh renderer` 또는 `sandbox` |
 
 검증 스크립트는 `cmake --preset gcc`로 구성된 `build/gcc`가 필요하다.
 빌드 디렉터리가 없으면 `cmake --preset gcc`를 먼저 실행한다.
+
+### 2.1 renderer 폴더 구조
+
+`src/nxt/renderer/` 루트에는 공개 진입점(`renderer.hpp`, `renderer.cpp`, `renderer_desc.hpp`, `renderer_stats.hpp`)만 두고,
+나머지는 책임별 하위 폴더로 나눈다.
+
+| 경로 | 내용 |
+|---|---|
+| `frame/` | `frame_context.*` — 한 프레임 임시 상태 |
+| `scene/` | `draw_list.*`, `batch_list.*` — 컬링 결과와 배치 목록 |
+| `upload/` | `upload_queue.*`, `instance_upload.*` — 비동기 업로드 배치와 인스턴스 슬롯 링 |
+| `indirect/` | `indirect_buffer.*`, `indirect_path.*`, `indirect_gpu_writer.*` — 간접 draw 경로 |
+| `passes/` | `scene_pass.*`, `environment_pass.*`, `shadow_pass.*`, `copy_pass.*` 등 |
+| `graph/` | `render_graph.*`, `transient_pool.*` |
+| `descriptor/` | `bindless_heap.*`, `material_set.*` |
+| `mesh/`, `texture/`, `shadow/`, `camera/`, `world/` | 각 도메인 자원·계약 |
+
 
 ## 3. 로드맵 영역 → 우선 탐색 모듈
 
@@ -46,8 +63,8 @@ git show <hash> -- <핵심 파일>
 | Phase 1 (`1-A`~`1-D`) | core/jobs, platform, engine, sandbox | `02-components/jobs.md`, `core.md`, `engine.md` |
 | Phase 2 (`2-A`~`2-D`) | assets, engine, renderer, sandbox | `02-components/assets.md`, `04-data-flow/*` |
 | Phase 3 (`3-A`~`3-E`) | renderer (`camera/*`, `passes/*`), math, platform, engine | `02-components/renderer.md`, `math.md`, `platform.md` |
-| Phase 4 (`4-A`~`4-D`) | renderer (`graph/*`, `passes/*`, `shadow/*`, `batch_list.*`, `instance_upload.*`, `world/*`, `texture/*`), engine (`material_registry.*`, `render_features.*`), shaders | `01-overview/architecture.md`, `02-components/renderer.md`, `03-sequences/rendering.md`, `03-sequences/render-graph.md`, `03-sequences/passes/*`, `03-sequences/batching-instancing.md` |
-| Phase 5 (`5-A`~`5-D`) | renderer (`descriptor/bindless_heap.*`, `descriptor/material_set.*`, `indirect_buffer.*`, `indirect_path.*`, `passes/scene_pass.*`, `renderer_desc.hpp`, `renderer_stats.hpp`), graphics/RHI (`core/device.hpp`, `core/device_features.hpp`, `frame/command_buffer.hpp`, `resource/descriptor.hpp`, `common/enums.hpp`), `backends/vulkan`, `shaders/`, sandbox (`feature_report.*`) | `02-components/renderer.md`, `rhi.md`, `03-sequences/passes/scene-pass.md` |
+| Phase 4 (`4-A`~`4-D`) | renderer (`graph/*`, `passes/*`, `shadow/*`, `scene/batch_list.*`, `upload/instance_upload.*`, `world/*`, `texture/*`), engine (`material_registry.*`, `render_features.*`), shaders | `01-overview/architecture.md`, `02-components/renderer.md`, `03-sequences/rendering.md`, `03-sequences/render-graph.md`, `03-sequences/passes/*`, `03-sequences/batching-instancing.md` |
+| Phase 5 (`5-A`~`5-D`) | renderer (`descriptor/bindless_heap.*`, `descriptor/material_set.*`, `indirect/indirect_buffer.*`, `indirect/indirect_path.*`, `indirect/indirect_gpu_writer.*`, `upload/upload_queue.*`, `passes/scene_pass.*`, `renderer_desc.hpp`, `renderer_stats.hpp`), graphics/RHI (`core/device.hpp`, `core/device_features.hpp`, `frame/command_buffer.hpp`, `query.hpp`, `resource/descriptor.hpp`, `common/enums.hpp`), `backends/vulkan`, `shaders/`, sandbox (`feature_report.*`) | `02-components/renderer.md`, `rhi.md`, `03-sequences/passes/scene-pass.md`, `03-sequences/async-asset-loading.md` |
 | Phase 6 (`6-A`~`6-E`) | graphics/RHI, renderer (`passes/*`), assets, engine | `02-components/renderer.md`, `rhi.md`, `assets.md` |
 | Phase 7 (`7-A`~`7-D`) | platform/input, engine (`scene/*`, `engine.*`), renderer, sandbox | `02-components/platform.md`, `engine.md`, `renderer.md` |
 | Phase 8 (`8-A`~`8-D`) | assets, graphics/RHI, renderer, engine | `02-components/assets.md`, `renderer.md`, `rhi.md` |
@@ -59,12 +76,12 @@ git show <hash> -- <핵심 파일>
 | 시퀀스 문서 | 주요 소스·셰이더 |
 |---|---|
 | `03-sequences/render-graph.md` | `src/nxt/renderer/graph/render_graph.*`, `transient_pool.*`, `src/nxt/renderer/renderer.cpp` (`buildGraph`, `record`, `logGraphStats`) |
-| `03-sequences/passes/scene-pass.md` | `src/nxt/renderer/passes/scene_pass.*` (`recordPerObject`·`recordMultiDraw`·`recordInstanced`), `src/nxt/renderer/indirect_buffer.*`, `src/nxt/renderer/indirect_path.*`, `src/nxt/renderer/renderer.cpp` (`record`, `makeScenePassResources`), `frame_uniforms.*`, `object_push_constants.hpp`, `scene_shader_contract.*`, `descriptor/material_set.*`, `texture/texture_registry.*`, `texture/texture_upload.*`, `shaders/scene.vert`, `shaders/scene_instanced.vert`, `shaders/scene.frag`, `shaders/scene_pertexture.*` |
+| `03-sequences/passes/scene-pass.md` | `src/nxt/renderer/passes/scene_pass.*` (`recordPerObject`·`recordMultiDraw`·`recordInstanced`), `src/nxt/renderer/indirect/indirect_buffer.*`, `src/nxt/renderer/indirect/indirect_path.*`, `src/nxt/renderer/renderer.cpp` (`record`, `makeScenePassResources`), `frame_uniforms.*`, `object_push_constants.hpp`, `scene_shader_contract.*`, `descriptor/material_set.*`, `texture/texture_registry.*`, `texture/texture_upload.*`, `shaders/scene.vert`, `shaders/scene_instanced.vert`, `shaders/scene.frag`, `shaders/scene_pertexture.*` |
 | `03-sequences/passes/shadow-pass.md` | `src/nxt/renderer/passes/shadow_pass.*`, `src/nxt/renderer/shadow/shadow_matrix.*`, `shadow_params.hpp`, `renderer.cpp` (`createShadowDescriptors`), `shaders/shadow.vert`, `shaders/scene.frag` |
 | `03-sequences/passes/environment-pass.md` | `src/nxt/renderer/passes/environment_pass.*`, `shaders/sky.vert`, `shaders/sky.frag`, `shaders/grid.vert`, `shaders/grid.frag`, `engine.cpp` (`handleEnvironmentKeys`) |
 | `03-sequences/passes/copy-pass.md` | `src/nxt/renderer/passes/copy_pass.*`, `renderer_desc.hpp` (`offscreenColorFormatFor`), `renderer.cpp` (offscreen 경로·채널 스왑), `transient_pool.cpp`, `shaders/scene.frag`, `shaders/sky.frag`, `shaders/grid.frag` |
-| `03-sequences/batching-instancing.md` | `src/nxt/renderer/batch_list.*`, `instance_upload.*`, `passes/scene_pass.cpp` (`recordInstanced`, `recordMultiDraw`, `recordPerObject`), `src/nxt/graphics/rhi/frame/command_buffer.hpp` (`drawMulti`), `renderer.cpp` (upload/통계), `engine.cpp` (`recordFrame`의 `buildBatches`), `shaders/scene_instanced.vert` |
-| `03-sequences/async-asset-loading.md` | `src/nxt/engine/asset_loader.*`, `src/nxt/assets/loading/async_asset_loader.*`, `asset_manager.hpp`, `events.hpp`, `src/nxt/renderer/mesh/mesh_upload.*`, `src/nxt/renderer/texture/texture_upload.*`, `engine.cpp` (`pumpFrame`, `unloadScene`, `switchScene`) |
+| `03-sequences/batching-instancing.md` | `src/nxt/renderer/scene/batch_list.*`, `src/nxt/renderer/upload/instance_upload.*`, `passes/scene_pass.cpp` (`recordInstanced`, `recordMultiDraw`, `recordPerObject`), `src/nxt/graphics/rhi/frame/command_buffer.hpp` (`drawMulti`), `renderer.cpp` (upload/통계), `engine.cpp` (`recordFrame`의 `buildBatches`), `shaders/scene_instanced.vert` |
+| `03-sequences/async-asset-loading.md` | `src/nxt/engine/asset_loader.*`, `src/nxt/assets/loading/async_asset_loader.*`, `asset_manager.hpp`, `events.hpp`, `src/nxt/renderer/mesh/mesh_upload.*`, `src/nxt/renderer/texture/texture_upload.*`, `src/nxt/renderer/upload/upload_queue.*`, `src/nxt/engine/benchmark_log.*`, `engine.cpp` (`pumpFrame`, `unloadScene`, `switchScene`), `frame_loop.cpp` (`frame` 업로드 제출) |
 | `03-sequences/camera-and-input.md` | `src/nxt/platform/input/input_device.hpp`, `platform/backends/linux/wayland_input.cpp`, `platform/backends/windows/win32_window.cpp`, `src/nxt/renderer/camera/*`, `engine.cpp` (`pumpFrame`, `handleFrameInput`, `handleEnvironmentKeys`, `recordFrame`), `apps/sandbox/camera_setup.cpp` |
 
 ## 5. 검증 스크립트

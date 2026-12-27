@@ -7,6 +7,16 @@
 
 namespace nxt::engine {
 
+/// @brief 한 프레임에 FrameLoop이 받는 업로드 지표이다 (5-C2).
+struct FrameUploadSample {
+    std::uint64_t cpuNs{0};
+    std::uint64_t gpuNs{0};
+    std::uint64_t waitNs{0};
+    std::uint64_t bytes{0};
+    std::uint32_t uploads{0};
+    bool gpuTimed{false};
+};
+
 /**
  * @brief 한 프레임의 지표이다.
  *
@@ -28,6 +38,21 @@ struct FrameSample {
 
     /// @brief 큐 동기화 대기(예: swapchain acquire 대기) 시간(나노초)이다.
     std::uint64_t queueWaitNs{0};
+
+    /// @brief 이번 프레임 업로드 배치의 CPU 기록·제출 시간(나노초)이다 (5-C2).
+    std::uint64_t uploadCpuNs{0};
+
+    /// @brief 마지막으로 완료된 업로드 배치의 GPU 시간(나노초)이다 (5-C2).
+    std::uint64_t uploadGpuNs{0};
+
+    /// @brief 이번 프레임에 올린 staging 바이트 수이다 (5-C2).
+    std::uint64_t uploadBytes{0};
+
+    /// @brief 이번 프레임에 올린 업로드 요청 수이다 (5-C2).
+    std::uint32_t uploadCount{0};
+
+    /// @brief uploadGpuNs가 timestamp로 측정됐는지 여부이다 (5-C2).
+    bool uploadTimed{false};
 
     /// @brief 이 프레임에 기록한 draw call 수이다.
     std::uint32_t drawCalls{0};
@@ -106,6 +131,27 @@ struct FrameSummary {
 
     /// @brief queue wait p95(밀리초)이다.
     double queueWaitP95Ms{0.0};
+
+    /// @brief upload CPU 시간 중앙값(밀리초)이다 (5-C2). 업로드 표본이 없으면 0이다.
+    double uploadCpuMs{0.0};
+
+    /// @brief upload CPU 시간 p95(밀리초)이다 (5-C2).
+    double uploadCpuP95Ms{0.0};
+
+    /// @brief upload GPU 시간 중앙값(밀리초)이다 (5-C2). uploadTimed가 false면 읽지 않았다.
+    double uploadGpuMs{0.0};
+
+    /// @brief upload GPU 시간 p95(밀리초)이다 (5-C2).
+    double uploadGpuP95Ms{0.0};
+
+    /// @brief 업로드 GPU timestamp 표본을 하나 이상 읽었는지 여부이다 (5-C2).
+    bool uploadTimed{false};
+
+    /// @brief 가장 최근 표본의 업로드 요청 수이다 (5-C2).
+    std::uint32_t uploadCount{0};
+
+    /// @brief 가장 최근 표본의 업로드 staging 바이트 수이다 (5-C2).
+    std::uint64_t uploadBytes{0};
 
     /// @brief 가장 최근 표본의 draw call 수이다. 창 안에서는 보통 일정하다.
     std::uint32_t drawCalls{0};

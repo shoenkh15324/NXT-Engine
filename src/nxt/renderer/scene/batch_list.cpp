@@ -1,6 +1,6 @@
 #include <algorithm>
 #include <cstddef>
-#include <nxt/renderer/batch_list.hpp>
+#include <nxt/renderer/scene/batch_list.hpp>
 
 namespace nxt::renderer {
 

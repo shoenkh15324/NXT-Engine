@@ -2,14 +2,14 @@
 #include <cstdint>
 #include <doctest/doctest.h>
 #include <limits>
-#include <nxt/renderer/instance_upload.hpp>
+#include <nxt/renderer/upload/instance_upload.hpp>
 
 namespace {
 
 using nxt::renderer::InstanceData;
+using nxt::renderer::instanceUploadSlot;
 using nxt::renderer::InstanceUploadStats;
 using nxt::renderer::InstanceUploadView;
-using nxt::renderer::instanceUploadSlot;
 using nxt::renderer::kFrameUniformSlots;
 using nxt::renderer::kInstanceUploadSlots;
 using nxt::renderer::kInstanceUploadStride;

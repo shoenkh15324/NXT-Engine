@@ -1,6 +1,6 @@
 #include <nxt/core/jobs/parallel.hpp>
 #include <nxt/math/aabb.hpp>
-#include <nxt/renderer/draw_list.hpp>
+#include <nxt/renderer/scene/draw_list.hpp>
 
 namespace nxt::renderer {
 

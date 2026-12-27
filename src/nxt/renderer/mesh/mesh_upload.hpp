@@ -10,6 +10,8 @@ namespace nxt::renderer {
 
 namespace rhi = ::nxt::graphics::rhi;
 
+class AsyncUploadQueue;
+
 /**
  * @brief 2-A가 GPU로 올리는 CPU 정점의 바이트 크기이다.
  *
@@ -159,22 +161,21 @@ struct GpuMesh {
 };
 
 /**
- * @brief staging → device-local 복사를 fence로 동기화하는 업로더이다.
+ * @brief staging -> device-local 복사를 수행하는 업로더이다.
  *
- * 2-A4는 한 번에 하나를 동기로 올린다. staging은 fence가 신호된 뒤에만 해제한다.
- * 프레임 경계에서 예산 안의 여러 업로드를 처리하는 분할·비동기는 2-A6이 맡는다.
+ * 비동기 업로드 큐가 있으면 command를 열린 배치에 기록하고 반환한다.
+ * 없으면 fence를 기다리는 기존 동기 경로를 쓴다.
  *
- * @note Thread safety: thread-safe하지 않다. 렌더 스레드 하나에서만 쓴다.
- * @note GpuMesh를 교체할 때는 이전 메시를 쓰는 제출이 끝난 뒤에 destroy()한다.
- *       2-A4는 첫 프레임 전에만 업로드하므로 그 조건이 저절로 성립한다.
+ * @note Thread safety: thread-safe하지 않는다. 렌더 스레드 하나에서만 쓴다.
  */
 class MeshUploader {
 public:
     /**
-     * @param[in] device 버퍼를 만들 디바이스. 이 객체보다 오래 산다.
-     * @param[in] limits 업로드 예산.
+     * @param[in] device      버퍼를 만들 디바이스. 이 객체보다 오래 산다.
+     * @param[in] limits      업로드 예산.
+     * @param[in] uploadQueue 비동기 업로드 큐이다. null이면 동기 경로를 쓴다 (5-C2).
      */
-    explicit MeshUploader(const rhi::Device& device, UploadLimits limits = {});
+    explicit MeshUploader(const rhi::Device& device, UploadLimits limits = {}, AsyncUploadQueue* uploadQueue = nullptr);
 
     ~MeshUploader();
 
@@ -182,7 +183,10 @@ public:
     MeshUploader& operator=(const MeshUploader&) = delete;
 
     /**
-     * @brief staging에 데이터를 채우고 GPU로 복사한 뒤 fence를 기다린다.
+     * @brief staging에 데이터를 채우고 GPU로 복사한다.
+     *
+     * uploadQueue가 있으면 command를 열린 업로드 배치에 기록하고 즉시 반환한다.
+     * 없으면 fence를 기다리는 동기 경로를 쓴다.
      *
      * @return 성공하면 GPU 메시. 예산·레이아웃이 맞지 않으면 nullopt.
      */
@@ -190,8 +194,38 @@ public:
     std::optional<GpuMesh> upload(const MeshUploadData& data);
 
 private:
+    /// @brief 한 번의 메시 업로드가 소유하는 버퍼 묶음이다.
+    struct Buffers {
+        rhi::BufferAllocation vertex{};
+        rhi::BufferAllocation index{};
+        rhi::BufferAllocation staging{};
+    };
+
+    [[nodiscard]]
+    Buffers createBuffers(const MeshUploadLayout& layout) const;
+
+    void fillStaging(const MeshUploadLayout& layout, const MeshUploadData& data,
+                     const rhi::BufferAllocation& staging) const;
+
+    void destroyBuffers(Buffers& buffers) const noexcept;
+
+    void recordCopies(rhi::CommandEncoder& encoder, const Buffers& buffers, const MeshUploadLayout& layout) const;
+
+    void recordBarriers(rhi::CommandEncoder& encoder, const Buffers& buffers, const MeshUploadLayout& layout,
+                        rhi::PipelineStage destinationStage, rhi::Access vertexAccess, rhi::Access indexAccess) const;
+
+    [[nodiscard]]
+    bool enqueueAsync(Buffers& buffers, const MeshUploadLayout& layout);
+
+    void runSync(Buffers& buffers, const MeshUploadLayout& layout);
+
+    [[nodiscard]]
+    static GpuMesh makeGpuMesh(const Buffers& buffers, const MeshUploadLayout& layout,
+                               std::uint32_t vertexStride) noexcept;
+
     const rhi::Device& device_;
     UploadLimits limits_;
+    AsyncUploadQueue* uploadQueue_{nullptr};
 };
 
 } // namespace nxt::renderer

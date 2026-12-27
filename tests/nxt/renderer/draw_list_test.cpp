@@ -7,7 +7,7 @@
 #include <nxt/math/aabb.hpp>
 #include <nxt/math/frustum.hpp>
 #include <nxt/math/mat4.hpp>
-#include <nxt/renderer/draw_list.hpp>
+#include <nxt/renderer/scene/draw_list.hpp>
 #include <nxt/renderer/world/world.hpp>
 #include <span>
 #include <vector>

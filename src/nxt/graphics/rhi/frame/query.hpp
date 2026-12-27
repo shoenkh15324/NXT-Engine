@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <nxt/graphics/rhi/common/handle.hpp>
+#include <nxt/graphics/rhi/core/device.hpp>
 #include <optional>
 
 namespace nxt::graphics::rhi {
@@ -55,7 +56,8 @@ struct TimestampQueryPool {
  * @return 만들어진 pool과 변환 주기. 미지원이면 pool.valid()가 false다.
  */
 [[nodiscard]]
-TimestampQueryPool createTimestampQueryPool(const Device& device, std::uint32_t count);
+TimestampQueryPool createTimestampQueryPool(const Device& device, std::uint32_t count,
+                                            QueueRole queueRole = QueueRole::Graphics);
 
 /**
  * @brief timestamp query pool을 해제한다.

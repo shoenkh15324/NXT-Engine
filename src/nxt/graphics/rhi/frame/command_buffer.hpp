@@ -329,11 +329,10 @@ struct RenderPassDesc {
 };
 
 /**
- * @brief 기록할 command buffer를 만든다.
+ * @brief 기록할 command buffer를 그래픽스 pool에서 만든다.
  *
- * Vulkan은 command buffer를 pool에서 꺼낸다. pool은 디바이스가 소유하므로 (rhi.md §8)
- * 이 함수는 버퍼 하나를 꺼내기만 하고, destroyCommandBuffer()는 그 버퍼를 pool로
- * 돌려준다.
+ * Vulkan은 command buffer를 pool에서 꺼낸다. 이 함수는 버퍼 하나를 꺼내기만 하고,
+ * destroyCommandBuffer()는 그 버퍼를 pool로 돌려준다.
  *
  * @param[in] device command buffer를 만들 디바이스.
  * @return 만들어진 command buffer. 프레임 레인 수만큼 만든다.
@@ -342,12 +341,23 @@ struct RenderPassDesc {
 CommandBuffer createCommandBuffer(const Device& device);
 
 /**
- * @brief command buffer를 pool로 돌려준다.
+ * @brief 지정한 역할의 command pool에서 command buffer를 만든다 (5-C2).
  *
- * @param[in] device         command buffer를 만든 디바이스.
- * @param[in] commandBuffer  해제할 command buffer.
+ * 업로드·compute 큐에 제출할 command buffer는 그 큐 family의 pool에서 꺼내야
+ * 검증 규칙을 지킨다. 전용 family가 없는 역할은 백엔드가 그래픽스 pool로 폴백한다.
+ */
+[[nodiscard]]
+CommandBuffer createCommandBuffer(const Device& device, QueueRole queueRole);
+
+/**
+ * @brief command buffer를 그래픽스 pool로 돌려준다.
  */
 void destroyCommandBuffer(const Device& device, const CommandBuffer& commandBuffer);
+
+/**
+ * @brief 지정한 역할의 pool로 command buffer를 돌려준다 (5-C2).
+ */
+void destroyCommandBuffer(const Device& device, const CommandBuffer& commandBuffer, QueueRole queueRole);
 
 /**
  * @brief 기록을 시작한다.
@@ -723,6 +733,9 @@ struct SubmitDesc {
     /// @brief 제출이 끝나면 신호할 fence. CPU는 다음 프레임에 이 fence를 기다린다.
     Fence fence;
 
+    /// @brief 업로드 큐 제출이 신호하는 semaphore이다.
+    Semaphore uploadWaitSemaphore{};
+
     /// @brief 이 제출을 받을 큐 역할이다. 기본값은 그래픽스 큐이다.
     QueueRole queueRole = QueueRole::Graphics;
 };
@@ -766,5 +779,21 @@ void submit(const Device& device, const CommandBuffer& commandBuffer, const Fenc
  * @param[in] queueRole     제출 대상 큐 역할. 전용 큐가 없으면 그래픽스 큐로 폴백한다.
  */
 void submit(const Device& device, const CommandBuffer& commandBuffer, const Fence& fence, QueueRole queueRole);
+
+/**
+ * @brief swapchain과 무관한 command buffer를 지정한 역할의 큐로 제출하고
+ *        완료를 semaphore와 fence로 알린다 (5-C2).
+ *
+ * 업로드 큐가 사용한다. signalSemaphore가 유효하면 제출 완료 시 신호하고,
+ * 그래픽스 제출이 waitSemaphore로 그 완료를 기다린다.
+ *
+ * @param[in] device          command buffer를 만든 디바이스.
+ * @param[in] commandBuffer   기록을 닫은 command buffer.
+ * @param[in] fence           제출 완료를 알릴 fence.
+ * @param[in] queueRole       제출 대상 큐 역할.
+ * @param[in] signalSemaphore 제출 완료를 알릴 선택적 semaphore. 무효면 신호하지 않는다.
+ */
+void submit(const Device& device, const CommandBuffer& commandBuffer, const Fence& fence, QueueRole queueRole,
+            const Semaphore& signalSemaphore);
 
 } // namespace nxt::graphics::rhi

@@ -6,6 +6,7 @@
 #include <nxt/graphics/rhi/core/device.hpp>
 #include <nxt/graphics/rhi/core/device_features.hpp>
 #include <unordered_map>
+#include <vector>
 
 namespace nxt::graphics::vulkan {
 
@@ -76,10 +77,20 @@ public:
         return physicalDevice_;
     }
 
-    /// @brief backend 구현부가 커맨드 버퍼를 꺼낼 pool을 얻는 통로이다 (command_buffer).
+    /// @brief 기본 그래픽스 command buffer pool을 반환한다.
     [[nodiscard]]
     vk::CommandPool commandPool() const noexcept {
         return commandPool_;
+    }
+
+    /// @brief 역할에 해당하는 command buffer pool을 반환한다.
+    [[nodiscard]]
+    vk::CommandPool commandPool(rhi::QueueRole role) const noexcept;
+
+    /// @brief 여러 큐가 공유할 queue family 목록이다. buffer/image의 concurrent 공유에 쓴다.
+    [[nodiscard]]
+    const std::vector<std::uint32_t>& sharingQueueFamilies() const noexcept {
+        return sharingQueueFamilies_;
     }
 
     /**
@@ -134,7 +145,10 @@ private:
         vk::PhysicalDevice physicalDevice{};
         vk::Device device{};
         vk::CommandPool commandPool{};
+        vk::CommandPool computeCommandPool{};
+        vk::CommandPool transferCommandPool{};
         Queues queues{};
+        std::vector<std::uint32_t> sharingQueueFamilies{};
         rhi::DeviceFeatures features{};
     };
 
@@ -152,12 +166,16 @@ private:
     /// @brief 이 디바이스가 만든 커맨드 버퍼의 소유자이다. 디바이스보다 먼저 파괴한다.
     vk::CommandPool commandPool_{};
 
-    /**
-     * @brief 파이프라인별 pipeline layout이다.
-     *
-     * rhi factory가 const Device&를 받으므로 mutable로 둔다. 등록·조회·제거는
-     * 모두 백엔드 내부에서만 일어나고 한 스레드에서만 실행된다.
-     */
+    /// @brief 전용 compute family용 command pool이다. 전용 family가 없으면 빈 핸들이다.
+    vk::CommandPool computeCommandPool_{};
+
+    /// @brief 전용 transfer family용 command pool이다. 전용 family가 없으면 빈 핸들이다.
+    vk::CommandPool transferCommandPool_{};
+
+    /// @brief 여러 큐 family가 공유하는 family 목록이다.
+    std::vector<std::uint32_t> sharingQueueFamilies_{};
+
+    /// @brief 파이프라인별 pipeline layout이다.
     mutable std::unordered_map<std::uint64_t, vk::PipelineLayout> pipelineLayouts_;
 
     /// @brief 시작 시 조회한 선택 기능과 한계이다.

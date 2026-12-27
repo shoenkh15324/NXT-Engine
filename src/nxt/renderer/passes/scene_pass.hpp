@@ -7,13 +7,13 @@
 #include <nxt/graphics/rhi/rhi.hpp>
 #include <nxt/math/mat4.hpp>
 #include <nxt/renderer/descriptor/material_set.hpp>
-#include <nxt/renderer/frame_context.hpp>
+#include <nxt/renderer/frame/frame_context.hpp>
 #include <nxt/renderer/graph/render_graph.hpp>
-#include <nxt/renderer/indirect_buffer.hpp>
-#include <nxt/renderer/instance_upload.hpp>
+#include <nxt/renderer/indirect/indirect_buffer.hpp>
 #include <nxt/renderer/mesh/mesh_registry.hpp>
 #include <nxt/renderer/passes/frame_uniforms.hpp>
 #include <nxt/renderer/texture/texture_registry.hpp>
+#include <nxt/renderer/upload/instance_upload.hpp>
 #include <nxt/renderer/world/world.hpp>
 #include <optional>
 #include <span>

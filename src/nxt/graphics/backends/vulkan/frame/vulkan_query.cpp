@@ -11,7 +11,7 @@
 
 namespace nxt::graphics::rhi {
 
-TimestampQueryPool createTimestampQueryPool(const Device& device, std::uint32_t count) {
+TimestampQueryPool createTimestampQueryPool(const Device& device, std::uint32_t count, QueueRole queueRole) {
     NXT_ASSERT_MSG(count > 0, "timestamp query를 0개 만들려 했다.");
 
     const vulkan::VulkanDevice& vulkanDevice = vulkan::toVulkanDevice(device);
@@ -19,7 +19,7 @@ TimestampQueryPool createTimestampQueryPool(const Device& device, std::uint32_t 
     // timestamp는 queue family 단위 기능이다. 지원하지 않는 family면 pool을 만들지
     // 않고 빈 값을 돌려준다 — 호출자는 fence wait 근사치로 대체한다 (phase1.md §5.1).
     const std::vector<vk::QueueFamilyProperties> families = vulkanDevice.physicalDevice().getQueueFamilyProperties();
-    const std::uint32_t familyIndex = vulkanDevice.queueFamilyIndex();
+    const std::uint32_t familyIndex = vulkanDevice.queueInfo(queueRole).family;
     NXT_ASSERT_MSG(familyIndex < families.size(), "queue family 인덱스가 목록 범위를 벗어났다.");
 
     if (families[familyIndex].timestampValidBits == 0) {

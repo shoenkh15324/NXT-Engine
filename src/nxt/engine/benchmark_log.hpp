@@ -1,0 +1,52 @@
+#pragma once
+
+#include <nxt/renderer/renderer_stats.hpp>
+#include <string>
+
+namespace nxt::engine {
+
+struct BenchmarkResult;
+struct FrameSummary;
+
+/**
+ * @brief 벤치마크 결과 요약을 key=value 한 줄로 만든다.
+ */
+[[nodiscard]]
+std::string formatBenchmarkResultLine(const BenchmarkResult& result,
+                                      const ::nxt::renderer::RendererGraphStats& graphStats, bool profilerEnabled,
+                                      double objectsPerSecond);
+
+/**
+ * @brief 벤치마크 타이밍 지표를 key=value 한 줄로 만든다.
+ */
+[[nodiscard]]
+std::string formatBenchmarkTimingLine(const FrameSummary& summary,
+                                      const ::nxt::renderer::RendererGraphStats& graphStats);
+
+/**
+ * @brief 애셋 로딩·업로드 누적 통계를 key=value 한 줄로 만든다.
+ */
+[[nodiscard]]
+std::string formatBenchmarkAssetsLine(const BenchmarkResult& result);
+
+/**
+ * @brief 메모리 피크 통계를 key=value 한 줄로 만든다.
+ */
+[[nodiscard]]
+std::string formatBenchmarkMemoryLine(const BenchmarkResult& result,
+                                      const ::nxt::renderer::RendererGraphStats& graphStats);
+
+/**
+ * @brief 구간별 중앙값·p95를 한 줄 문자열로 만든다.
+ */
+[[nodiscard]]
+std::string formatSegmentsLine(const FrameSummary& summary, int precision);
+
+/**
+ * @brief 주기적 frame 요약을 key=value 한 줄로 만든다.
+ */
+[[nodiscard]]
+std::string formatFrameSummaryLine(const FrameSummary& summary, const ::nxt::renderer::RendererGraphStats& graphStats,
+                                   bool profilerEnabled);
+
+} // namespace nxt::engine

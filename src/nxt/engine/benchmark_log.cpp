@@ -1,0 +1,244 @@
+#include <format>
+#include <nxt/engine/benchmark_log.hpp>
+#include <nxt/engine/engine.hpp>
+#include <string_view>
+
+namespace nxt::engine {
+
+namespace {
+
+/// @brief key=value 필드를 누적하는 작은 빌더이다.
+class FieldWriter {
+public:
+    explicit FieldWriter(std::string_view prefix) {
+        text_.append(prefix);
+    }
+
+    FieldWriter& text(std::string_view key, std::string_view value) {
+        appendKey(key);
+        text_.append(value);
+        return *this;
+    }
+
+    FieldWriter& boolean(std::string_view key, bool value) {
+        return text(key, value ? "on" : "off");
+    }
+
+    FieldWriter& integer(std::string_view key, std::uint64_t value) {
+        appendKey(key);
+        text_ += std::to_string(value);
+        return *this;
+    }
+
+    FieldWriter& real(std::string_view key, double value, int precision, std::string_view suffix = {}) {
+        appendKey(key);
+        text_ += std::format("{:.{}f}{}", value, precision, suffix);
+        return *this;
+    }
+
+    FieldWriter& raw(std::string_view key, std::string_view value) {
+        return text(key, value);
+    }
+
+    /// @brief key 없이 공백으로 구분되는 토큰을 추가한다. 예: `cpu p50=...`.
+    FieldWriter& token(std::string_view tokenText) {
+        if (!first_) {
+            text_.push_back(' ');
+        }
+        first_ = false;
+        text_.append(tokenText);
+        return *this;
+    }
+
+    [[nodiscard]]
+    std::string finish() const {
+        return text_;
+    }
+
+private:
+    void appendKey(std::string_view key) {
+        if (!first_) {
+            text_.push_back(' ');
+        }
+        first_ = false;
+        text_.append(key);
+        text_.push_back('=');
+    }
+
+    std::string text_;
+    bool first_{true};
+};
+
+[[nodiscard]]
+std::string timingText(double p50, double p95, int precision) {
+    return std::format("p50={:.{}f} p95={:.{}f}ms", p50, precision, p95, precision);
+}
+
+void appendTiming(FieldWriter& writer, std::string_view key, double p50, double p95, int precision) {
+    writer.token(std::format("{} {}", key, timingText(p50, p95, precision)));
+}
+
+void appendDrawCounts(FieldWriter& writer, const ::nxt::renderer::RendererGraphStats& graphStats) {
+    writer.integer("draws", graphStats.draws)
+        .integer("subDraws", graphStats.subDraws)
+        .integer("vertices", graphStats.vertices)
+        .integer("instances", graphStats.instances)
+        .integer("batches", graphStats.batches)
+        .real("instancesPerDraw", graphStats.instancesPerDraw, 2);
+}
+
+void appendFrameCounts(FieldWriter& writer, const ::nxt::renderer::RendererGraphStats& graphStats,
+                       double objectsPerSecond) {
+    writer.real("throughput", objectsPerSecond / 1.0e6, 2, "M/s");
+    appendDrawCounts(writer, graphStats);
+}
+
+void appendShadowAndPassStats(FieldWriter& writer, const ::nxt::renderer::RendererGraphStats& graphStats,
+                              bool profilerEnabled) {
+    writer.boolean("profiler", profilerEnabled)
+        .integer("graphPasses", graphStats.passCount)
+        .integer("barriers", graphStats.barrierCount)
+        .integer("transientBytes", graphStats.transientBytes)
+        .integer("materialBinds", graphStats.materialBinds)
+        .integer("descriptorBinds", graphStats.descriptorBinds)
+        .integer("descriptorUpdates", graphStats.descriptorUpdates)
+        .integer("pipelines", graphStats.pipelineCount)
+        .integer("pipelineCreates", graphStats.pipelineCreations)
+        .integer("shadowResolution", graphStats.shadowResolution)
+        .integer("shadowBytes", graphStats.shadowMemoryBytes);
+}
+
+void appendInstanceAndBindlessStats(FieldWriter& writer, const ::nxt::renderer::RendererGraphStats& graphStats) {
+    writer.integer("instanceUploadBytes", graphStats.instanceUploadBytes)
+        .integer("instanceBuffers", graphStats.instanceBufferCount)
+        .integer("instanceBufferBytes", graphStats.instanceBufferBytes)
+        .integer("instanceAllocations", graphStats.instanceAllocationCount)
+        .integer("bindlessAllocations", graphStats.bindlessAllocations)
+        .integer("bindlessReallocations", graphStats.bindlessReallocations)
+        .integer("bindlessMemoryBytes", graphStats.bindlessMemoryBytes);
+}
+
+void appendIndirectAndUploadStats(FieldWriter& writer, const ::nxt::renderer::RendererGraphStats& graphStats) {
+    writer.integer("indirectDraws", graphStats.indirectDraws)
+        .integer("indirectUploadBytes", graphStats.indirectUploadBytes)
+        .integer("indirectBuffers", graphStats.indirectBufferCount)
+        .integer("indirectBufferBytes", graphStats.indirectBufferBytes)
+        .integer("indirectAllocations", graphStats.indirectAllocationCount)
+        .boolean("uploadQueueActive", graphStats.uploadQueueActive)
+        .integer("uploadQueueBytes", graphStats.uploadBytes)
+        .integer("uploadQueueUploads", graphStats.uploadCount);
+}
+
+void appendSummaryFrameStats(FieldWriter& writer, const ::nxt::renderer::RendererGraphStats& graphStats,
+                             bool profilerEnabled) {
+    appendShadowAndPassStats(writer, graphStats, profilerEnabled);
+    appendInstanceAndBindlessStats(writer, graphStats);
+    appendIndirectAndUploadStats(writer, graphStats);
+}
+
+} // namespace
+
+std::string formatBenchmarkResultLine(const BenchmarkResult& result,
+                                      const ::nxt::renderer::RendererGraphStats& graphStats, bool profilerEnabled,
+                                      double objectsPerSecond) {
+    FieldWriter writer("benchmark: result ");
+    writer.text("status", result.windowClosed ? "window-closed" : "ok")
+        .integer("frames", result.summary.frames)
+        .integer("warmup", result.warmupFrames)
+        .real("wall", result.wallSeconds, 3, "s")
+        .real("fps", result.fps, 1)
+        .real("fps*", result.fpsUpper, 1);
+    appendFrameCounts(writer, graphStats, objectsPerSecond);
+    appendSummaryFrameStats(writer, graphStats, profilerEnabled);
+    return writer.finish();
+}
+
+std::string formatBenchmarkTimingLine(const FrameSummary& summary,
+                                      const ::nxt::renderer::RendererGraphStats& graphStats) {
+    FieldWriter writer("benchmark: ");
+    appendTiming(writer, "cpu", summary.cpuFrameMs, summary.cpuFrameP95Ms, 3);
+    writer.token(std::format("gpu{} p50={:.3f} p95={:.3f}ms", summary.gpuApproximate ? "~" : "", summary.gpuFrameMs,
+                             summary.gpuFrameP95Ms));
+    if (summary.shadowTimed && (graphStats.shadowResolution > 0)) {
+        appendTiming(writer, "shadowGpu", summary.shadowGpuMs, summary.shadowGpuP95Ms, 3);
+    } else {
+        writer.token("shadowGpu n/a");
+    }
+    appendTiming(writer, "uploadCpu", summary.uploadCpuMs, summary.uploadCpuP95Ms, 3);
+    if (summary.uploadTimed) {
+        appendTiming(writer, "uploadGpu", summary.uploadGpuMs, summary.uploadGpuP95Ms, 3);
+    } else {
+        writer.token("uploadGpu n/a");
+    }
+    appendTiming(writer, "fence", summary.fenceWaitMs, summary.fenceWaitP95Ms, 3);
+    appendTiming(writer, "queueWait", summary.queueWaitMs, summary.queueWaitP95Ms, 3);
+    return writer.finish();
+}
+
+std::string formatBenchmarkAssetsLine(const BenchmarkResult& result) {
+    const AssetLoader::AssetTotals& totals = result.assetTotals;
+    FieldWriter writer("benchmark: assets ");
+    writer.integer("loadEvents", totals.loadEvents)
+        .integer("completed", totals.loadCompleted)
+        .integer("failed", totals.loadFailed)
+        .integer("stale", totals.loadStale)
+        .integer("meshCompleted", totals.meshCompleted)
+        .integer("textureCompleted", totals.textureCompleted)
+        .integer("meshFailed", totals.meshFailed)
+        .integer("textureFailed", totals.textureFailed)
+        .integer("uploads", totals.uploads)
+        .integer("meshUploads", totals.meshUploads)
+        .integer("textureUploads", totals.textureUploads)
+        .integer("bytes", totals.uploadBytes)
+        .integer("deferred", totals.uploadDeferred)
+        .integer("dropped", totals.uploadDropped);
+    return writer.finish();
+}
+
+std::string formatBenchmarkMemoryLine(const BenchmarkResult& result,
+                                      const ::nxt::renderer::RendererGraphStats& graphStats) {
+    FieldWriter writer("benchmark: memory ");
+    writer.integer("peakCpuBytes", result.peakCpuBytes)
+        .integer("peakGpuBytes", result.peakGpuBytes)
+        .integer("bindlessBytes", graphStats.bindlessMemoryBytes)
+        .integer("meshes", result.peakMeshes)
+        .integer("textures", result.peakTextures)
+        .integer("reservedTextures", result.peakReservedTextures)
+        .integer("sceneObjects", result.peakSceneObjects)
+        .integer("worldObjects", result.peakWorldObjects);
+    return writer.finish();
+}
+
+std::string formatSegmentsLine(const FrameSummary& summary, int precision) {
+    std::string line;
+    for (std::size_t index = 0; index < summary.segmentCount; ++index) {
+        if (!line.empty()) {
+            line.push_back(' ');
+        }
+        const auto& segment = summary.segments[index];
+        line += std::format("{} p50={:.{}f} p95={:.{}f}ms", segment.name, segment.medianMs, precision, segment.p95Ms,
+                            precision);
+    }
+    return line;
+}
+
+std::string formatFrameSummaryLine(const FrameSummary& summary, const ::nxt::renderer::RendererGraphStats& graphStats,
+                                   bool profilerEnabled) {
+    FieldWriter writer("frame: ");
+    writer.integer("n", summary.frames);
+    appendTiming(writer, "cpu", summary.cpuFrameMs, summary.cpuFrameP95Ms, 2);
+    writer.token(std::format("gpu{} p50={:.2f} p95={:.2f}ms", summary.gpuApproximate ? "~" : "", summary.gpuFrameMs,
+                             summary.gpuFrameP95Ms));
+    appendTiming(writer, "fence", summary.fenceWaitMs, summary.fenceWaitP95Ms, 2);
+    appendTiming(writer, "queueWait", summary.queueWaitMs, summary.queueWaitP95Ms, 2);
+    appendTiming(writer, "uploadCpu", summary.uploadCpuMs, summary.uploadCpuP95Ms, 2);
+    appendTiming(writer, "uploadGpu", summary.uploadGpuMs, summary.uploadGpuP95Ms, 2);
+    writer.boolean("uploadQueue", graphStats.uploadQueueActive)
+        .integer("uploadBytes", graphStats.uploadBytes)
+        .integer("uploadCount", graphStats.uploadCount);
+    appendDrawCounts(writer, graphStats);
+    appendSummaryFrameStats(writer, graphStats, profilerEnabled);
+    return writer.finish();
+}
+
+} // namespace nxt::engine

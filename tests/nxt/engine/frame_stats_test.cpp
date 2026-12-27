@@ -250,3 +250,34 @@ TEST_CASE("queue wait 표본은 중앙값과 p95로 집계된다 (5-C1)") {
     CHECK(summary.queueWaitMs == doctest::Approx(3.0));
     CHECK(summary.queueWaitP95Ms == doctest::Approx(5.0));
 }
+
+TEST_CASE("upload CPU/GPU 표본은 업로드 프레임과 timed 표본만 집계한다 (5-C2)") {
+    engine::FrameStats stats{0};
+
+    for (std::uint64_t value = 1; value <= 3; ++value) {
+        engine::FrameSample sample = makeSample(1);
+        sample.uploadCount = 1;
+        sample.uploadBytes = 100 * value;
+        sample.uploadCpuNs = value * kMs;
+        sample.uploadTimed = (value >= 2);
+        sample.uploadGpuNs = (value >= 2) ? (value + 10) * kMs : 0;
+        stats.add(sample);
+    }
+
+    const engine::FrameSummary summary = stats.summary();
+    CHECK(summary.uploadCpuMs == doctest::Approx(2.0));
+    CHECK(summary.uploadCpuP95Ms == doctest::Approx(3.0));
+    CHECK(summary.uploadTimed);
+    CHECK(summary.uploadGpuMs == doctest::Approx(12.5));
+    CHECK(summary.uploadGpuP95Ms == doctest::Approx(13.0));
+    CHECK(summary.uploadCount == 1u);
+    CHECK(summary.uploadBytes == 300u);
+
+    engine::FrameStats untimed{0};
+    engine::FrameSample noUpload = makeSample(1);
+    noUpload.uploadCount = 0;
+    noUpload.uploadCpuNs = 0;
+    untimed.add(noUpload);
+    CHECK_FALSE(untimed.summary().uploadTimed);
+    CHECK(untimed.summary().uploadCpuMs == doctest::Approx(0.0));
+}

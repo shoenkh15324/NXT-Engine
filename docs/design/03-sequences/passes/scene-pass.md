@@ -391,8 +391,8 @@ swapchain이 sRGB 형식이므로 최종 출력 인코딩은 하드웨어가 맡
 |---|---|
 | [`src/nxt/renderer/passes/scene_pass.hpp`](../../../../src/nxt/renderer/passes/scene_pass.hpp) | 공개 API, `ScenePassResources`(간접 뷰 포함), `ScenePassStats`(`indirectDraws` 포함), 파이프라인 키 |
 | [`src/nxt/renderer/passes/scene_pass.cpp`](../../../../src/nxt/renderer/passes/scene_pass.cpp) | 파이프라인 생성, 공유 per-object(일반·간접)·multiDraw·인스턴스 기록, 그래프 선언 |
-| [`src/nxt/renderer/indirect_buffer.hpp`](../../../../src/nxt/renderer/indirect_buffer.hpp) / [`indirect_buffer.cpp`](../../../../src/nxt/renderer/indirect_buffer.cpp) | 간접 인수 CPU 계약과 GPU 업로더 (5-B1, 5-B2) |
-| [`src/nxt/renderer/indirect_path.hpp`](../../../../src/nxt/renderer/indirect_path.hpp) / [`indirect_path.cpp`](../../../../src/nxt/renderer/indirect_path.cpp) | visible 목록 → 간접 인수 준비·GPU 업로드·통계 (5-B2) |
+| [`src/nxt/renderer/indirect/indirect_buffer.hpp`](../../../../src/nxt/renderer/indirect/indirect_buffer.hpp) / [`indirect_buffer.cpp`](../../../../src/nxt/renderer/indirect/indirect_buffer.cpp) | 간접 인수 CPU 계약과 GPU 업로더 (5-B1, 5-B2) |
+| [`src/nxt/renderer/indirect/indirect_path.hpp`](../../../../src/nxt/renderer/indirect/indirect_path.hpp) / [`indirect_path.cpp`](../../../../src/nxt/renderer/indirect/indirect_path.cpp) | visible 목록 → 간접 인수 준비·GPU 업로드·통계 (5-B2) |
 | [`src/nxt/renderer/passes/frame_uniforms.hpp`](../../../../src/nxt/renderer/passes/frame_uniforms.hpp) | set 0 `FrameUniforms` 배치 |
 | [`src/nxt/renderer/passes/object_push_constants.hpp`](../../../../src/nxt/renderer/passes/object_push_constants.hpp) | 80바이트 bindless / 96바이트 per-texture push constant 배치 |
 | [`src/nxt/renderer/descriptor/material_set.hpp`](../../../../src/nxt/renderer/descriptor/material_set.hpp) / [`material_set.cpp`](../../../../src/nxt/renderer/descriptor/material_set.cpp) | set 1 bindless 텍스처·재질 배열과 재질 UBO |

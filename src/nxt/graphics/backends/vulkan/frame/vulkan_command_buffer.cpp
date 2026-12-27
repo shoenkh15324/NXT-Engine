@@ -670,10 +670,14 @@ private:
 namespace nxt::graphics::rhi {
 
 CommandBuffer createCommandBuffer(const Device& device) {
+    return createCommandBuffer(device, QueueRole::Graphics);
+}
+
+CommandBuffer createCommandBuffer(const Device& device, QueueRole queueRole) {
     const vulkan::VulkanDevice& vulkanDevice = vulkan::toVulkanDevice(device);
 
     vk::CommandBufferAllocateInfo allocateInfo{};
-    allocateInfo.commandPool = vulkanDevice.commandPool();
+    allocateInfo.commandPool = vulkanDevice.commandPool(queueRole);
     allocateInfo.level = vk::CommandBufferLevel::ePrimary;
     allocateInfo.commandBufferCount = 1;
 
@@ -687,10 +691,14 @@ CommandBuffer createCommandBuffer(const Device& device) {
 }
 
 void destroyCommandBuffer(const Device& device, const CommandBuffer& commandBuffer) {
+    destroyCommandBuffer(device, commandBuffer, QueueRole::Graphics);
+}
+
+void destroyCommandBuffer(const Device& device, const CommandBuffer& commandBuffer, QueueRole queueRole) {
     NXT_ASSERT_MSG(commandBuffer.valid(), "유효하지 않은 command buffer를 해제하려 했다.");
 
     const vulkan::VulkanDevice& vulkanDevice = vulkan::toVulkanDevice(device);
-    vulkanDevice.device().freeCommandBuffers(vulkanDevice.commandPool(),
+    vulkanDevice.device().freeCommandBuffers(vulkanDevice.commandPool(queueRole),
                                              vulkan::toVkHandle<vk::CommandBuffer>(commandBuffer));
     NXT_LOG_DEBUG(Graphics, Vulkan, "command buffer destroyed: commandBuffer={:#x}", commandBuffer.value());
 }
@@ -760,10 +768,26 @@ void submit(const Device& device, const CommandBuffer& commandBuffer, const Subm
             break;
     }
 
+    std::array<vk::Semaphore, 2> waitSemaphores{};
+    std::array<vk::PipelineStageFlags, 2> waitStages{};
+    std::uint32_t waitCount = 0;
+    waitSemaphores[waitCount] = wait;
+    waitStages[waitCount] = waitStage;
+    ++waitCount;
+
+    // 5-C2: 업로드 큐가 신호한 semaphore도 추가로 기다린다. 업로드 결과를 쓰는
+    // 명령은 vertex/index/transfer/fragment/compute 등 어느 단계든 될 수 있어
+    // 그래픽스 제출에서는 AllCommands에서 기다린다.
+    if (desc.uploadWaitSemaphore.valid()) {
+        waitSemaphores[waitCount] = vulkan::toVkHandle<vk::Semaphore>(desc.uploadWaitSemaphore);
+        waitStages[waitCount] = vk::PipelineStageFlags{vk::PipelineStageFlagBits::eAllCommands};
+        ++waitCount;
+    }
+
     vk::SubmitInfo submitInfo{};
-    submitInfo.waitSemaphoreCount = 1;
-    submitInfo.pWaitSemaphores = &wait;
-    submitInfo.pWaitDstStageMask = &waitStage;
+    submitInfo.waitSemaphoreCount = waitCount;
+    submitInfo.pWaitSemaphores = waitSemaphores.data();
+    submitInfo.pWaitDstStageMask = waitStages.data();
     submitInfo.commandBufferCount = 1;
     submitInfo.pCommandBuffers = &vkCommandBuffer;
     submitInfo.signalSemaphoreCount = 1;
@@ -781,6 +805,11 @@ void submit(const Device& device, const CommandBuffer& commandBuffer, const Fenc
 }
 
 void submit(const Device& device, const CommandBuffer& commandBuffer, const Fence& fence, QueueRole queueRole) {
+    submit(device, commandBuffer, fence, queueRole, Semaphore{});
+}
+
+void submit(const Device& device, const CommandBuffer& commandBuffer, const Fence& fence, QueueRole queueRole,
+            const Semaphore& signalSemaphore) {
     NXT_ASSERT_MSG(commandBuffer.valid(), "유효하지 않은 command buffer를 제출하려 했다.");
     NXT_ASSERT_MSG(fence.valid(), "제출이 신호할 fence가 없다.");
 
@@ -792,6 +821,13 @@ void submit(const Device& device, const CommandBuffer& commandBuffer, const Fenc
     vk::SubmitInfo submitInfo{};
     submitInfo.commandBufferCount = 1;
     submitInfo.pCommandBuffers = &vkCommandBuffer;
+
+    vk::Semaphore vkSignal{};
+    if (signalSemaphore.valid()) {
+        vkSignal = vulkan::toVkHandle<vk::Semaphore>(signalSemaphore);
+        submitInfo.signalSemaphoreCount = 1;
+        submitInfo.pSignalSemaphores = &vkSignal;
+    }
 
     const vk::Queue queue = vulkan::toVkHandle<vk::Queue>(vulkanDevice.queue(queueRole));
     VK_CHECK(queue.submit(submitInfo, vkFence));

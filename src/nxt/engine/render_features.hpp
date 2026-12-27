@@ -1,7 +1,7 @@
 #pragma once
 
 #include <cstdint>
-#include <nxt/renderer/frame_context.hpp>
+#include <nxt/renderer/frame/frame_context.hpp>
 #include <string>
 
 namespace nxt::engine {

@@ -6,7 +6,9 @@
 #include <fstream>
 #include <nxt/engine/device_features.hpp>
 #include <nxt/renderer/shadow/shadow_params.hpp>
+#include <string>
 #include <string_view>
+#include <utility>
 
 namespace nxt::sandbox {
 
@@ -18,7 +20,7 @@ constexpr const char* kBuildType = NXT_BUILD_TYPE;
 constexpr const char* kBuildType = "unknown";
 #endif
 
-/// @brief JSON 문자열로 값을 이스케이프한다.
+/// @brief JSON 문자열 값을 이스케이프한다.
 [[nodiscard]]
 std::string jsonEscape(std::string_view text) {
     std::string escaped;
@@ -30,6 +32,86 @@ std::string jsonEscape(std::string_view text) {
         escaped += ch;
     }
     return escaped;
+}
+
+/**
+ * @brief key=value JSON 객체 문자열을 만들기 위한 작은 빌더이다.
+ *
+ * 필문 하나를 한 문장으로 추가해 긴 std::format 한 줄을 피한다.
+ */
+class JsonObject {
+public:
+    JsonObject& stringField(std::string_view key, std::string_view value) {
+        appendKey(key);
+        text_.push_back('"');
+        text_ += jsonEscape(value);
+        text_.push_back('"');
+        return *this;
+    }
+
+    JsonObject& boolField(std::string_view key, bool value) {
+        appendKey(key);
+        text_ += value ? "true" : "false";
+        return *this;
+    }
+
+    template <typename... Args>
+    JsonObject& number(std::string_view key, std::format_string<Args...> fmt, Args&&... args) {
+        appendKey(key);
+        text_ += std::format(fmt, std::forward<Args>(args)...);
+        return *this;
+    }
+
+    JsonObject& rawField(std::string_view key, std::string_view rawJson) {
+        appendKey(key);
+        text_ += rawJson;
+        return *this;
+    }
+
+    [[nodiscard]]
+    std::string finish() const {
+        return text_ + '}';
+    }
+
+private:
+    void appendKey(std::string_view key) {
+        if (!first_) {
+            text_.push_back(',');
+        }
+        first_ = false;
+        text_.push_back('"');
+        text_.append(key);
+        text_.append("\":");
+    }
+
+    std::string text_{"{"};
+    bool first_{true};
+};
+
+[[nodiscard]]
+std::string timingJson(double p50, double p95) {
+    JsonObject object;
+    object.number("p50", "{:.3f}", p50);
+    object.number("p95", "{:.3f}", p95);
+    return object.finish();
+}
+
+[[nodiscard]]
+std::string gpuTimingJson(const engine::FrameSummary& summary) {
+    JsonObject object;
+    object.number("p50", "{:.3f}", summary.gpuFrameMs);
+    object.number("p95", "{:.3f}", summary.gpuFrameP95Ms);
+    object.boolField("approximate", summary.gpuApproximate);
+    return object.finish();
+}
+
+[[nodiscard]]
+std::string uploadGpuTimingJson(const engine::FrameSummary& summary) {
+    JsonObject object;
+    object.number("p50", "{:.3f}", summary.uploadGpuMs);
+    object.number("p95", "{:.3f}", summary.uploadGpuP95Ms);
+    object.boolField("timed", summary.uploadTimed);
+    return object.finish();
 }
 
 /// @brief 자산 실패가 하나라도 있는지 반환한다.
@@ -56,103 +138,153 @@ const char* reportStatus(const engine::BenchmarkResult& result, bool assetFailed
 
 [[nodiscard]]
 std::string cameraJson(const renderer::Camera& camera) {
-    return std::format(
-        "\"eye\":[{:.3f},{:.3f},{:.3f}],\"target\":[{:.3f},{:.3f},{:.3f}],\"up\":[{:.3f},{:.3f},{:.3f}],"
-        "\"fovDeg\":{:.1f},\"near\":{:.3f},\"far\":{:.1f}",
-        camera.eye.x, camera.eye.y, camera.eye.z, camera.target.x, camera.target.y, camera.target.z, camera.up.x,
-        camera.up.y, camera.up.z, camera.fovYRadians * (180.0f / renderer::kPiRadians), camera.nearPlane,
-        camera.farPlane);
+    JsonObject object;
+    object.number("eye", "[{:.3f},{:.3f},{:.3f}]", camera.eye.x, camera.eye.y, camera.eye.z);
+    object.number("target", "[{:.3f},{:.3f},{:.3f}]", camera.target.x, camera.target.y, camera.target.z);
+    object.number("up", "[{:.3f},{:.3f},{:.3f}]", camera.up.x, camera.up.y, camera.up.z);
+    object.number("fovDeg", "{:.1f}", camera.fovYRadians * (180.0f / renderer::kPiRadians));
+    object.number("near", "{:.3f}", camera.nearPlane);
+    object.number("far", "{:.1f}", camera.farPlane);
+    return object.finish();
 }
 
 [[nodiscard]]
 std::string settingsJson(const Options& options, const BenchmarkReportInfo& info, std::size_t warmupFrames) {
     const SceneKind sceneKind = resolveSceneKind(options);
-    const std::uint32_t sceneObjects = options.objectsSpecified ? options.objectCount : 0u;
-    const std::uint32_t sceneInstances = (sceneKind == SceneKind::Instances) ? options.instanceCount : 0u;
-
-    return std::format(
-        "\"scene\":\"{}\",\"content\":\"{}\",\"objects\":{},\"instances\":{},\"meshes\":{},\"materials\":{},"
-        "\"requestedFrames\":{},\"warmup\":{},\"workers\":{},\"loadWorkers\":{},\"uploadBytesPerFrame\":{},"
-        "\"present\":\"{}\",\"instancing\":\"{}\",\"multiDraw\":\"{}\",\"bindless\":\"{}\",\"indirect\":\"{}\","
-        "\"asyncCompute\":\"{}\",\"transferQueue\":\"{}\"",
-        sceneKindName(sceneKind), jsonEscape(options.contentRoot.string()), sceneObjects, sceneInstances,
-        info.meshCount, info.materialCount, options.benchmarkFrames, warmupFrames, info.actualWorkers,
-        options.loadWorkerCount, options.uploadBytesPerFrame, presentModeName(options.presentMode),
-        options.features.instancing ? "on" : "off", options.features.multiDraw ? "on" : "off",
-        options.features.bindless ? "on" : "off", options.features.indirect ? "on" : "off",
-        options.features.asyncCompute ? "on" : "off", options.features.transferQueue ? "on" : "off");
+    JsonObject object;
+    object.stringField("scene", sceneKindName(sceneKind));
+    object.stringField("content", options.contentRoot.string());
+    object.number("objects", "{}", options.objectsSpecified ? options.objectCount : 0u);
+    object.number("instances", "{}", (sceneKind == SceneKind::Instances) ? options.instanceCount : 0u);
+    object.number("meshes", "{}", info.meshCount);
+    object.number("materials", "{}", info.materialCount);
+    object.number("requestedFrames", "{}", options.benchmarkFrames);
+    object.number("warmup", "{}", warmupFrames);
+    object.number("workers", "{}", info.actualWorkers);
+    object.number("loadWorkers", "{}", options.loadWorkerCount);
+    object.number("uploadBytesPerFrame", "{}", options.uploadBytesPerFrame);
+    object.stringField("present", presentModeName(options.presentMode));
+    object.stringField("instancing", options.features.instancing ? "on" : "off");
+    object.stringField("multiDraw", options.features.multiDraw ? "on" : "off");
+    object.stringField("bindless", options.features.bindless ? "on" : "off");
+    object.stringField("indirect", options.features.indirect ? "on" : "off");
+    object.stringField("asyncCompute", options.features.asyncCompute ? "on" : "off");
+    object.stringField("transferQueue", options.features.transferQueue ? "on" : "off");
+    return object.finish();
 }
 
 [[nodiscard]]
 std::string shadowJson(const Options& options, const engine::BenchmarkResult& result) {
     const engine::FrameSummary& summary = result.summary;
     const bool shadowMeasured = summary.shadowTimed && (result.graphStats.shadowResolution > 0);
-    const std::string gpuP50 = shadowMeasured ? std::format("{:.3f}", summary.shadowGpuMs) : std::string{"null"};
-    const std::string gpuP95 = shadowMeasured ? std::format("{:.3f}", summary.shadowGpuP95Ms) : std::string{"null"};
-
-    return std::format(
-        "\"biasConstant\":{:.3f},\"biasSlope\":{:.3f},\"biasClamp\":{:.3f},\"normalOffset\":{:.3f},"
-        "\"pcf\":\"{}\",\"enabled\":{},\"resolution\":{},\"memoryBytes\":{},\"gpuP50Ms\":{},\"gpuP95Ms\":{}",
-        renderer::kShadowDepthBiasConstantFactor, renderer::kShadowDepthBiasSlopeFactor,
-        renderer::kShadowDepthBiasClamp, renderer::kShadowNormalOffsetScale, options.features.shadowPcf ? "on" : "off",
-        (result.graphStats.shadowResolution > 0) ? "true" : "false", result.graphStats.shadowResolution,
-        result.graphStats.shadowMemoryBytes, gpuP50, gpuP95);
+    JsonObject object;
+    object.number("biasConstant", "{:.3f}", renderer::kShadowDepthBiasConstantFactor);
+    object.number("biasSlope", "{:.3f}", renderer::kShadowDepthBiasSlopeFactor);
+    object.number("biasClamp", "{:.3f}", renderer::kShadowDepthBiasClamp);
+    object.number("normalOffset", "{:.3f}", renderer::kShadowNormalOffsetScale);
+    object.stringField("pcf", options.features.shadowPcf ? "on" : "off");
+    object.boolField("enabled", result.graphStats.shadowResolution > 0);
+    object.number("resolution", "{}", result.graphStats.shadowResolution);
+    object.number("memoryBytes", "{}", result.graphStats.shadowMemoryBytes);
+    if (shadowMeasured) {
+        object.number("gpuP50Ms", "{:.3f}", summary.shadowGpuMs);
+        object.number("gpuP95Ms", "{:.3f}", summary.shadowGpuP95Ms);
+    } else {
+        object.rawField("gpuP50Ms", "null");
+        object.rawField("gpuP95Ms", "null");
+    }
+    return object.finish();
 }
 
 [[nodiscard]]
 std::string resultJson(const engine::BenchmarkResult& result) {
     const engine::FrameSummary& summary = result.summary;
     const renderer::Renderer::GraphStats& graph = result.graphStats;
-
-    return std::format(
-        "\"windowClosed\":{},\"frames\":{},\"wallSeconds\":{:.3f},\"fps\":{:.1f},\"fpsUpper\":{:.1f},"
-        "\"draws\":{},\"subDraws\":{},\"vertices\":{},\"instances\":{},\"batches\":{},\"instancesPerDraw\":{:.2},"
-        "\"materialBinds\":{},\"descriptorBinds\":{},\"descriptorUpdates\":{},\"pipelines\":{},"
-        "\"pipelineCreates\":{},\"instanceUploadBytes\":{},\"instanceBuffers\":{},\"instanceBufferBytes\":{},"
-        "\"instanceAllocations\":{},\"bindlessAllocations\":{},\"bindlessReallocations\":{},"
-        "\"bindlessMemoryBytes\":{},\"indirectDraws\":{},\"indirectUploadBytes\":{},\"indirectBuffers\":{},"
-        "\"indirectBufferBytes\":{},\"indirectAllocations\":{}",
-        result.windowClosed ? "true" : "false", summary.frames, result.wallSeconds, result.fps, result.fpsUpper,
-        graph.draws, graph.subDraws, graph.vertices, graph.instances, graph.batches, graph.instancesPerDraw,
-        graph.materialBinds, graph.descriptorBinds, graph.descriptorUpdates, graph.pipelineCount,
-        graph.pipelineCreations, graph.instanceUploadBytes, graph.instanceBufferCount, graph.instanceBufferBytes,
-        graph.instanceAllocationCount, graph.bindlessAllocations, graph.bindlessReallocations,
-        graph.bindlessMemoryBytes, graph.indirectDraws, graph.indirectUploadBytes, graph.indirectBufferCount,
-        graph.indirectBufferBytes, graph.indirectAllocationCount);
+    JsonObject object;
+    object.boolField("windowClosed", result.windowClosed);
+    object.number("frames", "{}", summary.frames);
+    object.number("wallSeconds", "{:.3f}", result.wallSeconds);
+    object.number("fps", "{:.1f}", result.fps);
+    object.number("fpsUpper", "{:.1f}", result.fpsUpper);
+    object.number("draws", "{}", graph.draws);
+    object.number("subDraws", "{}", graph.subDraws);
+    object.number("vertices", "{}", graph.vertices);
+    object.number("instances", "{}", graph.instances);
+    object.number("batches", "{}", graph.batches);
+    object.number("instancesPerDraw", "{:.2f}", graph.instancesPerDraw);
+    object.number("materialBinds", "{}", graph.materialBinds);
+    object.number("descriptorBinds", "{}", graph.descriptorBinds);
+    object.number("descriptorUpdates", "{}", graph.descriptorUpdates);
+    object.number("pipelines", "{}", graph.pipelineCount);
+    object.number("pipelineCreates", "{}", graph.pipelineCreations);
+    object.number("instanceUploadBytes", "{}", graph.instanceUploadBytes);
+    object.number("instanceBuffers", "{}", graph.instanceBufferCount);
+    object.number("instanceBufferBytes", "{}", graph.instanceBufferBytes);
+    object.number("instanceAllocations", "{}", graph.instanceAllocationCount);
+    object.number("bindlessAllocations", "{}", graph.bindlessAllocations);
+    object.number("bindlessReallocations", "{}", graph.bindlessReallocations);
+    object.number("bindlessMemoryBytes", "{}", graph.bindlessMemoryBytes);
+    object.number("indirectDraws", "{}", graph.indirectDraws);
+    object.number("indirectUploadBytes", "{}", graph.indirectUploadBytes);
+    object.number("indirectBuffers", "{}", graph.indirectBufferCount);
+    object.number("indirectBufferBytes", "{}", graph.indirectBufferBytes);
+    object.number("indirectAllocations", "{}", graph.indirectAllocationCount);
+    object.boolField("uploadQueueActive", graph.uploadQueueActive);
+    object.number("uploadBytes", "{}", graph.uploadBytes);
+    object.number("uploadCount", "{}", graph.uploadCount);
+    return object.finish();
 }
 
 [[nodiscard]]
-std::string segmentsJson(const engine::FrameSummary& summary) {
-    std::string json;
+std::string segmentsArrayJson(const engine::FrameSummary& summary) {
+    std::string json{"["};
     for (std::size_t index = 0; index < summary.segmentCount; ++index) {
         if (index != 0) {
             json += ',';
         }
         const auto& segment = summary.segments[index];
-        json += std::format("{{\"name\":\"{}\",\"p50\":{:.3f},\"p95\":{:.3f}}}",
-                            jsonEscape(segment.name ? segment.name : ""), segment.medianMs, segment.p95Ms);
+        JsonObject item;
+        item.stringField("name", segment.name ? segment.name : "");
+        item.number("p50", "{:.3f}", segment.medianMs);
+        item.number("p95", "{:.3f}", segment.p95Ms);
+        json += item.finish();
     }
+    json += ']';
     return json;
 }
 
 [[nodiscard]]
 std::string assetsJson(const engine::AssetLoader::AssetTotals& totals) {
-    return std::format(
-        "\"loadEvents\":{},\"loadCompleted\":{},\"loadFailed\":{},\"loadStale\":{},\"meshCompleted\":{},"
-        "\"textureCompleted\":{},\"meshFailed\":{},\"textureFailed\":{},\"textureUnreferenced\":{},\"uploads\":{},"
-        "\"meshUploads\":{},\"textureUploads\":{},\"bytes\":{},\"deferred\":{},\"dropped\":{}",
-        totals.loadEvents, totals.loadCompleted, totals.loadFailed, totals.loadStale, totals.meshCompleted,
-        totals.textureCompleted, totals.meshFailed, totals.textureFailed, totals.textureUnreferenced, totals.uploads,
-        totals.meshUploads, totals.textureUploads, totals.uploadBytes, totals.uploadDeferred, totals.uploadDropped);
+    JsonObject object;
+    object.number("loadEvents", "{}", totals.loadEvents);
+    object.number("loadCompleted", "{}", totals.loadCompleted);
+    object.number("loadFailed", "{}", totals.loadFailed);
+    object.number("loadStale", "{}", totals.loadStale);
+    object.number("meshCompleted", "{}", totals.meshCompleted);
+    object.number("textureCompleted", "{}", totals.textureCompleted);
+    object.number("meshFailed", "{}", totals.meshFailed);
+    object.number("textureFailed", "{}", totals.textureFailed);
+    object.number("textureUnreferenced", "{}", totals.textureUnreferenced);
+    object.number("uploads", "{}", totals.uploads);
+    object.number("meshUploads", "{}", totals.meshUploads);
+    object.number("textureUploads", "{}", totals.textureUploads);
+    object.number("bytes", "{}", totals.uploadBytes);
+    object.number("deferred", "{}", totals.uploadDeferred);
+    object.number("dropped", "{}", totals.uploadDropped);
+    return object.finish();
 }
 
 [[nodiscard]]
 std::string peakJson(const engine::BenchmarkResult& result) {
-    return std::format(
-        "\"cpuBytes\":{},\"gpuBytes\":{},\"meshes\":{},\"textures\":{},\"reservedTextures\":{},\"sceneObjects\":{},"
-        "\"worldObjects\":{}",
-        result.peakCpuBytes, result.peakGpuBytes, result.peakMeshes, result.peakTextures, result.peakReservedTextures,
-        result.peakSceneObjects, result.peakWorldObjects);
+    JsonObject object;
+    object.number("cpuBytes", "{}", result.peakCpuBytes);
+    object.number("gpuBytes", "{}", result.peakGpuBytes);
+    object.number("meshes", "{}", result.peakMeshes);
+    object.number("textures", "{}", result.peakTextures);
+    object.number("reservedTextures", "{}", result.peakReservedTextures);
+    object.number("sceneObjects", "{}", result.peakSceneObjects);
+    object.number("worldObjects", "{}", result.peakWorldObjects);
+    return object.finish();
 }
 
 } // namespace
@@ -166,39 +298,39 @@ bool writeBenchmarkReportJson(const std::filesystem::path& path, const Options& 
                               const renderer::Camera& camera) {
     const bool assetFailed = hasAssetFailure(result);
     const engine::FrameSummary& summary = result.summary;
-    const std::string frameHash =
-        info.frameHash.empty() ? std::string{"null"} : std::format("\"{}\"", jsonEscape(info.frameHash));
 
-    const std::string text = std::format(
-        "{{\"status\":\"{}\",\"version\":1,\"build\":\"{}\",\"features\":\"{}\",\"deviceFeatures\":\"{}\","
-        "\"fixtureHash\":\"{:016x}\","
-        "\"frameHash\":{},"
-        "\"camera\":{{{}}},"
-        "\"device\":{},"
-        "\"settings\":{{{}}},"
-        "\"shadow\":{{{}}},"
-        "\"result\":{{{}}},"
-        "\"cpuMs\":{{\"p50\":{:.3f},\"p95\":{:.3f}}},"
-        "\"gpuMs\":{{\"p50\":{:.3f},\"p95\":{:.3f},\"approximate\":{}}},"
-        "\"fenceMs\":{{\"p50\":{:.3f},\"p95\":{:.3f}}},"
-        "\"queueMs\":{{\"p50\":{:.3f},\"p95\":{:.3f}}},"
-        "\"segments\":[{}],"
-        "\"assets\":{{{}}},"
-        "\"peak\":{{{}}}}}\n",
-        reportStatus(result, assetFailed), kBuildType, jsonEscape(engine::describeRenderFeatures(options.features)),
-        jsonEscape(engine::describeDeviceFeatures(info.deviceFeatures)), info.fixtureHash, frameHash,
-        cameraJson(camera), deviceFeaturesJsonObject(info.deviceFeatures),
-        settingsJson(options, info, result.warmupFrames), shadowJson(options, result), resultJson(result),
-        summary.cpuFrameMs, summary.cpuFrameP95Ms, summary.gpuFrameMs, summary.gpuFrameP95Ms,
-        summary.gpuApproximate ? "true" : "false", summary.fenceWaitMs, summary.fenceWaitP95Ms,
-        summary.queueWaitMs, summary.queueWaitP95Ms, segmentsJson(summary),
-        assetsJson(result.assetTotals), peakJson(result));
+    JsonObject root;
+    root.stringField("status", reportStatus(result, assetFailed));
+    root.number("version", "{}", 1);
+    root.stringField("build", kBuildType);
+    root.stringField("features", engine::describeRenderFeatures(options.features));
+    root.stringField("deviceFeatures", engine::describeDeviceFeatures(info.deviceFeatures));
+    root.stringField("fixtureHash", std::format("{:016x}", info.fixtureHash));
+    if (info.frameHash.empty()) {
+        root.rawField("frameHash", "null");
+    } else {
+        root.stringField("frameHash", info.frameHash);
+    }
+    root.rawField("camera", cameraJson(camera));
+    root.rawField("device", deviceFeaturesJsonObject(info.deviceFeatures));
+    root.rawField("settings", settingsJson(options, info, result.warmupFrames));
+    root.rawField("shadow", shadowJson(options, result));
+    root.rawField("result", resultJson(result));
+    root.rawField("cpuMs", timingJson(summary.cpuFrameMs, summary.cpuFrameP95Ms));
+    root.rawField("gpuMs", gpuTimingJson(summary));
+    root.rawField("fenceMs", timingJson(summary.fenceWaitMs, summary.fenceWaitP95Ms));
+    root.rawField("queueMs", timingJson(summary.queueWaitMs, summary.queueWaitP95Ms));
+    root.rawField("uploadCpuMs", timingJson(summary.uploadCpuMs, summary.uploadCpuP95Ms));
+    root.rawField("uploadGpuMs", uploadGpuTimingJson(summary));
+    root.rawField("segments", segmentsArrayJson(summary));
+    root.rawField("assets", assetsJson(result.assetTotals));
+    root.rawField("peak", peakJson(result));
 
     std::ofstream output(path, std::ios::binary | std::ios::trunc);
     if (!output) {
         return false;
     }
-    output << text;
+    output << root.finish() << '\n';
     return output.good();
 }
 
