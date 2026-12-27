@@ -2,7 +2,7 @@
 #include <doctest/doctest.h>
 #include <nxt/math/mat4.hpp>
 #include <nxt/math/vec3.hpp>
-#include <nxt/renderer/batch_list.hpp>
+#include <nxt/renderer/scene/batch_list.hpp>
 #include <span>
 #include <vector>
 

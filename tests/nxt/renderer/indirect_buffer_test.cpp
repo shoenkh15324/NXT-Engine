@@ -4,7 +4,7 @@
 #include <cstring>
 #include <doctest/doctest.h>
 #include <nxt/graphics/rhi/core/device_features.hpp>
-#include <nxt/renderer/indirect_buffer.hpp>
+#include <nxt/renderer/indirect/indirect_buffer.hpp>
 #include <nxt/renderer/passes/frame_uniforms.hpp>
 #include <span>
 
@@ -14,13 +14,13 @@ using nxt::renderer::IndirectBuffer;
 using nxt::renderer::IndirectBufferDesc;
 using nxt::renderer::IndirectBufferError;
 using nxt::renderer::indirectBufferSlot;
-using nxt::renderer::IndirectBufferView;
 using nxt::renderer::IndirectBufferUploader;
+using nxt::renderer::IndirectBufferView;
 using nxt::renderer::IndirectDrawCommand;
-using nxt::renderer::IndirectGpuUploadStats;
-using nxt::renderer::IndirectGpuView;
 using nxt::renderer::indirectDrawCommandSize;
 using nxt::renderer::IndirectDrawMode;
+using nxt::renderer::IndirectGpuUploadStats;
+using nxt::renderer::IndirectGpuView;
 using nxt::renderer::IndirectIndexedDrawCommand;
 using nxt::renderer::kFrameUniformSlots;
 using nxt::renderer::kIndirectBufferFrameSlots;

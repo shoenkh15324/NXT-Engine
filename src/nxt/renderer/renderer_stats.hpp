@@ -69,6 +69,12 @@ struct RendererGraphStats {
     std::uint64_t indirectBufferBytes{0};
     /// @brief 간접 GPU 버퍼를 할당한 누적 횟수이다 (5-B2). 워밍업 뒤에는 늘지 않아야 한다.
     std::uint64_t indirectAllocationCount{0};
+    /// @brief 업로드 큐가 활성인지 여부이다 (5-C2).
+    bool uploadQueueActive{false};
+    /// @brief 마지막 업로드 배치가 올린 staging 바이트 수이다 (5-C2).
+    std::uint64_t uploadBytes{0};
+    /// @brief 마지막 업로드 배치의 업로드 요청 수이다 (5-C2).
+    std::uint32_t uploadCount{0};
 };
 
 } // namespace nxt::renderer

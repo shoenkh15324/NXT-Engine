@@ -2,7 +2,7 @@
 
 #include <cstdint>
 #include <nxt/graphics/rhi/rhi.hpp>
-#include <nxt/renderer/indirect_buffer.hpp>
+#include <nxt/renderer/indirect/indirect_buffer.hpp>
 
 namespace nxt::renderer {
 

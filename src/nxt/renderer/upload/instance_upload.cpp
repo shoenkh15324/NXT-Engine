@@ -1,7 +1,7 @@
 #include <cstring>
 #include <limits>
 #include <nxt/core/diagnostics/log.hpp>
-#include <nxt/renderer/instance_upload.hpp>
+#include <nxt/renderer/upload/instance_upload.hpp>
 
 namespace nxt::renderer {
 

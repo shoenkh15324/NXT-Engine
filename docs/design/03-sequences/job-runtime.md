@@ -137,6 +137,6 @@ sequenceDiagram
 - **ThreadSanitizer**: `gcc-tsan` 프리셋 (`setarch -R` 필요), `nxt::` 코드에서 레이스 0건
 - 테스트 라벨 분리: `default`(기본, `setarch` 불필요) / `stress,tsan`(스트레스, `setarch` 필요)
 
-핵심 코드: [`src/nxt/core/jobs/scheduler.hpp`](../../../src/nxt/core/jobs/scheduler.hpp), [`src/nxt/core/jobs/scheduler.cpp`](../../../src/nxt/core/jobs/scheduler.cpp), [`src/nxt/core/jobs/worker.hpp`](../../../src/nxt/core/jobs/worker.hpp), [`src/nxt/core/jobs/worker.cpp`](../../../src/nxt/core/jobs/worker.cpp), [`src/nxt/core/jobs/parallel.hpp`](../../../src/nxt/core/jobs/parallel.hpp), [`src/nxt/renderer/draw_list.cpp`](../../../src/nxt/renderer/draw_list.cpp), [`src/nxt/engine/engine.cpp`](../../../src/nxt/engine/engine.cpp).
+핵심 코드: [`src/nxt/core/jobs/scheduler.hpp`](../../../src/nxt/core/jobs/scheduler.hpp), [`src/nxt/core/jobs/scheduler.cpp`](../../../src/nxt/core/jobs/scheduler.cpp), [`src/nxt/core/jobs/worker.hpp`](../../../src/nxt/core/jobs/worker.hpp), [`src/nxt/core/jobs/worker.cpp`](../../../src/nxt/core/jobs/worker.cpp), [`src/nxt/core/jobs/parallel.hpp`](../../../src/nxt/core/jobs/parallel.hpp), [`src/nxt/renderer/scene/draw_list.cpp`](../../../src/nxt/renderer/scene/draw_list.cpp), [`src/nxt/engine/engine.cpp`](../../../src/nxt/engine/engine.cpp).
 
 관련 문서: [batching-instancing.md](batching-instancing.md), [render-graph.md](render-graph.md), [async-asset-loading.md](async-asset-loading.md).

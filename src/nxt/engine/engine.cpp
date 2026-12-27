@@ -162,6 +162,53 @@ math::Mat4 makeProjection(const renderer::Camera& camera, const RenderFeatures& 
     return math::orthographic(halfHeight, camera.aspect, camera.nearPlane, camera.farPlane);
 }
 
+/// @brief EngineDesc와 유효 기능에서 Renderer 생성 설정을 조립한다 (5-C2).
+///
+/// Engine 생성자 안에 긴 지정 초기화를 두지 않고 그룹 단위로 매핑한다.
+[[nodiscard]]
+renderer::RendererDesc makeRendererDesc(const EngineDesc& desc, const RenderFeatures& features, rhi::Format colorFormat,
+                                        bool multipassSupported) noexcept {
+    return renderer::RendererDesc{
+        .target =
+            renderer::RendererTargetDesc{
+                .colorFormat = colorFormat,
+                .depthFormat = FrameLoop::kDepthFormat,
+                .depthEnabled = features.depthEnabled,
+                .offscreenEnabled = features.multipass && multipassSupported,
+            },
+        .features =
+            renderer::RendererFeatureDesc{
+                .instancingEnabled = features.instancing,
+                .bindless = features.bindless,
+                .indirect = features.indirect,
+                .asyncCompute = features.asyncCompute,
+                .transferQueue = features.transferQueue,
+            },
+        .shaders =
+            renderer::RendererShaderSet{
+                .indirectCompute = desc.indirectComputeShader,
+                .sceneVertex = desc.vertexShader,
+                .sceneFragment = desc.fragmentShader,
+                .sceneInstancedVertex = desc.instancedVertexShader,
+                .perTextureVertex = desc.perTextureVertexShader,
+                .perTextureFragment = desc.perTextureFragmentShader,
+                .perTextureInstancedVertex = desc.perTextureInstancedVertexShader,
+                .skyVertex = desc.skyVertexShader,
+                .skyFragment = desc.skyFragmentShader,
+                .gridVertex = desc.gridVertexShader,
+                .gridFragment = desc.gridFragmentShader,
+                .shadowVertex = desc.shadowVertexShader,
+                .shadowFragment = desc.shadowFragmentShader,
+            },
+        .shadow =
+            renderer::RendererShadowDesc{
+                .enabled = features.shadow,
+                .size = features.shadowSize,
+                .pcfEnabled = features.shadowPcf,
+            },
+    };
+}
+
 } // namespace
 
 std::unique_ptr<Engine> Engine::create(const EngineDesc& desc) {
@@ -225,32 +272,7 @@ Engine::Engine(const EngineDesc& desc, std::unique_ptr<platform::window::Window>
         NXT_LOG_WARN(Engine, None, "multipass requested but swapchain transfer dst unsupported; direct path kept");
     }
     renderer_ = std::make_unique<renderer::Renderer>(
-        *device_, scheduler_,
-        renderer::RendererDesc{
-            .colorFormat = swapchain_->format(),
-            .depthFormat = FrameLoop::kDepthFormat,
-            .depthEnabled = desc.features.depthEnabled,
-            .offscreenEnabled = desc.features.multipass && multipassSupported,
-            .instancingEnabled = desc.features.instancing,
-            .bindless = desc.features.bindless,
-            .indirect = desc.features.indirect,
-            .indirectComputeShader = desc.indirectComputeShader,
-            .vertexShader = desc.vertexShader,
-            .fragmentShader = desc.fragmentShader,
-            .instancedVertexShader = desc.instancedVertexShader,
-            .perTextureVertexShader = desc.perTextureVertexShader,
-            .perTextureFragmentShader = desc.perTextureFragmentShader,
-            .perTextureInstancedVertexShader = desc.perTextureInstancedVertexShader,
-            .skyVertexShader = desc.skyVertexShader,
-            .skyFragmentShader = desc.skyFragmentShader,
-            .gridVertexShader = desc.gridVertexShader,
-            .gridFragmentShader = desc.gridFragmentShader,
-            .shadowEnabled = desc.features.shadow,
-            .shadowSize = desc.features.shadowSize,
-            .shadowPcfEnabled = desc.features.shadowPcf,
-            .shadowVertexShader = desc.shadowVertexShader,
-            .shadowFragmentShader = desc.shadowFragmentShader,
-        });
+        *device_, scheduler_, makeRendererDesc(desc, effectiveFeatures, swapchain_->format(), multipassSupported));
 
     // 애셋 로더는 renderer_·world_·scene_ 참조가 필요하다.
     // 3-C4: 배치 변환 on/off는 에셋 로더가 만드는 World 경계와 모델 행렬에 함께
@@ -305,9 +327,25 @@ Engine::Engine(const EngineDesc& desc, std::unique_ptr<platform::window::Window>
         NXT_LOG_WARN(Engine, None, "camera input ignored: cameraEnabled is false");
     }
 
-    frameLoop_ =
-        FrameLoop::create(*device_, *swapchain_, [this](rhi::CommandEncoder& encoder, const FrameTarget& target) {
-            return recordFrame(encoder, target);
+    frameLoop_ = FrameLoop::create(
+        *device_, *swapchain_,
+        [this](rhi::CommandEncoder& encoder, const FrameTarget& target) { return recordFrame(encoder, target); },
+        [this](const FrameTarget& target) {
+            // 5-C2: 업로드 배치를 제출하고 그래픽스 프레임은 세마포어로 완료를 기다린다.
+            const renderer::UploadFrameStats stats = renderer_->flushUploads(target.uploadSemaphore);
+            return UploadSubmission{
+                .waitSemaphore =
+                    (stats.submitted && target.uploadSemaphore.valid()) ? target.uploadSemaphore : rhi::Semaphore{},
+                .sample =
+                    FrameUploadSample{
+                        .cpuNs = stats.cpuNs,
+                        .gpuNs = stats.gpuNs,
+                        .waitNs = stats.waitNs,
+                        .bytes = stats.bytes,
+                        .uploads = stats.uploads,
+                        .gpuTimed = stats.gpuTimed,
+                    },
+            };
         });
 
     frameLoop_->setProfilerEnabled(desc.features.profiler);

@@ -198,6 +198,8 @@ flowchart TD
 | `src/nxt/engine/frame_loop.cpp` | FrameLoop 구현 (acquire·submit·present) |
 | `src/nxt/engine/frame_stats.hpp` | FrameStats·FrameSummary 선언 |
 | `src/nxt/engine/frame_stats.cpp` | FrameStats 구현 (p50/p95 집계) |
+| `src/nxt/engine/benchmark_log.hpp` | 벤치마크·프레임 로그 포맷터 선언 |
+| `src/nxt/engine/benchmark_log.cpp` | key/value 필드 빌더 기반 로그 포맷터 구현 |
 | `src/nxt/engine/asset_loader.hpp` | AssetLoader 선언 (에셋 게시·예산) |
 | `src/nxt/engine/asset_loader.cpp` | AssetLoader 구현 (GPU 업로드·World 게시) |
 | `src/nxt/engine/render_features.hpp` | RenderFeatures 설정 선언 |
@@ -209,8 +211,8 @@ flowchart TD
 | `src/nxt/renderer/world/world.hpp` | World 클래스 선언 |
 | `src/nxt/renderer/world/world.cpp` | World 구현 |
 | `src/nxt/renderer/world/scene_proxy.hpp` | SceneProxy 구조 |
-| `src/nxt/renderer/batch_list.hpp` | BatchList·InstanceData 선언 |
-| `src/nxt/renderer/instance_upload.hpp` | InstanceUploader 선언 |
+| `src/nxt/renderer/scene/batch_list.hpp` | BatchList·InstanceData 선언 |
+| `src/nxt/renderer/upload/instance_upload.hpp` | InstanceUploader 선언 |
 | `src/nxt/renderer/passes/scene_pass.hpp` | ScenePass 선언 |
 | `src/nxt/renderer/passes/environment_pass.hpp` | EnvironmentPass 선언 |
 | `src/nxt/renderer/passes/shadow_pass.hpp` | ShadowPass 선언 |

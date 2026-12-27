@@ -4,8 +4,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <nxt/graphics/rhi/rhi.hpp>
-#include <nxt/renderer/batch_list.hpp>
 #include <nxt/renderer/passes/frame_uniforms.hpp>
+#include <nxt/renderer/scene/batch_list.hpp>
 #include <span>
 #include <type_traits>
 

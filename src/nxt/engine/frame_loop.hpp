@@ -53,6 +53,9 @@ struct FrameTarget {
 
     /// @brief 이번 프레임 레인의 timestamp query pool이다 (4-C4).
     rhi::TimestampQueryPool timestamps{};
+
+    /// @brief 이번 프레임 업로드 배치가 신호할 프레임 레인 세마포어이다 (5-C2).
+    rhi::Semaphore uploadSemaphore{};
 };
 
 /**
@@ -81,6 +84,25 @@ struct CapturedFrame {
  * @return 이 프레임에 기록한 draw call 수. FrameStats가 그대로 집계한다.
  */
 using RecordFunction = std::function<std::uint32_t(rhi::CommandEncoder& encoder, const FrameTarget& target)>;
+
+/**
+ * @brief 그래픽스 프레임 기록 직전에 실행할 업로드 제출 콜백 결과이다 (5-C2).
+ */
+struct UploadSubmission {
+    /// @brief 이번 프레임 그래픽스 제출이 기다릴 업로드 완료 세마포어이다.
+    rhi::Semaphore waitSemaphore{};
+
+    /// @brief 이번 프레임 업로드 지표이다.
+    FrameUploadSample sample{};
+};
+
+/**
+ * @brief 업로드 배치를 제출하는 콜백이다 (5-C2).
+ *
+ * FrameLoop이 acquire 직후, 그래픽스 command buffer 기록 전에 호출한다.
+ * 반환된 waitSemaphore는 그래픽스 submit의 uploadWaitSemaphore로 연결된다.
+ */
+using UploadFlushFunction = std::function<UploadSubmission(const FrameTarget& target)>;
 
 /**
  * @brief acquire → record → submit → present를 매 프레임 실행하는 루프다.
@@ -128,7 +150,7 @@ public:
      */
     [[nodiscard]]
     static std::unique_ptr<FrameLoop> create(const rhi::Device& device, rhi::Swapchain& swapchain,
-                                             RecordFunction record);
+                                             RecordFunction record, UploadFlushFunction uploadFlush = {});
 
     /// @brief 남은 지연 파괴를 비우고 프레임 레인을 파괴한다. GPU 사용이 끝난 뒤여야 한다.
     ~FrameLoop();
@@ -251,7 +273,8 @@ public:
     std::optional<CapturedFrame> takeCapturedFrame();
 
 private:
-    FrameLoop(const rhi::Device& device, rhi::Swapchain& swapchain, RecordFunction record);
+    FrameLoop(const rhi::Device& device, rhi::Swapchain& swapchain, RecordFunction record,
+              UploadFlushFunction uploadFlush);
 
     /// @brief 이미지 개수만큼 프레임 레인을 만든다.
     void createFrames();
@@ -323,6 +346,9 @@ private:
     RecordFunction record_;
     /// @brief 매 프레임 그릴 내용을 기록하는 함수.
 
+    /// @brief acquire 직후 업로드 배치를 제출하는 콜백이다 (5-C2).
+    UploadFlushFunction uploadFlush_;
+
     /// @brief 지연 파괴 목록. 이 객체가 소유한다.
     std::unique_ptr<rhi::ResourceDeletion> deletion_;
 
@@ -340,6 +366,9 @@ private:
 
     /// @brief 이미지마다 하나씩 있는 present semaphore. 이미지 인덱스로 색인한다.
     std::vector<rhi::Semaphore> presentSemaphores_;
+
+    /// @brief 레인마다 하나씩 있는 업로드 완료 semaphore (5-C2). 프레임 인덱스로 색인한다.
+    std::vector<rhi::Semaphore> uploadSemaphores_;
 
     /// @brief 현재 프레임 레인 수. swapchain 이미지 개수와 같다.
     std::uint32_t imageCount_ = 0;

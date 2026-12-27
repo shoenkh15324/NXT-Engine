@@ -328,14 +328,16 @@ graphics/backends/vulkan        bindless descriptor · indirect · transfer/comp
   transfer 큐 폴백 경고와 유효 기능(`transferQueue=off`)이 기록되고, 검증 레이어 오류 없이
   벤치마크가 `status=ok`로 끝났다. 단위 테스트는 engine·graphics·renderer·sandbox 모듈에서 통과했다.
 
-### 5-C2 — 비동기 업로드
+### 5-C2 — 비동기 업로드 (완료)
 
 - **목표:** staging 업로드를 전용 큐에서 수행하고, 그래픽스 프레임과 분리한다.
 - **작업 내용:** 업로드 요청을 compute/transfer 큐에 제출하고, 그래픽스 draw가 해당 자원을 사용하기 전에 완료를 기다린다.
   업로드 중인 staging을 그래픽스가 덮어쓰지 않는다.
   프레임별 인스턴스·간접 입력·월드 오브젝트 데이터 업로드도 이 경로로 옮길 수 있게 한다.
+- **구현:** `AsyncUploadQueue`가 16슬롯 링으로 업로드 배치를 묶어 transfer → compute → graphics 순 폴백 큐에 제출하고, 슬롯 fence가 신호된 뒤 staging을 해제한다. Vulkan 백엔드에 역할별 command pool, 공유 family concurrent buffer/image, 업로드 signal semaphore 제출과 `SubmitDesc::uploadWaitSemaphore` 대기를 추가했다. `MeshUploader::upload`는 버퍼 생성·staging 복사·command 기록·동기/비동기 제출 helper로 분리했고, 텍스처는 bindless descriptor 배열 갱신과 `vkCmdBlitImage` 그래픽스 큐 제약 때문에 해당 조건에서 동기 경로로 폴백한다. `FrameLoop`이 acquire 직후 `Renderer::flushUploads()`로 배치를 제출하고 그래픽스 submit으로 완료 세마포어를 기다린다. `FrameSample`/벤치마크 로그·JSON에 `upload CPU/GPU`, `uploadBytes`, `uploadCount`를 추가하고 업로드 슬롯 fence 대기를 `queue wait`에 합산했다.
 - **완료 조건:** 업로드 중에도 그래픽스 프레임이 계속되고, `upload CPU/GPU`, `queue wait`를 기록한다.
   검증 오류 0.
+- **검증:** WSLg/dzn에서 `--benchmark --present immediate --warmup 2 --frames 5 --log-level info --scene demo`를 기본·`--async-compute on`으로 실행해 `status=ok`, 검증 오류 0, `uploadCpu/uploadGpu` 지표와 JSON `uploadCpuMs/uploadGpuMs/uploadBytes/uploadCount` 기록을 확인했다. `tools/linux/verify-module.sh graphics/renderer/engine/sandbox` 테스트가 모두 통과했다.
 
 ### 5-C3 — 비동기 컴퓨트
 

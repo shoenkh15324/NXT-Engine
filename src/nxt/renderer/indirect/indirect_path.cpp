@@ -1,6 +1,6 @@
 #include <nxt/core/diagnostics/log.hpp>
-#include <nxt/renderer/frame_context.hpp>
-#include <nxt/renderer/indirect_path.hpp>
+#include <nxt/renderer/frame/frame_context.hpp>
+#include <nxt/renderer/indirect/indirect_path.hpp>
 #include <nxt/renderer/mesh/mesh_registry.hpp>
 #include <nxt/renderer/world/world.hpp>
 #include <vector>

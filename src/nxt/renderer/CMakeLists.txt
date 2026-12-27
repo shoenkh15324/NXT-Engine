@@ -5,12 +5,14 @@
 
 add_library(nxt_renderer STATIC
     renderer.cpp
-    frame_context.cpp
-    draw_list.cpp
-    batch_list.cpp
-    indirect_buffer.cpp
-    indirect_path.cpp
-    indirect_gpu_writer.cpp
+    frame/frame_context.cpp
+    scene/draw_list.cpp
+    scene/batch_list.cpp
+    indirect/indirect_buffer.cpp
+    indirect/indirect_path.cpp
+    indirect/indirect_gpu_writer.cpp
+    upload/upload_queue.cpp
+    upload/instance_upload.cpp
     camera/camera.cpp
     camera/camera_controller.cpp
     world/world.cpp
@@ -27,7 +29,6 @@ add_library(nxt_renderer STATIC
     graph/render_graph.cpp
     graph/transient_pool.cpp
     shadow/shadow_matrix.cpp
-    instance_upload.cpp
     descriptor/bindless_heap.cpp
     descriptor/material_set.cpp
 )
@@ -40,13 +41,14 @@ target_sources(nxt_renderer
             renderer.hpp
             renderer_desc.hpp
             renderer_stats.hpp
-            frame_context.hpp
-            draw_list.hpp
-            batch_list.hpp
-            instance_upload.hpp
-            indirect_buffer.hpp
-            indirect_path.hpp
-            indirect_gpu_writer.hpp
+            frame/frame_context.hpp
+            scene/draw_list.hpp
+            scene/batch_list.hpp
+            upload/instance_upload.hpp
+            upload/upload_queue.hpp
+            indirect/indirect_buffer.hpp
+            indirect/indirect_path.hpp
+            indirect/indirect_gpu_writer.hpp
             camera/camera.hpp
             camera/camera_controller.hpp
             camera/projection.hpp
@@ -69,7 +71,7 @@ target_sources(nxt_renderer
             passes/scene_shader_contract.hpp
             graph/render_graph.hpp
             graph/transient_pool.hpp
-shadow/shadow_matrix.hpp
+            shadow/shadow_matrix.hpp
             descriptor/bindless_heap.hpp
             descriptor/material_set.hpp
 )

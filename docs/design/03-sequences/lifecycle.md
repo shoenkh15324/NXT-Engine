@@ -133,5 +133,5 @@ Phase 4 유지보수 게이트에서 300프레임 수명 stress와 scene 전환�
 - [`src/nxt/renderer/passes/shadow_pass.cpp`](../../../src/nxt/renderer/passes/shadow_pass.cpp) — `destroy()`
 - [`src/nxt/renderer/passes/environment_pass.cpp`](../../../src/nxt/renderer/passes/environment_pass.cpp) — `destroy()`
 - [`src/nxt/renderer/passes/scene_pass.cpp`](../../../src/nxt/renderer/passes/scene_pass.cpp) — `destroy()`
-- [`src/nxt/renderer/instance_upload.cpp`](../../../src/nxt/renderer/instance_upload.cpp) — `destroy()`
+- [`src/nxt/renderer/upload/instance_upload.cpp`](../../../src/nxt/renderer/upload/instance_upload.cpp) — `destroy()`
 - [`src/nxt/renderer/graph/transient_pool.cpp`](../../../src/nxt/renderer/graph/transient_pool.cpp) — `destroyAll()`

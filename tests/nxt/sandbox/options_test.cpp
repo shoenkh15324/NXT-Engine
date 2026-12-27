@@ -344,7 +344,7 @@ TEST_CASE("sandbox shadow pcf option is parsed (4-C2)") {
         nxt::sandbox::Options options;
         REQUIRE(parse(storage, {"sandbox", "--shadow", "on"}, options));
         CHECK(options.features.shadow);
-        CHECK(options.features.shadowPcf);  // 기본 on
+        CHECK(options.features.shadowPcf); // 기본 on
     }
 }
 
@@ -366,8 +366,8 @@ TEST_CASE("sandbox shadow-fixture scene is parsed (4-C2)") {
     }
     {
         nxt::sandbox::Options options;
-        CHECK_FALSE(parse(storage, {"sandbox", "--scene", "shadow-fixture", "--objects", "10", "--shadow", "on"},
-                          options));
+        CHECK_FALSE(
+            parse(storage, {"sandbox", "--scene", "shadow-fixture", "--objects", "10", "--shadow", "on"}, options));
     }
 }
 
@@ -591,8 +591,7 @@ TEST_CASE("sandbox benchmark report json includes instance upload fields (4-D2)"
     info.meshCount = 1;
     const nxt::renderer::Camera camera;
 
-    const std::filesystem::path path =
-        std::filesystem::temp_directory_path() / "nxt_sandbox_report_4d2_test.json";
+    const std::filesystem::path path = std::filesystem::temp_directory_path() / "nxt_sandbox_report_4d2_test.json";
     REQUIRE(nxt::sandbox::writeBenchmarkReportJson(path, options, result, info, camera));
 
     std::ifstream input(path, std::ios::binary);
@@ -627,4 +626,42 @@ TEST_CASE("sandbox benchmark report json includes instance upload fields (4-D2)"
     CHECK(json.find("\"indirectBufferBytes\":20971520") != std::string::npos);
     CHECK(json.find("\"indirectAllocations\":2") != std::string::npos);
     CHECK(json.ends_with("}\n"));
+}
+
+TEST_CASE("sandbox benchmark report json includes upload queue metrics (5-C2)") {
+    std::vector<std::string> storage;
+    nxt::sandbox::Options options;
+    REQUIRE(parse(storage, {"sandbox", "--benchmark", "--scene", "instances", "--instances", "16"}, options));
+
+    nxt::engine::BenchmarkResult result;
+    result.warmupFrames = 60;
+    result.summary.frames = 10;
+    result.summary.uploadCpuMs = 1.25;
+    result.summary.uploadCpuP95Ms = 2.5;
+    result.summary.uploadGpuMs = 3.0;
+    result.summary.uploadGpuP95Ms = 4.0;
+    result.summary.uploadTimed = true;
+    result.graphStats.uploadQueueActive = true;
+    result.graphStats.uploadBytes = 4096;
+    result.graphStats.uploadCount = 2;
+
+    nxt::sandbox::BenchmarkReportInfo info;
+    info.fixtureHash = 0x1234abcdULL;
+    const nxt::renderer::Camera camera;
+
+    const std::filesystem::path path =
+        std::filesystem::temp_directory_path() / "nxt_sandbox_report_5c2_upload_test.json";
+    REQUIRE(nxt::sandbox::writeBenchmarkReportJson(path, options, result, info, camera));
+
+    std::ifstream input(path, std::ios::binary);
+    REQUIRE(input.good());
+    const std::string json((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
+    input.close();
+    std::filesystem::remove(path);
+
+    CHECK(json.find("\"uploadCpuMs\":{\"p50\":1.250,\"p95\":2.500}") != std::string::npos);
+    CHECK(json.find("\"uploadGpuMs\":{\"p50\":3.000,\"p95\":4.000,\"timed\":true}") != std::string::npos);
+    CHECK(json.find("\"uploadQueueActive\":true") != std::string::npos);
+    CHECK(json.find("\"uploadBytes\":4096") != std::string::npos);
+    CHECK(json.find("\"uploadCount\":2") != std::string::npos);
 }

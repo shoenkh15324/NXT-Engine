@@ -5,6 +5,7 @@
 #include <nxt/graphics/backends/vulkan/common/vulkan_types.hpp>
 #include <nxt/graphics/backends/vulkan/core/vulkan_device.hpp>
 #include <nxt/graphics/rhi/resource/buffer.hpp>
+#include <vector>
 
 namespace nxt::graphics::rhi {
 
@@ -12,13 +13,22 @@ BufferAllocation createBuffer(const Device& device, const BufferDesc& desc) {
     NXT_ASSERT_MSG(desc.size > 0, "0바이트 버퍼는 만들 수 없다.");
     NXT_ASSERT_MSG(static_cast<std::uint32_t>(desc.usage) != 0, "용도가 없는 버퍼는 만들 수 없다.");
 
+    const vulkan::VulkanDevice& vulkanDevice = vulkan::toVulkanDevice(device);
     const vk::Device vkDevice = vulkan::toVulkanDevice(device).device();
+    const std::vector<std::uint32_t>& sharingFamilies = vulkanDevice.sharingQueueFamilies();
 
     vk::BufferCreateInfo createInfo{};
     createInfo.size = desc.size;
     createInfo.usage = vulkan::toVulkan(desc.usage);
-    // Phase 0은 큐가 하나뿐이라 소유권 이전이 없다. exclusive면 충분하다 (rhi.md §8).
-    createInfo.sharingMode = vk::SharingMode::eExclusive;
+    // 5-C2: 업로드 큐와 그래픽스 큐가 같은 buffer를 쓰므로 전용 family가 있으면
+    // concurrent sharing으로 생성해 ownership transfer 없이 접근하게 한다.
+    if (sharingFamilies.size() > 1) {
+        createInfo.sharingMode = vk::SharingMode::eConcurrent;
+        createInfo.queueFamilyIndexCount = static_cast<std::uint32_t>(sharingFamilies.size());
+        createInfo.pQueueFamilyIndices = sharingFamilies.data();
+    } else {
+        createInfo.sharingMode = vk::SharingMode::eExclusive;
+    }
 
     const auto created = vkDevice.createBuffer(createInfo);
     VK_CHECK(created.result);

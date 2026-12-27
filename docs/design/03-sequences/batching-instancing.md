@@ -318,8 +318,8 @@ per-object 경로와 같고, 깊이 on/off 모두 출력이 유지됩니다. Sce
 
 | 파일 | 역할 |
 |---|---|
-| [`src/nxt/renderer/batch_list.hpp`](../../../src/nxt/renderer/batch_list.hpp), [`batch_list.cpp`](../../../src/nxt/renderer/batch_list.cpp) | `BatchKey`, `InstanceData`, `Batch`, 두 번 훑기 배칭 |
-| [`src/nxt/renderer/instance_upload.hpp`](../../../src/nxt/renderer/instance_upload.hpp), [`instance_upload.cpp`](../../../src/nxt/renderer/instance_upload.cpp) | 16슬롯 ring, capacity 계획, 매핑 복사, `reserveAll` |
+| [`src/nxt/renderer/scene/batch_list.hpp`](../../../src/nxt/renderer/scene/batch_list.hpp), [`batch_list.cpp`](../../../src/nxt/renderer/scene/batch_list.cpp) | `BatchKey`, `InstanceData`, `Batch`, 두 번 훑기 배칭 |
+| [`src/nxt/renderer/upload/instance_upload.hpp`](../../../src/nxt/renderer/upload/instance_upload.hpp), [`instance_upload.cpp`](../../../src/nxt/renderer/upload/instance_upload.cpp) | 16슬롯 ring, capacity 계획, 매핑 복사, `reserveAll` |
 | [`src/nxt/renderer/passes/scene_pass.cpp`](../../../src/nxt/renderer/passes/scene_pass.cpp) | 인스턴스 경로 선택, binding 1, `firstInstance` draw |
 | [`src/nxt/renderer/renderer.cpp`](../../../src/nxt/renderer/renderer.cpp) | 프레임별 upload/clear, 인스턴스 통계 수집 |
 | [`src/nxt/engine/engine.cpp`](../../../src/nxt/engine/engine.cpp) | `features.instancing`일 때 `buildBatches()` 호출과 `FrameContext` 연결 |

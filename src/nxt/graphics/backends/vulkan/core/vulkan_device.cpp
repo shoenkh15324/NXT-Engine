@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <cstdint>
 #include <cstring>
 #include <nxt/core/diagnostics/assert.hpp>
@@ -282,29 +283,58 @@ std::unique_ptr<VulkanDevice> VulkanDevice::create(vk::Instance instance, vk::Su
     const Queues queues{
         .graphics = graphicsQueue,
         .present = graphicsQueue,
-        .compute = features.hasDedicatedComputeQueue()
-                       ? device.getQueue(features.dedicatedComputeQueueFamily, 0)
-                       : graphicsQueue,
-        .transfer = features.hasDedicatedTransferQueue()
-                        ? device.getQueue(features.dedicatedTransferQueueFamily, 0)
-                        : graphicsQueue,
+        .compute = features.hasDedicatedComputeQueue() ? device.getQueue(features.dedicatedComputeQueueFamily, 0)
+                                                       : graphicsQueue,
+        .transfer = features.hasDedicatedTransferQueue() ? device.getQueue(features.dedicatedTransferQueueFamily, 0)
+                                                         : graphicsQueue,
     };
 
-    // 커맨드 버퍼는 그래픽스 pool에서 꺼낸다. compute/transfer 전용 command pool은
-    // 실제 패스가 생기는 5-C2·5-C3에서 나눈다.
-    vk::CommandPoolCreateInfo poolInfo{};
-    poolInfo.flags = vk::CommandPoolCreateFlagBits::eResetCommandBuffer;
-    poolInfo.queueFamilyIndex = selection.queueFamily;
+    // 5-C2: 역할별 family에 맞는 command pool을 만든다. 전용 family가 없는 역할은
+    // 그래픽스 pool을 그대로 쓴다.
+    const auto createCommandPoolForFamily = [&device](std::uint32_t family) {
+        vk::CommandPoolCreateInfo poolInfo{};
+        poolInfo.flags = vk::CommandPoolCreateFlagBits::eResetCommandBuffer;
+        poolInfo.queueFamilyIndex = family;
 
-    const auto pool = device.createCommandPool(poolInfo);
-    VK_CHECK(pool.result);
+        const auto pool = device.createCommandPool(poolInfo);
+        VK_CHECK(pool.result);
+        return pool.value;
+    };
+
+    const vk::CommandPool graphicsPool = createCommandPoolForFamily(selection.queueFamily);
+    const vk::CommandPool computePool = features.hasDedicatedComputeQueue()
+                                            ? createCommandPoolForFamily(features.dedicatedComputeQueueFamily)
+                                            : vk::CommandPool{};
+    const vk::CommandPool transferPool = features.hasDedicatedTransferQueue()
+                                             ? createCommandPoolForFamily(features.dedicatedTransferQueueFamily)
+                                             : vk::CommandPool{};
+
+    // 5-C2: 업로드 큐가 다른 family에서 작성한 buffer/image를 그래픽스가 읽으려면
+    // ownership transfer 또는 concurrent sharing이 필요하다. RHI는 모든 버퍼·이미지를
+    // 공유 family 목록으로 concurrent 생성해 검증 오류 없이 큐 간 접근을 허용한다.
+    std::vector<std::uint32_t> sharingFamilies;
+    sharingFamilies.push_back(selection.queueFamily);
+    const auto addSharingFamily = [&sharingFamilies](std::uint32_t family) {
+        if (std::find(sharingFamilies.begin(), sharingFamilies.end(), family) == sharingFamilies.end()) {
+            sharingFamilies.push_back(family);
+        }
+    };
+    if (features.hasDedicatedComputeQueue()) {
+        addSharingFamily(features.dedicatedComputeQueueFamily);
+    }
+    if (features.hasDedicatedTransferQueue()) {
+        addSharingFamily(features.dedicatedTransferQueueFamily);
+    }
 
     // make_unique는 private 생성자를 못 부른다. 여기서만 new를 쓴다.
     return std::unique_ptr<VulkanDevice>(new VulkanDevice(Init{
         .physicalDevice = selection.physicalDevice,
         .device = device,
-        .commandPool = pool.value,
+        .commandPool = graphicsPool,
+        .computeCommandPool = computePool,
+        .transferCommandPool = transferPool,
         .queues = queues,
+        .sharingQueueFamilies = std::move(sharingFamilies),
         .features = std::move(features),
     }));
 }
@@ -314,6 +344,9 @@ VulkanDevice::VulkanDevice(Init init) noexcept
       device_{init.device},
       queues_{init.queues},
       commandPool_{init.commandPool},
+      computeCommandPool_{init.computeCommandPool},
+      transferCommandPool_{init.transferCommandPool},
+      sharingQueueFamilies_{std::move(init.sharingQueueFamilies)},
       features_{std::move(init.features)} {}
 
 VulkanDevice::~VulkanDevice() {
@@ -325,6 +358,12 @@ VulkanDevice::~VulkanDevice() {
     pipelineLayouts_.clear();
 
     // queue는 디바이스가 소유하므로 함께 사라진다. pool은 디바이스보다 먼저 파괴한다.
+    if (features_.hasDedicatedTransferQueue()) {
+        device_.destroyCommandPool(transferCommandPool_);
+    }
+    if (features_.hasDedicatedComputeQueue()) {
+        device_.destroyCommandPool(computeCommandPool_);
+    }
     device_.destroyCommandPool(commandPool_);
     device_.destroy();
 }
@@ -347,6 +386,25 @@ rhi::Queue VulkanDevice::queue(rhi::QueueRole role) const noexcept {
         default:
             return fromVkHandle<rhi::QueueTag>(queues_.graphics);
     }
+}
+
+vk::CommandPool VulkanDevice::commandPool(rhi::QueueRole role) const noexcept {
+    switch (role) {
+        case rhi::QueueRole::Compute:
+            if (features_.hasDedicatedComputeQueue()) {
+                return computeCommandPool_;
+            }
+            break;
+        case rhi::QueueRole::Transfer:
+            if (features_.hasDedicatedTransferQueue()) {
+                return transferCommandPool_;
+            }
+            break;
+        case rhi::QueueRole::Graphics:
+        default:
+            break;
+    }
+    return commandPool_;
 }
 
 rhi::QueueInfo VulkanDevice::queueInfo(rhi::QueueRole role) const noexcept {

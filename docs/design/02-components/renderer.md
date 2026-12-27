@@ -90,18 +90,19 @@ flowchart TD
 | `Renderer` | `renderer.hpp`, `renderer.cpp` | 컬링, 그래프 구성, 패스 연결, 통계를 총괄합니다. |
 | `RendererDesc` / `offscreenColorFormatFor` | `renderer_desc.hpp` | 렌더러 생성 설정과 offscreen 색 형식 선택 규칙입니다. |
 | `RendererGraphStats` | `renderer_stats.hpp` | `Renderer::GraphStats` 별칭이 가리키는 프레임 통계입니다. |
-| `IndirectDrawPath` | `indirect_path.hpp`, `indirect_path.cpp` | 간접 인수 CPU 버퍼·GPU 업로더·제출 뷰와 간접 통계를 묶습니다 (5-B2). |
+| `IndirectDrawPath` | `indirect/indirect_path.hpp`, `indirect_path.cpp` | 간접 인수 CPU 버퍼·GPU 업로더·제출 뷰와 간접 통계를 묶습니다 (5-B2). |
 | `RenderGraph` | `graph/render_graph.hpp`, `graph/render_graph.cpp` | 패스 읽기·쓰기 선언, 의존성 컴파일, 배리어 계획, transient 수명 계산을 합니다. |
 | `TransientPool` | `graph/transient_pool.hpp`, `graph/transient_pool.cpp` | 형식·크기·용도가 같은 transient 이미지를 재사용합니다. |
 | `ScenePass` | `passes/scene_pass.hpp`, `passes/scene_pass.cpp` | 메시·단위 삼각형을 간접·다중·인스턴스·일반 경로로 그립니다. |
 | `EnvironmentPass` | `passes/environment_pass.hpp`, `passes/environment_pass.cpp` | 절차적 하늘과 그리드를 그립니다. |
 | `ShadowPass` | `passes/shadow_pass.hpp`, `passes/shadow_pass.cpp` | 빛 시점의 깊이 전용 그림자 맵을 만듭니다. |
 | `CopyPass` | `passes/copy_pass.hpp`, `passes/copy_pass.cpp` | offscreen 색 이미지를 swapchain 이미지로 복사합니다. |
-| `BatchList` | `batch_list.hpp`, `batch_list.cpp` | visible 목록을 배치로 묶고 연속된 `InstanceData` 배열을 만듭니다. |
-| `InstanceUploader` | `instance_upload.hpp`, `instance_upload.cpp` | 프레임 슬롯별 persistent mapped 인스턴스 버퍼를 관리합니다. |
+| `BatchList` | `scene/batch_list.hpp`, `scene/batch_list.cpp` | visible 목록을 배치로 묶고 연속된 `InstanceData` 배열을 만듭니다. |
+| `InstanceUploader` | `upload/instance_upload.hpp`, `upload/instance_upload.cpp` | 프레임 슬롯별 persistent mapped 인스턴스 버퍼를 관리합니다. |
 | `Camera` / `CameraController` | `camera/camera.*`, `camera/camera_controller.*` | 카메라 값과 Free Fly 입력을 처리합니다. |
 | `MeshRegistry` / `MeshUploader` | `mesh/mesh_registry.*`, `mesh/mesh_upload.*` | GPU 메시 버퍼와 업로드를 관리합니다. |
 | `TextureRegistry` / `TextureUploader` | `texture/texture_registry.*`, `texture/texture_upload.*` | GPU 텍스처와 업로드, bindless 텍스처 인덱스 또는 per-texture descriptor set 반환을 관리합니다 (5-A4). |
+| `AsyncUploadQueue` | `upload/upload_queue.*` | 업로드 배치의 command buffer·fence·staging·timestamp를 관리하고 그래픽스 제출용 세마포어를 신호합니다 (5-C2). |
 | `BindlessHeap` | `descriptor/bindless_heap.*` | bindless descriptor 인덱스의 결정적 할당·해제·상한 계약을 관리합니다 (5-A1). |
 | `BindlessMaterialSet` | `descriptor/material_set.*` | set 1의 고정 크기 텍스처·재질 descriptor 배열과 프레임 레인별 재질 UBO를 관리합니다 (5-A2). 5-A4부터 재질 슬롯은 레인 로컬이고 set 1은 파이프라인당 한 번 bind합니다. |
 
@@ -593,6 +594,19 @@ flowchart TD
 - 텍스처가 없거나 로딩 중이면 `ScenePass`가 1x1 흰색 fallback을 묶고 `useTexture = 0`으로 sampling을 생략합니다.
 - 로드 실패는 예약 슬롯을 파괴하고, 해당 오브젝트만 `baseColorFactor` 단색으로 남깁니다.
 
+### 12.3 비동기 업로드 큐 (5-C2)
+
+`AsyncUploadQueue`는 슬롯 16개 링을 두고, 슬롯마다 역할별 command pool의 command buffer,
+fence, timestamp query pool, staging buffer 목록을 소유한다. `MeshUploader::upload()`는
+큐가 활성이면 버퍼 생성·staging 복사·command 기록을 helper로 나눠 수행하고 staging을
+큐에 맡긴 뒤 반환한다. 업로드 큐 fence가 신호되면 큐가 staging buffer를 해제한다.
+`Renderer::flushUploads()`가 열린 배치를 제출하고, `FrameLoop`은 acquire 직후 그래픽스
+기록 전에 콜백을 실행해 반환된 세마포어를 그래픽스 submit의 `uploadWaitSemaphore`로
+연결한다. CPU는 업로드 fence를 기다리지 않으며 업로드 슬롯 fence 대기만 `queueWaitNs`에
+합산한다. bindless 텍스처 배열은 in-flight 프레임 중 descriptor set을 갱신할 수 없고
+`vkCmdBlitImage`는 그래픽스 큐에서만 허용되므로, 해당 조건의 텍스처는 기존 동기 경로로
+폴백하고 그 사실을 계약으로 유지한다.
+
 ---
 
 ## 13. 컬링
@@ -649,11 +663,11 @@ Renderer와 Engine은 매 프레임과 벤치마크 끝에 다음 값을 남깁�
 |---|---|
 | `src/nxt/renderer/renderer.hpp` / `renderer.cpp` | Renderer, 컬링·그래프 구성·패스 연결·통계 |
 | `src/nxt/renderer/renderer_desc.hpp` / `renderer_stats.hpp` | 렌더러 생성 설정·offscreen 형식 선택과 프레임 통계 구조체 |
-| `src/nxt/renderer/frame_context.hpp` | 프레임 입력, 환경 설정, DrawList, BatchList, 조명 값 |
-| `src/nxt/renderer/batch_list.hpp` / `batch_list.cpp` | 배치 키, 인스턴스 데이터, 배치 목록 생성 |
-| `src/nxt/renderer/instance_upload.hpp` / `instance_upload.cpp` | 인스턴스 슬롯 업로더 |
-| `src/nxt/renderer/indirect_buffer.hpp` / `indirect_buffer.cpp` | 간접 draw 인수 슬롯 계약과 GPU 업로더 (5-B1, 5-B2) |
-| `src/nxt/renderer/indirect_path.hpp` / `indirect_path.cpp` | 간접 경로 버퍼·업로더·제출 뷰·통계 소유 (5-B2) |
+| `src/nxt/renderer/frame/frame_context.hpp` | 프레임 입력, 환경 설정, DrawList, BatchList, 조명 값 |
+| `src/nxt/renderer/scene/batch_list.hpp` / `batch_list.cpp` | 배치 키, 인스턴스 데이터, 배치 목록 생성 |
+| `src/nxt/renderer/upload/instance_upload.hpp` / `instance_upload.cpp` | 인스턴스 슬롯 업로더 |
+| `src/nxt/renderer/indirect/indirect_buffer.hpp` / `indirect_buffer.cpp` | 간접 draw 인수 슬롯 계약과 GPU 업로더 (5-B1, 5-B2) |
+| `src/nxt/renderer/indirect/indirect_path.hpp` / `indirect_path.cpp` | 간접 경로 버퍼·업로더·제출 뷰·통계 소유 (5-B2) |
 | `src/nxt/renderer/graph/render_graph.hpp` / `render_graph.cpp` | 패스 선언, 컴파일, 배리어, 수명 계산 |
 | `src/nxt/renderer/graph/transient_pool.hpp` / `transient_pool.cpp` | transient 이미지 풀 |
 | `src/nxt/renderer/passes/scene_pass.hpp` / `scene_pass.cpp` | 씬 패스, 재질·인스턴스 draw, 셰이더 계약 연결 |

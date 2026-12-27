@@ -1,6 +1,6 @@
 #include <nxt/math/mat4.hpp>
 #include <nxt/math/vec3.hpp>
-#include <nxt/renderer/frame_context.hpp>
+#include <nxt/renderer/frame/frame_context.hpp>
 #include <nxt/renderer/passes/frame_uniforms.hpp>
 
 namespace nxt::renderer {

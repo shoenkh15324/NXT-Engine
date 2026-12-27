@@ -4,7 +4,7 @@
 #include <cstdint>
 #include <functional>
 #include <nxt/graphics/rhi/rhi.hpp>
-#include <nxt/renderer/frame_context.hpp>
+#include <nxt/renderer/frame/frame_context.hpp>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -277,8 +277,7 @@ private:
 
     /// @brief 가져오지 않은 자원을 읽기만 하고 쓴 패스가 없는지 검사한다.
     [[nodiscard]]
-    std::optional<CompileResult> validateProducers(
-        const std::vector<std::vector<std::size_t>>& writers) const;
+    std::optional<CompileResult> validateProducers(const std::vector<std::vector<std::size_t>>& writers) const;
 
     /// @brief 생산자 표로 위상 정렬한다. 성공하면 order에 실행 순서를 채운다.
     [[nodiscard]]

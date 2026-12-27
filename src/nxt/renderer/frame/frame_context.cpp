@@ -1,4 +1,4 @@
-#include <nxt/renderer/frame_context.hpp>
+#include <nxt/renderer/frame/frame_context.hpp>
 
 namespace nxt::renderer {
 

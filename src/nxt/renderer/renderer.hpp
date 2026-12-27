@@ -8,12 +8,10 @@
 #include <nxt/math/frustum.hpp>
 #include <nxt/renderer/descriptor/bindless_heap.hpp>
 #include <nxt/renderer/descriptor/material_set.hpp>
-#include <nxt/renderer/draw_list.hpp>
-#include <nxt/renderer/frame_context.hpp>
+#include <nxt/renderer/frame/frame_context.hpp>
 #include <nxt/renderer/graph/transient_pool.hpp>
-#include <nxt/renderer/indirect_gpu_writer.hpp>
-#include <nxt/renderer/indirect_path.hpp>
-#include <nxt/renderer/instance_upload.hpp>
+#include <nxt/renderer/indirect/indirect_gpu_writer.hpp>
+#include <nxt/renderer/indirect/indirect_path.hpp>
 #include <nxt/renderer/mesh/mesh_registry.hpp>
 #include <nxt/renderer/mesh/mesh_upload.hpp>
 #include <nxt/renderer/passes/copy_pass.hpp>
@@ -22,9 +20,12 @@
 #include <nxt/renderer/passes/shadow_pass.hpp>
 #include <nxt/renderer/renderer_desc.hpp>
 #include <nxt/renderer/renderer_stats.hpp>
+#include <nxt/renderer/scene/draw_list.hpp>
 #include <nxt/renderer/texture/texture_registry.hpp>
 #include <nxt/renderer/texture/texture_sampler.hpp>
 #include <nxt/renderer/texture/texture_upload.hpp>
+#include <nxt/renderer/upload/instance_upload.hpp>
+#include <nxt/renderer/upload/upload_queue.hpp>
 #include <nxt/renderer/world/world.hpp>
 #include <optional>
 #include <string>
@@ -101,6 +102,19 @@ public:
     /// @brief 마지막으로 실행한 그래프 통계를 반환한다.
     [[nodiscard]]
     GraphStats lastGraphStats() const noexcept;
+
+    /**
+     * @brief 대기 중인 업로드 배치를 업로드 큐에 제출하고 이번 프레임 통계를 반환한다 (5-C2).
+     *
+     * FrameLoop이 그래픽스 프레임 기록 직전에 호출한다. 업로드가 있으면
+     * signalSemaphore를 신호하는 배치를 제출하고, 그래픽스 제출은 반환된
+     * 세마포어를 기다린다.
+     *
+     * @param[in] signalSemaphore 이번 프레임 업로드 완료를 신호할 세마포어.
+     * @return 이번 프레임의 업로드 지표.
+     */
+    [[nodiscard]]
+    UploadFrameStats flushUploads(const rhi::Semaphore& signalSemaphore);
 
     /**
      * @brief 이번 프레임의 visible 목록을 기록한다.
@@ -271,6 +285,18 @@ private:
     /// @brief 텍스처 없는 오브젝트의 바인딩을 채울 1x1 흰색 텍스처를 만든다.
     void createWhiteTexture();
 
+    /// @brief bindless/per-texture 설정에 맞는 TextureUploader와 업로드 큐 연결을 준비한다.
+    void createTextureUploadPath(const RendererDesc& desc);
+
+    /// @brief 시작 시점의 bindless·간접·업로드 큐 상태를 로그로 남긴다.
+    void logStartupState(const RendererDesc& desc);
+
+    /// @brief 설정에 맞게 인스턴스 업로드 슬롯을 미리 예약한다.
+    void reserveFrameResources(const RendererDesc& desc);
+
+    /// @brief 설정에 맞는 ScenePass를 만든다.
+    void createScenePass(const RendererDesc& desc);
+
     /// @brief 한 프레임 그래프 선언과 컴파일의 결과이다.
     struct GraphBuildResult {
         /// @brief 가져온 swapchain 색 자원이다.
@@ -412,6 +438,12 @@ private:
 
     /// @brief 마지막 프레임에 올린 인스턴스 데이터의 뷰이다 (4-D2).
     mutable InstanceUploadView lastInstanceUpload_{};
+
+    /// @brief staging 업로드를 배치로 묶어 비동기 큐에 제출하는 업로드 큐이다 (5-C2).
+    AsyncUploadQueue uploadQueue_;
+
+    /// @brief 마지막 flushUploads()의 지표이다 (5-C2).
+    UploadFrameStats lastUploadStats_{};
 
     /// @brief 청크별 visible 목록이다. 프레임 사이에 재사용해 할당을 줄인다.
     std::vector<DrawListChunk> chunkLists_;

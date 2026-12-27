@@ -1,6 +1,6 @@
 #include <cstring>
 #include <nxt/core/diagnostics/log.hpp>
-#include <nxt/renderer/indirect_buffer.hpp>
+#include <nxt/renderer/indirect/indirect_buffer.hpp>
 
 namespace nxt::renderer {
 

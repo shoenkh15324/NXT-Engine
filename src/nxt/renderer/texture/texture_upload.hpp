@@ -9,6 +9,7 @@
 
 namespace nxt::renderer {
 
+class AsyncUploadQueue;
 class BindlessMaterialSet;
 
 namespace rhi = ::nxt::graphics::rhi;
@@ -201,23 +202,27 @@ struct GpuTexture {
 class TextureUploader {
 public:
     /**
-     * @param[in] device    이미지를 만들 디바이스. 이 객체보다 오래 산다.
-     * @param[in] materials base color 텍스처 배열과 sampler를 소유하는 세트.
-     * @param[in] limits    업로드 예산.
+     * @param[in] device      이미지를 만들 디바이스. 이 객체보다 오래 산다.
+     * @param[in] materials   base color 텍스처 배열과 sampler를 소유하는 세트.
+     * @param[in] limits      업로드 예산.
+     * @param[in] uploadQueue 비동기 업로드 큐이다. null이면 동기 경로를 쓴다 (5-C2).
      */
-    TextureUploader(const rhi::Device& device, BindlessMaterialSet& materials, TextureUploadLimits limits = {});
+    TextureUploader(const rhi::Device& device, BindlessMaterialSet& materials, TextureUploadLimits limits = {},
+                    AsyncUploadQueue* uploadQueue = nullptr);
 
     /**
      * @brief bindless를 끈 per-texture descriptor set 업로더를 만든다 (5-A4).
      *
-     * @param[in] device    이미지를 만들 디바이스. 이 객체보다 오래 산다.
-     * @param[in] setLayout 텍스처 하나짜리 descriptor set layout.
-     * @param[in] pool      set을 발급·반환할 pool.
-     * @param[in] sampler   모든 텍스처가 공유하는 sampler.
-     * @param[in] limits    업로드 예산.
+     * @param[in] device      이미지를 만들 디바이스. 이 객체보다 오래 산다.
+     * @param[in] setLayout   텍스처 하나짜리 descriptor set layout.
+     * @param[in] pool        set을 발급·반환할 pool.
+     * @param[in] sampler     모든 텍스처가 공유하는 sampler.
+     * @param[in] limits      업로드 예산.
+     * @param[in] uploadQueue 비동기 업로드 큐이다. null이면 동기 경로를 쓴다 (5-C2).
      */
     TextureUploader(const rhi::Device& device, const rhi::DescriptorSetLayout& setLayout,
-                    const rhi::DescriptorPool& pool, const rhi::Sampler& sampler, TextureUploadLimits limits = {});
+                    const rhi::DescriptorPool& pool, const rhi::Sampler& sampler, TextureUploadLimits limits = {},
+                    AsyncUploadQueue* uploadQueue = nullptr);
 
     ~TextureUploader();
 
@@ -250,11 +255,13 @@ private:
     /**
      * @brief 이미 올라간 밉 0에서 나머지 밉을 blit으로 만들고 전체를 셰이더 읽기 layout으로 전이한다.
      *
-     * @param[in] encoder 기록 중인 encoder. render pass 밖에서만 부른다.
-     * @param[in] image   밉 0이 TransferSrcOptimal로 준비된 이미지.
-     * @param[in] plan    밉 단계 수와 크기를 담은 계획.
+     * @param[in] encoder    기록 중인 encoder. render pass 밖에서만 부른다.
+     * @param[in] image      밉 0이 TransferSrcOptimal로 준비된 이미지.
+     * @param[in] plan       밉 단계 수와 크기를 담은 계획.
+     * @param[in] asyncQueue true면 최종 전이를 Transfer 단계로 마무리한다 (5-C2).
      */
-    void recordMipChain(rhi::CommandEncoder& encoder, const rhi::Image& image, const TextureUploadPlan& plan);
+    void recordMipChain(rhi::CommandEncoder& encoder, const rhi::Image& image, const TextureUploadPlan& plan,
+                        bool asyncQueue = false);
 
     const rhi::Device& device_;
     BindlessMaterialSet* materials_{nullptr};
@@ -262,6 +269,7 @@ private:
     rhi::DescriptorPool pool_{};
     rhi::Sampler sampler_{};
     TextureUploadLimits limits_;
+    AsyncUploadQueue* uploadQueue_{nullptr};
     std::size_t descriptorUpdates_{0};
 };
 

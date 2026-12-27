@@ -19,11 +19,11 @@
 #include <nxt/engine/scene/scene.hpp>
 #include <nxt/graphics/rhi/rhi.hpp>
 #include <nxt/platform/window/window.hpp>
-#include <nxt/renderer/batch_list.hpp>
 #include <nxt/renderer/camera/camera.hpp>
 #include <nxt/renderer/camera/camera_controller.hpp>
-#include <nxt/renderer/draw_list.hpp>
 #include <nxt/renderer/renderer.hpp>
+#include <nxt/renderer/scene/batch_list.hpp>
+#include <nxt/renderer/scene/draw_list.hpp>
 #include <nxt/renderer/world/world.hpp>
 #include <optional>
 #include <span>

@@ -262,11 +262,20 @@ wait semaphore가 기다릴 파이프라인 단계를 역할에 맞춘다.
 Vulkan `VulkanDevice`는 디바이스 생성 전에 기능을 조회해 그래픽스 family와 전용
 compute/transfer family의 `VkDeviceQueueCreateInfo`를 만든다. 전용 family가 없는 역할은
 그래픽스 큐 핸들을 그대로 쓰며 `queueInfo()`가 `fallback=true`를 돌려준다.
-현재 command pool은 그래픽스 family 하나이며 compute/transfer 전용 pool은 해당 제출
-경로를 실제로 쓰는 5-C2·5-C3에서 나눈다.
+5-C2부터 역할별 family에 맞는 `VkCommandPool`을 만들고, 전용 family가 없는 역할의
+`commandPool(role)`은 그래픽스 pool로 폴백한다. `createCommandBuffer(device, role)`와
+`destroyCommandBuffer(device, cb, role)`가 이 pool을 사용하며, 기존 1인자 오버로드는
+그래픽스 역할로 위임한다.
+전용 family가 하나 이상 있으면 RHI가 만드는 buffer와 image를 공유 family 목록으로
+`VK_SHARING_MODE_CONCURRENT` 생성해 업로드 큐와 그래픽스 큐가 ownership transfer 없이
+같은 자원에 접근한다. `createTimestampQueryPool(device, count, role)`은 역할별 family의
+`timestampValidBits`를 확인한다.
+업로드 큐는 `submit(device, cb, fence, queueRole, signalSemaphore)`로 완료 세마포어를
+신호하고, 그래픽스 제출은 `SubmitDesc::uploadWaitSemaphore`를 `AllCommands` 단계에서
+추가 대기한다. 업로드가 없는 프레임은 세마포어를 무효 핸들로 넘긴다.
 
 Engine은 `RenderFeatures::asyncCompute`·`transferQueue`(기본 off)를 요청받으면 장치 지원을
 확인하고, 미지원 요청은 경고 후 끈 유효 기능으로 실행한다.
 샌드박스는 `--async-compute on|off`, `--transfer-queue on|off`로 같은 경로를 비교하며,
-벤치마크 로그와 JSON(`queueMs`)은 acquire 대기에서 시작한 `queue wait`를 기록한다.
-compute/transfer 세마포어 대기는 5-C2·5-C3에서 같은 지표에 합산한다.
+벤치마크 로그와 JSON(`queueMs`, `uploadCpuMs`, `uploadGpuMs`)은 acquire 대기와 업로드
+슬롯 fence 대기를 합친 `queue wait`, 업로드 CPU/GPU 시간을 기록한다.

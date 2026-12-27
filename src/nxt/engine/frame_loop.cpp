@@ -4,7 +4,7 @@
 #include <nxt/core/diagnostics/assert.hpp>
 #include <nxt/core/diagnostics/log.hpp>
 #include <nxt/engine/frame_loop.hpp>
-#include <nxt/renderer/frame_context.hpp>
+#include <nxt/renderer/frame/frame_context.hpp>
 #include <optional>
 #include <span>
 #include <utility>
@@ -12,16 +12,18 @@
 namespace nxt::engine {
 
 std::unique_ptr<FrameLoop> FrameLoop::create(const rhi::Device& device, rhi::Swapchain& swapchain,
-                                             RecordFunction record) {
+                                             RecordFunction record, UploadFlushFunction uploadFlush) {
     NXT_ASSERT_MSG(record != nullptr, "그릴 내용을 기록할 함수가 없다.");
     // make_unique는 private 생성자를 못 부른다. 여기서만 new를 쓴다 (rhi factory와 같은 이유)
-    return std::unique_ptr<FrameLoop>(new FrameLoop(device, swapchain, std::move(record)));
+    return std::unique_ptr<FrameLoop>(new FrameLoop(device, swapchain, std::move(record), std::move(uploadFlush)));
 }
 
-FrameLoop::FrameLoop(const rhi::Device& device, rhi::Swapchain& swapchain, RecordFunction record)
+FrameLoop::FrameLoop(const rhi::Device& device, rhi::Swapchain& swapchain, RecordFunction record,
+                     UploadFlushFunction uploadFlush)
     : device_(device),
       swapchain_(swapchain),
       record_{std::move(record)},
+      uploadFlush_{std::move(uploadFlush)},
       deletion_{rhi::ResourceDeletion::create(device)} {
     // 기본값은 켜짐이다. Engine이 EngineDesc::profiler로 덮어쓴다 (1-C5).
     profiler_.setEnabled(true);
@@ -73,8 +75,8 @@ FrameLoop::Status FrameLoop::frame() {
     // 2. acquire. 실패하면 아직 아무것도 제출하지 않았으므로 fence를 건드리지 않고 돌아간다.
     //    여기서 reset하면 신호되지 않은 fence가 남아 다음 waitFence가 영원히 멈춘다.
 
-    // 5-C1: acquire는 이미지가 빌 때까지 기다리는 큐 간 동기화 지점이다.
-    // compute/transfer 세마포어 대기는 5-C2·5-C3에서 이 값에 합산한다.
+    // 5-C1/5-C2: acquire는 이미지가 빌 때까지 기다리는 큐 간 동기화 지점이다.
+    // 업로드 슬롯 fence 대기는 Engine이 반환한 업로드 지표의 waitNs로 합산한다.
     const core::time::Timestamp acquireStart = core::time::now();
     const std::optional<std::uint32_t> acquired = swapchain_.acquireNextImage(acquireSemaphores_[frameIndex]);
     const std::uint64_t queueWaitNs = (core::time::now() - acquireStart).ns();
@@ -84,6 +86,27 @@ FrameLoop::Status FrameLoop::frame() {
         return Status::OutOfDate;
     }
     const std::uint32_t imageIndex = *acquired;
+
+    FrameTarget target{.color = swapchain_.imageView(imageIndex),
+                       .colorImage = swapchain_.image(imageIndex),
+                       .colorFormat = swapchain_.format(),
+                       .depth = depthView,
+                       .depthImage = depthImage_.image,
+                       .depthFormat = kDepthFormat,
+                       .extent = swapchain_.extent(),
+                       .frameIndex = frameIndex,
+                       .timestamps = timestamps,
+                       .uploadSemaphore = uploadSemaphores_[frameIndex]};
+
+    // 5-C2: 그래픽스 기록 전에 대기 중인 업로드 배치를 업로드 큐에 제출한다.
+    // CPU는 업로드 fence를 기다리지 않고, 반환된 세마포어만 그래픽스 submit에 넘긴다.
+    FrameUploadSample uploadSample{};
+    rhi::Semaphore uploadWaitSemaphore{};
+    if (uploadFlush_) {
+        const UploadSubmission submission = uploadFlush_(target);
+        uploadSample = submission.sample;
+        uploadWaitSemaphore = submission.waitSemaphore;
+    }
 
     // 3. record. timestamp는 render pass 밖에서 찍는다.
     rhi::beginCommandBuffer(device_, commandBuffer);
@@ -96,15 +119,7 @@ FrameLoop::Status FrameLoop::frame() {
     std::uint32_t drawCalls = 0;
     {
         NXT_PROFILE_SCOPE("record");
-        drawCalls = record_(*encoders_[frameIndex], FrameTarget{.color = swapchain_.imageView(imageIndex),
-                                                                .colorImage = swapchain_.image(imageIndex),
-                                                                .colorFormat = swapchain_.format(),
-                                                                .depth = depthView,
-                                                                .depthImage = depthImage_.image,
-                                                                .depthFormat = kDepthFormat,
-                                                                .extent = swapchain_.extent(),
-                                                                .frameIndex = frameIndex,
-                                                                .timestamps = timestamps});
+        drawCalls = record_(*encoders_[frameIndex], target);
     }
 
     recordCapture(encoder, imageIndex, frameIndex);
@@ -121,7 +136,8 @@ FrameLoop::Status FrameLoop::frame() {
         rhi::submit(device_, commandBuffer,
                     rhi::SubmitDesc{.waitSemaphore = acquireSemaphores_[frameIndex],
                                     .signalSemaphore = presentSemaphores_[imageIndex],
-                                    .fence = fence});
+                                    .fence = fence,
+                                    .uploadWaitSemaphore = uploadWaitSemaphore});
     }
     profiler_.endFrame();
     const core::time::Timestamp submitted = core::time::now();
@@ -132,7 +148,12 @@ FrameLoop::Status FrameLoop::frame() {
     storePendingSample(frameIndex, FrameSample{
                                        .cpuFrameNs = (submitted - frameStart).ns(),
                                        .fenceWaitNs = fenceWaitNs,
-                                       .queueWaitNs = queueWaitNs,
+                                       .queueWaitNs = queueWaitNs + uploadSample.waitNs,
+                                       .uploadCpuNs = uploadSample.cpuNs,
+                                       .uploadGpuNs = uploadSample.gpuNs,
+                                       .uploadBytes = uploadSample.bytes,
+                                       .uploadCount = uploadSample.uploads,
+                                       .uploadTimed = uploadSample.gpuTimed,
                                        .drawCalls = drawCalls,
                                    });
     hasSubmitted_ = true;
@@ -257,6 +278,7 @@ void FrameLoop::createFrames() {
     fences_.reserve(imageCount_);
     acquireSemaphores_.reserve(imageCount_);
     presentSemaphores_.reserve(imageCount_);
+    uploadSemaphores_.reserve(imageCount_);
     timestampPools_.reserve(imageCount_);
     pendingSamples_.reserve(imageCount_);
 
@@ -268,6 +290,7 @@ void FrameLoop::createFrames() {
         fences_.push_back(rhi::createFence(device_));
         acquireSemaphores_.push_back(rhi::createSemaphore(device_));
         presentSemaphores_.push_back(rhi::createSemaphore(device_));
+        uploadSemaphores_.push_back(rhi::createSemaphore(device_));
 
         // 레인마다 프레임 start/end와 그림자 pass start/end timestamp를 담는다 (4-C4).
         timestampPools_.push_back(rhi::createTimestampQueryPool(device_, renderer::kFrameTimestampCount));
@@ -297,6 +320,9 @@ void FrameLoop::destroyFrames() {
     for (const rhi::Semaphore& semaphore : presentSemaphores_) {
         rhi::destroySemaphore(device_, semaphore);
     }
+    for (const rhi::Semaphore& semaphore : uploadSemaphores_) {
+        rhi::destroySemaphore(device_, semaphore);
+    }
     for (const rhi::Semaphore& semaphore : acquireSemaphores_) {
         rhi::destroySemaphore(device_, semaphore);
     }
@@ -307,6 +333,7 @@ void FrameLoop::destroyFrames() {
         rhi::destroyCommandBuffer(device_, commandBuffer);
     }
 
+    uploadSemaphores_.clear();
     presentSemaphores_.clear();
     acquireSemaphores_.clear();
     fences_.clear();

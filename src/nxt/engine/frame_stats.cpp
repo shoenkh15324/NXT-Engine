@@ -116,6 +116,8 @@ FrameSummary FrameStats::summary() const noexcept {
     WindowValues cpu;
     WindowValues fence;
     WindowValues queueWait;
+    WindowValues uploadCpu;
+    WindowValues uploadGpu;
     WindowValues gpu;
     WindowValues shadowGpu;
     std::array<WindowValues, core::diag::kMaxSamplesPerFrame> segmentValues{};
@@ -126,6 +128,13 @@ FrameSummary FrameStats::summary() const noexcept {
         cpu.add(sample.cpuFrameNs);
         fence.add(sample.fenceWaitNs);
         queueWait.add(sample.queueWaitNs);
+        if ((sample.uploadCount > 0) || (sample.uploadCpuNs > 0)) {
+            uploadCpu.add(sample.uploadCpuNs);
+        }
+        if (sample.uploadTimed) {
+            result.uploadTimed = true;
+            uploadGpu.add(sample.uploadGpuNs);
+        }
 
         if (sample.gpuApproximate) {
             result.gpuApproximate = true;
@@ -146,6 +155,8 @@ FrameSummary FrameStats::summary() const noexcept {
     cpu.sort();
     fence.sort();
     queueWait.sort();
+    uploadCpu.sort();
+    uploadGpu.sort();
     gpu.sort();
     shadowGpu.sort();
 
@@ -159,6 +170,12 @@ FrameSummary FrameStats::summary() const noexcept {
     result.fenceWaitP95Ms = p95Ms(fence);
     result.queueWaitMs = medianMs(queueWait);
     result.queueWaitP95Ms = p95Ms(queueWait);
+    result.uploadCpuMs = medianMs(uploadCpu);
+    result.uploadCpuP95Ms = p95Ms(uploadCpu);
+    result.uploadGpuMs = medianMs(uploadGpu);
+    result.uploadGpuP95Ms = p95Ms(uploadGpu);
+    result.uploadCount = newest.uploadCount;
+    result.uploadBytes = newest.uploadBytes;
     result.gpuFrameMs = medianMs(gpu);
     result.gpuFrameP95Ms = p95Ms(gpu);
     result.shadowGpuMs = medianMs(shadowGpu);
