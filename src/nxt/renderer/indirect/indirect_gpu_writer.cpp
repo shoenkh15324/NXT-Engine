@@ -26,10 +26,19 @@ struct alignas(16) GpuCullPushConstants {
     std::uint32_t count{0};
     std::uint32_t cullingEnabled{0};
     std::uint32_t multiIndirect{0};
-    std::uint32_t pad1{0};
+    std::uint32_t stage{0};
 };
 
 static_assert(sizeof(GpuCullPushConstants) == 80, "GpuCullPushConstants는 80바이트여야 한다.");
+
+struct alignas(16) SegmentGpuDesc {
+    std::uint32_t firstSource{0};
+    std::uint32_t sourceCount{0};
+    std::uint32_t drawKind{0};
+    std::uint32_t blockStart{0};
+};
+
+static_assert(sizeof(SegmentGpuDesc) == 16u, "SegmentGpuDesc는 16바이트여야 한다.");
 
 [[nodiscard]]
 std::uint64_t byteMismatch(const void* lhs, const void* rhs, std::size_t bytes) noexcept {
@@ -215,7 +224,7 @@ void IndirectGpuWriter::allocateCompactResources() {
 }
 
 void IndirectGpuWriter::allocateCullResources() {
-    const std::array<rhi::DescriptorBinding, 7> bindings{{
+    const std::array<rhi::DescriptorBinding, 9> bindings{{
         {.binding = 0, .type = rhi::DescriptorType::StorageBuffer, .stage = rhi::ShaderStage::Compute, .count = 1},
         {.binding = 1, .type = rhi::DescriptorType::StorageBuffer, .stage = rhi::ShaderStage::Compute, .count = 1},
         {.binding = 2, .type = rhi::DescriptorType::StorageBuffer, .stage = rhi::ShaderStage::Compute, .count = 1},
@@ -223,11 +232,13 @@ void IndirectGpuWriter::allocateCullResources() {
         {.binding = 4, .type = rhi::DescriptorType::StorageBuffer, .stage = rhi::ShaderStage::Compute, .count = 1},
         {.binding = 5, .type = rhi::DescriptorType::StorageBuffer, .stage = rhi::ShaderStage::Compute, .count = 1},
         {.binding = 6, .type = rhi::DescriptorType::StorageBuffer, .stage = rhi::ShaderStage::Compute, .count = 1},
+        {.binding = 7, .type = rhi::DescriptorType::StorageBuffer, .stage = rhi::ShaderStage::Compute, .count = 1},
+        {.binding = 8, .type = rhi::DescriptorType::StorageBuffer, .stage = rhi::ShaderStage::Compute, .count = 1},
     }};
     cullSetLayout_ = rhi::createDescriptorSetLayout(device_, rhi::DescriptorSetLayoutDesc{.bindings = bindings});
-    cullPool_ = rhi::createDescriptorPool(
-        device_, rhi::DescriptorPoolDesc{.maxSets = kIndirectBufferFrameSlots,
-                                         .storageBuffers = kIndirectBufferFrameSlots * 7u});
+    cullPool_ =
+        rhi::createDescriptorPool(device_, rhi::DescriptorPoolDesc{.maxSets = kIndirectBufferFrameSlots,
+                                                                   .storageBuffers = kIndirectBufferFrameSlots * 9u});
 
     const rhi::PushConstantRange pushRange{
         .stage = rhi::ShaderStage::Compute,
@@ -258,32 +269,48 @@ void IndirectGpuWriter::ensureCullSlot(std::uint32_t slotIndex) const {
     const std::uint64_t indexedBytes = static_cast<std::uint64_t>(kMaxSources) * kIndexedStride;
     const std::uint64_t recordBytes = static_cast<std::uint64_t>(kMaxSources) * kIndirectObjectRecordSize;
     const std::uint64_t countBytes = static_cast<std::uint64_t>(kIndirectMultiCountHeader + kMaxSources) * sizeof(std::uint32_t);
+    const std::uint64_t segmentBytes = static_cast<std::uint64_t>(kMaxSources) * sizeof(SegmentGpuDesc);
+    const std::uint64_t blockSumBytes = static_cast<std::uint64_t>(kMaxSources) * 3u * sizeof(std::uint32_t);
+    const std::uint64_t blockOffsetBytes = static_cast<std::uint64_t>(kMaxSources) * sizeof(std::uint32_t);
+    const std::uint64_t visibleBytes = static_cast<std::uint64_t>(kMaxSources) * sizeof(std::uint32_t);
 
     createMapped(sourceBytes, rhi::BufferUsage::Storage, slot.source);
-    createMapped(plainBytes, rhi::BufferUsage::Storage | rhi::BufferUsage::Indirect, slot.plainArgs);
-    createMapped(indexedBytes, rhi::BufferUsage::Storage | rhi::BufferUsage::Indirect, slot.indexedArgs);
     createMapped(recordBytes, rhi::BufferUsage::Storage, slot.records);
     createMapped(plainBytes, rhi::BufferUsage::Storage | rhi::BufferUsage::Indirect, slot.sourcePlain);
     createMapped(indexedBytes, rhi::BufferUsage::Storage | rhi::BufferUsage::Indirect, slot.sourceIndexed);
     createMapped(countBytes, rhi::BufferUsage::Storage | rhi::BufferUsage::Indirect, slot.counts);
+    createMapped(segmentBytes, rhi::BufferUsage::Storage, slot.segmentDescs);
+    createMapped(blockSumBytes, rhi::BufferUsage::Storage, slot.blockSums);
+    createMapped(blockOffsetBytes, rhi::BufferUsage::Storage, slot.blockOffsets);
+    createMapped(visibleBytes, rhi::BufferUsage::Storage, slot.sourceVisible);
 
     slot.set = rhi::allocateDescriptorSet(device_, cullPool_, cullSetLayout_);
     rhi::updateStorageBuffer(device_, slot.set, 0, slot.source.allocation.buffer, 0, sourceBytes);
-    rhi::updateStorageBuffer(device_, slot.set, 1, slot.plainArgs.allocation.buffer, 0, plainBytes);
-    rhi::updateStorageBuffer(device_, slot.set, 2, slot.indexedArgs.allocation.buffer, 0, indexedBytes);
+    rhi::updateStorageBuffer(device_, slot.set, 1, slot.sourcePlain.allocation.buffer, 0, plainBytes);
+    rhi::updateStorageBuffer(device_, slot.set, 2, slot.sourceIndexed.allocation.buffer, 0, indexedBytes);
     rhi::updateStorageBuffer(device_, slot.set, 3, slot.records.allocation.buffer, 0, recordBytes);
-    rhi::updateStorageBuffer(device_, slot.set, 4, slot.sourcePlain.allocation.buffer, 0, plainBytes);
-    rhi::updateStorageBuffer(device_, slot.set, 5, slot.sourceIndexed.allocation.buffer, 0, indexedBytes);
-    rhi::updateStorageBuffer(device_, slot.set, 6, slot.counts.allocation.buffer, 0, countBytes);
+    rhi::updateStorageBuffer(device_, slot.set, 4, slot.counts.allocation.buffer, 0, countBytes);
+    rhi::updateStorageBuffer(device_, slot.set, 5, slot.segmentDescs.allocation.buffer, 0, segmentBytes);
+    rhi::updateStorageBuffer(device_, slot.set, 6, slot.blockSums.allocation.buffer, 0, blockSumBytes);
+    rhi::updateStorageBuffer(device_, slot.set, 7, slot.blockOffsets.allocation.buffer, 0, blockOffsetBytes);
+    rhi::updateStorageBuffer(device_, slot.set, 8, slot.sourceVisible.allocation.buffer, 0, visibleBytes);
     slot.recordSet = rhi::allocateDescriptorSet(device_, recordPool_, objectRecordLayout_);
     rhi::updateStorageBuffer(device_, slot.recordSet, 0, slot.records.allocation.buffer, 0, recordBytes);
+    slot.allocatedBytes = sourceBytes + plainBytes + indexedBytes + recordBytes + countBytes + segmentBytes +
+                          blockSumBytes + blockOffsetBytes + visibleBytes;
     slot.allocated = true;
+    cullBufferCount_ += 9u;
+    cullBufferBytes_ += slot.allocatedBytes;
+    cullBufferAllocationCount_ += 9u;
 }
 
 void IndirectGpuWriter::destroyCullSlot(CullSlot& slot) noexcept {
     if (!slot.allocated) {
         return;
     }
+    cullBufferCount_ -= 9u;
+    cullBufferBytes_ -= slot.allocatedBytes;
+    slot.allocatedBytes = 0;
     if (slot.recordSet.valid()) {
         rhi::freeDescriptorSet(device_, recordPool_, slot.recordSet);
         slot.recordSet = {};
@@ -293,12 +320,14 @@ void IndirectGpuWriter::destroyCullSlot(CullSlot& slot) noexcept {
         slot.set = {};
     }
     destroyMapped(slot.source);
-    destroyMapped(slot.plainArgs);
-    destroyMapped(slot.indexedArgs);
     destroyMapped(slot.records);
     destroyMapped(slot.sourcePlain);
     destroyMapped(slot.sourceIndexed);
     destroyMapped(slot.counts);
+    destroyMapped(slot.segmentDescs);
+    destroyMapped(slot.blockSums);
+    destroyMapped(slot.blockOffsets);
+    destroyMapped(slot.sourceVisible);
     slot.allocated = false;
 }
 
@@ -319,6 +348,8 @@ void IndirectGpuWriter::prepare(const FrameContext& context, const World& world,
     sourceBytes_ = 0;
     pendingAsync_ = false;
     pendingSlot_ = kInvalidIndirectSlot;
+    pendingSegmentCount_ = 0;
+    pendingMaxBlocksPerSegment_ = 0;
 
     if (!enabled_) {
         return;
@@ -397,8 +428,18 @@ void IndirectGpuWriter::prepare(const FrameContext& context, const World& world,
             .mode = IndirectDrawMode::Indexed,
         };
 
+        auto* segmentDescs = static_cast<SegmentGpuDesc*>(cullSlot.segmentDescs.mapped);
+        segmentDescs[0] = SegmentGpuDesc{
+            .firstSource = 0u,
+            .sourceCount = static_cast<std::uint32_t>(sources.size()),
+            .drawKind = 0u,
+            .blockStart = 0u,
+        };
+
         pendingSlot_ = slot;
         pendingCount_ = static_cast<std::uint32_t>(sources.size());
+        pendingSegmentCount_ = 1u;
+        pendingMaxBlocksPerSegment_ = (pendingCount_ + kIndirectCullWorkgroupSize - 1u) / kIndirectCullWorkgroupSize;
         pendingViewProjection_ = context.projection * context.view;
         pendingCullingEnabled_ = context.cullingEnabled;
 
@@ -586,7 +627,9 @@ void IndirectGpuWriter::prepareMulti(const FrameContext& context, const World& w
     std::vector<IndirectMultiDrawSegment> segments;
     segments.reserve(candidates.size());
     for (std::size_t index = 0; index < candidates.size(); ++index) {
-        if ((index == 0) || !(candidates[index].key == candidates[index - 1].key)) {
+        const bool keyChanged = (index == 0) || !(candidates[index].key == candidates[index - 1].key);
+        const bool chunkFull = !segments.empty() && (segments.back().sourceCount >= kIndirectMultiSegmentChunk);
+        if (keyChanged || chunkFull) {
             segments.push_back(IndirectMultiDrawSegment{
                 .firstSource = static_cast<std::uint32_t>(index),
                 .sourceCount = 0u,
@@ -606,6 +649,26 @@ void IndirectGpuWriter::prepareMulti(const FrameContext& context, const World& w
     const std::size_t copyBytes = sources.size() * sizeof(IndirectCullSource);
     std::memcpy(cullSlot.source.mapped, sources.data(), copyBytes);
     sourceBytes_ = static_cast<std::uint64_t>(copyBytes);
+    auto* segmentDescs = static_cast<SegmentGpuDesc*>(cullSlot.segmentDescs.mapped);
+    std::uint32_t nextBlockStart = 0u;
+    std::uint32_t maxBlocksPerSegment = 0u;
+    for (std::size_t index = 0; index < segments.size(); ++index) {
+        const std::uint32_t blocks =
+            (segments[index].sourceCount + kIndirectCullWorkgroupSize - 1u) / kIndirectCullWorkgroupSize;
+        segmentDescs[index] = SegmentGpuDesc{
+            .firstSource = segments[index].firstSource,
+            .sourceCount = segments[index].sourceCount,
+            .drawKind = segments[index].drawKind,
+            .blockStart = nextBlockStart,
+        };
+        nextBlockStart += blocks;
+        maxBlocksPerSegment = std::max(maxBlocksPerSegment, blocks);
+    }
+    auto* counts = static_cast<std::uint32_t*>(cullSlot.counts.mapped);
+    counts[0] = 0u;
+    counts[1] = 0u;
+    counts[2] = 0u;
+    counts[3] = 0u;
 
     const std::uint32_t totalSources = static_cast<std::uint32_t>(sources.size());
     multiPlainView_ = IndirectGpuView{
@@ -628,6 +691,8 @@ void IndirectGpuWriter::prepareMulti(const FrameContext& context, const World& w
 
     pendingSlot_ = slot;
     pendingCount_ = totalSources;
+    pendingSegmentCount_ = static_cast<std::uint32_t>(multiSegments_.size());
+    pendingMaxBlocksPerSegment_ = maxBlocksPerSegment;
     pendingViewProjection_ = context.projection * context.view;
     pendingCullingEnabled_ = gpuCull_ && context.gpuCull ? context.cullingEnabled : false;
 
@@ -658,7 +723,6 @@ void IndirectGpuWriter::verifyMulti(const FrameContext& context, const std::vect
     std::uint32_t totalPlain = 0;
     std::uint32_t totalIndexed = 0;
     std::uint32_t totalVisible = 0;
-    std::uint32_t visibleOrdinal = 0;
 
     for (std::size_t segmentIndex = 0; segmentIndex < segments.size(); ++segmentIndex) {
         const IndirectMultiDrawSegment& segment = segments[segmentIndex];
@@ -671,6 +735,7 @@ void IndirectGpuWriter::verifyMulti(const FrameContext& context, const std::vect
             if (!sourceVisibleCpu(source, cullingEnabled, worldFrustum, clipFrustum)) {
                 continue;
             }
+            const std::uint32_t localVisibleOrdinal = static_cast<std::uint32_t>(expectedRecords.size());
             if (source.kind == 0u) {
                 expectedPlain.push_back(IndirectDrawCommand{
                     .vertexCount = source.count,
@@ -689,9 +754,8 @@ void IndirectGpuWriter::verifyMulti(const FrameContext& context, const std::vect
                 expectedIndexed[base + 4u] = 0u;
                 ++totalIndexed;
             }
-            expectedRecords.push_back(makeObjectRecordFromSource(
-                source, sourceIndex, visibleOrdinal, static_cast<std::uint32_t>(segmentIndex)));
-            ++visibleOrdinal;
+            expectedRecords.push_back(makeObjectRecordFromSource(source, sourceIndex, localVisibleOrdinal,
+                                                                 static_cast<std::uint32_t>(segmentIndex)));
         }
         const std::uint32_t expectedSegmentCount = static_cast<std::uint32_t>(expectedRecords.size());
         totalVisible += expectedSegmentCount;
@@ -758,29 +822,55 @@ void IndirectGpuWriter::recordCompact(rhi::CommandEncoder& encoder, std::uint32_
 void IndirectGpuWriter::recordCull(rhi::CommandEncoder& encoder, std::uint32_t slot) const {
     const CullSlot& cullSlot = cullSlots_[slot];
     NXT_ASSERT_MSG(cullSlot.allocated, "GPU cull 슬롯이 할당되지 않았다.");
-    const GpuCullPushConstants constants{
+    NXT_ASSERT_MSG(pendingSegmentCount_ > 0u, "GPU cull 구간이 없다.");
+    NXT_ASSERT_MSG(pendingMaxBlocksPerSegment_ > 0u, "GPU cull 블록이 없다.");
+    GpuCullPushConstants constants{
         .viewProjection = pendingViewProjection_,
         .count = pendingCount_,
         .cullingEnabled = pendingCullingEnabled_ ? 1u : 0u,
         .multiIndirect = multiIndirect_ ? 1u : 0u,
+        .stage = 0u,
     };
     encoder.setComputePipeline(cullPipeline_);
     encoder.bindDescriptorSet(cullSlot.set);
-    encoder.pushConstants(rhi::ShaderStage::Compute, std::as_bytes(std::span{&constants, 1}));
-    encoder.dispatch(1, 1, 1);
+
+    const auto dispatchStage = [&](std::uint32_t stage, std::uint32_t groupCountX, std::uint32_t groupCountY) {
+        constants.stage = stage;
+        encoder.pushConstants(rhi::ShaderStage::Compute, std::as_bytes(std::span{&constants, 1}));
+        encoder.dispatch(groupCountX, groupCountY, 1u);
+    };
+
+    dispatchStage(0u, pendingMaxBlocksPerSegment_, pendingSegmentCount_);
+
+    const rhi::BufferBarrier computeWriteToRead{
+        .sourceStage = rhi::PipelineStage::ComputeShader,
+        .sourceAccess = rhi::Access::ShaderWrite,
+        .destinationStage = rhi::PipelineStage::ComputeShader,
+        .destinationAccess = rhi::Access::ShaderRead,
+    };
+    encoder.bufferBarrier(cullSlot.blockSums.allocation.buffer, computeWriteToRead);
+    encoder.bufferBarrier(cullSlot.sourceVisible.allocation.buffer, computeWriteToRead);
+
+    dispatchStage(1u, pendingSegmentCount_, 1u);
+    encoder.bufferBarrier(cullSlot.blockOffsets.allocation.buffer, computeWriteToRead);
+
+    dispatchStage(2u, pendingMaxBlocksPerSegment_, pendingSegmentCount_);
 }
 
-bool IndirectGpuWriter::recordCompute(rhi::CommandEncoder& encoder) const {
+std::uint32_t IndirectGpuWriter::recordCompute(rhi::CommandEncoder& encoder) const {
     if (!enabled_ || !pendingAsync_ || (pendingSlot_ == kInvalidIndirectSlot)) {
-        return false;
+        return 0u;
     }
+    std::uint32_t dispatches = 0u;
     if (gpuCull_ || multiIndirect_) {
         recordCull(encoder, pendingSlot_);
+        dispatches = 3u;
     } else {
         recordCompact(encoder, pendingSlot_, pendingCount_);
+        dispatches = 1u;
     }
     pendingAsync_ = false;
-    return true;
+    return dispatches;
 }
 
 void IndirectGpuWriter::runVerifySync(std::uint32_t slot, bool cullPath) const {
@@ -885,12 +975,10 @@ void IndirectGpuWriter::verifyCull(const FrameContext& context, const World& wor
         command.instanceCount = 0u;
     }
     std::vector<std::uint32_t> expectedSourceIndexed(sources.size() * 5u, 0u);
-    std::vector<IndirectDrawCommand> expectedPlain;
-    std::vector<IndirectIndexedDrawCommand> expectedIndexed;
     std::vector<IndirectObjectRecord> expectedRecords;
-    expectedPlain.reserve(sources.size());
-    expectedIndexed.reserve(sources.size());
     expectedRecords.reserve(sources.size());
+    std::uint32_t expectedPlainCount = 0u;
+    std::uint32_t expectedIndexedCount = 0u;
 
     for (std::size_t i = 0; i < sources.size(); ++i) {
         const IndirectCullSource& source = sources[i];
@@ -903,7 +991,7 @@ void IndirectGpuWriter::verifyCull(const FrameContext& context, const World& wor
                     .firstVertex = source.first,
                     .firstInstance = 0u,
                 };
-                expectedPlain.push_back(expectedSourcePlain[i]);
+                ++expectedPlainCount;
             }
         } else if (visible) {
             const std::uint32_t base = static_cast<std::uint32_t>(i) * 5u;
@@ -912,13 +1000,7 @@ void IndirectGpuWriter::verifyCull(const FrameContext& context, const World& wor
             expectedSourceIndexed[base + 2u] = source.first;
             expectedSourceIndexed[base + 3u] = source.vertexOffset;
             expectedSourceIndexed[base + 4u] = 0u;
-            expectedIndexed.push_back(IndirectIndexedDrawCommand{
-                .indexCount = source.count,
-                .instanceCount = 1u,
-                .firstIndex = source.first,
-                .vertexOffset = source.vertexOffset,
-                .firstInstance = 0u,
-            });
+            ++expectedIndexedCount;
         }
 
         if (visible) {
@@ -935,10 +1017,10 @@ void IndirectGpuWriter::verifyCull(const FrameContext& context, const World& wor
 
     const auto* gpuCounts = static_cast<const std::uint32_t*>(cullSlot.counts.mapped);
     std::uint64_t mismatch = 0;
-    if (gpuCounts[0] != expectedPlain.size()) {
+    if (gpuCounts[0] != expectedPlainCount) {
         mismatch += 1;
     }
-    if (gpuCounts[1] != expectedIndexed.size()) {
+    if (gpuCounts[1] != expectedIndexedCount) {
         mismatch += 1;
     }
     if (gpuCounts[2] != expectedRecords.size()) {
@@ -949,10 +1031,6 @@ void IndirectGpuWriter::verifyCull(const FrameContext& context, const World& wor
                              expectedSourcePlain.size() * sizeof(IndirectDrawCommand));
     mismatch += byteMismatch(cullSlot.sourceIndexed.mapped, expectedSourceIndexed.data(),
                              expectedSourceIndexed.size() * sizeof(std::uint32_t));
-    mismatch += byteMismatch(cullSlot.plainArgs.mapped, expectedPlain.data(),
-                             expectedPlain.size() * sizeof(IndirectDrawCommand));
-    mismatch += byteMismatch(cullSlot.indexedArgs.mapped, expectedIndexed.data(),
-                             expectedIndexed.size() * sizeof(IndirectIndexedDrawCommand));
     mismatch += byteMismatch(cullSlot.records.mapped, expectedRecords.data(),
                              expectedRecords.size() * sizeof(IndirectObjectRecord));
 
@@ -962,7 +1040,7 @@ void IndirectGpuWriter::verifyCull(const FrameContext& context, const World& wor
         NXT_LOG_ERROR(Renderer, Passes,
                       "indirect gpu cull verify failed: plain={} expectedPlain={} indexed={} expectedIndexed={} "
                       "visible={} expectedVisible={} mismatchBytes={}",
-                      gpuCounts[0], expectedPlain.size(), gpuCounts[1], expectedIndexed.size(), gpuCounts[2],
+                      gpuCounts[0], expectedPlainCount, gpuCounts[1], expectedIndexedCount, gpuCounts[2],
                       expectedRecords.size(), mismatch);
         ready_ = false;
         return;
@@ -972,7 +1050,7 @@ void IndirectGpuWriter::verifyCull(const FrameContext& context, const World& wor
     if (!logged_) {
         NXT_LOG_INFO(Renderer, Passes,
                      "indirect gpu cull active: objects={} plain={} indexed={} visible={} mismatchBytes=0",
-                     sources.size(), expectedPlain.size(), expectedIndexed.size(), expectedRecords.size());
+                     sources.size(), expectedPlainCount, expectedIndexedCount, expectedRecords.size());
         logged_ = true;
     }
 }
