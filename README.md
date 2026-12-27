@@ -401,6 +401,7 @@ In `--benchmark` mode the per-second summaries are replaced by one `benchmark:` 
 | [Benchmark: Phase 4 Maintenance](docs/benchmarks/phase4/phase4-maintenance.md) | Sanitizers, 300-frame stress, regression, debt, device-loss policy |
 | [Benchmark: Phase 5-A4](docs/benchmarks/phase5/phase5-a4.md)             | Bindless on/off and material count 1/8/64 cost table             |
 | [Benchmark: Phase 5-B4](docs/benchmarks/phase5/phase5-b4.md)             | Indirect draw sweep, CPU submit/record trade-off, default decision |
+| [Benchmark: Phase 5-C6](docs/benchmarks/phase5/phase5-c6.md)             | Async compute, GPU culling, multi indirect sweep, defaults, Gate C, 5-C5 workgroup cull debt |
 | [Benchmark: Concurrency](docs/benchmarks/phase1/phase1-concurrency.md)   | 100-round stress, TSan results, invariants                       |
 | [Benchmark: Frame Capture](docs/benchmarks/phase3/frame-capture.md)      | Deterministic frame hashes and capture comparison baseline       |
 | [Getting Started](docs/GETTING_STARTED.md)                        | Setup, build, sandbox usage, testing, contribution guidelines    |

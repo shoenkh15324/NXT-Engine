@@ -384,8 +384,9 @@ graphics/backends/vulkan        bindless descriptor · indirect · transfer/comp
   `cpu record`·`cpu submit`이 5-B4 대비 감소하며 검증 오류 0이다.
   `--multi-indirect off`는 5-B 경로로 폴백한다.
 - **검증:** WSLg/dzn에서 `--scene objects --objects 1000 --bindless off --instancing off --multidraw off --indirect on --gpu-cull on --multi-indirect on --indirect-verify on` 실행 시 `objects=1000 segments=1 visible=676 mismatchBytes=0`, `draws=1 batches=1 indirectDraws=1`을 확인했다. `--scene shadow-fixture --shadow off --multi-indirect on --indirect-verify on`은 `segments=2 visible=4 mismatchBytes=0`, `draws=2`였다. `--scene instances --instances 384` 및 `--scene demo --materials 8` 캡처 비교(bindless on/off, multi on/off)는 모두 `maxDiff=0 diffPixels=0/921600`이었다. `--scene objects --objects 1000 --bindless off --instancing off --multidraw off --indirect on --gpu-cull on --multi-indirect on --async-compute on`에서 `cpu record p50=2.464ms`, `cpu submit p50=0.077ms`로 5-B4 기준선(`cpu record p50=5.342ms`)과 같은 조건의 multi off(`4.013ms`, `0.116ms`)보다 감소했고 `compute p50=0.857ms`, `queueWait p50=0.010ms`를 기록했다. 모든 실행에서 검증 오류 0건이며, `--multi-indirect off`는 5-C4/5-B 경로로 폴백했다.
+- **GPU 컬링 부채 (5-C6 확인, 해결):** 5-C6에서 확인한 100k GPU culling compute 병목(`indirect_cull.comp`의 single-lane workgroup과 32,768 소스 청크 dispatch로도 compute 29.8ms)과 GPU cull/multi 슬롯 190.0MiB를 해소했다. `local_size_x=64` workgroup 병렬 컬링과 shared memory exclusive scan 기반 순서 보존 compaction을 3단계 dispatch(블록 집계→구간 prefix scan→출력 압축)로 구현하고, 사용하지 않던 compacted plain/indexed 인수 버퍼를 제거해 슬롯을 182.0MiB(36버퍼)로 줄였다. 100k GPU cull multi compute 29.792→2.531ms, 단독 gpu cull 84.669→10.078ms, cpu multi 29.927→1.996ms로 재측정했고 [phase5-c6.md](../benchmarks/phase5/phase5-c6.md) 표·기본값 판단·§7을 갱신했다. `--multi-indirect off`와 미지원 환경의 5-B/5-C4 폴백은 유지한다.
 
-### 5-C6 — 비동기·GPU 구동 측정
+### 5-C6 — 비동기·GPU 구동 측정 (완료)
 
 - **목표:** 큐 구성·업로드 크기·compute·GPU 컬링·다중 간접 드로우 배치의 비용을 분리해 측정하고
   기본값과 게이트 C를 결정한다.
@@ -401,6 +402,10 @@ graphics/backends/vulkan        bindless descriptor · indirect · transfer/comp
   `cpu record`·`cpu submit` 감소가 수치로 확인되며, 그래픽스 프레임이 compute/transfer로 block되지 않고
   (`queue wait`가 프레임을 지배하지 않음), 300프레임 뒤 메모리 증가가 없고 검증 오류 0이다.
   각 경로의 기본값을 정한다.
+- **구현:** [phase5-c6.md](../benchmarks/phase5/phase5-c6.md)에 RelWithDebInfo 30/60 성능 표(draw 스윕 1k/10k/100k, 큐 구성, 업로드 바이트 스윕)와 Debug 90/300 정확성·메모리 검증을 기록했다. 5-C6에서 `IndirectGpuWriter`의 GPU 컬링·multi 슬롯 버퍼 통계를 `indirectBuffers/Bytes/Allocations`와 `ResourceSnapshot`·stress frame-lifetime에 연결했고, 다중 간접 구간을 32,768 소스 청크로 나눠 compute dispatch를 병렬화했으며(`kIndirectMultiSegmentChunk`), RelWithDebInfo에서 세그먼트 폴트를 유발하던 `Mat4` 정렬 UB를 `alignas(16)`으로 수정했다.
+- **결과:** 100k에서 5-B4 `indirect` 대비 `gpu_cull_multi`는 `cpu record` 35.07→15.58ms(-55.6%), `cpu submit` 0.152→0.126ms(-17.1%)이고, `cpu_multi`는 record 10.37ms·submit 0.075ms였다. 10k에서 `gpu_cull_multi`는 record 5.22→3.83ms, submit 0.092→0.069ms였다. `queue wait` p50은 0.002~0.003ms로 프레임을 지배하지 않았고, Debug 300프레임 캡처 비교 3쌍은 모두 `maxDiff=0`, 검증 오류 0, `mismatchBytes=0`이었다. stress frame-lifetime 300프레임은 `baselineRestored=true`, `indirect(buffers=32 bytes=199229504 allocations=32)`로 메모리 증가가 없었다. 5-C5 GPU 컬링 부채 해소(workgroup 병렬화) 후 재측정에서는 100k `gpu_cull_multi` record 12.68ms·compute 2.53ms, 슬롯 `indirect(buffers=36 bytes=190840896 allocations=36)`(182.0MiB)으로 갱신됐다.
+- **기본값:** `indirect`, `gpuCull`, `multiIndirect`, `asyncCompute`, `transferQueue`, `indirectVerify` 모두 off(opt-in) 유지. 5-C5 GPU 컬링 부채 해소 후 100k GPU cull compute는 2.53ms(gpu cull multi)·10.08ms(단독)로 내려왔지만 GPU cull/multi 슬롯 182.0MiB(36버퍼) 메모리와 저부하 비용, dzn 전용 transfer family 부재 때문이다.
+- **게이트 C:** **조건부 통과 — 5-D로 진행한다.** 정확성·검증 오류 0, 5-B4 대비 CPU record/submit 감소, `queue wait` 비지배, 300프레임 메모리 안정을 확인했다. 100k compute 병목은 기본값을 opt-in으로 두고 **5-C5 GPU 컬링 부채**로 등록했으며, 해소했다.
 
 **게이트 C — IBL·환경 맵을 넣을 것인가**
 
@@ -475,6 +480,7 @@ graphics/backends/vulkan        bindless descriptor · indirect · transfer/comp
 
 - [ ] 같은 visible 집합·카메라·콘텐츠 해시에서 bindless·간접·GPU 컬링·다중 간접 드로우·per-object 경로가 비교된다.
 - [ ] GPU 컬링·다중 간접 드로우 경로가 같은 visible 집합·화면을 내며, 5-B4 대비 `cpu record`·`cpu submit` 감소가 수치로 확인된다.
+- [x] 5-C5에서 남긴 GPU culling workgroup 병렬화 부채가 해소되고 100k 재측정 결과가 문서에 있다.
 - [ ] 미지원 기능이 폴백으로 내려가고, 기능 판정이 로그·리포트·문서에서 일치한다.
 - [ ] 그래픽스/컴퓨트/transfer 큐 동기화가 검증 레이어에서 오류 없이 동작한다.
 - [ ] IBL·후처리 on/off 품질 차이와 비용 표가 문서에 있다.

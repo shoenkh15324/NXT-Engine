@@ -385,7 +385,7 @@ swapchain이 sRGB 형식이므로 최종 출력 인코딩은 하드웨어가 맡
 
 ### 9.1 다중 간접 드로우 경로 (5-C5)
 
-`resources.multiIndirectReady`가 참이면 ScenePass는 구간 목록을 돌며 `drawIndirectCount`/`drawIndexedIndirectCount`를 한 구간당 한 번 기록합니다. 구간 안의 draw 인수와 `IndirectObjectRecord`는 set 4 storage buffer에서 읽고, `scene_indirect.*`/`scene_pertexture_indirect.*` 정점 셰이더가 `gl_DrawIDARB`(SPIR-V `DrawIndex`)와 4바이트 `recordBase` push constant로 레코드를 고릅니다. bindless off에서는 구간마다 texture descriptor set을 한 번 bind하고, 구간 경계는 `IndirectGpuWriter`가 (pipeline kind, mesh, material set) 키로 만든 안정 정렬 순서를 따릅니다.
+`resources.multiIndirectReady`가 참이면 ScenePass는 구간 목록을 돌며 `drawIndirectCount`/`drawIndexedIndirectCount`를 한 구간당 한 번 기록합니다. 구간 안의 draw 인수와 `IndirectObjectRecord`는 set 4 storage buffer에서 읽고, `scene_indirect.*`/`scene_pertexture_indirect.*` 정점 셰이더가 `gl_DrawIDARB`(SPIR-V `DrawIndex`)와 4바이트 `recordBase` push constant로 레코드를 고릅니다. bindless off에서는 구간마다 texture descriptor set을 한 번 bind하고, 구간 경계는 `IndirectGpuWriter`가 (pipeline kind, mesh, material set) 키로 만든 안정 정렬 순서를 따릅니다. 5-C6에서 `IndirectGpuWriter`가 구간을 32,768 소스 청크로 나눠 compute dispatch를 분할했고(`kIndirectMultiSegmentChunk`), 5-C5 GPU 컬링 부채 해소에서 각 구간을 64-lane workgroup 3단계 scan/compaction으로 병렬화해 100k GPU 컬링 compute 병목을 해소했습니다. 측정 결과는 [phase5-c6.md](../../../benchmarks/phase5/phase5-c6.md)에 있습니다.
 
 ---
 
@@ -397,6 +397,8 @@ swapchain이 sRGB 형식이므로 최종 출력 인코딩은 하드웨어가 맡
 | [`src/nxt/renderer/passes/scene_pass.cpp`](../../../../src/nxt/renderer/passes/scene_pass.cpp) | 파이프라인 생성, 공유 per-object(일반·간접)·multiDraw·인스턴스 기록, 그래프 선언 |
 | [`src/nxt/renderer/indirect/indirect_buffer.hpp`](../../../../src/nxt/renderer/indirect/indirect_buffer.hpp) / [`indirect_buffer.cpp`](../../../../src/nxt/renderer/indirect/indirect_buffer.cpp) | 간접 인수 CPU 계약과 GPU 업로더 (5-B1, 5-B2) |
 | [`src/nxt/renderer/indirect/indirect_path.hpp`](../../../../src/nxt/renderer/indirect/indirect_path.hpp) / [`indirect_path.cpp`](../../../../src/nxt/renderer/indirect/indirect_path.cpp) | visible 목록 → 간접 인수 준비·GPU 업로드·통계 (5-B2) |
+| [`src/nxt/renderer/indirect/indirect_gpu_writer.hpp`](../../../../src/nxt/renderer/indirect/indirect_gpu_writer.hpp) / [`indirect_gpu_writer.cpp`](../../../../src/nxt/renderer/indirect/indirect_gpu_writer.cpp) | GPU 컬링·다중 간접 슬롯, 32,768 소스 청크 dispatch, 64-lane workgroup 3단계 scan/compaction, 슬롯 통계 (5-C4~5-C6, 5-C5 부채 해소) |
+| [`shaders/indirect_cull.comp`](../../../../shaders/indirect_cull.comp) | GPU 프러스텀 컬링·shared memory exclusive scan 기반 순서 보존 compaction compute 셰이더 (5-C4~5-C6, 5-C5 부채 해소) |
 | [`src/nxt/renderer/passes/frame_uniforms.hpp`](../../../../src/nxt/renderer/passes/frame_uniforms.hpp) | set 0 `FrameUniforms` 배치 |
 | [`src/nxt/renderer/passes/object_push_constants.hpp`](../../../../src/nxt/renderer/passes/object_push_constants.hpp) | 80바이트 bindless / 96바이트 per-texture push constant 배치 |
 | [`src/nxt/renderer/descriptor/material_set.hpp`](../../../../src/nxt/renderer/descriptor/material_set.hpp) / [`material_set.cpp`](../../../../src/nxt/renderer/descriptor/material_set.cpp) | set 1 bindless 텍스처·재질 배열과 재질 UBO |
