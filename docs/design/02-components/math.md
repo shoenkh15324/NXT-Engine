@@ -34,7 +34,7 @@
 | 타입 | 파일 | 역할 |
 |---|---|---|
 | **Vec3** | `src/nxt/math/vec3.hpp` | 3차원 벡터. 덧셈·뺄셈·스칼라 곱셈·내적(`dot`)·외적(`cross`)·길이·정규화를 제공합니다. 크기가 12바이트라 정점 데이터로 바로 쓸 수 있습니다. |
-| **Mat4** | `src/nxt/math/mat4.hpp` | 4x4 행렬. 행렬끼리의 곱셈과 점 변환(`transformPoint`)을 제공합니다. 기본값은 단위 행렬입니다. |
+| **Mat4** | `src/nxt/math/mat4.hpp` | 4x4 행렬. 행렬끼리의 곱셈과 점 변환(`transformPoint`)을 제공합니다. 기본값은 단위 행렬이며 GPU `mat4`/SSE 정렬 계약을 위해 `alignas(16)`입니다. |
 | **Transform** | `src/nxt/math/transform.hpp` | 이동·회전·크기로 모델 변환을 표현합니다. `matrix()`가 `T * Rz * Ry * Rx * S` 행렬을 만듭니다. |
 | **Aabb** | `src/nxt/math/aabb.hpp` | 축에 평행한 경계 상자(min~max)입니다. 변환하면 여덟 꼭짓점을 모두 변환해 새 상자를 만듭니다. |
 | **Frustum** | `src/nxt/math/frustum.hpp` | 카메라가 볼 수 있는 절단된 피라미드 영역입니다. 뷰·투영 행렬에서 여섯 평면을 뽑아 만듭니다. |

@@ -229,3 +229,7 @@ FrameLoop는 그래픽스 command buffer 기록 뒤 `Renderer::flushCompute()`�
 ## 5-C5 다중 간접 옵션과 폴백
 
 `--multi-indirect on|off` 옵션을 추가했다. 활성화하면 Engine은 `indirect`/`gpuCull` 조합에 맞춰 CPU 컬링 목록 또는 전체 월드 오브젝트를 다중 간접 경로에 넘기고, 인스턴싱 배치 목록 생성은 건너뛴다. `drawIndirectCount`, `shaderDrawParameters`, GPU 컬링 compute 셰이더와 bindless/per-texture indirect scene 셰이더가 없으면 경고를 남기고 5-B/5-C4 경로로 폴백한다. `--multi-indirect off`는 기존 경로를 그대로 사용한다.
+
+## 5-C6 GPU 구동 측정 지원
+
+`ResourceSnapshot`과 stress frame-lifetime 검증이 `indirectBufferCount/Bytes/AllocationCount`를 함께 비교하도록 확장해 300프레임 동안 GPU cull·multi 슬롯과 인스턴스·transient·descriptor·pipeline 상태가 늘지 않는지 확인한다. 벤치마크 리포트의 `indirectBuffers/Bytes/Allocations`에는 CPU 간접 업로더와 GPU cull·multi writer 슬롯이 합산된다. 5-C6 측정 결과와 기본값·게이트 C 판정은 `docs/benchmarks/phase5/phase5-c6.md`에 기록했고, 5-C5 GPU 컬링 부채 해소에서 100k GPU 컬링 compute·메모리 부채를 해결해 슬롯 36버퍼·190,840,896B(182.0MiB), 100k compute 2.53ms로 갱신했다. `recordCompute`가 cull 3단계 dispatch 수를 반환하므로 `computeDispatches`에도 반영된다.

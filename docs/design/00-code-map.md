@@ -49,7 +49,7 @@ git show <hash> -- <핵심 파일>
 | `scene/` | `draw_list.*`, `batch_list.*` — 컬링 결과와 배치 목록 |
 | `compute/` | `compute_queue.*` — compute 제출·세마포어·`compute ms` 타임스탬프 공통 경로 (5-C3) |
 | `upload/` | `upload_queue.*`, `instance_upload.*` — 비동기 업로드 배치와 인스턴스 슬롯 링 |
-| `indirect/` | `indirect_buffer.*`, `indirect_path.*`, `indirect_gpu_writer.*` — 간접 draw 경로(5-C5 다중 간접 구간·오브젝트 레코드 포함) |
+| `indirect/` | `indirect_buffer.*`, `indirect_path.*`, `indirect_gpu_writer.*` — 간접 draw 경로(5-C5 다중 간접 구간·오브젝트 레코드, 5-C6 32,768 소스 청크·슬롯 통계, 5-C5 GPU 컬링 부채 해소 64-lane workgroup 3단계 scan/compaction 포함) |
 | `passes/` | `scene_pass.*`, `environment_pass.*`, `shadow_pass.*`, `copy_pass.*` 등 |
 | `graph/` | `render_graph.*`, `transient_pool.*` |
 | `descriptor/` | `bindless_heap.*`, `material_set.*` |

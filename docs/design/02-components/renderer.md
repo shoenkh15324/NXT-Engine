@@ -360,7 +360,7 @@ false면 비활성 상태로 남습니다.
 | 제출 | push constant가 오브젝트마다 달라 오브젝트당 간접 draw 호출 하나(`drawCount = 1`)를 기록 |
 | 준비 실패 | 인수 기록·할당·업로드 실패 시 `ready = false`로 두고 ScenePass가 다중·인스턴스·일반 경로로 폴백 |
 | 기본값 | `--indirect off`이며 장치가 `drawIndirect`를 지원하지 않으면 경로 자체가 비활성 |
-| 통계 | `indirectDraws`, `indirectUploadBytes`, `indirectBuffers`, `indirectBufferBytes`, `indirectAllocations` |
+| 통계 | `indirectDraws`, `indirectUploadBytes`, `indirectBuffers`, `indirectBufferBytes`, `indirectAllocations` (5-C6부터 GPU cull/multi writer 슬롯 포함) |
 
 `IndirectDrawPath::prepare()`는 `context.indirect`가 꺼져 있거나 업로드할 인수가
 없으면 해당 슬롯의 뷰와 통계를 비웁니다. 비인덱스와 인덱스 인수는 서로 다른
@@ -649,7 +649,7 @@ Renderer와 Engine은 매 프레임과 벤치마크 끝에 다음 값을 남깁�
 | `bindlessMemoryBytes` | bindless 힙 메타데이터와 레인별 재질 UBO 바이트입니다 (5-A4). |
 | `indirectDraws` | 이번 프레임에 `drawIndirect`/`drawIndexedIndirect`로 기록한 draw 수입니다 (5-B2). |
 | `indirectUploadBytes` | 이번 프레임에 간접 GPU 버퍼로 복사한 바이트입니다 (5-B2). |
-| `indirectBuffers` / `indirectBufferBytes` / `indirectAllocations` | 살아 있는 간접 GPU 버퍼 수, 총 바이트, 누적 할당 횟수입니다 (5-B2). |
+| `indirectBuffers` / `indirectBufferBytes` / `indirectAllocations` | 살아 있는 간접 GPU 버퍼 수, 총 바이트, 누적 할당 횟수입니다 (5-B2, 5-C6부터 GPU cull/multi writer 슬롯 포함). |
 | `cpu p50/p95`, `gpu p50/p95`, `fence p50/p95` | 프레임 시간 통계입니다. `p50`은 중앙값, `p95`는 95% 프레임이 이 시간 안에 들어온다는 뜻입니다. |
 | `segments` | `record`, `cull`, `batch`, `graph`, `submit` 같은 구간별 시간입니다. |
 
@@ -722,8 +722,12 @@ Renderer와 Engine은 매 프레임과 벤치마크 끝에 다음 값을 남깁�
 
 ## 5-C4 GPU 컬링·비동기 간접 인수
 
-`IndirectGpuWriter`는 GPU 컬링 경로에서 `IndirectCullSource`를 프레임 슬롯 storage buffer에 올리고 `indirect_cull.comp`으로 프러스텀 컬링·순서 보존 compaction을 수행한다. 결과는 소스 인덱스별 간접 인수, compacted plain/indexed 인수, draw별 `IndirectObjectRecord`, visible count로 작성된다. 기본 경로는 `AsyncComputeQueue` encoder에 기록하고 CPU fence 대기·readback을 하지 않으며, `--indirect-verify on`일 때만 동기 제출·fence 대기 후 CPU 결과와 비교한다. GPU 컬링은 `ScenePass`가 전체 월드 오브젝트를 순회하며 GPU 작성 간접 인수로 그린다.
+`IndirectGpuWriter`는 GPU 컬링 경로에서 `IndirectCullSource`를 프레임 슬롯 storage buffer에 올리고 `indirect_cull.comp`으로 프러스텀 컬링·순서 보존 compaction을 수행한다. 결과는 소스 인덱스별 간접 인수(단독 GPU cull), 다중 간접 구간별 compacted 인수, draw별 `IndirectObjectRecord`, visible count로 작성된다. 기본 경로는 `AsyncComputeQueue` encoder에 기록하고 CPU fence 대기·readback을 하지 않으며, `--indirect-verify on`일 때만 동기 제출·fence 대기 후 CPU 결과와 비교한다. GPU 컬링은 `ScenePass`가 전체 월드 오브젝트를 순회하며 GPU 작성 간접 인수로 그린다. 5-C5 GPU 컬링 부채 해소에서 `local_size_x=64` workgroup 3단계 dispatch(블록 집계→구간 prefix scan→출력 압축)로 병렬화했고, 단독 GPU cull 경로도 같은 셰이더를 쓴다.
 
 ## 5-C5 다중 간접 드로우 배치
 
-`IndirectGpuWriter`는 다중 간접 경로에서 소스를 (pipeline kind, mesh, material set) 키로 안정 정렬해 연속 구간으로 나누고, `indirect_cull.comp`이 구간별 순서 보존 compaction으로 간접 인수·`IndirectObjectRecord`·구간 visible count를 프레임 슬롯 storage buffer에 작성한다. `ScenePass`는 구간마다 `drawIndirectCount`/`drawIndexedIndirectCount`를 제출하고, push constant에는 세그먼트 레코드 기준 인덱스만 넘긴다. `scene_indirect.*`/`scene_pertexture_indirect.*` 셰이더는 `gl_DrawIDARB`(SPIR-V `DrawIndex`)로 set 4 storage buffer의 오브젝트 레코드를 읽는다. `--bindless off`에서는 material set이 바뀔 때마다 구간이 나뉘며, `--multi-indirect off`는 기존 5-B/5-C4 경로를 쓴다.
+`IndirectGpuWriter`는 다중 간접 경로에서 소스를 (pipeline kind, mesh, material set) 키로 안정 정렬해 연속 구간으로 나누고, `indirect_cull.comp`이 구간별 순서 보존 compaction으로 간접 인수·`IndirectObjectRecord`·구간 visible count를 프레임 슬롯 storage buffer에 작성한다. `ScenePass`는 구간마다 `drawIndirectCount`/`drawIndexedIndirectCount`를 제출하고, push constant에는 세그먼트 레코드 기준 인덱스만 넘긴다. `scene_indirect.*`/`scene_pertexture_indirect.*` 셰이더는 `gl_DrawIDARB`(SPIR-V `DrawIndex`)로 set 4 storage buffer의 오브젝트 레코드를 읽는다. `--bindless off`에서는 material set이 바뀔 때마다 구간이 나뉘며, `--multi-indirect off`는 기존 5-B/5-C4 경로를 쓴다. 5-C6에서 GPU cull dispatch 범위를 `kIndirectMultiSegmentChunk`(32,768 소스) 단위 구간으로 나누고, writer 슬롯 버퍼 통계를 `indirectBuffers/Bytes/Allocations`와 stress 메모리 추적에 포함했다. 5-C5 GPU 컬링 부채 해소에서 `indirect_cull.comp`을 `kIndirectCullWorkgroupSize=64` workgroup 3단계 dispatch(블록 집계→구간 prefix scan→출력 압축)로 바꿔 100k compute 병목을 해소했다.
+
+## 5-C6 측정·기본값
+
+5-C6 측정 결과는 `docs/benchmarks/phase5/phase5-c6.md`에 기록한다. `indirect`, `gpuCull`, `multiIndirect`, `asyncCompute`, `transferQueue`, `indirectVerify`는 모두 기본 off(opt-in)로 유지한다. GPU cull/multi 슬롯은 4개 레인 기준 36버퍼·190,840,896B(182.0MiB)이며, 5-C5 GPU 컬링 부채 해소 workgroup 병렬화 후 100k compute는 2.53ms(gpu cull multi)·10.08ms(gpu cull 단독)로 내려왔다. 다만 182.0MiB 슬롯 메모리와 저부하 비용 때문에 기본값은 opt-in을 유지하고, 5-C6에서 확인한 5-C5 GPU 컬링 부채는 해소됐다.

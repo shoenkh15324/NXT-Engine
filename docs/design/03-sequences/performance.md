@@ -92,6 +92,7 @@ FrameStats처럼 여러 프레임의 p50/p95를 내는 값이 아니라 **마지
 
 그래프 통계는 렌더러가 직접 소유한 상태에서 오고, 일부는 Engine `logFrameSummary()`가 합쳐 로그에 출력합니다.
 프레임 요약 로그의 Phase 4 필드는 `batches`, `instancesPerDraw`, `graphPasses`, `barriers`, `transientBytes`, `materialBinds`, `descriptorUpdates`, `pipelines`, `pipelineCreates`, `instanceUploadBytes`, `instanceBuffers`, `instanceBufferBytes`, `instanceAllocations`입니다.
+Phase 5-C 이후에는 `uploadCpu/uploadGpu`, `computeCpu/compute`, `queueWait`, `computeQueueActive/computeDispatches`, `indirectDraws`, `indirectBuffers/indirectBufferBytes/indirectAllocations`(5-C6부터 GPU cull/multi writer 슬롯 포함)도 함께 기록합니다. 5-C5 GPU 컬링 부채 해소부터 GPU cull 3단계 dispatch가 `computeDispatches`에 포함되고, GPU cull/multi 슬롯은 36버퍼·190,840,896B(182.0MiB)입니다. 5-C6·5-C5 GPU 컬링 부채 해소의 전체 표와 GPU 구동 경로 한계·해소 결과는 [phase5-c6.md](../../benchmarks/phase5/phase5-c6.md)에 있습니다.
 그림자 해상도·메모리는 벤치마크 결과 로그와 JSON 리포트에 들어가고, 일반 프레임 요약 로그에는 포함하지 않습니다.
 
 ---
