@@ -114,6 +114,15 @@ std::string uploadGpuTimingJson(const engine::FrameSummary& summary) {
     return object.finish();
 }
 
+[[nodiscard]]
+std::string computeGpuTimingJson(const engine::FrameSummary& summary) {
+    JsonObject object;
+    object.number("p50", "{:.3f}", summary.computeGpuMs);
+    object.number("p95", "{:.3f}", summary.computeGpuP95Ms);
+    object.boolField("timed", summary.computeTimed);
+    return object.finish();
+}
+
 /// @brief 자산 실패가 하나라도 있는지 반환한다.
 [[nodiscard]]
 bool hasAssetFailure(const engine::BenchmarkResult& result) noexcept {
@@ -168,6 +177,8 @@ std::string settingsJson(const Options& options, const BenchmarkReportInfo& info
     object.stringField("multiDraw", options.features.multiDraw ? "on" : "off");
     object.stringField("bindless", options.features.bindless ? "on" : "off");
     object.stringField("indirect", options.features.indirect ? "on" : "off");
+    object.stringField("gpuCull", options.features.gpuCull ? "on" : "off");
+    object.stringField("indirectVerify", options.features.indirectVerify ? "on" : "off");
     object.stringField("asyncCompute", options.features.asyncCompute ? "on" : "off");
     object.stringField("transferQueue", options.features.transferQueue ? "on" : "off");
     return object.finish();
@@ -232,6 +243,8 @@ std::string resultJson(const engine::BenchmarkResult& result) {
     object.boolField("uploadQueueActive", graph.uploadQueueActive);
     object.number("uploadBytes", "{}", graph.uploadBytes);
     object.number("uploadCount", "{}", graph.uploadCount);
+    object.boolField("computeQueueActive", graph.computeQueueActive);
+    object.number("computeDispatches", "{}", graph.computeDispatches);
     return object.finish();
 }
 
@@ -322,6 +335,8 @@ bool writeBenchmarkReportJson(const std::filesystem::path& path, const Options& 
     root.rawField("queueMs", timingJson(summary.queueWaitMs, summary.queueWaitP95Ms));
     root.rawField("uploadCpuMs", timingJson(summary.uploadCpuMs, summary.uploadCpuP95Ms));
     root.rawField("uploadGpuMs", uploadGpuTimingJson(summary));
+    root.rawField("computeCpuMs", timingJson(summary.computeCpuMs, summary.computeCpuP95Ms));
+    root.rawField("computeMs", computeGpuTimingJson(summary));
     root.rawField("segments", segmentsArrayJson(summary));
     root.rawField("assets", assetsJson(result.assetTotals));
     root.rawField("peak", peakJson(result));

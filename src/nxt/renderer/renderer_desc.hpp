@@ -58,12 +58,24 @@ struct RendererFeatureDesc {
 
     /// @brief 전용 transfer 큐를 업로드 경로에 쓸지 여부이다 (5-C2).
     bool transferQueue{false};
+
+    /// @brief 프러스텀 컬링과 간접 인수 작성을 GPU compute로 수행한다 (5-C4).
+    bool gpuCull{false};
+
+    /// @brief GPU 작성 결과와 CPU 경로를 비교 검증한다 (5-C4).
+    bool indirectVerify{false};
 };
 
 /// @brief 패스와 업로더가 소비하는 셰이더 SPIR-V 묶음이다.
 struct RendererShaderSet {
     /// @brief GPU 간접 인수 작성용 compute 셰이더 SPIR-V 워드 배열이다 (5-B3).
     std::span<const std::uint32_t> indirectCompute;
+
+    /// @brief 후처리 gain compute 패스의 SPIR-V 워드 배열이다 (5-C3).
+    std::span<const std::uint32_t> postProcessCompute;
+
+    /// @brief GPU 컬링·간접 인수 compute 셰이더 SPIR-V 워드 배열이다 (5-C4).
+    std::span<const std::uint32_t> indirectCullCompute;
 
     /// @brief 씬 패스 버텍스 단계 SPIR-V 워드 배열.
     std::span<const std::uint32_t> sceneVertex;

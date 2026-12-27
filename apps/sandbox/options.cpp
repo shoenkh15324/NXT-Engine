@@ -383,6 +383,8 @@ bool parseArguments(int argc, char* argv[], Options& options) {
         {"--multidraw", 1, featureOnOff("--multidraw", &engine::RenderFeatures::multiDraw)},
         {"--bindless", 1, featureOnOff("--bindless", &engine::RenderFeatures::bindless)},
         {"--indirect", 1, featureOnOff("--indirect", &engine::RenderFeatures::indirect)},
+        {"--gpu-cull", 1, featureOnOff("--gpu-cull", &engine::RenderFeatures::gpuCull)},
+        {"--indirect-verify", 1, featureOnOff("--indirect-verify", &engine::RenderFeatures::indirectVerify)},
         {"--async-compute", 1, featureOnOff("--async-compute", &engine::RenderFeatures::asyncCompute)},
         {"--transfer-queue", 1, featureOnOff("--transfer-queue", &engine::RenderFeatures::transferQueue)},
         {"--skybox", 1, featureOnOff("--skybox", &engine::RenderFeatures::skybox)},

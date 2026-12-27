@@ -339,17 +339,19 @@ graphics/backends/vulkan        bindless descriptor · indirect · transfer/comp
   검증 오류 0.
 - **검증:** WSLg/dzn에서 `--benchmark --present immediate --warmup 2 --frames 5 --log-level info --scene demo`를 기본·`--async-compute on`으로 실행해 `status=ok`, 검증 오류 0, `uploadCpu/uploadGpu` 지표와 JSON `uploadCpuMs/uploadGpuMs/uploadBytes/uploadCount` 기록을 확인했다. `tools/linux/verify-module.sh graphics/renderer/engine/sandbox` 테스트가 모두 통과했다.
 
-### 5-C3 — 비동기 컴퓨트
+### 5-C3 — 비동기 컴퓨트 (완료)
 
 - **목표:** 후처리·데노이즈·업스케일 일부를 compute 큐에서 수행하고,
   GPU 컬링·간접 인수 작성이 재사용할 compute 제출·타임스탬프 기반을 만든다.
 - **작업 내용:** compute 패스를 패스 그래프에 추가하고, 그래픽스 main 패스와의 배리어를 정한다.
   compute 큐 제출·세마포어 대기·`compute ms` 계측을 공통 경로로 만들고,
   `--async-compute on|off`로 같은 패스를 그래픽스 큐에서도 실행할 수 있게 한다.
+- **구현:** `AsyncComputeQueue`가 16슬롯 command buffer·fence·timestamp pool을 관리하고 compute 완료 세마포어를 신호한다. `ComputePass`가 1x1 RGBA32F post-process gain storage image를 프레임 슬롯별로 만들고 `postprocess_gain.comp`을 실행하면, `RenderGraph`의 compute 도메인 패스가 `StorageWrite -> Sampled` 배리어로 `ScenePass` set 3에 연결된다. `SubmitDesc::computeWaitSemaphore`로 그래픽스 submit이 compute 완료를 기다리고, `FrameSample`/로그/JSON에 `computeCpu`, `compute`, `queueWait`, `computeQueueActive`, `computeDispatches`를 기록한다.
 - **완료 조건:** compute 패스가 그래픽스 패스와 순서가 맞고, `compute ms`, `queue wait`를 기록한다.
   검증 오류 0.
+- **검증:** WSLg/dzn에서 `--benchmark --present immediate --warmup 2 --frames 5 --log-level info --scene demo`를 `--async-compute off/on`으로 실행해 `status=ok`, 검증 오류 0, `graph order: compute,shadow,sky,scene,grid,copy`, `computeCpu/compute/queueWait` 로그와 JSON `computeCpuMs/computeMs/computeQueueActive/computeDispatches` 기록을 확인했다. `tools/linux/verify-module.sh`의 graphics·renderer·engine·sandbox 테스트가 모두 통과했다.
 
-### 5-C4 — GPU 컬링·비동기 간접 인수
+### 5-C4 — GPU 컬링·비동기 간접 인수 (완료)
 
 - **목표:** 프러스텀 컬링과 간접 인수 작성을 GPU compute로 옮기고,
   5-B3의 동기 submit·CPU fence 대기·매 프레임 검증 readback을 측정 경로에서 제거한다.
@@ -360,10 +362,12 @@ graphics/backends/vulkan        bindless descriptor · indirect · transfer/comp
   프레임 N+1 슬롯을 프레임 N 그래픽스와 겹쳐 제출한다.
   CPU 비교·바이트 검증은 `--indirect-verify on|off`(기본 off)로만 수행하고,
   `drawIndirectCount`/`drawIndexedIndirectCount` 기능 탐지와 5-B3 폴백을 추가한다.
+- **구현:** `indirect_cull.comp`이 월드 오브젝트 bounds·transform·재질·mesh 정보를 읽어 프러스텀 컬링하고, 순서 보존 compaction으로 plain/indexed 간접 인수·draw 오브젝트 레코드·visible count·소스 인덱스별 인수를 GPU에 작성한다. `IndirectGpuWriter`는 프레임 슬롯별 storage buffer를 지연 할당하고 기본 경로에서는 `AsyncComputeQueue` encoder에 compute를 기록해 CPU fence 대기·readback 없이 그래픽스 submit의 `computeWaitSemaphore`로 동기화한다. `--indirect-verify on`에서만 동기 compute submit·fence 대기와 CPU 바이트 비교(`mismatchBytes`)를 수행한다. `DeviceFeatures::drawIndirectCount`와 RHI/Vulkan `drawIndirectCount`/`drawIndexedIndirectCount`를 추가했고, 미지원 환경은 CPU 5-B3 간접 경로로 폴백한다. `--gpu-cull on`이면 Engine이 CPU `cull()`/배치 루프를 건너뛰고 전체 월드 오브젝트를 FrameContext로 넘긴다.
 - **완료 조건:** `--indirect-verify on`에서 GPU 작성 결과가 CPU 경로와 같은 visible 집합·
   draw 인수(`mismatchBytes=0`)를 내고, 기본 측정 경로에는 CPU fence 대기·readback이 없다.
   검증 오류 0이며, `--gpu-cull on`에서 `cpu cull`과 `cpu record`가 5-B4 대비 감소하고
   `compute ms`·`queue wait`가 기록된다.
+- **검증:** WSLg/dzn에서 `--scene demo`·`--scene objects --objects 1000`·`--scene instances --instances 32`를 `--gpu-cull on --indirect-verify on`으로 실행해 `mismatchBytes=0`, `status=ok`, 검증 오류 0을 확인했다. `--scene instances --instances 384` 캡처는 `--gpu-cull off/on` 모두 `maxDiff=0 diffPixels=0/921600`이었다. `--scene objects --objects 1000 --bindless off --instancing off --multidraw off --indirect on --async-compute on`에서 `--gpu-cull on`은 `cull` 구간이 없고 `cpu record` p50 3.691ms로 `--gpu-cull off` 4.039ms 및 5-B4 on 기준선 5.342ms보다 감소했으며 `compute p50=0.884ms`, `queueWait p50=0.009ms`를 기록했다. 기본 경로 로그에는 Validation Error가 없다.
 
 ### 5-C5 — 다중 간접 드로우 배치
 

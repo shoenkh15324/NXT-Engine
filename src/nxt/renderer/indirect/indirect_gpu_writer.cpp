@@ -1,7 +1,10 @@
+#include <algorithm>
 #include <array>
 #include <cstring>
 #include <nxt/core/diagnostics/assert.hpp>
 #include <nxt/core/diagnostics/log.hpp>
+#include <nxt/math/aabb.hpp>
+#include <nxt/math/frustum.hpp>
 #include <nxt/renderer/frame/frame_context.hpp>
 #include <nxt/renderer/indirect/indirect_gpu_writer.hpp>
 #include <nxt/renderer/mesh/mesh_registry.hpp>
@@ -16,92 +19,61 @@ constexpr std::uint32_t kMaxSources = kMaxIndirectDrawsPerFrame;
 constexpr std::uint32_t kPlainStride = kIndirectDrawCommandSize;
 constexpr std::uint32_t kIndexedStride = kIndirectIndexedDrawCommandSize;
 
+struct alignas(16) GpuCullPushConstants {
+    math::Mat4 viewProjection{};
+    std::uint32_t count{0};
+    std::uint32_t cullingEnabled{0};
+    std::uint32_t pad0{0};
+    std::uint32_t pad1{0};
+};
+
+static_assert(sizeof(GpuCullPushConstants) == 80, "GpuCullPushConstants는 80바이트여야 한다.");
+
+[[nodiscard]]
+std::uint64_t byteMismatch(const void* lhs, const void* rhs, std::size_t bytes) noexcept {
+    if (bytes == 0) {
+        return 0;
+    }
+    return (std::memcmp(lhs, rhs, bytes) == 0) ? 0u : static_cast<std::uint64_t>(bytes);
+}
+
+[[nodiscard]]
+bool sourceVisibleCpu(const IndirectCullSource& source, bool cullingEnabled, const math::Frustum& worldFrustum,
+                      const math::Frustum& clipFrustum) noexcept {
+    if (!cullingEnabled) {
+        return true;
+    }
+    const math::Aabb bounds{.min = {source.boundsMin.x, source.boundsMin.y, source.boundsMin.z},
+                            .max = {source.boundsMax.x, source.boundsMax.y, source.boundsMax.z}};
+    const bool worldSpace = source.params.z > 0.5f;
+    return math::intersects(bounds, worldSpace ? worldFrustum : clipFrustum);
+}
+
 } // namespace
 
-IndirectGpuWriter::IndirectGpuWriter(const rhi::Device& device, bool enabled,
-                                     std::span<const std::uint32_t> computeShader)
-    : device_(device), enabled_(enabled && !computeShader.empty()) {
+IndirectGpuWriter::IndirectGpuWriter(const rhi::Device& device, bool enabled, bool gpuCull, bool verify,
+                                     std::span<const std::uint32_t> compactShader,
+                                     std::span<const std::uint32_t> cullShader)
+    : device_(device),
+      enabled_(enabled && (gpuCull ? !cullShader.empty() : !compactShader.empty())),
+      gpuCull_(gpuCull),
+      verify_(verify) {
     if (!enabled_) {
         return;
     }
 
-    shader_ = rhi::createShader(device_, computeShader);
-
-    // binding 0 = Source 배열, 1 = 비인덱스 인수, 2 = 인덱스 인수이다.
-    const std::array<rhi::DescriptorBinding, 3> bindings{{
-        {.binding = 0, .type = rhi::DescriptorType::StorageBuffer, .stage = rhi::ShaderStage::Compute, .count = 1},
-        {.binding = 1, .type = rhi::DescriptorType::StorageBuffer, .stage = rhi::ShaderStage::Compute, .count = 1},
-        {.binding = 2, .type = rhi::DescriptorType::StorageBuffer, .stage = rhi::ShaderStage::Compute, .count = 1},
-    }};
-    setLayout_ = rhi::createDescriptorSetLayout(device_, rhi::DescriptorSetLayoutDesc{.bindings = bindings});
-    pool_ = rhi::createDescriptorPool(device_, rhi::DescriptorPoolDesc{
-                                                   .maxSets = kIndirectBufferFrameSlots,
-                                                   .storageBuffers = kIndirectBufferFrameSlots * 3u,
-                                               });
-
-    for (std::uint32_t i = 0; i < kIndirectBufferFrameSlots; ++i) {
-        sets_[i] = rhi::allocateDescriptorSet(device_, pool_, setLayout_);
+    if (gpuCull_) {
+        cullShader_ = rhi::createShader(device_, cullShader);
+        allocateCullResources();
+    } else {
+        compactShader_ = rhi::createShader(device_, compactShader);
+        allocateCompactResources();
     }
 
-    // 셰이더의 push constant count 하나로 이번 프레임 입력 수를 넘긴다.
-    const rhi::PushConstantRange pushRange{
-        .stage = rhi::ShaderStage::Compute,
-        .offset = 0,
-        .size = 4,
-    };
-    const rhi::ComputePipelineDesc pipelineDesc{
-        .computeShader = shader_,
-        .pushConstants = std::span{&pushRange, 1},
-        .descriptorSetLayouts = std::span{&setLayout_, 1},
-    };
-    pipeline_ = rhi::createComputePipeline(device_, pipelineDesc);
-
-    // 5-B3 측정용이라 세 버퍼 모두 host-visible coherent 메모리에 매핑한다.
-    const std::uint64_t sourceTotal =
-        static_cast<std::uint64_t>(kIndirectBufferFrameSlots) * kMaxSources * kIndirectSourceSize;
-    const std::uint64_t plainTotal = static_cast<std::uint64_t>(kIndirectBufferFrameSlots) * kMaxSources * kPlainStride;
-    const std::uint64_t indexedTotal =
-        static_cast<std::uint64_t>(kIndirectBufferFrameSlots) * kMaxSources * kIndexedStride;
-
-    sourceBuffer_.allocation = rhi::createBuffer(device_, rhi::BufferDesc{
-                                                              .size = sourceTotal,
-                                                              .usage = rhi::BufferUsage::Storage,
-                                                          });
-    sourceBuffer_.mapped =
-        rhi::mapMemory(device_, sourceBuffer_.allocation.memory, 0, static_cast<std::size_t>(sourceTotal));
-
-    plainBuffer_.allocation =
-        rhi::createBuffer(device_, rhi::BufferDesc{
-                                       .size = plainTotal,
-                                       .usage = rhi::BufferUsage::Storage | rhi::BufferUsage::Indirect,
-                                   });
-    plainBuffer_.mapped =
-        rhi::mapMemory(device_, plainBuffer_.allocation.memory, 0, static_cast<std::size_t>(plainTotal));
-
-    indexedBuffer_.allocation =
-        rhi::createBuffer(device_, rhi::BufferDesc{
-                                       .size = indexedTotal,
-                                       .usage = rhi::BufferUsage::Storage | rhi::BufferUsage::Indirect,
-                                   });
-    indexedBuffer_.mapped =
-        rhi::mapMemory(device_, indexedBuffer_.allocation.memory, 0, static_cast<std::size_t>(indexedTotal));
-
-    const std::uint64_t sourceSlotBytes = static_cast<std::uint64_t>(kMaxSources) * kIndirectSourceSize;
-    const std::uint64_t plainSlotBytes = static_cast<std::uint64_t>(kMaxSources) * kPlainStride;
-    const std::uint64_t indexedSlotBytes = static_cast<std::uint64_t>(kMaxSources) * kIndexedStride;
-
-    // 프레임 슬롯마다 set 하나를 두고 자기 슬롯의 세 버퍼 구간만 묶는다.
-    for (std::uint32_t i = 0; i < kIndirectBufferFrameSlots; ++i) {
-        rhi::updateStorageBuffer(device_, sets_[i], 0, sourceBuffer_.allocation.buffer,
-                                 static_cast<std::uint64_t>(i) * sourceSlotBytes, sourceSlotBytes);
-        rhi::updateStorageBuffer(device_, sets_[i], 1, plainBuffer_.allocation.buffer,
-                                 static_cast<std::uint64_t>(i) * plainSlotBytes, plainSlotBytes);
-        rhi::updateStorageBuffer(device_, sets_[i], 2, indexedBuffer_.allocation.buffer,
-                                 static_cast<std::uint64_t>(i) * indexedSlotBytes, indexedSlotBytes);
+    if (verify_) {
+        verifyCommandBuffer_ = rhi::createCommandBuffer(device_);
+        verifyFence_ = rhi::createFence(device_);
     }
-
-    commandBuffer_ = rhi::createCommandBuffer(device_);
-    fence_ = rhi::createFence(device_);
 }
 
 IndirectGpuWriter::~IndirectGpuWriter() {
@@ -119,14 +91,249 @@ void IndirectGpuWriter::destroyMapped(MappedBuffer& buffer) noexcept {
     buffer = {};
 }
 
-void IndirectGpuWriter::prepare(const FrameContext& context, const MeshRegistry& meshes, const IndirectBuffer& cpuPlain,
-                                const IndirectBuffer& cpuIndexed) const {
+void IndirectGpuWriter::allocateCompactResources() {
+    const std::array<rhi::DescriptorBinding, 3> bindings{{
+        {.binding = 0, .type = rhi::DescriptorType::StorageBuffer, .stage = rhi::ShaderStage::Compute, .count = 1},
+        {.binding = 1, .type = rhi::DescriptorType::StorageBuffer, .stage = rhi::ShaderStage::Compute, .count = 1},
+        {.binding = 2, .type = rhi::DescriptorType::StorageBuffer, .stage = rhi::ShaderStage::Compute, .count = 1},
+    }};
+    compactSetLayout_ =
+        rhi::createDescriptorSetLayout(device_, rhi::DescriptorSetLayoutDesc{.bindings = bindings});
+    compactPool_ = rhi::createDescriptorPool(
+        device_, rhi::DescriptorPoolDesc{.maxSets = kIndirectBufferFrameSlots,
+                                         .storageBuffers = kIndirectBufferFrameSlots * 3u});
+    for (std::uint32_t i = 0; i < kIndirectBufferFrameSlots; ++i) {
+        compactSets_[i] = rhi::allocateDescriptorSet(device_, compactPool_, compactSetLayout_);
+    }
+
+    const rhi::PushConstantRange pushRange{.stage = rhi::ShaderStage::Compute, .offset = 0, .size = 4};
+    const rhi::ComputePipelineDesc pipelineDesc{
+        .computeShader = compactShader_,
+        .pushConstants = std::span{&pushRange, 1},
+        .descriptorSetLayouts = std::span{&compactSetLayout_, 1},
+    };
+    compactPipeline_ = rhi::createComputePipeline(device_, pipelineDesc);
+
+    const std::uint64_t sourceTotal =
+        static_cast<std::uint64_t>(kIndirectBufferFrameSlots) * kMaxSources * kIndirectSourceSize;
+    const std::uint64_t plainTotal =
+        static_cast<std::uint64_t>(kIndirectBufferFrameSlots) * kMaxSources * kPlainStride;
+    const std::uint64_t indexedTotal =
+        static_cast<std::uint64_t>(kIndirectBufferFrameSlots) * kMaxSources * kIndexedStride;
+
+    sourceBuffer_.allocation =
+        rhi::createBuffer(device_, rhi::BufferDesc{.size = sourceTotal, .usage = rhi::BufferUsage::Storage});
+    sourceBuffer_.mapped =
+        rhi::mapMemory(device_, sourceBuffer_.allocation.memory, 0, static_cast<std::size_t>(sourceTotal));
+    plainBuffer_.allocation = rhi::createBuffer(
+        device_, rhi::BufferDesc{.size = plainTotal, .usage = rhi::BufferUsage::Storage | rhi::BufferUsage::Indirect});
+    plainBuffer_.mapped =
+        rhi::mapMemory(device_, plainBuffer_.allocation.memory, 0, static_cast<std::size_t>(plainTotal));
+    indexedBuffer_.allocation = rhi::createBuffer(
+        device_, rhi::BufferDesc{.size = indexedTotal, .usage = rhi::BufferUsage::Storage | rhi::BufferUsage::Indirect});
+    indexedBuffer_.mapped =
+        rhi::mapMemory(device_, indexedBuffer_.allocation.memory, 0, static_cast<std::size_t>(indexedTotal));
+
+    const std::uint64_t sourceSlotBytes = static_cast<std::uint64_t>(kMaxSources) * kIndirectSourceSize;
+    const std::uint64_t plainSlotBytes = static_cast<std::uint64_t>(kMaxSources) * kPlainStride;
+    const std::uint64_t indexedSlotBytes = static_cast<std::uint64_t>(kMaxSources) * kIndexedStride;
+    for (std::uint32_t i = 0; i < kIndirectBufferFrameSlots; ++i) {
+        rhi::updateStorageBuffer(device_, compactSets_[i], 0, sourceBuffer_.allocation.buffer,
+                                 static_cast<std::uint64_t>(i) * sourceSlotBytes, sourceSlotBytes);
+        rhi::updateStorageBuffer(device_, compactSets_[i], 1, plainBuffer_.allocation.buffer,
+                                 static_cast<std::uint64_t>(i) * plainSlotBytes, plainSlotBytes);
+        rhi::updateStorageBuffer(device_, compactSets_[i], 2, indexedBuffer_.allocation.buffer,
+                                 static_cast<std::uint64_t>(i) * indexedSlotBytes, indexedSlotBytes);
+    }
+}
+
+void IndirectGpuWriter::allocateCullResources() {
+    const std::array<rhi::DescriptorBinding, 7> bindings{{
+        {.binding = 0, .type = rhi::DescriptorType::StorageBuffer, .stage = rhi::ShaderStage::Compute, .count = 1},
+        {.binding = 1, .type = rhi::DescriptorType::StorageBuffer, .stage = rhi::ShaderStage::Compute, .count = 1},
+        {.binding = 2, .type = rhi::DescriptorType::StorageBuffer, .stage = rhi::ShaderStage::Compute, .count = 1},
+        {.binding = 3, .type = rhi::DescriptorType::StorageBuffer, .stage = rhi::ShaderStage::Compute, .count = 1},
+        {.binding = 4, .type = rhi::DescriptorType::StorageBuffer, .stage = rhi::ShaderStage::Compute, .count = 1},
+        {.binding = 5, .type = rhi::DescriptorType::StorageBuffer, .stage = rhi::ShaderStage::Compute, .count = 1},
+        {.binding = 6, .type = rhi::DescriptorType::StorageBuffer, .stage = rhi::ShaderStage::Compute, .count = 1},
+    }};
+    cullSetLayout_ = rhi::createDescriptorSetLayout(device_, rhi::DescriptorSetLayoutDesc{.bindings = bindings});
+    cullPool_ = rhi::createDescriptorPool(
+        device_, rhi::DescriptorPoolDesc{.maxSets = kIndirectBufferFrameSlots,
+                                         .storageBuffers = kIndirectBufferFrameSlots * 7u});
+
+    const rhi::PushConstantRange pushRange{
+        .stage = rhi::ShaderStage::Compute,
+        .offset = 0,
+        .size = static_cast<std::uint32_t>(sizeof(GpuCullPushConstants)),
+    };
+    const rhi::ComputePipelineDesc pipelineDesc{
+        .computeShader = cullShader_,
+        .pushConstants = std::span{&pushRange, 1},
+        .descriptorSetLayouts = std::span{&cullSetLayout_, 1},
+    };
+    cullPipeline_ = rhi::createComputePipeline(device_, pipelineDesc);
+}
+
+void IndirectGpuWriter::ensureCullSlot(std::uint32_t slotIndex) const {
+    CullSlot& slot = cullSlots_[slotIndex];
+    if (slot.allocated) {
+        return;
+    }
+
+    const auto createMapped = [this](std::uint64_t size, rhi::BufferUsage usage, MappedBuffer& out) {
+        out.allocation = rhi::createBuffer(device_, rhi::BufferDesc{.size = size, .usage = usage});
+        out.mapped = rhi::mapMemory(device_, out.allocation.memory, 0, static_cast<std::size_t>(size));
+    };
+
+    const std::uint64_t sourceBytes = static_cast<std::uint64_t>(kMaxSources) * kIndirectCullSourceSize;
+    const std::uint64_t plainBytes = static_cast<std::uint64_t>(kMaxSources) * kPlainStride;
+    const std::uint64_t indexedBytes = static_cast<std::uint64_t>(kMaxSources) * kIndexedStride;
+    const std::uint64_t recordBytes = static_cast<std::uint64_t>(kMaxSources) * kIndirectObjectRecordSize;
+    constexpr std::uint64_t countBytes = 16u;
+
+    createMapped(sourceBytes, rhi::BufferUsage::Storage, slot.source);
+    createMapped(plainBytes, rhi::BufferUsage::Storage | rhi::BufferUsage::Indirect, slot.plainArgs);
+    createMapped(indexedBytes, rhi::BufferUsage::Storage | rhi::BufferUsage::Indirect, slot.indexedArgs);
+    createMapped(recordBytes, rhi::BufferUsage::Storage, slot.records);
+    createMapped(plainBytes, rhi::BufferUsage::Storage | rhi::BufferUsage::Indirect, slot.sourcePlain);
+    createMapped(indexedBytes, rhi::BufferUsage::Storage | rhi::BufferUsage::Indirect, slot.sourceIndexed);
+    createMapped(countBytes, rhi::BufferUsage::Storage | rhi::BufferUsage::Indirect, slot.counts);
+
+    slot.set = rhi::allocateDescriptorSet(device_, cullPool_, cullSetLayout_);
+    rhi::updateStorageBuffer(device_, slot.set, 0, slot.source.allocation.buffer, 0, sourceBytes);
+    rhi::updateStorageBuffer(device_, slot.set, 1, slot.plainArgs.allocation.buffer, 0, plainBytes);
+    rhi::updateStorageBuffer(device_, slot.set, 2, slot.indexedArgs.allocation.buffer, 0, indexedBytes);
+    rhi::updateStorageBuffer(device_, slot.set, 3, slot.records.allocation.buffer, 0, recordBytes);
+    rhi::updateStorageBuffer(device_, slot.set, 4, slot.sourcePlain.allocation.buffer, 0, plainBytes);
+    rhi::updateStorageBuffer(device_, slot.set, 5, slot.sourceIndexed.allocation.buffer, 0, indexedBytes);
+    rhi::updateStorageBuffer(device_, slot.set, 6, slot.counts.allocation.buffer, 0, countBytes);
+    slot.allocated = true;
+}
+
+void IndirectGpuWriter::destroyCullSlot(CullSlot& slot) noexcept {
+    if (!slot.allocated) {
+        return;
+    }
+    if (slot.set.valid()) {
+        rhi::freeDescriptorSet(device_, cullPool_, slot.set);
+        slot.set = {};
+    }
+    destroyMapped(slot.source);
+    destroyMapped(slot.plainArgs);
+    destroyMapped(slot.indexedArgs);
+    destroyMapped(slot.records);
+    destroyMapped(slot.sourcePlain);
+    destroyMapped(slot.sourceIndexed);
+    destroyMapped(slot.counts);
+    slot.allocated = false;
+}
+
+void IndirectGpuWriter::prepare(const FrameContext& context, const World& world, const MeshRegistry& meshes,
+                                const IndirectBuffer& cpuPlain, const IndirectBuffer& cpuIndexed) const {
     drawView_ = {};
     indexedDrawView_ = {};
+    sourcePlainView_ = {};
+    sourceIndexedView_ = {};
     ready_ = false;
     mismatchBytes_ = 0;
+    sourceBytes_ = 0;
+    pendingAsync_ = false;
+    pendingSlot_ = kInvalidIndirectSlot;
 
-    if (!enabled_ || !context.indirect || context.drawList.empty()) {
+    if (!enabled_) {
+        return;
+    }
+
+    const std::uint32_t slot = indirectBufferSlot(context.frameIndex, kIndirectBufferFrameSlots);
+    if (slot == kInvalidIndirectSlot) {
+        return;
+    }
+
+    if (gpuCull_) {
+        if (!context.gpuCull || world.objects().empty()) {
+            return;
+        }
+        if (world.objects().size() > kMaxSources) {
+            NXT_LOG_ERROR(Renderer, Passes, "gpu cull capacity exceeded: objects={} max={}",
+                          world.objects().size(), kMaxSources);
+            return;
+        }
+
+        ensureCullSlot(slot);
+        CullSlot& cullSlot = cullSlots_[slot];
+
+        std::vector<IndirectCullSource> sources;
+        sources.reserve(world.objects().size());
+        for (const SceneProxy& object : world.objects()) {
+            const GpuMeshEntry* entry = meshes.find(object.mesh);
+            IndirectCullSource source{};
+            source.transform = object.model;
+            source.boundsMin = math::Vec4{object.bounds.min.x, object.bounds.min.y, object.bounds.min.z, 0.0f};
+            source.boundsMax = math::Vec4{object.bounds.max.x, object.bounds.max.y, object.bounds.max.z, 0.0f};
+            source.baseColor = math::Vec4{object.color.x, object.color.y, object.color.z, 1.0f};
+            source.params = math::Vec4{object.metallic, object.roughness,
+                                       (object.space == ObjectSpace::World) ? 1.0f : 0.0f, 0.0f};
+            source.indices = {object.texture.valid() ? object.texture.index() : 0u, 0u, 0u, 0u};
+            if ((entry != nullptr) && entry->draw.indexed()) {
+                source.kind = 1u;
+                source.count = entry->draw.indexCount;
+                source.first = entry->draw.firstIndex;
+                source.vertexOffset = entry->draw.vertexOffset;
+            } else if (entry != nullptr) {
+                source.kind = 0u;
+                source.count = entry->draw.vertexCount;
+                source.first = entry->draw.firstVertex;
+                source.vertexOffset = 0u;
+            } else {
+                source.kind = 0u;
+                source.count = 3u;
+                source.first = 0u;
+                source.vertexOffset = 0u;
+            }
+            sources.push_back(source);
+        }
+
+        const std::size_t copyBytes = sources.size() * sizeof(IndirectCullSource);
+        std::memcpy(cullSlot.source.mapped, sources.data(), copyBytes);
+        sourceBytes_ = static_cast<std::uint64_t>(copyBytes);
+
+        sourcePlainView_ = IndirectGpuView{
+            .buffer = cullSlot.sourcePlain.allocation.buffer,
+            .byteOffset = 0,
+            .stride = kPlainStride,
+            .count = static_cast<std::uint32_t>(sources.size()),
+            .mode = IndirectDrawMode::NonIndexed,
+        };
+        sourceIndexedView_ = IndirectGpuView{
+            .buffer = cullSlot.sourceIndexed.allocation.buffer,
+            .byteOffset = 0,
+            .stride = kIndexedStride,
+            .count = static_cast<std::uint32_t>(sources.size()),
+            .mode = IndirectDrawMode::Indexed,
+        };
+
+        pendingSlot_ = slot;
+        pendingCount_ = static_cast<std::uint32_t>(sources.size());
+        pendingViewProjection_ = context.projection * context.view;
+        pendingCullingEnabled_ = context.cullingEnabled;
+
+        if (verify_) {
+            runVerifySync(slot, true);
+            verifyCull(context, world, meshes, sources, slot);
+            return;
+        }
+
+        ready_ = true;
+        pendingAsync_ = true;
+        if (!logged_) {
+            NXT_LOG_INFO(Renderer, Passes, "indirect gpu cull active: objects={} verify=off", sources.size());
+            logged_ = true;
+        }
+        return;
+    }
+
+    if (!context.indirect || context.drawList.empty()) {
         return;
     }
     if (context.drawList.size() > kMaxSources) {
@@ -135,22 +342,19 @@ void IndirectGpuWriter::prepare(const FrameContext& context, const MeshRegistry&
         return;
     }
 
-    // CPU 경로와 같은 순서·같은 필드 규칙으로 입력 Source를 만든다.
     std::vector<IndirectSource> sources;
     sources.reserve(context.drawList.size());
-
     for (const WorldObject* object : context.drawList) {
         const GpuMeshEntry* entry = meshes.find(object->mesh);
         IndirectSource source{};
         source.visible = 1u;
-
         if ((entry != nullptr) && entry->draw.indexed()) {
             source.kind = 1u;
             source.count = entry->draw.indexCount;
             source.first = entry->draw.firstIndex;
             source.vertexOffset = entry->draw.vertexOffset;
         } else if (entry != nullptr) {
-            source.kind = 0;
+            source.kind = 0u;
             source.count = entry->draw.vertexCount;
             source.first = entry->draw.firstVertex;
         } else {
@@ -161,39 +365,113 @@ void IndirectGpuWriter::prepare(const FrameContext& context, const MeshRegistry&
         sources.push_back(source);
     }
 
-    const std::uint32_t slot = indirectBufferSlot(context.frameIndex, kIndirectBufferFrameSlots);
-    if (slot == kInvalidIndirectSlot) {
-        return;
-    }
-
     const std::uint64_t sourceOffset = static_cast<std::uint64_t>(slot) * kMaxSources * kIndirectSourceSize;
     const std::uint64_t plainOffset = static_cast<std::uint64_t>(slot) * kMaxSources * kPlainStride;
     const std::uint64_t indexedOffset = static_cast<std::uint64_t>(slot) * kMaxSources * kIndexedStride;
     std::memcpy(static_cast<std::byte*>(sourceBuffer_.mapped) + sourceOffset, sources.data(),
                 sources.size() * sizeof(IndirectSource));
-
-    const std::uint32_t count = static_cast<std::uint32_t>(sources.size());
-
-    // 5-B3는 측정용 동기 제출이다. 전용 command buffer에 compute를 기록하고 fence를 기다린다.
-    rhi::resetFence(device_, fence_);
-    rhi::beginCommandBuffer(device_, commandBuffer_);
-    {
-        auto encoder = rhi::CommandEncoder::create(device_, commandBuffer_);
-        encoder->setComputePipeline(pipeline_);
-        encoder->bindDescriptorSet(sets_[slot]);
-        encoder->pushConstants(rhi::ShaderStage::Compute, std::as_bytes(std::span{&count, 1}));
-        encoder->dispatch(1, 1, 1);
-    }
-    rhi::endCommandBuffer(device_, commandBuffer_);
-    rhi::submit(device_, commandBuffer_, fence_);
-    rhi::waitFence(device_, fence_);
+    sourceBytes_ = static_cast<std::uint64_t>(sources.size() * sizeof(IndirectSource));
 
     const IndirectBufferView cpuPlainView = cpuPlain.viewFor(context.frameIndex);
     const IndirectBufferView cpuIndexedView = cpuIndexed.viewFor(context.frameIndex);
 
+    pendingSlot_ = slot;
+    pendingCount_ = static_cast<std::uint32_t>(sources.size());
+
+    if (verify_) {
+        runVerifySync(slot, false);
+        verifyCompact(context, cpuPlainView, cpuIndexedView, slot, sources);
+        return;
+    }
+
     const std::uint32_t expectedPlain = cpuPlainView.valid() ? cpuPlainView.count : 0u;
     const std::uint32_t expectedIndexed = cpuIndexedView.valid() ? cpuIndexedView.count : 0u;
+    if (expectedPlain > 0) {
+        drawView_ = IndirectGpuView{
+            .buffer = plainBuffer_.allocation.buffer,
+            .byteOffset = plainOffset,
+            .stride = kPlainStride,
+            .count = expectedPlain,
+            .mode = IndirectDrawMode::NonIndexed,
+        };
+    }
+    if (expectedIndexed > 0) {
+        indexedDrawView_ = IndirectGpuView{
+            .buffer = indexedBuffer_.allocation.buffer,
+            .byteOffset = indexedOffset,
+            .stride = kIndexedStride,
+            .count = expectedIndexed,
+            .mode = IndirectDrawMode::Indexed,
+        };
+    }
+    ready_ = true;
+    pendingAsync_ = true;
+    if (!logged_) {
+        NXT_LOG_INFO(Renderer, Passes, "indirect gpu writer active: plain={} indexed={} verify=off",
+                     expectedPlain, expectedIndexed);
+        logged_ = true;
+    }
+}
 
+void IndirectGpuWriter::recordCompact(rhi::CommandEncoder& encoder, std::uint32_t slot,
+                                      std::uint32_t count) const {
+    encoder.setComputePipeline(compactPipeline_);
+    encoder.bindDescriptorSet(compactSets_[slot]);
+    encoder.pushConstants(rhi::ShaderStage::Compute, std::as_bytes(std::span{&count, 1}));
+    encoder.dispatch(1, 1, 1);
+}
+
+void IndirectGpuWriter::recordCull(rhi::CommandEncoder& encoder, std::uint32_t slot) const {
+    const CullSlot& cullSlot = cullSlots_[slot];
+    NXT_ASSERT_MSG(cullSlot.allocated, "GPU cull 슬롯이 할당되지 않았다.");
+    const GpuCullPushConstants constants{
+        .viewProjection = pendingViewProjection_,
+        .count = pendingCount_,
+        .cullingEnabled = pendingCullingEnabled_ ? 1u : 0u,
+    };
+    encoder.setComputePipeline(cullPipeline_);
+    encoder.bindDescriptorSet(cullSlot.set);
+    encoder.pushConstants(rhi::ShaderStage::Compute, std::as_bytes(std::span{&constants, 1}));
+    encoder.dispatch(1, 1, 1);
+}
+
+bool IndirectGpuWriter::recordCompute(rhi::CommandEncoder& encoder) const {
+    if (!enabled_ || !pendingAsync_ || (pendingSlot_ == kInvalidIndirectSlot)) {
+        return false;
+    }
+    if (gpuCull_) {
+        recordCull(encoder, pendingSlot_);
+    } else {
+        recordCompact(encoder, pendingSlot_, pendingCount_);
+    }
+    pendingAsync_ = false;
+    return true;
+}
+
+void IndirectGpuWriter::runVerifySync(std::uint32_t slot, bool cullPath) const {
+    rhi::resetFence(device_, verifyFence_);
+    rhi::beginCommandBuffer(device_, verifyCommandBuffer_);
+    {
+        auto encoder = rhi::CommandEncoder::create(device_, verifyCommandBuffer_);
+        if (cullPath) {
+            recordCull(*encoder, slot);
+        } else {
+            recordCompact(*encoder, slot, pendingCount_);
+        }
+    }
+    rhi::endCommandBuffer(device_, verifyCommandBuffer_);
+    rhi::submit(device_, verifyCommandBuffer_, verifyFence_);
+    rhi::waitFence(device_, verifyFence_);
+}
+
+void IndirectGpuWriter::verifyCompact(const FrameContext& context, const IndirectBufferView& cpuPlainView,
+                                      const IndirectBufferView& cpuIndexedView, std::uint32_t slot,
+                                      std::span<const IndirectSource> sources) const {
+    const std::uint64_t plainOffset = static_cast<std::uint64_t>(slot) * kMaxSources * kPlainStride;
+    const std::uint64_t indexedOffset = static_cast<std::uint64_t>(slot) * kMaxSources * kIndexedStride;
+
+    const std::uint32_t expectedPlain = cpuPlainView.valid() ? cpuPlainView.count : 0u;
+    const std::uint32_t expectedIndexed = cpuIndexedView.valid() ? cpuIndexedView.count : 0u;
     std::uint32_t gpuPlainCount = 0;
     std::uint32_t gpuIndexedCount = 0;
     for (const IndirectSource& source : sources) {
@@ -214,18 +492,13 @@ void IndirectGpuWriter::prepare(const FrameContext& context, const MeshRegistry&
 
     const std::byte* gpuPlain = static_cast<const std::byte*>(plainBuffer_.mapped) + plainOffset;
     const std::byte* gpuIndexed = static_cast<const std::byte*>(indexedBuffer_.mapped) + indexedOffset;
-
     if ((expectedPlain > 0) && cpuPlainView.valid()) {
-        const std::size_t bytes = static_cast<std::size_t>(expectedPlain) * kPlainStride;
-        if (std::memcmp(gpuPlain, cpuPlainView.bytes.data(), bytes) != 0) {
-            mismatch += static_cast<std::uint64_t>(bytes);
-        }
+        mismatch += byteMismatch(gpuPlain, cpuPlainView.bytes.data(),
+                                 static_cast<std::size_t>(expectedPlain) * kPlainStride);
     }
     if ((expectedIndexed > 0) && cpuIndexedView.valid()) {
-        const std::size_t bytes = static_cast<std::size_t>(expectedIndexed) * kIndexedStride;
-        if (std::memcmp(gpuIndexed, cpuIndexedView.bytes.data(), bytes) != 0) {
-            mismatch += static_cast<std::uint64_t>(bytes);
-        }
+        mismatch += byteMismatch(gpuIndexed, cpuIndexedView.bytes.data(),
+                                 static_cast<std::size_t>(expectedIndexed) * kIndexedStride);
     }
 
     mismatchBytes_ = mismatch;
@@ -233,11 +506,11 @@ void IndirectGpuWriter::prepare(const FrameContext& context, const MeshRegistry&
     if (mismatch != 0) {
         NXT_LOG_ERROR(Renderer, Passes, "indirect gpu verify failed: plain={} indexed={} mismatchBytes={}",
                       gpuPlainCount, gpuIndexedCount, mismatch);
+        ready_ = false;
         return;
     }
 
     ready_ = true;
-
     if (expectedPlain > 0) {
         drawView_ = IndirectGpuView{
             .buffer = plainBuffer_.allocation.buffer,
@@ -256,10 +529,115 @@ void IndirectGpuWriter::prepare(const FrameContext& context, const MeshRegistry&
             .mode = IndirectDrawMode::Indexed,
         };
     }
-
     if (!logged_) {
-        NXT_LOG_INFO(Renderer, Passes, "indirect gpu writer active: plain={} indexed={} mismatchBytes=0", expectedPlain,
-                     expectedIndexed);
+        NXT_LOG_INFO(Renderer, Passes, "indirect gpu writer active: plain={} indexed={} mismatchBytes=0",
+                     expectedPlain, expectedIndexed);
+        logged_ = true;
+    }
+    (void)context;
+}
+
+void IndirectGpuWriter::verifyCull(const FrameContext& context, const World& world, const MeshRegistry& meshes,
+                                   const std::vector<IndirectCullSource>& sources, std::uint32_t slot) const {
+    (void)world;
+    (void)meshes;
+    const CullSlot& cullSlot = cullSlots_[slot];
+    const math::Frustum worldFrustum = math::Frustum::fromViewProjection(context.projection * context.view);
+    const math::Frustum clipFrustum = math::Frustum::clipSpace();
+
+    std::vector<IndirectDrawCommand> expectedSourcePlain(sources.size());
+    for (IndirectDrawCommand& command : expectedSourcePlain) {
+        command.instanceCount = 0u;
+    }
+    std::vector<std::uint32_t> expectedSourceIndexed(sources.size() * 5u, 0u);
+    std::vector<IndirectDrawCommand> expectedPlain;
+    std::vector<IndirectIndexedDrawCommand> expectedIndexed;
+    std::vector<IndirectObjectRecord> expectedRecords;
+    expectedPlain.reserve(sources.size());
+    expectedIndexed.reserve(sources.size());
+    expectedRecords.reserve(sources.size());
+
+    for (std::size_t i = 0; i < sources.size(); ++i) {
+        const IndirectCullSource& source = sources[i];
+        const bool visible = sourceVisibleCpu(source, context.cullingEnabled, worldFrustum, clipFrustum);
+        if (source.kind == 0u) {
+            if (visible) {
+                expectedSourcePlain[i] = IndirectDrawCommand{
+                    .vertexCount = source.count,
+                    .instanceCount = 1u,
+                    .firstVertex = source.first,
+                    .firstInstance = 0u,
+                };
+                expectedPlain.push_back(expectedSourcePlain[i]);
+            }
+        } else if (visible) {
+            const std::uint32_t base = static_cast<std::uint32_t>(i) * 5u;
+            expectedSourceIndexed[base + 0u] = source.count;
+            expectedSourceIndexed[base + 1u] = 1u;
+            expectedSourceIndexed[base + 2u] = source.first;
+            expectedSourceIndexed[base + 3u] = source.vertexOffset;
+            expectedSourceIndexed[base + 4u] = 0u;
+            expectedIndexed.push_back(IndirectIndexedDrawCommand{
+                .indexCount = source.count,
+                .instanceCount = 1u,
+                .firstIndex = source.first,
+                .vertexOffset = source.vertexOffset,
+                .firstInstance = 0u,
+            });
+        }
+
+        if (visible) {
+            IndirectObjectRecord record{};
+            record.transform = source.transform;
+            record.baseColor = source.baseColor;
+            record.params = source.params;
+            record.indices = source.indices;
+            record.meta = {source.kind, static_cast<std::uint32_t>(i),
+                           static_cast<std::uint32_t>(expectedRecords.size()), 0u};
+            expectedRecords.push_back(record);
+        }
+    }
+
+    const auto* gpuCounts = static_cast<const std::uint32_t*>(cullSlot.counts.mapped);
+    std::uint64_t mismatch = 0;
+    if (gpuCounts[0] != expectedPlain.size()) {
+        mismatch += 1;
+    }
+    if (gpuCounts[1] != expectedIndexed.size()) {
+        mismatch += 1;
+    }
+    if (gpuCounts[2] != expectedRecords.size()) {
+        mismatch += 1;
+    }
+
+    mismatch += byteMismatch(cullSlot.sourcePlain.mapped, expectedSourcePlain.data(),
+                             expectedSourcePlain.size() * sizeof(IndirectDrawCommand));
+    mismatch += byteMismatch(cullSlot.sourceIndexed.mapped, expectedSourceIndexed.data(),
+                             expectedSourceIndexed.size() * sizeof(std::uint32_t));
+    mismatch += byteMismatch(cullSlot.plainArgs.mapped, expectedPlain.data(),
+                             expectedPlain.size() * sizeof(IndirectDrawCommand));
+    mismatch += byteMismatch(cullSlot.indexedArgs.mapped, expectedIndexed.data(),
+                             expectedIndexed.size() * sizeof(IndirectIndexedDrawCommand));
+    mismatch += byteMismatch(cullSlot.records.mapped, expectedRecords.data(),
+                             expectedRecords.size() * sizeof(IndirectObjectRecord));
+
+    mismatchBytes_ = mismatch;
+    ++verifiedFrames_;
+    if (mismatch != 0) {
+        NXT_LOG_ERROR(Renderer, Passes,
+                      "indirect gpu cull verify failed: plain={} expectedPlain={} indexed={} expectedIndexed={} "
+                      "visible={} expectedVisible={} mismatchBytes={}",
+                      gpuCounts[0], expectedPlain.size(), gpuCounts[1], expectedIndexed.size(), gpuCounts[2],
+                      expectedRecords.size(), mismatch);
+        ready_ = false;
+        return;
+    }
+
+    ready_ = true;
+    if (!logged_) {
+        NXT_LOG_INFO(Renderer, Passes,
+                     "indirect gpu cull active: objects={} plain={} indexed={} visible={} mismatchBytes=0",
+                     sources.size(), expectedPlain.size(), expectedIndexed.size(), expectedRecords.size());
         logged_ = true;
     }
 }
@@ -276,6 +654,16 @@ void IndirectGpuWriter::recordBarrier(rhi::CommandEncoder& encoder) const {
         .destinationAccess = rhi::Access::IndirectCommandRead,
     };
 
+    if (gpuCull_) {
+        if (sourcePlainView_.valid()) {
+            encoder.bufferBarrier(sourcePlainView_.buffer, barrier);
+        }
+        if (sourceIndexedView_.valid()) {
+            encoder.bufferBarrier(sourceIndexedView_.buffer, barrier);
+        }
+        return;
+    }
+
     if (drawView_.valid()) {
         encoder.bufferBarrier(drawView_.buffer, barrier);
     }
@@ -289,48 +677,73 @@ void IndirectGpuWriter::destroy() noexcept {
         return;
     }
     destroyed_ = true;
-
     if (!enabled_) {
         return;
     }
 
-    for (std::uint32_t i = 0; i < kIndirectBufferFrameSlots; ++i) {
-        if (sets_[i].valid()) {
-            rhi::freeDescriptorSet(device_, pool_, sets_[i]);
-            sets_[i] = {};
+    if (verifyFence_.valid()) {
+        rhi::destroyFence(device_, verifyFence_);
+        verifyFence_ = {};
+    }
+    if (verifyCommandBuffer_.valid()) {
+        rhi::destroyCommandBuffer(device_, verifyCommandBuffer_);
+        verifyCommandBuffer_ = {};
+    }
+
+    if (gpuCull_) {
+        for (CullSlot& slot : cullSlots_) {
+            destroyCullSlot(slot);
         }
-    }
-    if (pipeline_.valid()) {
-        rhi::destroyComputePipeline(device_, pipeline_);
-        pipeline_ = {};
-    }
-    if (fence_.valid()) {
-        rhi::destroyFence(device_, fence_);
-        fence_ = {};
-    }
-    if (commandBuffer_.valid()) {
-        rhi::destroyCommandBuffer(device_, commandBuffer_);
-        commandBuffer_ = {};
-    }
-    destroyMapped(sourceBuffer_);
-    destroyMapped(plainBuffer_);
-    destroyMapped(indexedBuffer_);
-    if (pool_.valid()) {
-        rhi::destroyDescriptorPool(device_, pool_);
-        pool_ = {};
-    }
-    if (setLayout_.valid()) {
-        rhi::destroyDescriptorSetLayout(device_, setLayout_);
-        setLayout_ = {};
-    }
-    if (shader_.valid()) {
-        rhi::destroyShader(device_, shader_);
-        shader_ = {};
+        if (cullPipeline_.valid()) {
+            rhi::destroyComputePipeline(device_, cullPipeline_);
+            cullPipeline_ = {};
+        }
+        if (cullPool_.valid()) {
+            rhi::destroyDescriptorPool(device_, cullPool_);
+            cullPool_ = {};
+        }
+        if (cullSetLayout_.valid()) {
+            rhi::destroyDescriptorSetLayout(device_, cullSetLayout_);
+            cullSetLayout_ = {};
+        }
+        if (cullShader_.valid()) {
+            rhi::destroyShader(device_, cullShader_);
+            cullShader_ = {};
+        }
+    } else {
+        for (std::uint32_t i = 0; i < kIndirectBufferFrameSlots; ++i) {
+            if (compactSets_[i].valid()) {
+                rhi::freeDescriptorSet(device_, compactPool_, compactSets_[i]);
+                compactSets_[i] = {};
+            }
+        }
+        if (compactPipeline_.valid()) {
+            rhi::destroyComputePipeline(device_, compactPipeline_);
+            compactPipeline_ = {};
+        }
+        if (compactPool_.valid()) {
+            rhi::destroyDescriptorPool(device_, compactPool_);
+            compactPool_ = {};
+        }
+        if (compactSetLayout_.valid()) {
+            rhi::destroyDescriptorSetLayout(device_, compactSetLayout_);
+            compactSetLayout_ = {};
+        }
+        if (compactShader_.valid()) {
+            rhi::destroyShader(device_, compactShader_);
+            compactShader_ = {};
+        }
+        destroyMapped(sourceBuffer_);
+        destroyMapped(plainBuffer_);
+        destroyMapped(indexedBuffer_);
     }
 
     drawView_ = {};
     indexedDrawView_ = {};
+    sourcePlainView_ = {};
+    sourceIndexedView_ = {};
     ready_ = false;
+    pendingAsync_ = false;
 }
 
 } // namespace nxt::renderer

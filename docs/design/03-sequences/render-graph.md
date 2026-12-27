@@ -309,3 +309,7 @@ flowchart TD
 | [`src/nxt/renderer/renderer.cpp`](../../../src/nxt/renderer/renderer.cpp) | `buildGraph()`, 자원 import, 패스 선언, `record()` 폴백·통계 |
 
 관련 문서: [rendering.md](rendering.md), [passes/scene-pass.md](passes/scene-pass.md), [passes/shadow-pass.md](passes/shadow-pass.md), [passes/environment-pass.md](passes/environment-pass.md), [passes/copy-pass.md](passes/copy-pass.md).
+
+## 5-C3 compute 도메인과 배리어
+
+`PassDesc::domain`이 `Compute`인 패스는 `RenderGraph::execute(encoder, computeEncoder, ...)`에서 compute encoder에 기록된다. compute 자원의 `StorageRead`/`StorageWrite` 배리어는 `ComputeShader` stage를 사용하며, compute 전용 큐에서는 지원하지 않는 그래픽스 stage를 compute 호환 stage로 보정한다. `computeOutput`은 `StorageWrite -> Sampled` 배리어로 ScenePass가 소비한다.

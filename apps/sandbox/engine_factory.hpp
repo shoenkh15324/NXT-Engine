@@ -25,6 +25,8 @@ struct ShaderSet {
     std::vector<std::uint32_t> shadowVertex;
     std::vector<std::uint32_t> shadowFragment;
     std::vector<std::uint32_t> indirectCompute;
+    std::vector<std::uint32_t> postProcessCompute;
+    std::vector<std::uint32_t> indirectCullCompute;
 };
 
 /**

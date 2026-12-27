@@ -126,7 +126,9 @@ void appendIndirectAndUploadStats(FieldWriter& writer, const ::nxt::renderer::Re
         .integer("indirectAllocations", graphStats.indirectAllocationCount)
         .boolean("uploadQueueActive", graphStats.uploadQueueActive)
         .integer("uploadQueueBytes", graphStats.uploadBytes)
-        .integer("uploadQueueUploads", graphStats.uploadCount);
+        .integer("uploadQueueUploads", graphStats.uploadCount)
+        .boolean("computeQueueActive", graphStats.computeQueueActive)
+        .integer("computeDispatches", graphStats.computeDispatches);
 }
 
 void appendSummaryFrameStats(FieldWriter& writer, const ::nxt::renderer::RendererGraphStats& graphStats,
@@ -169,6 +171,12 @@ std::string formatBenchmarkTimingLine(const FrameSummary& summary,
         appendTiming(writer, "uploadGpu", summary.uploadGpuMs, summary.uploadGpuP95Ms, 3);
     } else {
         writer.token("uploadGpu n/a");
+    }
+    appendTiming(writer, "computeCpu", summary.computeCpuMs, summary.computeCpuP95Ms, 3);
+    if (summary.computeTimed) {
+        appendTiming(writer, "compute", summary.computeGpuMs, summary.computeGpuP95Ms, 3);
+    } else {
+        writer.token("compute n/a");
     }
     appendTiming(writer, "fence", summary.fenceWaitMs, summary.fenceWaitP95Ms, 3);
     appendTiming(writer, "queueWait", summary.queueWaitMs, summary.queueWaitP95Ms, 3);
@@ -233,9 +241,17 @@ std::string formatFrameSummaryLine(const FrameSummary& summary, const ::nxt::ren
     appendTiming(writer, "queueWait", summary.queueWaitMs, summary.queueWaitP95Ms, 2);
     appendTiming(writer, "uploadCpu", summary.uploadCpuMs, summary.uploadCpuP95Ms, 2);
     appendTiming(writer, "uploadGpu", summary.uploadGpuMs, summary.uploadGpuP95Ms, 2);
+    appendTiming(writer, "computeCpu", summary.computeCpuMs, summary.computeCpuP95Ms, 2);
+    if (summary.computeTimed) {
+        appendTiming(writer, "compute", summary.computeGpuMs, summary.computeGpuP95Ms, 2);
+    } else {
+        writer.token("compute n/a");
+    }
     writer.boolean("uploadQueue", graphStats.uploadQueueActive)
         .integer("uploadBytes", graphStats.uploadBytes)
-        .integer("uploadCount", graphStats.uploadCount);
+        .integer("uploadCount", graphStats.uploadCount)
+        .boolean("computeQueue", graphStats.computeQueueActive)
+        .integer("computeDispatches", graphStats.computeDispatches);
     appendDrawCounts(writer, graphStats);
     appendSummaryFrameStats(writer, graphStats, profilerEnabled);
     return writer.finish();

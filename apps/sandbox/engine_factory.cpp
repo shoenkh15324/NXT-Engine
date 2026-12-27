@@ -20,12 +20,15 @@ std::optional<ShaderSet> loadEngineShaders(const std::filesystem::path& shaderDi
     shaders.shadowVertex = app::loadSpirv(shaderDir / "shadow.vert.spv");
     shaders.shadowFragment = app::loadSpirv(shaderDir / "shadow.frag.spv");
     shaders.indirectCompute = app::loadSpirv(shaderDir / "indirect_compact.comp.spv");
+    shaders.postProcessCompute = app::loadSpirv(shaderDir / "postprocess_gain.comp.spv");
+    shaders.indirectCullCompute = app::loadSpirv(shaderDir / "indirect_cull.comp.spv");
 
     if (shaders.vertex.empty() || shaders.fragment.empty() || shaders.instancedVertex.empty() ||
         shaders.perTextureVertex.empty() || shaders.perTextureFragment.empty() ||
         shaders.perTextureInstancedVertex.empty() || shaders.skyVertex.empty() || shaders.skyFragment.empty() ||
         shaders.gridVertex.empty() || shaders.gridFragment.empty() || shaders.shadowVertex.empty() ||
-        shaders.shadowFragment.empty() || shaders.indirectCompute.empty()) {
+        shaders.shadowFragment.empty() || shaders.indirectCompute.empty() || shaders.postProcessCompute.empty() ||
+        shaders.indirectCullCompute.empty()) {
         NXT_LOG_ERROR(Engine, None, "shader load failed: {}", shaderDir.string());
         return std::nullopt;
     }
@@ -65,6 +68,8 @@ engine::EngineDesc makeEngineDesc(Options& options, const ShaderSet& shaders) {
         .shadowVertexShader = shaders.shadowVertex,
         .shadowFragmentShader = shaders.shadowFragment,
         .indirectComputeShader = shaders.indirectCompute,
+        .postProcessComputeShader = shaders.postProcessCompute,
+        .indirectCullComputeShader = shaders.indirectCullCompute,
         .workerCount = options.workerCount,
         .contentRoot = options.contentRoot,
         .loadWorkerCount = options.loadWorkerCount,

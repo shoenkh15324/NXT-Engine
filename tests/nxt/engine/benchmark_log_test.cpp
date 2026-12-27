@@ -20,6 +20,12 @@ TEST_CASE("benchmark log formatter preserves timing tokens (5-C2)") {
     summary.uploadTimed = true;
     summary.uploadCount = 2;
     summary.uploadBytes = 4096;
+    summary.computeCpuMs = 0.3;
+    summary.computeCpuP95Ms = 0.4;
+    summary.computeGpuMs = 0.05;
+    summary.computeGpuP95Ms = 0.1;
+    summary.computeTimed = true;
+    summary.computeDispatches = 1;
     summary.segments[0] = nxt::engine::SegmentSummary{
         .name = "record",
         .medianMs = 1.0,
@@ -32,6 +38,8 @@ TEST_CASE("benchmark log formatter preserves timing tokens (5-C2)") {
     graph.uploadQueueActive = true;
     graph.uploadBytes = 4096;
     graph.uploadCount = 2;
+    graph.computeQueueActive = true;
+    graph.computeDispatches = 1;
 
     const std::string frameLine = nxt::engine::formatFrameSummaryLine(summary, graph, true);
     CHECK(frameLine.starts_with("frame: n=3 cpu p50=1.25 p95=2.50ms gpu p50=0.50 p95=0.75ms"));
@@ -39,6 +47,9 @@ TEST_CASE("benchmark log formatter preserves timing tokens (5-C2)") {
     CHECK(frameLine.find("uploadCpu p50=0.25 p95=0.50ms") != std::string::npos);
     CHECK(frameLine.find("uploadGpu p50=0.10 p95=0.20ms") != std::string::npos);
     CHECK(frameLine.find("uploadQueue=on") != std::string::npos);
+    CHECK(frameLine.find("computeCpu p50=0.30 p95=0.40ms") != std::string::npos);
+    CHECK(frameLine.find("compute p50=0.05 p95=0.10ms") != std::string::npos);
+    CHECK(frameLine.find("computeQueue=on") != std::string::npos);
     CHECK(frameLine.find("draws=4") != std::string::npos);
 
     const std::string segments = nxt::engine::formatSegmentsLine(summary, 2);

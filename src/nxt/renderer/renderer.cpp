@@ -68,7 +68,13 @@ math::Mat4 zeroMatrix() noexcept {
 /// @brief drawIndirect 지원 여부까지 반영한 간접 경로 활성값이다.
 [[nodiscard]]
 bool indirectPathEnabled(const rhi::Device& device, const RendererDesc& desc) noexcept {
-    return desc.features.indirect && device.features().drawIndirect;
+    return (desc.features.indirect || desc.features.gpuCull) && device.features().drawIndirect;
+}
+
+[[nodiscard]]
+bool gpuCullPathEnabled(const rhi::Device& device, const RendererDesc& desc) noexcept {
+    return desc.features.gpuCull && device.features().drawIndirect && device.features().drawIndirectCount &&
+           !desc.shaders.indirectCullCompute.empty();
 }
 
 /// @brief RendererDesc에서 환경 패스 기술자를 만든다.
@@ -158,17 +164,20 @@ Renderer::Renderer(const rhi::Device& device, jobs::Scheduler& scheduler, const 
       offscreenColorFormat_(offscreenColorFormatFor(desc.target.colorFormat)),
       offscreen_(desc.target.offscreenEnabled),
       indirectPath_(device, indirectPathEnabled(device, desc)),
-      indirectGpuWriter_(device, indirectPathEnabled(device, desc), desc.shaders.indirectCompute),
+      indirectGpuWriter_(device, indirectPathEnabled(device, desc), gpuCullPathEnabled(device, desc),
+                         desc.features.indirectVerify, desc.shaders.indirectCompute, desc.shaders.indirectCullCompute),
       bindlessHeap_(desc.features.bindless ? makeBindlessArrayHeapDesc() : BindlessHeapDesc{}),
       baseColorSampler_(rhi::createSampler(device, baseColorSamplerDesc())),
       perTextureSetLayout_(desc.features.bindless ? rhi::DescriptorSetLayout{} : createPerTextureLayout(device)),
       perTexturePool_(desc.features.bindless ? rhi::DescriptorPool{} : createPerTexturePool(device)),
       envPass_(device, makeEnvironmentPassDesc(desc, offscreenColorFormat_)),
       shadowPass_(device, makeShadowPassDesc(desc)),
+      computePass_(device, desc.shaders.postProcessCompute),
       instanceUploader_(device),
       transientPool_(makeTransientCreateFunction(device), makeTransientDestroyFunction(device)),
       uploadQueue_(device,
                    makeUploadQueueDesc(device.features(), desc.features.transferQueue, desc.features.asyncCompute)),
+      computeQueue_(device, makeComputeQueueDesc(device.features(), desc.features.asyncCompute)),
       uploader_(device, UploadLimits{}, &uploadQueue_) {
     createTextureUploadPath(desc);
     createWhiteTexture();
@@ -210,9 +219,19 @@ void Renderer::logStartupState(const RendererDesc& desc) {
     if (desc.features.indirect && !device_.features().drawIndirect) {
         NXT_LOG_WARN(Renderer, None, "indirect requested but drawIndirect unsupported; per-object path kept");
     }
+    if (desc.features.gpuCull && !gpuCullPathEnabled(device_, desc)) {
+        NXT_LOG_WARN(Renderer, None,
+                     "gpu cull requested but drawIndirectCount/cull shader unsupported; falling back to CPU path");
+    }
+    NXT_LOG_INFO(Renderer, None, "gpu cull: requested={} active={} verify={}",
+                 desc.features.gpuCull ? "on" : "off", indirectGpuWriter_.gpuCull() ? "on" : "off",
+                 desc.features.indirectVerify ? "on" : "off");
 
     NXT_LOG_INFO(Renderer, None, "upload queue role: {} slots={}", uploadQueueRoleName(uploadQueue_.role()),
                  kUploadQueueSlots);
+    NXT_LOG_INFO(Renderer, None, "compute queue role: {} computePass={} slots={}",
+                 computeQueueRoleName(computeQueue_.role()), computePass_.enabled() ? "on" : "off",
+                 kComputeQueueSlots);
 }
 
 void Renderer::reserveFrameResources(const RendererDesc& desc) {
@@ -224,8 +243,8 @@ void Renderer::reserveFrameResources(const RendererDesc& desc) {
 
 void Renderer::createScenePass(const RendererDesc& desc) {
     const rhi::DescriptorSetLayout& textureLayout = bindless_ ? bindlessMaterialSet_->layout() : perTextureSetLayout_;
-    pass_ =
-        std::make_unique<ScenePass>(device_, makeScenePassDesc(desc, bindless_), textureLayout, shadowParamsLayout_);
+    pass_ = std::make_unique<ScenePass>(device_, makeScenePassDesc(desc, bindless_), textureLayout,
+                                        shadowParamsLayout_, computePass_.sampledLayout());
 }
 
 Renderer::~Renderer() {
@@ -265,6 +284,7 @@ Renderer::~Renderer() {
 
     // 5-C2: 남은 업로드 staging·command buffer·fence·query pool을 해제한다.
     uploadQueue_.destroy();
+    computeQueue_.destroy();
 
     // 파이프라인의 pipeline layout이 set 1 layout을 참조한다.
     // layout을 버리기 전에 파이프라인을 먼저 해제한다.
@@ -272,6 +292,7 @@ Renderer::~Renderer() {
     if (pass_) {
         pass_->destroy();
     }
+    computePass_.destroy();
     transientPool_.destroyAll();
 
     textureUploader_.reset();
@@ -428,9 +449,11 @@ std::uint32_t Renderer::record(rhi::CommandEncoder& encoder, const FrameContext&
     }
     lastInstanceUpload_ = instanceView;
 
-    // 5-B2: 이번 프레임의 visible 목록에서 간접 draw 인수를 만들어 GPU 버퍼에 올린다.
-    indirectPath_.prepare(context, meshes_);
-    indirectGpuWriter_.prepare(context, meshes_, indirectPath_.drawBuffer(), indirectPath_.indexedDrawBuffer());
+    // 5-B2/5-C4: CPU 경로 또는 GPU 컬링 입력을 준비한다.
+    if (!indirectGpuWriter_.gpuCull()) {
+        indirectPath_.prepare(context, meshes_);
+    }
+    indirectGpuWriter_.prepare(context, world, meshes_, indirectPath_.drawBuffer(), indirectPath_.indexedDrawBuffer());
     indirectGpuWriter_.recordBarrier(encoder);
 
     // offscreen 경로는 카피 대상 이미지가 있을 때만 성립한다. 없으면 직접 그리는
@@ -476,14 +499,24 @@ std::uint32_t Renderer::record(rhi::CommandEncoder& encoder, const FrameContext&
     const ResourceRef depthResource = built.depthResource;
     const ResourceRef shadowMapResource = built.shadowMapResource;
 
+    rhi::CommandEncoder* computeEncoder = nullptr;
+    if (computePass_.enabled() || indirectGpuWriter_.enabled()) {
+        computeEncoder = computeQueue_.beginEncoder();
+        if ((computeEncoder != nullptr) && indirectGpuWriter_.recordCompute(*computeEncoder)) {
+            computeQueue_.noteDispatch();
+        }
+    }
+
     if (built.compiled.ok()) {
         if (!shadowMapResource.valid() && context.timestamps.pool.valid()) {
             // 4-C4: 그림자가 꺼진 프레임도 shadow 구간 timestamp를 채워 읽기 가능 상태로 둔다.
             encoder.writeTimestamp(context.timestamps.pool, kTimestampShadowBegin);
             encoder.writeTimestamp(context.timestamps.pool, kTimestampShadowEnd);
         }
-        graph.execute(encoder, context, built.compiled, transientPool_,
-                      [this, &context, swapchainColor, depthResource, shadowMapResource](ResourceRef ref) {
+
+        graph.execute(encoder, computeEncoder, context, built.compiled, transientPool_,
+                      [this, &context, swapchainColor, depthResource, shadowMapResource,
+                       computeOutputResource = built.computeOutputResource](ResourceRef ref) {
                           if (ref.index == swapchainColor.index) {
                               return context.colorImage;
                           }
@@ -492,6 +525,9 @@ std::uint32_t Renderer::record(rhi::CommandEncoder& encoder, const FrameContext&
                           }
                           if (shadowMapResource.valid() && (ref.index == shadowMapResource.index)) {
                               return shadowPass_.image();
+                          }
+                          if (computeOutputResource.valid() && (ref.index == computeOutputResource.index)) {
+                              return computePass_.outputImage(context.frameIndex);
                           }
                           return rhi::Image{};
                       });
@@ -503,7 +539,8 @@ std::uint32_t Renderer::record(rhi::CommandEncoder& encoder, const FrameContext&
             encoder.writeTimestamp(context.timestamps.pool, kTimestampShadowEnd);
         }
         const std::size_t frameSlot = static_cast<std::size_t>(context.frameIndex) % kFrameUniformSlots;
-        pass_->record(encoder, makeRenderPassDesc(context, kClearColor), context, makeScenePassResources(frameSlot));
+        pass_->record(encoder, makeRenderPassDesc(context, kClearColor), context,
+                      makeScenePassResources(frameSlot, context));
     }
 
     // 4-B2: 프레임 기록 중의 바인딩 수와 지금까지의 descriptor 기록 수를 합쳐 남긴다.
@@ -550,6 +587,8 @@ std::uint32_t Renderer::record(rhi::CommandEncoder& encoder, const FrameContext&
     stats.uploadQueueActive = uploadQueue_.active();
     stats.uploadBytes = lastUploadStats_.bytes;
     stats.uploadCount = lastUploadStats_.uploads;
+    stats.computeQueueActive = computeQueue_.active();
+    stats.computeDispatches = lastComputeStats_.dispatches;
 
     lastGraphStats_ = stats;
 
@@ -572,6 +611,22 @@ Renderer::GraphBuildResult Renderer::buildGraph(RenderGraph& graph, const FrameC
         // 맵을 깊이로 쓰고, 씬 패스는 그 맵을 sampled로 읽어 배리어를 받는다.
         // 4-A5: 스카이는 비우고, 씬은 스카이 결과를 이어받아(Load) 그리고,
         // 그리드는 씬 깊이를 검사해 덮는다.
+        std::optional<ResourceRef> computeOutput;
+        if (computePass_.enabled()) {
+            computeOutput = graph.importResource("computeOutput", computePass_.outputView(context.frameIndex),
+                                                 computePass_.outputFormat(), ResourceUsage::Sampled,
+                                                 ResourceUsage::Sampled);
+            if (computeOutput.has_value()) {
+                result.computeOutputResource = *computeOutput;
+                (void)computePass_.declare(
+                    graph, *computeOutput,
+                    [this](rhi::CommandEncoder& encoder, const FrameContext& frameContext, const PassResources&) {
+                        computePass_.record(encoder, frameContext.frameIndex);
+                        computeQueue_.noteDispatch();
+                    });
+            }
+        }
+
         std::optional<ResourceRef> shadowMap;
         if (shadowPass_.valid()) {
             // 그림자 맵은 ShadowPass가 소유하는 persistent 자원이다. 프레임 시작과
@@ -638,7 +693,7 @@ Renderer::GraphBuildResult Renderer::buildGraph(RenderGraph& graph, const FrameC
 
             const rhi::ImageLayout sceneFinalLayout =
                 (gridOn || useOffscreen) ? rhi::ImageLayout::ColorAttachmentOptimal : rhi::ImageLayout::PresentSrc;
-            (void)pass_->declare(graph, sceneTarget, *depth, shadowMap,
+            (void)pass_->declare(graph, sceneTarget, *depth, shadowMap, computeOutput,
                                  [this, sceneTarget, sceneTargetFormat, skyOn, gridOn, sceneFinalLayout,
                                   clearColor](rhi::CommandEncoder& encoder, const FrameContext& frameContext,
                                               const PassResources& resources) {
@@ -652,7 +707,8 @@ Renderer::GraphBuildResult Renderer::buildGraph(RenderGraph& graph, const FrameC
                                      target.storeDepth = gridOn;
                                      const std::size_t frameSlot =
                                          static_cast<std::size_t>(frameContext.frameIndex) % kFrameUniformSlots;
-                                     pass_->record(encoder, target, frameContext, makeScenePassResources(frameSlot));
+                                     pass_->record(encoder, target, frameContext,
+                                                   makeScenePassResources(frameSlot, frameContext));
                                  });
 
             if (gridOn) {
@@ -855,7 +911,7 @@ void Renderer::createWhiteTexture() {
     }
 }
 
-ScenePassResources Renderer::makeScenePassResources(std::size_t frameSlot) const {
+ScenePassResources Renderer::makeScenePassResources(std::size_t frameSlot, const FrameContext& context) const {
     rhi::DescriptorSet fallbackSet{};
     if (!bindless_) {
         const GpuTexture* fallback = textures_.find(whiteTexture_);
@@ -863,6 +919,7 @@ ScenePassResources Renderer::makeScenePassResources(std::size_t frameSlot) const
                        "per-texture fallback descriptor set이 없다.");
         fallbackSet = fallback->descriptorSet;
     }
+    const bool gpuCullReady = indirectGpuWriter_.gpuCull() && indirectGpuWriter_.ready();
     return ScenePassResources{
         .meshes = meshes_,
         .textures = textures_,
@@ -871,15 +928,28 @@ ScenePassResources Renderer::makeScenePassResources(std::size_t frameSlot) const
         .shadowParamsSet = shadowParamsSets_[frameSlot],
         .instanceUpload = lastInstanceUpload_,
         .indirectReady = indirectGpuWriter_.ready() || indirectPath_.ready(),
-        .indirectDraw = indirectGpuWriter_.ready() ? indirectGpuWriter_.drawView() : indirectPath_.drawView(),
-        .indirectIndexedDraw =
-            indirectGpuWriter_.ready() ? indirectGpuWriter_.indexedDrawView() : indirectPath_.indexedDrawView(),
+        .indirectDraw = indirectGpuWriter_.ready() && !indirectGpuWriter_.gpuCull() ? indirectGpuWriter_.drawView()
+                                                                                    : indirectPath_.drawView(),
+        .indirectIndexedDraw = indirectGpuWriter_.ready() && !indirectGpuWriter_.gpuCull()
+                                   ? indirectGpuWriter_.indexedDrawView()
+                                   : indirectPath_.indexedDrawView(),
+        .postProcessSet = computePass_.sampledSet(static_cast<std::uint32_t>(frameSlot)),
+        .gpuCullReady = gpuCullReady,
+        .gpuCullObjects = gpuCullReady ? context.worldObjects : std::span<const SceneProxy>{},
+        .sourcePlainDraw = gpuCullReady ? indirectGpuWriter_.sourcePlainView() : IndirectGpuView{},
+        .sourceIndexedDraw = gpuCullReady ? indirectGpuWriter_.sourceIndexedView() : IndirectGpuView{},
     };
 }
 
 UploadFrameStats Renderer::flushUploads(const rhi::Semaphore& signalSemaphore) {
     UploadFrameStats stats = uploadQueue_.flush(signalSemaphore);
     lastUploadStats_ = stats;
+    return stats;
+}
+
+ComputeFrameStats Renderer::flushCompute(const rhi::Semaphore& signalSemaphore) {
+    ComputeFrameStats stats = computeQueue_.flush(signalSemaphore);
+    lastComputeStats_ = stats;
     return stats;
 }
 

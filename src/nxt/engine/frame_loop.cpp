@@ -12,18 +12,21 @@
 namespace nxt::engine {
 
 std::unique_ptr<FrameLoop> FrameLoop::create(const rhi::Device& device, rhi::Swapchain& swapchain,
-                                             RecordFunction record, UploadFlushFunction uploadFlush) {
+                                             RecordFunction record, UploadFlushFunction uploadFlush,
+                                             ComputeFlushFunction computeFlush) {
     NXT_ASSERT_MSG(record != nullptr, "그릴 내용을 기록할 함수가 없다.");
     // make_unique는 private 생성자를 못 부른다. 여기서만 new를 쓴다 (rhi factory와 같은 이유)
-    return std::unique_ptr<FrameLoop>(new FrameLoop(device, swapchain, std::move(record), std::move(uploadFlush)));
+    return std::unique_ptr<FrameLoop>(new FrameLoop(device, swapchain, std::move(record), std::move(uploadFlush),
+                                                    std::move(computeFlush)));
 }
 
 FrameLoop::FrameLoop(const rhi::Device& device, rhi::Swapchain& swapchain, RecordFunction record,
-                     UploadFlushFunction uploadFlush)
+                     UploadFlushFunction uploadFlush, ComputeFlushFunction computeFlush)
     : device_(device),
       swapchain_(swapchain),
       record_{std::move(record)},
       uploadFlush_{std::move(uploadFlush)},
+      computeFlush_{std::move(computeFlush)},
       deletion_{rhi::ResourceDeletion::create(device)} {
     // 기본값은 켜짐이다. Engine이 EngineDesc::profiler로 덮어쓴다 (1-C5).
     profiler_.setEnabled(true);
@@ -96,7 +99,8 @@ FrameLoop::Status FrameLoop::frame() {
                        .extent = swapchain_.extent(),
                        .frameIndex = frameIndex,
                        .timestamps = timestamps,
-                       .uploadSemaphore = uploadSemaphores_[frameIndex]};
+                       .uploadSemaphore = uploadSemaphores_[frameIndex],
+                       .computeSemaphore = computeSemaphores_[frameIndex]};
 
     // 5-C2: 그래픽스 기록 전에 대기 중인 업로드 배치를 업로드 큐에 제출한다.
     // CPU는 업로드 fence를 기다리지 않고, 반환된 세마포어만 그래픽스 submit에 넘긴다.
@@ -129,6 +133,15 @@ FrameLoop::Status FrameLoop::frame() {
     }
     rhi::endCommandBuffer(device_, commandBuffer);
 
+    // 5-C3: Renderer::record가 compute command buffer를 기록했으므로 그래픽스 submit 전에 제출한다.
+    FrameComputeSample computeSample{};
+    rhi::Semaphore computeWaitSemaphore{};
+    if (computeFlush_) {
+        const ComputeSubmission submission = computeFlush_(target);
+        computeSample = submission.sample;
+        computeWaitSemaphore = submission.waitSemaphore;
+    }
+
     // 4. submit. fence는 제출 직전에 되돌린다.
     rhi::resetFence(device_, fence);
     {
@@ -137,7 +150,8 @@ FrameLoop::Status FrameLoop::frame() {
                     rhi::SubmitDesc{.waitSemaphore = acquireSemaphores_[frameIndex],
                                     .signalSemaphore = presentSemaphores_[imageIndex],
                                     .fence = fence,
-                                    .uploadWaitSemaphore = uploadWaitSemaphore});
+                                    .uploadWaitSemaphore = uploadWaitSemaphore,
+                                    .computeWaitSemaphore = computeWaitSemaphore});
     }
     profiler_.endFrame();
     const core::time::Timestamp submitted = core::time::now();
@@ -148,12 +162,16 @@ FrameLoop::Status FrameLoop::frame() {
     storePendingSample(frameIndex, FrameSample{
                                        .cpuFrameNs = (submitted - frameStart).ns(),
                                        .fenceWaitNs = fenceWaitNs,
-                                       .queueWaitNs = queueWaitNs + uploadSample.waitNs,
+                                       .queueWaitNs = queueWaitNs + uploadSample.waitNs + computeSample.waitNs,
                                        .uploadCpuNs = uploadSample.cpuNs,
                                        .uploadGpuNs = uploadSample.gpuNs,
                                        .uploadBytes = uploadSample.bytes,
                                        .uploadCount = uploadSample.uploads,
                                        .uploadTimed = uploadSample.gpuTimed,
+                                       .computeCpuNs = computeSample.cpuNs,
+                                       .computeGpuNs = computeSample.gpuNs,
+                                       .computeDispatches = computeSample.dispatches,
+                                       .computeTimed = computeSample.gpuTimed,
                                        .drawCalls = drawCalls,
                                    });
     hasSubmitted_ = true;
@@ -279,6 +297,7 @@ void FrameLoop::createFrames() {
     acquireSemaphores_.reserve(imageCount_);
     presentSemaphores_.reserve(imageCount_);
     uploadSemaphores_.reserve(imageCount_);
+    computeSemaphores_.reserve(imageCount_);
     timestampPools_.reserve(imageCount_);
     pendingSamples_.reserve(imageCount_);
 
@@ -291,6 +310,7 @@ void FrameLoop::createFrames() {
         acquireSemaphores_.push_back(rhi::createSemaphore(device_));
         presentSemaphores_.push_back(rhi::createSemaphore(device_));
         uploadSemaphores_.push_back(rhi::createSemaphore(device_));
+        computeSemaphores_.push_back(rhi::createSemaphore(device_));
 
         // 레인마다 프레임 start/end와 그림자 pass start/end timestamp를 담는다 (4-C4).
         timestampPools_.push_back(rhi::createTimestampQueryPool(device_, renderer::kFrameTimestampCount));
@@ -323,6 +343,9 @@ void FrameLoop::destroyFrames() {
     for (const rhi::Semaphore& semaphore : uploadSemaphores_) {
         rhi::destroySemaphore(device_, semaphore);
     }
+    for (const rhi::Semaphore& semaphore : computeSemaphores_) {
+        rhi::destroySemaphore(device_, semaphore);
+    }
     for (const rhi::Semaphore& semaphore : acquireSemaphores_) {
         rhi::destroySemaphore(device_, semaphore);
     }
@@ -334,6 +357,7 @@ void FrameLoop::destroyFrames() {
     }
 
     uploadSemaphores_.clear();
+    computeSemaphores_.clear();
     presentSemaphores_.clear();
     acquireSemaphores_.clear();
     fences_.clear();

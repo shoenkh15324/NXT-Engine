@@ -56,6 +56,9 @@ struct FrameTarget {
 
     /// @brief 이번 프레임 업로드 배치가 신호할 프레임 레인 세마포어이다 (5-C2).
     rhi::Semaphore uploadSemaphore{};
+
+    /// @brief 이번 프레임 compute 패스가 신호할 프레임 레인 세마포어 (5-C3).
+    rhi::Semaphore computeSemaphore{};
 };
 
 /**
@@ -104,6 +107,15 @@ struct UploadSubmission {
  */
 using UploadFlushFunction = std::function<UploadSubmission(const FrameTarget& target)>;
 
+/// @brief compute 제출 결과와 그래픽스 submit이 기다릴 세마포어다 (5-C3).
+struct ComputeSubmission {
+    rhi::Semaphore waitSemaphore{};
+    FrameComputeSample sample{};
+};
+
+/// @brief 그래픽스 submit 직전 compute 패스를 제출하는 콜백이다 (5-C3).
+using ComputeFlushFunction = std::function<ComputeSubmission(const FrameTarget& target)>;
+
 /**
  * @brief acquire → record → submit → present를 매 프레임 실행하는 루프다.
  *
@@ -150,7 +162,8 @@ public:
      */
     [[nodiscard]]
     static std::unique_ptr<FrameLoop> create(const rhi::Device& device, rhi::Swapchain& swapchain,
-                                             RecordFunction record, UploadFlushFunction uploadFlush = {});
+                                             RecordFunction record, UploadFlushFunction uploadFlush = {},
+                                             ComputeFlushFunction computeFlush = {});
 
     /// @brief 남은 지연 파괴를 비우고 프레임 레인을 파괴한다. GPU 사용이 끝난 뒤여야 한다.
     ~FrameLoop();
@@ -274,7 +287,7 @@ public:
 
 private:
     FrameLoop(const rhi::Device& device, rhi::Swapchain& swapchain, RecordFunction record,
-              UploadFlushFunction uploadFlush);
+              UploadFlushFunction uploadFlush, ComputeFlushFunction computeFlush);
 
     /// @brief 이미지 개수만큼 프레임 레인을 만든다.
     void createFrames();
@@ -349,6 +362,9 @@ private:
     /// @brief acquire 직후 업로드 배치를 제출하는 콜백이다 (5-C2).
     UploadFlushFunction uploadFlush_;
 
+    /// @brief 그래픽스 submit 직전 compute 패스를 제출하는 콜백이다 (5-C3).
+    ComputeFlushFunction computeFlush_;
+
     /// @brief 지연 파괴 목록. 이 객체가 소유한다.
     std::unique_ptr<rhi::ResourceDeletion> deletion_;
 
@@ -369,6 +385,9 @@ private:
 
     /// @brief 레인마다 하나씩 있는 업로드 완료 semaphore (5-C2). 프레임 인덱스로 색인한다.
     std::vector<rhi::Semaphore> uploadSemaphores_;
+
+    /// @brief 레인마다 하나씩 있는 compute 완료 semaphore (5-C3).
+    std::vector<rhi::Semaphore> computeSemaphores_;
 
     /// @brief 현재 프레임 레인 수. swapchain 이미지 개수와 같다.
     std::uint32_t imageCount_ = 0;

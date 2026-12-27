@@ -27,21 +27,23 @@ std::string formatApiVersion(std::uint32_t apiVersion) {
 
 std::string describeDeviceFeatures(const graphics::rhi::DeviceFeatures& features) {
     return std::format(
-        "device={} api={} descriptorIndexing={} drawIndirect={} timestamp={} "
+        "device={} api={} descriptorIndexing={} drawIndirect={} drawIndirectCount={} timestamp={} "
         "maxPerStageDescriptorSamplers={} maxPerStageDescriptorSampledImages={} "
         "maxPerStageDescriptorUniformBuffers={} maxPerStageDescriptorStorageBuffers={} "
         "maxPerStageDescriptorStorageImages={} graphicsQueueFamily={} computeQueueFamily={} transferQueueFamily={} "
-        "bindless={} indirect={} asyncCompute={} transferQueue={} "
-        "bindlessFallback=per-object-descriptor indirectFallback=per-object-draw timestampFallback=cpu-timer "
+        "bindless={} indirect={} gpuCull={} asyncCompute={} transferQueue={} "
+        "bindlessFallback=per-object-descriptor indirectFallback=per-object-draw "
+        "gpuCullFallback=per-object-cull timestampFallback=cpu-timer "
         "asyncComputeFallback=graphics-queue transferQueueFallback=graphics-queue",
         features.deviceName, formatApiVersion(features.apiVersion), onOff(features.descriptorIndexing),
-        onOff(features.drawIndirect), onOff(features.timestamp), features.maxPerStageDescriptorSamplers,
+        onOff(features.drawIndirect), onOff(features.drawIndirectCount), onOff(features.timestamp),
+        features.maxPerStageDescriptorSamplers,
         features.maxPerStageDescriptorSampledImages, features.maxPerStageDescriptorUniformBuffers,
         features.maxPerStageDescriptorStorageBuffers, features.maxPerStageDescriptorStorageImages,
         queueFamilyText(features.graphicsQueueFamily), queueFamilyText(features.dedicatedComputeQueueFamily),
         queueFamilyText(features.dedicatedTransferQueueFamily), onOff(features.descriptorIndexing),
-        onOff(features.drawIndirect), onOff(features.hasDedicatedComputeQueue()),
-        onOff(features.hasDedicatedTransferQueue()));
+        onOff(features.drawIndirect), onOff(features.drawIndirectCount && features.drawIndirect),
+        onOff(features.hasDedicatedComputeQueue()), onOff(features.hasDedicatedTransferQueue()));
 }
 
 } // namespace nxt::engine

@@ -715,3 +715,11 @@ Renderer와 Engine은 매 프레임과 벤치마크 끝에 다음 값을 남깁�
 - [batching-instancing.md](../03-sequences/batching-instancing.md) — 배칭·인스턴싱 순서
 - [phase4.md](../../roadmap/phase4.md) — Phase 4 전체 계약과 완료 조건
 - [phase4-baseline.md](../../benchmarks/phase4/phase4-baseline.md) — Phase 4 기준선과 Phase 5 인계
+
+## 5-C3 compute 패스
+
+`ComputePass`가 1x1 RGBA32F post-process gain 이미지를 프레임 슬롯별로 만들고 `shaders/postprocess_gain.comp`을 실행한다. `AsyncComputeQueue`가 compute command buffer·fence·timestamp·완료 세마포어를 관리하며, 그래픽스 main 패스(`ScenePass` set 3)가 gain 이미지를 소비한다. `--async-compute on`이면 전용 compute 큐, off/미지원이면 그래픽스 큐로 제출한다. 로그/JSON에는 `computeCpu`, `compute`, `queueWait`, `computeQueueActive`, `computeDispatches`가 기록된다.
+
+## 5-C4 GPU 컬링·비동기 간접 인수
+
+`IndirectGpuWriter`는 GPU 컬링 경로에서 `IndirectCullSource`를 프레임 슬롯 storage buffer에 올리고 `indirect_cull.comp`으로 프러스텀 컬링·순서 보존 compaction을 수행한다. 결과는 소스 인덱스별 간접 인수, compacted plain/indexed 인수, draw별 `IndirectObjectRecord`, visible count로 작성된다. 기본 경로는 `AsyncComputeQueue` encoder에 기록하고 CPU fence 대기·readback을 하지 않으며, `--indirect-verify on`일 때만 동기 제출·fence 대기 후 CPU 결과와 비교한다. GPU 컬링은 `ScenePass`가 전체 월드 오브젝트를 순회하며 GPU 작성 간접 인수로 그린다.

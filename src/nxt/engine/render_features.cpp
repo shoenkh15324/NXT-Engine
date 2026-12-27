@@ -47,6 +47,8 @@ std::string describeRenderFeatures(const RenderFeatures& features) {
     append("multidraw", onOff(features.multiDraw));
     append("bindless", onOff(features.bindless));
     append("indirect", onOff(features.indirect));
+    append("gpuCull", onOff(features.gpuCull));
+    append("indirectVerify", onOff(features.indirectVerify));
     append("asyncCompute", onOff(features.asyncCompute));
     append("transferQueue", onOff(features.transferQueue));
 

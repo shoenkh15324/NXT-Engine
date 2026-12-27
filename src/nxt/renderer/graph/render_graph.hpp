@@ -99,12 +99,20 @@ using PassCallback =
     std::function<void(rhi::CommandEncoder& encoder, const FrameContext& context, const PassResources& resources)>;
 
 /// @brief 패스 하나에 대한 선언이다.
+/// @brief 패스가 기록될 command encoder 도메인이다 (5-C3).
+enum class PassDomain : std::uint8_t {
+    Graphics, ///< 그래픽스 command encoder.
+    Compute,  ///< 별도 compute command encoder. compute 큐 또는 그래픽스 큐로 제출된다.
+};
+
 struct PassDesc {
     std::string name;
     std::vector<ResourceAccess> reads;
     std::vector<ResourceAccess> writes;
     /// @brief 실행 콜백이다. 선언만 하는 테스트에서는 비워 둘 수 있다.
     std::optional<PassCallback> callback;
+    /// @brief 패스를 기록할 도메인이다. 기본값은 그래픽스다.
+    PassDomain domain{PassDomain::Graphics};
 };
 
 /**
@@ -243,6 +251,17 @@ public:
      */
     void execute(rhi::CommandEncoder& encoder, const FrameContext& context, const CompileResult& compiled,
                  TransientPool& pool, const std::function<rhi::Image(ResourceRef)>& resolveImage) const;
+
+    /**
+     * @brief 컴퓨트 패스를 별도 encoder에 기록하며 그래프를 실행한다.
+     *
+     * computeEncoder가 nullptr이면 모든 패스를 그래픽스 encoder에 기록한다.
+     * 이 경로는 compute 패스를 먼저 제출하고 그래픽스 제출이 세마포어로 기다리는
+     * 5-C3 실행 계약을 위한 것이다.
+     */
+    void execute(rhi::CommandEncoder& graphicsEncoder, rhi::CommandEncoder* computeEncoder,
+                 const FrameContext& context, const CompileResult& compiled, TransientPool& pool,
+                 const std::function<rhi::Image(ResourceRef)>& resolveImage) const;
 
     /// @brief 선언된 패스 수를 반환한다.
     [[nodiscard]]

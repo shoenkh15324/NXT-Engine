@@ -1,0 +1,11 @@
+#version 450
+
+layout(local_size_x = 1, local_size_y = 1, local_size_z = 1) in;
+
+// 5-C3: 프레임 후처리 gain(중립 1.0)을 저장한다.
+// 5-D에서 tonemap/bloom LUT 등 실제 후처리 입력으로 확장한다.
+layout(set = 0, binding = 0, rgba32f) uniform writeonly image2D uPostProcessGain;
+
+void main() {
+    imageStore(uPostProcessGain, ivec2(0, 0), vec4(1.0, 1.0, 1.0, 1.0));
+}

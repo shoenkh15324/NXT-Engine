@@ -38,6 +38,8 @@ nxt_add_shaders(NXT_SCENE_SPV
     ../../shaders/shadow.vert
     ../../shaders/shadow.frag
     ../../shaders/indirect_compact.comp
+    ../../shaders/postprocess_gain.comp
+    ../../shaders/indirect_cull.comp
 )
 
 # 생성된 .spv를 타깃 소스로 등록한다.

@@ -45,7 +45,7 @@ std::uint64_t estimateTransientBytes(rhi::Format format, rhi::Extent2D extent, s
  * @param[in] mipLevels  전이할 밉 단계 수이다.
  */
 void recordImageBarrier(rhi::CommandEncoder& encoder, rhi::Image image, const BarrierStep& step,
-                        std::uint32_t mipLevels);
+                        std::uint32_t mipLevels, bool computeQueue = false);
 
 /// @brief 풀 캐시 키이다. 형식·크기·밉·용도가 모두 같아야 재사용한다.
 struct TransientPoolKey {

@@ -10,6 +10,12 @@
 
 namespace nxt::renderer {
 
+/// @brief compute 패스가 만든 후처리 gain 이미지를 받는 fragment set 번호다 (5-C3).
+inline constexpr std::uint32_t kPostProcessOutputSet = 3;
+
+/// @brief 후처리 gain sampled image binding 번호다 (5-C3).
+inline constexpr std::uint32_t kPostProcessOutputBinding = 0;
+
 /**
  * @brief 현재 씬 셰이더가 기대하는 인터페이스를 시작 시 검증한다.
  *

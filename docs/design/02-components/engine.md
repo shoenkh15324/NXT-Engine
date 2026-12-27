@@ -217,3 +217,11 @@ flowchart TD
 | `src/nxt/renderer/passes/environment_pass.hpp` | EnvironmentPass 선언 |
 | `src/nxt/renderer/passes/shadow_pass.hpp` | ShadowPass 선언 |
 | `src/nxt/renderer/graph/render_graph.hpp` | RenderGraph 선언 |
+
+## 5-C3 compute 동기화 지표
+
+FrameLoop는 그래픽스 command buffer 기록 뒤 `Renderer::flushCompute()`로 compute command buffer를 제출하고, 반환된 `computeSemaphore`를 그래픽스 submit의 `SubmitDesc::computeWaitSemaphore`로 기다린다. FrameSample/FrameSummary는 `computeCpuNs/GpuNs`, `computeDispatches`, `computeTimed`를 기록하며, compute 슬롯 fence 대기는 `queue wait`에 합산한다.
+
+## 5-C4 GPU 컬링 옵션과 검증
+
+`--gpu-cull on|off`, `--indirect-verify on|off` 옵션을 추가했다. GPU 컬링이 활성화되면 Engine은 CPU `cull()`과 배치 루프를 건너뛰고 전체 월드 오브젝트를 FrameContext로 전달한다. 장치가 `drawIndirectCount`와 GPU 컬링 셰이더를 지원하지 않으면 CPU 5-B3 간접 경로(`indirect` 활성화)로 폴백한다. 검증 모드에서만 동기 fence 대기·readback이 발생하며 기본 측정 경로는 비동기다.

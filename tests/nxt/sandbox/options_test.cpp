@@ -558,6 +558,27 @@ TEST_CASE("sandbox indirect option is parsed (5-B2)") {
     CHECK_FALSE(parse(storage, {"sandbox", "--indirect", "maybe"}, options));
 }
 
+TEST_CASE("sandbox gpu cull and indirect verify options are parsed (5-C4)") {
+    std::vector<std::string> storage;
+    {
+        nxt::sandbox::Options options;
+        REQUIRE(parse(storage, {"sandbox", "--gpu-cull", "on", "--indirect-verify", "on"}, options));
+        CHECK(options.features.gpuCull);
+        CHECK(options.features.indirectVerify);
+    }
+    {
+        nxt::sandbox::Options options;
+        REQUIRE(parse(storage, {"sandbox", "--gpu-cull", "off", "--indirect-verify", "off"}, options));
+        CHECK_FALSE(options.features.gpuCull);
+        CHECK_FALSE(options.features.indirectVerify);
+    }
+    {
+        nxt::sandbox::Options options;
+        CHECK_FALSE(parse(storage, {"sandbox", "--gpu-cull", "maybe"}, options));
+        CHECK_FALSE(parse(storage, {"sandbox", "--indirect-verify", "maybe"}, options));
+    }
+}
+
 TEST_CASE("sandbox benchmark report json includes instance upload fields (4-D2)") {
     std::vector<std::string> storage;
     nxt::sandbox::Options options;
@@ -664,4 +685,40 @@ TEST_CASE("sandbox benchmark report json includes upload queue metrics (5-C2)") 
     CHECK(json.find("\"uploadQueueActive\":true") != std::string::npos);
     CHECK(json.find("\"uploadBytes\":4096") != std::string::npos);
     CHECK(json.find("\"uploadCount\":2") != std::string::npos);
+}
+
+TEST_CASE("sandbox benchmark report json includes compute metrics (5-C3)") {
+    std::vector<std::string> storage;
+    nxt::sandbox::Options options;
+    REQUIRE(parse(storage, {"sandbox", "--benchmark", "--scene", "demo"}, options));
+
+    nxt::engine::BenchmarkResult result;
+    result.summary.frames = 5;
+    result.summary.computeCpuMs = 0.25;
+    result.summary.computeCpuP95Ms = 0.5;
+    result.summary.computeGpuMs = 0.125;
+    result.summary.computeGpuP95Ms = 0.25;
+    result.summary.computeTimed = true;
+    result.summary.computeDispatches = 1;
+    result.graphStats.computeQueueActive = true;
+    result.graphStats.computeDispatches = 1;
+
+    nxt::sandbox::BenchmarkReportInfo info;
+    info.fixtureHash = 0x55aaULL;
+    const nxt::renderer::Camera camera;
+
+    const std::filesystem::path path =
+        std::filesystem::temp_directory_path() / "nxt_sandbox_report_5c3_compute_test.json";
+    REQUIRE(nxt::sandbox::writeBenchmarkReportJson(path, options, result, info, camera));
+
+    std::ifstream input(path, std::ios::binary);
+    REQUIRE(input.good());
+    const std::string json((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
+    input.close();
+    std::filesystem::remove(path);
+
+    CHECK(json.find("\"computeCpuMs\":{\"p50\":0.250,\"p95\":0.500}") != std::string::npos);
+    CHECK(json.find("\"computeMs\":{\"p50\":0.125,\"p95\":0.250,\"timed\":true}") != std::string::npos);
+    CHECK(json.find("\"computeQueueActive\":true") != std::string::npos);
+    CHECK(json.find("\"computeDispatches\":1") != std::string::npos);
 }

@@ -52,6 +52,9 @@ layout(set = 2, binding = 0) uniform ShadowParams {
 // 비교 샘플링용 그림자 맵이다. 뷰는 깊이 측면만 포함한다.
 layout(set = 2, binding = 1) uniform sampler2DShadow uShadowMap;
 
+// 5-C3: compute 패스가 기록한 1x1 후처리 gain(기본 중립 1.0)이다.
+layout(set = 3, binding = 0) uniform sampler2D uPostProcessGain;
+
 const float PI = 3.14159265359;
 
 // 3×3 PCF 커널 오프셋이다.
@@ -118,6 +121,7 @@ vec3 encodeOutputColor(vec3 color) {
 }
 
 void main() {
+    const vec3 postProcessGain = texelFetch(uPostProcessGain, ivec2(0, 0), 0).rgb;
     // Base color 구성: 재질 배열의 factor와 bindless 텍스처를 곱한다.
     MaterialData material = materialBuffer.materials[int(object.indices.y)];
     vec3 baseColor = fragColor * material.baseColorFactor.rgb;
@@ -128,7 +132,7 @@ void main() {
 
     // Clip 공간 회귀 경로(10만 삼각형)는 조명 이전의 단색 출력을 유지한다 (4-B3).
     if (fragClipSpace > 0.5) {
-        outColor = vec4(encodeOutputColor(baseColor), 1.0);
+        outColor = vec4(encodeOutputColor(baseColor * postProcessGain), 1.0);
         return;
     }
 
@@ -183,5 +187,5 @@ void main() {
     radiance += baseColor * frame.uAmbient.rgb;
 
     // Tone mapping은 swapchain sRGB가 하드웨어 처리하므로 생략
-    outColor = vec4(encodeOutputColor(radiance), 1.0);
+    outColor = vec4(encodeOutputColor(radiance * postProcessGain), 1.0);
 }

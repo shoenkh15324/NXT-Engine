@@ -11,6 +11,7 @@ add_library(nxt_renderer STATIC
     indirect/indirect_buffer.cpp
     indirect/indirect_path.cpp
     indirect/indirect_gpu_writer.cpp
+    compute/compute_queue.cpp
     upload/upload_queue.cpp
     upload/instance_upload.cpp
     camera/camera.cpp
@@ -19,6 +20,7 @@ add_library(nxt_renderer STATIC
     passes/scene_shader_contract.cpp
     passes/scene_pass.cpp
     passes/environment_pass.cpp
+    passes/compute_pass.cpp
     passes/copy_pass.cpp
     passes/shadow_pass.cpp
     passes/frame_uniforms.cpp
@@ -49,6 +51,7 @@ target_sources(nxt_renderer
             indirect/indirect_buffer.hpp
             indirect/indirect_path.hpp
             indirect/indirect_gpu_writer.hpp
+            compute/compute_queue.hpp
             camera/camera.hpp
             camera/camera_controller.hpp
             camera/projection.hpp
@@ -64,6 +67,7 @@ target_sources(nxt_renderer
             world/world.hpp
             passes/scene_pass.hpp
             passes/environment_pass.hpp
+            passes/compute_pass.hpp
             passes/copy_pass.hpp
             passes/shadow_pass.hpp
             passes/object_push_constants.hpp

@@ -102,6 +102,9 @@ struct DescriptorPoolDesc {
 
     /// @brief storage buffer descriptor 수이다. 5-B3 compute 입력·출력이 쓴다.
     std::uint32_t storageBuffers = 0;
+
+    /// @brief storage image descriptor 개수 (5-C3 compute 출력).
+    std::uint32_t storageImages = 0;
 };
 
 /**
@@ -199,5 +202,20 @@ void updateUniformBuffer(const Device& device, const DescriptorSet& set, std::ui
  */
 void updateStorageBuffer(const Device& device, const DescriptorSet& set, std::uint32_t binding, const Buffer& buffer,
                          std::uint64_t offset, std::uint64_t range, std::uint32_t arrayElement = 0);
+
+/**
+ * @brief set의 binding에 storage image view를 묶는다 (5-C3).
+ *
+ * compute shader가 `layout(set = N, binding = M) uniform image2D`로 읽고 쓸 때 사용한다.
+ * image는 ImageUsage::Storage로 만들어야 하며, bind 이후 compute→graphics 배리어로
+ * 소비 패스가 layout과 가시성을 맞춘다.
+ *
+ * @param[in] device  set을 만든 디바이스.
+ * @param[in] set     갱신할 descriptor set.
+ * @param[in] binding storage image binding 번호.
+ * @param[in] view    storage로 쓸 image view.
+ */
+void updateStorageImage(const Device& device, const DescriptorSet& set, std::uint32_t binding,
+                        const ImageView& view);
 
 } // namespace nxt::graphics::rhi
