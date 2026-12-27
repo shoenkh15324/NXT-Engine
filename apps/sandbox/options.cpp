@@ -384,6 +384,7 @@ bool parseArguments(int argc, char* argv[], Options& options) {
         {"--bindless", 1, featureOnOff("--bindless", &engine::RenderFeatures::bindless)},
         {"--indirect", 1, featureOnOff("--indirect", &engine::RenderFeatures::indirect)},
         {"--gpu-cull", 1, featureOnOff("--gpu-cull", &engine::RenderFeatures::gpuCull)},
+        {"--multi-indirect", 1, featureOnOff("--multi-indirect", &engine::RenderFeatures::multiIndirect)},
         {"--indirect-verify", 1, featureOnOff("--indirect-verify", &engine::RenderFeatures::indirectVerify)},
         {"--async-compute", 1, featureOnOff("--async-compute", &engine::RenderFeatures::asyncCompute)},
         {"--transfer-queue", 1, featureOnOff("--transfer-queue", &engine::RenderFeatures::transferQueue)},

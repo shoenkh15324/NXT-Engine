@@ -7,8 +7,8 @@ struct CullSource {
     vec4 boundsMin;
     vec4 boundsMax;
     vec4 baseColor;
-    vec4 params;   // x=metallic, y=roughness, z=worldSpace(1)/clipSpace(0), w=unused
-    uvec4 indices; // x=textureIndex, y=materialIndex
+    vec4 params;   // x=metallic, y=roughness, z=worldSpace(1)/clipSpace(0), w=useTexture
+    uvec4 indices; // x=textureIndex, y=segmentIndex, z/w unused
     uint kind;     // 0 = plain, 1 = indexed
     uint count;    // vertexCount or indexCount
     uint first;    // firstVertex or firstIndex
@@ -20,7 +20,7 @@ struct ObjectRecord {
     vec4 baseColor;
     vec4 params;
     uvec4 indices;
-    uvec4 meta; // x=kind, y=sourceIndex, z=visibleOrdinal, w=unused
+    uvec4 meta; // x=kind, y=sourceIndex, z=visibleOrdinal, w=segmentIndex
 };
 
 layout(std430, set = 0, binding = 0) readonly buffer Sources {
@@ -55,7 +55,7 @@ layout(push_constant) uniform PushConstants {
     mat4 viewProjection;
     uint count;
     uint cullingEnabled;
-    uint pad0;
+    uint multiIndirect;
     uint pad1;
 } pc;
 
@@ -107,19 +107,66 @@ void main() {
     uint indexedOrdinal = 0u;
     uint visibleOrdinal = 0u;
 
+    uint currentSegment = 0xFFFFFFFFu;
+    uint segmentStart = 0u;
+    uint segmentOrdinal = 0u;
+    if ((pc.multiIndirect != 0u) && (pc.count > 0u)) {
+        currentSegment = sources[0].indices.y;
+        counts[4u + currentSegment] = 0u;
+    }
+
     for (uint i = 0u; i < pc.count; ++i) {
         CullSource s = sources[i];
-        uint sourceBase = i * 5u;
-        sourcePlainOut[i] = uvec4(0u, 0u, 0u, 0u);
-        for (uint j = 0u; j < 5u; ++j) {
-            sourceIndexedOut[sourceBase + j] = 0u;
-        }
-
         bool visible = true;
         if (pc.cullingEnabled != 0u) {
             bool worldSpace = s.params.z > 0.5;
             visible = worldSpace ? intersectsFrustum(s.boundsMin.xyz, s.boundsMax.xyz, worldPlanes)
                                  : intersectsFrustum(s.boundsMin.xyz, s.boundsMax.xyz, clipPlanes);
+        }
+
+        if (pc.multiIndirect != 0u) {
+            const uint segment = s.indices.y;
+            if (segment != currentSegment) {
+                currentSegment = segment;
+                segmentStart = i;
+                segmentOrdinal = 0u;
+                counts[4u + segment] = 0u;
+            }
+            if (!visible) {
+                continue;
+            }
+
+            const uint recordIndex = segmentStart + segmentOrdinal;
+            ObjectRecord record;
+            record.transform = s.transform;
+            record.baseColor = s.baseColor;
+            record.params = s.params;
+            record.indices = uvec4(s.indices.x, 0u, 0u, 0u);
+            if (s.kind == 0u) {
+                sourcePlainOut[recordIndex] = uvec4(s.count, 1u, s.first, 0u);
+                record.meta = uvec4(0u, i, visibleOrdinal, segment);
+                ++plainOrdinal;
+            } else {
+                const uint base = recordIndex * 5u;
+                sourceIndexedOut[base + 0u] = s.count;
+                sourceIndexedOut[base + 1u] = 1u;
+                sourceIndexedOut[base + 2u] = s.first;
+                sourceIndexedOut[base + 3u] = s.vertexOffset;
+                sourceIndexedOut[base + 4u] = 0u;
+                record.meta = uvec4(1u, i, visibleOrdinal, segment);
+                ++indexedOrdinal;
+            }
+            recordsOut[recordIndex] = record;
+            counts[4u + segment] += 1u;
+            ++segmentOrdinal;
+            ++visibleOrdinal;
+            continue;
+        }
+
+        uint sourceBase = i * 5u;
+        sourcePlainOut[i] = uvec4(0u, 0u, 0u, 0u);
+        for (uint j = 0u; j < 5u; ++j) {
+            sourceIndexedOut[sourceBase + j] = 0u;
         }
 
         if (s.kind == 0u) {

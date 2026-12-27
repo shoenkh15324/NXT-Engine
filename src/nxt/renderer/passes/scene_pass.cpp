@@ -177,6 +177,7 @@ struct PipelineBindingState {
     bool frameSetBound{false};
     bool shadowSetBound{false};
     bool postProcessSetBound{false};
+    bool objectRecordSetBound{false};
     bool materialSetBound{false};
     rhi::DescriptorSet textureSet{};
 };
@@ -279,7 +280,8 @@ void recordMultiDrawBatch(rhi::CommandEncoder& encoder, const GpuMeshEntry* entr
 
 ScenePass::ScenePass(const rhi::Device& device, const ScenePassDesc& desc,
                      const rhi::DescriptorSetLayout& textureLayout, const rhi::DescriptorSetLayout& shadowParamsLayout,
-                     const rhi::DescriptorSetLayout& postProcessLayout)
+                     const rhi::DescriptorSetLayout& postProcessLayout,
+                     const rhi::DescriptorSetLayout& objectRecordLayout)
     : device_{device},
       bindless_{desc.bindless},
       baseKey_{.kind = PipelineKind::UnitTriangle,
@@ -287,6 +289,7 @@ ScenePass::ScenePass(const rhi::Device& device, const ScenePassDesc& desc,
                .depthFormat = desc.depthFormat,
                .depthEnabled = desc.depthEnabled} {
     postProcessLayout_ = postProcessLayout;
+    objectRecordLayout_ = objectRecordLayout;
     // 셰이더 인터페이스가 파이프라인 기술자와 어긋나면 시작 시점에 명시적으로 실패시킨다.
     if (const auto error = validateSceneVertexShader(desc.vertexShader, false, bindless_)) {
         NXT_LOG_ERROR(Renderer, Passes, "scene vertex shader contract violated: {}", *error);
@@ -302,6 +305,18 @@ ScenePass::ScenePass(const rhi::Device& device, const ScenePassDesc& desc,
         NXT_LOG_ERROR(Renderer, Passes, "scene fragment shader contract violated: {}", *error);
         NXT_ASSERT_MSG(false, "scene fragment shader contract violated");
     }
+    if (!desc.indirectVertexShader.empty()) {
+        if (const auto error = validateSceneVertexShader(desc.indirectVertexShader, false, bindless_, true)) {
+            NXT_LOG_ERROR(Renderer, Passes, "indirect scene vertex shader contract violated: {}", *error);
+            NXT_ASSERT_MSG(false, "indirect scene vertex shader contract violated");
+        }
+    }
+    if (!desc.indirectFragmentShader.empty()) {
+        if (const auto error = validateSceneFragmentShader(desc.indirectFragmentShader, bindless_, true)) {
+            NXT_LOG_ERROR(Renderer, Passes, "indirect scene fragment shader contract violated: {}", *error);
+            NXT_ASSERT_MSG(false, "indirect scene fragment shader contract violated");
+        }
+    }
 
     // 파이프라인 layout이 프레임 공통 uniform layout을 참조하므로 파이프라인보다 먼저 만든다.
     createFrameUniforms();
@@ -312,6 +327,13 @@ ScenePass::ScenePass(const rhi::Device& device, const ScenePassDesc& desc,
     rhi::Shader instancedVertex{};
     if (hasInstanced) {
         instancedVertex = rhi::createShader(device_, desc.instancedVertexShader);
+    }
+    const bool hasIndirect = !desc.indirectVertexShader.empty() && !desc.indirectFragmentShader.empty();
+    rhi::Shader indirectVertex{};
+    rhi::Shader indirectFragment{};
+    if (hasIndirect) {
+        indirectVertex = rhi::createShader(device_, desc.indirectVertexShader);
+        indirectFragment = rhi::createShader(device_, desc.indirectFragmentShader);
     }
 
     // 직접 경로(swapchain 형식)와 offscreen 경로(회피 형식)의 파이프라인을 모두
@@ -333,6 +355,12 @@ ScenePass::ScenePass(const rhi::Device& device, const ScenePassDesc& desc,
             (void)getOrCreatePipeline(keyFor(PipelineKind::InstancedIndexedMesh, colorFormat), instancedVertex,
                                       fragment, textureLayout, shadowParamsLayout);
         }
+        if (hasIndirect) {
+            (void)getOrCreatePipeline(keyFor(PipelineKind::MultiIndirectUnitTriangle, colorFormat), indirectVertex,
+                                      indirectFragment, textureLayout, shadowParamsLayout);
+            (void)getOrCreatePipeline(keyFor(PipelineKind::MultiIndirectIndexedMesh, colorFormat), indirectVertex,
+                                      indirectFragment, textureLayout, shadowParamsLayout);
+        }
     }
 
     // 파이프라인이 모듈을 다 읽었으므로 바로 해제한다.
@@ -340,6 +368,10 @@ ScenePass::ScenePass(const rhi::Device& device, const ScenePassDesc& desc,
     rhi::destroyShader(device_, fragment);
     if (hasInstanced) {
         rhi::destroyShader(device_, instancedVertex);
+    }
+    if (hasIndirect) {
+        rhi::destroyShader(device_, indirectVertex);
+        rhi::destroyShader(device_, indirectFragment);
     }
 
     createUnitTriangle();
@@ -415,7 +447,8 @@ rhi::GraphicsPipeline ScenePass::getOrCreatePipeline(const PipelineKey& key, con
 
     const bool instanced =
         (key.kind == PipelineKind::InstancedUnitTriangle) || (key.kind == PipelineKind::InstancedIndexedMesh);
-    const bool indexed = (key.kind == PipelineKind::IndexedMesh) || (key.kind == PipelineKind::InstancedIndexedMesh);
+    const bool indexed = (key.kind == PipelineKind::IndexedMesh) || (key.kind == PipelineKind::InstancedIndexedMesh) ||
+                         (key.kind == PipelineKind::MultiIndirectIndexedMesh);
 
     std::uint32_t vertexStride = indexed ? kCpuVertexStride : static_cast<std::uint32_t>(sizeof(MeshVertex));
     std::span<const rhi::VertexAttribute> baseAttribute;
@@ -467,12 +500,19 @@ rhi::GraphicsPipeline ScenePass::createPipeline(const rhi::Shader& vertexShader,
                                                 const PipelineKey& key, const rhi::VertexLayout& vertexLayout,
                                                 const rhi::DescriptorSetLayout& textureLayout,
                                                 const rhi::DescriptorSetLayout& shadowParamsLayout) const {
-    // set 0: 프레임 공통 uniform, set 1: base color 텍스처, set 2: shadow sampling (4-C2)
-    const std::array<rhi::DescriptorSetLayout, 4> setLayouts{frameUniformLayout_, textureLayout, shadowParamsLayout,
-                                                             postProcessLayout_};
-    const std::uint32_t pushConstantSize = bindless_ ? kObjectPushConstantSize : kPerTextureObjectPushConstantSize;
+    // set 0: 프레임 공통 uniform, set 1: base color 텍스처, set 2: shadow sampling (4-C2),
+    // set 3: compute 후처리 gain (5-C3), set 4: 다중 간접 draw 오브젝트 레코드 (5-C5)
+    const bool multiIndirect =
+        (key.kind == PipelineKind::MultiIndirectUnitTriangle) || (key.kind == PipelineKind::MultiIndirectIndexedMesh);
+    const std::array<rhi::DescriptorSetLayout, 5> setLayouts{frameUniformLayout_, textureLayout, shadowParamsLayout,
+                                                             postProcessLayout_, objectRecordLayout_};
+    const std::span<const rhi::DescriptorSetLayout> setLayoutSpan{setLayouts.data(), multiIndirect ? 5u : 4u};
+    const std::uint32_t pushConstantSize =
+        multiIndirect ? kIndirectDrawPushConstantSize
+                      : (bindless_ ? kObjectPushConstantSize : kPerTextureObjectPushConstantSize);
+    const rhi::ShaderStage pushStage = multiIndirect ? rhi::ShaderStage::Vertex : rhi::ShaderStage::VertexFragment;
     const std::array<rhi::PushConstantRange, 1> pushRanges{
-        {rhi::PushConstantRange{.stage = rhi::ShaderStage::VertexFragment, .offset = 0, .size = pushConstantSize}}};
+        {rhi::PushConstantRange{.stage = pushStage, .offset = 0, .size = pushConstantSize}}};
 
     const rhi::GraphicsPipelineDesc desc{
         .vertexShader = vertexShader,
@@ -486,7 +526,7 @@ rhi::GraphicsPipeline ScenePass::createPipeline(const rhi::Shader& vertexShader,
         // 구성은 바꾸지 않는다.
         .depth = {.testEnabled = key.depthEnabled, .writeEnabled = key.depthEnabled, .compareOp = rhi::CompareOp::Less},
         .pushConstants = pushRanges,
-        .descriptorSetLayouts = setLayouts,
+        .descriptorSetLayouts = setLayoutSpan,
     };
 
     return rhi::createGraphicsPipeline(device_, desc);
@@ -838,6 +878,92 @@ void ScenePass::recordGpuCull(rhi::CommandEncoder& encoder, const rhi::RenderPas
     }
 }
 
+void ScenePass::recordMultiIndirect(rhi::CommandEncoder& encoder, const rhi::RenderPassDesc& target,
+                                    const FrameContext& context, const ScenePassResources& resources,
+                                    const rhi::DescriptorSet& frameSet, std::size_t frameSlot,
+                                    const rhi::DescriptorSet& materialSet) const {
+    (void)context;
+    (void)frameSlot;
+    NXT_ASSERT_MSG(resources.objectRecordSet.valid(), "다중 간접 draw 오브젝트 레코드 set이 없다.");
+    NXT_ASSERT_MSG(resources.multiCountBuffer.valid(), "다중 간접 draw count 버퍼가 없다.");
+
+    const rhi::GraphicsPipeline* const unitPipeline =
+        findPipeline(keyFor(PipelineKind::MultiIndirectUnitTriangle, target.colorFormat));
+    const rhi::GraphicsPipeline* const indexedPipeline =
+        findPipeline(keyFor(PipelineKind::MultiIndirectIndexedMesh, target.colorFormat));
+    NXT_ASSERT_MSG(unitPipeline != nullptr, "다중 간접 draw 단위 삼각형 파이프라인이 없다.");
+    NXT_ASSERT_MSG(indexedPipeline != nullptr, "다중 간접 draw 메시 파이프라인이 없다.");
+
+    const MeshRegistry& meshes = resources.meshes;
+    const TextureRegistry& textures = resources.textures;
+    const std::span<const IndirectMultiDrawSegment> segments = resources.multiSegments;
+
+    PipelineBindingState state{};
+    for (std::size_t segmentIndex = 0; segmentIndex < segments.size(); ++segmentIndex) {
+        const IndirectMultiDrawSegment& segment = segments[segmentIndex];
+        const GpuMeshEntry* entry = segment.mesh.valid() ? meshes.find(segment.mesh) : nullptr;
+        const rhi::GraphicsPipeline* const pipeline = (entry != nullptr) ? indexedPipeline : unitPipeline;
+
+        if (state.pipeline != pipeline) {
+            encoder.setPipeline(*pipeline);
+            state = PipelineBindingState{};
+            state.pipeline = pipeline;
+            if (entry == nullptr) {
+                encoder.setVertexBuffer(kVertexBinding, vertexBuffer_.buffer);
+            }
+        }
+
+        bindFrameAndShadowSets(encoder, resources, frameSet, lastStats_, state);
+        if (!state.objectRecordSetBound) {
+            bindSceneSet(encoder, resources.objectRecordSet, kObjectRecordSet, lastStats_);
+            state.objectRecordSetBound = true;
+        }
+
+        if ((entry != nullptr) && (state.entry != entry)) {
+            encoder.setVertexBuffer(kVertexBinding, entry->mesh.vertexBuffer.buffer);
+            if (entry->draw.indexed()) {
+                encoder.setIndexBuffer(entry->mesh.indexBuffer.buffer, 0, rhi::IndexType::U32);
+            }
+            state.entry = entry;
+        }
+
+        const GpuTexture* texture =
+            segment.texture.valid() ? textures.find(segment.texture) : nullptr;
+        const rhi::DescriptorSet textureSet =
+            bindless_ ? rhi::DescriptorSet{} : perTextureSetFor(texture, resources);
+        bindObjectMaterialSet(bindless_, encoder, materialSet, textureSet, lastStats_, state);
+
+        const IndirectDrawConstants constants{.recordBase = segment.firstSource};
+        encoder.pushConstants(rhi::ShaderStage::Vertex, std::as_bytes(std::span{&constants, 1}));
+
+        const IndirectGpuView& indirectView =
+            (segment.drawKind == 0u) ? resources.multiPlainDraw : resources.multiIndexedDraw;
+        NXT_ASSERT_MSG(indirectView.valid(), "다중 간접 draw 인수 뷰가 유효하지 않다.");
+        NXT_ASSERT_MSG(segment.sourceCount > 0u, "다중 간접 draw 구간의 소스 수가 0이다.");
+        const std::uint64_t byteOffset =
+            indirectView.byteOffset + static_cast<std::uint64_t>(segment.firstSource) * indirectView.stride;
+        const std::uint64_t countOffset =
+            static_cast<std::uint64_t>(kIndirectMultiCountHeader + segmentIndex) * sizeof(std::uint32_t);
+        if (segment.drawKind == 0u) {
+            encoder.drawIndirectCount(indirectView.buffer, byteOffset, resources.multiCountBuffer, countOffset,
+                                      segment.sourceCount, indirectView.stride);
+        } else {
+            encoder.drawIndexedIndirectCount(indirectView.buffer, byteOffset, resources.multiCountBuffer, countOffset,
+                                             segment.sourceCount, indirectView.stride);
+        }
+
+        const std::uint32_t vertexCount =
+            (entry != nullptr)
+                ? (entry->draw.indexed() ? entry->draw.indexCount : entry->draw.vertexCount)
+                : kUnitTriangleVertexCount;
+        lastStats_.vertices += static_cast<std::uint64_t>(vertexCount) * segment.sourceCount;
+        lastStats_.instances += segment.sourceCount;
+        lastStats_.subDraws += segment.sourceCount;
+        lastStats_.draws += 1;
+        lastStats_.indirectDraws += 1;
+    }
+}
+
 void ScenePass::recordMultiDraw(rhi::CommandEncoder& encoder, const rhi::RenderPassDesc& target,
                                 const FrameContext& context, const ScenePassResources& resources,
                                 const rhi::DescriptorSet& frameSet, std::size_t frameSlot,
@@ -940,6 +1066,7 @@ void ScenePass::record(rhi::CommandEncoder& encoder, const rhi::RenderPassDesc& 
     encoder.beginRenderPass(target);
 
     const std::span<const WorldObject* const> objects = context.drawList;
+    const bool useMultiIndirect = resources.multiIndirectReady && !resources.multiSegments.empty();
     const bool hasInstancedPipelines =
         (findPipeline(keyFor(PipelineKind::InstancedUnitTriangle, target.colorFormat)) != nullptr) &&
         (findPipeline(keyFor(PipelineKind::InstancedIndexedMesh, target.colorFormat)) != nullptr);
@@ -947,7 +1074,7 @@ void ScenePass::record(rhi::CommandEncoder& encoder, const rhi::RenderPassDesc& 
                               (resources.instanceUpload.count == context.batchList->instanceCount()) &&
                               !context.batchList->batches().empty() && hasInstancedPipelines;
 
-    if (!objects.empty() || useInstanced) {
+    if (!objects.empty() || useInstanced || useMultiIndirect || resources.gpuCullReady) {
         encoder.setViewport(target.extent);
         encoder.setScissor(target.extent);
     }
@@ -964,6 +1091,13 @@ void ScenePass::record(rhi::CommandEncoder& encoder, const rhi::RenderPassDesc& 
     frameUniforms.ambient.w = (target.colorFormat != context.colorFormat) ? 1.0f : 0.0f;
     std::memcpy(frameUniformMapped_[frameSlot], &frameUniforms, sizeof(frameUniforms));
     const rhi::DescriptorSet frameSet = frameUniformSets_[frameSlot];
+
+    if (useMultiIndirect) {
+        recordMultiIndirect(encoder, target, context, resources, frameSet, frameSlot, materialSet);
+        lastStats_.pipelineCreations = pipelineCreations_ - pipelineCreationsAtStart;
+        encoder.endRenderPass();
+        return;
+    }
 
     if (resources.gpuCullReady && !resources.gpuCullObjects.empty()) {
         recordGpuCull(encoder, target, context, resources, frameSet, frameSlot, materialSet);

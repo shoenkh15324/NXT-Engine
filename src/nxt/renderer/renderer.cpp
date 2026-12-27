@@ -68,13 +68,23 @@ math::Mat4 zeroMatrix() noexcept {
 /// @brief drawIndirect 지원 여부까지 반영한 간접 경로 활성값이다.
 [[nodiscard]]
 bool indirectPathEnabled(const rhi::Device& device, const RendererDesc& desc) noexcept {
-    return (desc.features.indirect || desc.features.gpuCull) && device.features().drawIndirect;
+    return (desc.features.indirect || desc.features.gpuCull || desc.features.multiIndirect) &&
+           device.features().drawIndirect;
 }
 
 [[nodiscard]]
 bool gpuCullPathEnabled(const rhi::Device& device, const RendererDesc& desc) noexcept {
     return desc.features.gpuCull && device.features().drawIndirect && device.features().drawIndirectCount &&
            !desc.shaders.indirectCullCompute.empty();
+}
+
+[[nodiscard]]
+bool multiIndirectPathEnabled(const rhi::Device& device, const RendererDesc& desc, bool bindless) noexcept {
+    const bool shadersPresent =
+        bindless ? (!desc.shaders.sceneIndirectVertex.empty() && !desc.shaders.sceneIndirectFragment.empty())
+                 : (!desc.shaders.perTextureIndirectVertex.empty() && !desc.shaders.perTextureIndirectFragment.empty());
+    return desc.features.multiIndirect && device.features().drawIndirect && device.features().drawIndirectCount &&
+           device.features().shaderDrawParameters && !desc.shaders.indirectCullCompute.empty() && shadersPresent;
 }
 
 /// @brief RendererDesc에서 환경 패스 기술자를 만든다.
@@ -114,6 +124,10 @@ ScenePassDesc makeScenePassDesc(const RendererDesc& desc, bool bindless) noexcep
         .vertexShader = bindless ? desc.shaders.sceneVertex : desc.shaders.perTextureVertex,
         .fragmentShader = bindless ? desc.shaders.sceneFragment : desc.shaders.perTextureFragment,
         .instancedVertexShader = bindless ? desc.shaders.sceneInstancedVertex : desc.shaders.perTextureInstancedVertex,
+        .indirectVertexShader =
+            bindless ? desc.shaders.sceneIndirectVertex : desc.shaders.perTextureIndirectVertex,
+        .indirectFragmentShader =
+            bindless ? desc.shaders.sceneIndirectFragment : desc.shaders.perTextureIndirectFragment,
         .bindless = bindless,
     };
 }
@@ -165,7 +179,9 @@ Renderer::Renderer(const rhi::Device& device, jobs::Scheduler& scheduler, const 
       offscreen_(desc.target.offscreenEnabled),
       indirectPath_(device, indirectPathEnabled(device, desc)),
       indirectGpuWriter_(device, indirectPathEnabled(device, desc), gpuCullPathEnabled(device, desc),
-                         desc.features.indirectVerify, desc.shaders.indirectCompute, desc.shaders.indirectCullCompute),
+                         multiIndirectPathEnabled(device, desc, desc.features.bindless),
+                         desc.features.indirectVerify, desc.shaders.indirectCompute,
+                         desc.shaders.indirectCullCompute),
       bindlessHeap_(desc.features.bindless ? makeBindlessArrayHeapDesc() : BindlessHeapDesc{}),
       baseColorSampler_(rhi::createSampler(device, baseColorSamplerDesc())),
       perTextureSetLayout_(desc.features.bindless ? rhi::DescriptorSetLayout{} : createPerTextureLayout(device)),
@@ -226,6 +242,14 @@ void Renderer::logStartupState(const RendererDesc& desc) {
     NXT_LOG_INFO(Renderer, None, "gpu cull: requested={} active={} verify={}",
                  desc.features.gpuCull ? "on" : "off", indirectGpuWriter_.gpuCull() ? "on" : "off",
                  desc.features.indirectVerify ? "on" : "off");
+    if (desc.features.multiIndirect && !multiIndirectPathEnabled(device_, desc, desc.features.bindless)) {
+        NXT_LOG_WARN(Renderer, None,
+                     "multi indirect requested but drawIndirectCount/shaderDrawParameters/shaders are unavailable; "
+                     "falling back to 5-B path");
+    }
+    NXT_LOG_INFO(Renderer, None, "multi indirect: requested={} active={}",
+                 desc.features.multiIndirect ? "on" : "off",
+                 indirectGpuWriter_.multiIndirect() ? "on" : "off");
 
     NXT_LOG_INFO(Renderer, None, "upload queue role: {} slots={}", uploadQueueRoleName(uploadQueue_.role()),
                  kUploadQueueSlots);
@@ -244,7 +268,8 @@ void Renderer::reserveFrameResources(const RendererDesc& desc) {
 void Renderer::createScenePass(const RendererDesc& desc) {
     const rhi::DescriptorSetLayout& textureLayout = bindless_ ? bindlessMaterialSet_->layout() : perTextureSetLayout_;
     pass_ = std::make_unique<ScenePass>(device_, makeScenePassDesc(desc, bindless_), textureLayout,
-                                        shadowParamsLayout_, computePass_.sampledLayout());
+                                        shadowParamsLayout_, computePass_.sampledLayout(),
+                                        indirectGpuWriter_.objectRecordLayout());
 }
 
 Renderer::~Renderer() {
@@ -268,7 +293,6 @@ Renderer::~Renderer() {
                  bindlessStats.peakAllocated);
 
     // 5-B2: 간접 GPU 버퍼와 CPU 슬롯 스토리지를 해제한다.
-    indirectGpuWriter_.destroy();
     indirectPath_.destroy();
 
     NXT_LOG_INFO(Renderer, Mesh, "gpu meshes cleared: count={} bytes={}", meshStats.count, meshStats.gpuBytes);
@@ -292,6 +316,9 @@ Renderer::~Renderer() {
     if (pass_) {
         pass_->destroy();
     }
+    // ScenePass pipeline layout이 writer의 오브젝트 레코드 layout을 참조하므로
+    // 파이프라인을 해제한 뒤 writer 자원을 정리한다.
+    indirectGpuWriter_.destroy();
     computePass_.destroy();
     transientPool_.destroyAll();
 
@@ -449,11 +476,14 @@ std::uint32_t Renderer::record(rhi::CommandEncoder& encoder, const FrameContext&
     }
     lastInstanceUpload_ = instanceView;
 
-    // 5-B2/5-C4: CPU 경로 또는 GPU 컬링 입력을 준비한다.
-    if (!indirectGpuWriter_.gpuCull()) {
+    // 5-B2/5-C4/5-C5: CPU 경로 또는 GPU 컬링·다중 간접 입력을 준비한다.
+    if (!indirectGpuWriter_.gpuCull() && !indirectGpuWriter_.multiIndirect()) {
         indirectPath_.prepare(context, meshes_);
     }
-    indirectGpuWriter_.prepare(context, world, meshes_, indirectPath_.drawBuffer(), indirectPath_.indexedDrawBuffer());
+    const std::uint32_t fallbackTextureIndex =
+        bindless_ ? bindlessMaterialSet_->fallbackTextureIndex() : kInvalidBindlessIndex;
+    indirectGpuWriter_.prepare(context, world, meshes_, textures_, bindless_, fallbackTextureIndex,
+                                indirectPath_.drawBuffer(), indirectPath_.indexedDrawBuffer());
     indirectGpuWriter_.recordBarrier(encoder);
 
     // offscreen 경로는 카피 대상 이미지가 있을 때만 성립한다. 없으면 직접 그리는
@@ -565,7 +595,13 @@ std::uint32_t Renderer::record(rhi::CommandEncoder& encoder, const FrameContext&
     stats.transientBytes = transientPool_.cachedBytes();
     stats.shadowResolution = shadowPass_.valid() ? shadowPass_.size() : 0u;
     stats.shadowMemoryBytes = shadowPass_.valid() ? shadowPass_.memoryBytes() : 0u;
-    if (context.batchList != nullptr) {
+    const bool multiIndirectActive = indirectGpuWriter_.multiIndirect() && indirectGpuWriter_.ready();
+    if (multiIndirectActive) {
+        const std::size_t segmentCount = indirectGpuWriter_.multiSegments().size();
+        stats.batches = segmentCount;
+        stats.instancesPerDraw =
+            (segmentCount > 0) ? static_cast<double>(passStats.subDraws) / static_cast<double>(segmentCount) : 0.0;
+    } else if (context.batchList != nullptr) {
         stats.batches = context.batchList->batchCount();
         stats.instancesPerDraw = context.batchList->medianInstancesPerDraw();
     }
@@ -919,7 +955,11 @@ ScenePassResources Renderer::makeScenePassResources(std::size_t frameSlot, const
                        "per-texture fallback descriptor set이 없다.");
         fallbackSet = fallback->descriptorSet;
     }
-    const bool gpuCullReady = indirectGpuWriter_.gpuCull() && indirectGpuWriter_.ready();
+    const bool multiIndirectReady = indirectGpuWriter_.multiIndirect() && indirectGpuWriter_.ready();
+    const bool gpuCullReady =
+        !multiIndirectReady && indirectGpuWriter_.gpuCull() && indirectGpuWriter_.ready();
+    const bool gpuPathActive = indirectGpuWriter_.gpuCull() || indirectGpuWriter_.multiIndirect();
+    const bool indirectWriterReady = !gpuPathActive && indirectGpuWriter_.ready();
     return ScenePassResources{
         .meshes = meshes_,
         .textures = textures_,
@@ -927,17 +967,24 @@ ScenePassResources Renderer::makeScenePassResources(std::size_t frameSlot, const
         .fallbackTextureSet = fallbackSet,
         .shadowParamsSet = shadowParamsSets_[frameSlot],
         .instanceUpload = lastInstanceUpload_,
-        .indirectReady = indirectGpuWriter_.ready() || indirectPath_.ready(),
-        .indirectDraw = indirectGpuWriter_.ready() && !indirectGpuWriter_.gpuCull() ? indirectGpuWriter_.drawView()
-                                                                                    : indirectPath_.drawView(),
-        .indirectIndexedDraw = indirectGpuWriter_.ready() && !indirectGpuWriter_.gpuCull()
-                                   ? indirectGpuWriter_.indexedDrawView()
-                                   : indirectPath_.indexedDrawView(),
+        .indirectReady = gpuPathActive ? false : (indirectWriterReady || indirectPath_.ready()),
+        .indirectDraw = indirectWriterReady ? indirectGpuWriter_.drawView()
+                                            : (gpuPathActive ? IndirectGpuView{} : indirectPath_.drawView()),
+        .indirectIndexedDraw =
+            indirectWriterReady ? indirectGpuWriter_.indexedDrawView()
+                                : (gpuPathActive ? IndirectGpuView{} : indirectPath_.indexedDrawView()),
         .postProcessSet = computePass_.sampledSet(static_cast<std::uint32_t>(frameSlot)),
         .gpuCullReady = gpuCullReady,
         .gpuCullObjects = gpuCullReady ? context.worldObjects : std::span<const SceneProxy>{},
         .sourcePlainDraw = gpuCullReady ? indirectGpuWriter_.sourcePlainView() : IndirectGpuView{},
         .sourceIndexedDraw = gpuCullReady ? indirectGpuWriter_.sourceIndexedView() : IndirectGpuView{},
+        .multiIndirectReady = multiIndirectReady,
+        .multiSegments = multiIndirectReady ? indirectGpuWriter_.multiSegments()
+                                            : std::span<const IndirectMultiDrawSegment>{},
+        .multiPlainDraw = multiIndirectReady ? indirectGpuWriter_.multiPlainView() : IndirectGpuView{},
+        .multiIndexedDraw = multiIndirectReady ? indirectGpuWriter_.multiIndexedView() : IndirectGpuView{},
+        .multiCountBuffer = multiIndirectReady ? indirectGpuWriter_.multiCountBuffer() : rhi::Buffer{},
+        .objectRecordSet = multiIndirectReady ? indirectGpuWriter_.multiRecordSet() : rhi::DescriptorSet{},
     };
 }
 

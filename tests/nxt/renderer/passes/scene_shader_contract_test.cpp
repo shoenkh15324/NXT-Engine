@@ -15,6 +15,8 @@ using nxt::renderer::kBaseColorTextureSet;
 using nxt::renderer::kBindlessMaterialCapacity;
 using nxt::renderer::kBindlessTextureCapacity;
 using nxt::renderer::kMaterialBufferBinding;
+using nxt::renderer::kObjectRecordBinding;
+using nxt::renderer::kObjectRecordSet;
 using nxt::renderer::kShadowMapBinding;
 using nxt::renderer::kShadowParamsBinding;
 using nxt::renderer::kShadowParamsSet;
@@ -112,6 +114,63 @@ Words makeVertexModule(std::uint32_t input0Components = 3, std::uint32_t pushVec
         entryPoint.insert(entryPoint.end(), {19, 20, 21, 22, 23});
     }
     appendInstruction(words, 15, entryPoint); // OpEntryPoint vertex
+    return words;
+}
+
+[[nodiscard]]
+Words makeIndirectVertexModule(std::uint32_t recordSet = kObjectRecordSet,
+                               std::uint32_t recordBinding = kObjectRecordBinding, bool includeStorage = true,
+                               std::uint32_t pushVec4Count = 0) {
+    Words words = makeHeader();
+    // %float=1, %vec3=2, %vec2=3, %mat4=4, %vec4=5, %uint=6, %pushStruct=7,
+    // %frameStruct=8, %ptrPush=9, %ptrInput=10, %ptrFrame=11, %storageStruct=12,
+    // %ptrStorage=13, %in0=14, %in1=15, %in2=16, %frameVar=17, %pushVar=18, %storageVar=19,
+    // %fn=20, %builtin=21, %ptrBuiltin=22, %builtinVar=23
+    appendInstruction(words, 22, {1, 32});
+    appendInstruction(words, 23, {2, 1, 3});
+    appendInstruction(words, 23, {3, 1, 2});
+    appendInstruction(words, 23, {5, 1, 4});
+    appendInstruction(words, 24, {4, 5, 4});
+    appendInstruction(words, 21, {6, 32, 0});
+    Words pushMembers{6};
+    for (std::uint32_t index = 0; index < pushVec4Count; ++index) {
+        pushMembers.push_back(5);
+    }
+    Words pushStruct{7};
+    pushStruct.insert(pushStruct.end(), pushMembers.begin(), pushMembers.end());
+    appendInstruction(words, 30, pushStruct);
+    appendInstruction(words, 30, {8, 4, 4, 4, 5, 5, 5, 5});
+    appendInstruction(words, 32, {9, 9, 7});
+    appendInstruction(words, 32, {10, 1, 2});
+    appendInstruction(words, 32, {11, 2, 8});
+    appendInstruction(words, 30, {12, 6});
+    appendInstruction(words, 32, {13, 12, 12});
+    appendInstruction(words, 32, {22, 1, 6});
+    appendInstruction(words, 32, {24, 1, 3});
+    appendInstruction(words, 59, {10, 14, 1});
+    appendInstruction(words, 59, {24, 15, 1});
+    appendInstruction(words, 59, {10, 16, 1});
+    appendInstruction(words, 59, {11, 17, 2});
+    appendInstruction(words, 59, {9, 18, 9});
+    if (includeStorage) {
+        appendInstruction(words, 59, {13, 19, 12});
+    }
+    appendInstruction(words, 59, {22, 23, 1});
+    appendInstruction(words, 71, {17, 34, 0});
+    appendInstruction(words, 71, {17, 33, 0});
+    if (includeStorage) {
+        appendInstruction(words, 71, {19, 34, recordSet});
+        appendInstruction(words, 71, {19, 33, recordBinding});
+    }
+    appendInstruction(words, 71, {23, 11, 41}); // BuiltIn DrawIndex
+    appendInstruction(words, 71, {14, 30, 0});
+    appendInstruction(words, 71, {15, 30, 1});
+    appendInstruction(words, 71, {16, 30, 2});
+    Words entryPoint{0, 20, kMainNameWord, 0, 14, 15, 16, 17, 18, 23};
+    if (includeStorage) {
+        entryPoint.push_back(19);
+    }
+    appendInstruction(words, 15, entryPoint);
     return words;
 }
 
@@ -282,6 +341,22 @@ TEST_CASE("재질 uniform binding이 다르면 거부된다 (5-A2)") {
     CHECK(validateSceneFragmentShader(makeFragmentModule(kBaseColorTextureSet, kBaseColorTextureBinding,
                                                          kShadowMapBinding, true, kBindlessMaterialCapacity, 0))
               .has_value());
+}
+
+TEST_CASE("다중 간접 draw 셰이더 계약은 4바이트 push constant와 set 4 오브젝트 레코드를 검증한다 (5-C5)") {
+    CHECK_FALSE(validateSceneVertexShader(makeIndirectVertexModule(), false, true, true).has_value());
+    // 비인디렉트 계약에는 80바이트 push constant가 필요하므로 4바이트 모듈은 거부된다.
+    CHECK(validateSceneVertexShader(makeIndirectVertexModule(), false, true, false).has_value());
+    // 오브젝트 레코드 버퍼가 없거나 set/binding이 다르면 거부된다.
+    CHECK(validateSceneVertexShader(makeIndirectVertexModule(kObjectRecordSet, kObjectRecordBinding, false), false,
+                                    true, true)
+              .has_value());
+    CHECK(validateSceneVertexShader(makeIndirectVertexModule(kObjectRecordSet + 1u), false, true, true).has_value());
+    CHECK(validateSceneVertexShader(makeIndirectVertexModule(kObjectRecordSet, kObjectRecordBinding + 1u), false,
+                                    true, true)
+              .has_value());
+    // per-texture fragment는 indirect 모드에서도 단일 sampler와 그림자 set만 검증한다.
+    CHECK_FALSE(validateSceneFragmentShader(makePerTextureFragmentModule(), false, true).has_value());
 }
 
 TEST_CASE("bindless=false 셰이더 계약은 단일 sampler와 96바이트 push constant를 검증한다 (5-A4)") {

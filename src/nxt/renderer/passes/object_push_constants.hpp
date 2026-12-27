@@ -65,6 +65,24 @@ static_assert(alignof(PerTextureObjectPushConstants) == 16, "per-texture push co
 inline constexpr std::uint32_t kPerTextureObjectPushConstantSize =
     static_cast<std::uint32_t>(sizeof(PerTextureObjectPushConstants));
 
+/**
+ * @brief 다중 간접 드로우 scene 셰이더가 읽는 세그먼트 기준 레코드 인덱스이다 (5-C5).
+ *
+ * 오브젝트별 변환·재질 데이터는 프레임 슬롯 storage buffer의 ObjectRecord로 옮기고,
+ * push constant에는 이번 세그먼트의 레코드 시작 인덱스만 담는다.
+ */
+struct alignas(4) IndirectDrawConstants {
+    /// @brief 이 세그먼트의 첫 ObjectRecord 인덱스이다.
+    std::uint32_t recordBase{0};
+};
+
+static_assert(sizeof(IndirectDrawConstants) == 4, "간접 draw push constant는 4바이트여야 한다.");
+static_assert(alignof(IndirectDrawConstants) == 4, "간접 draw push constant는 4바이트 정렬이어야 한다.");
+
+/// @brief 다중 간접 draw push constant 블록의 바이트 크기이다.
+inline constexpr std::uint32_t kIndirectDrawPushConstantSize =
+    static_cast<std::uint32_t>(sizeof(IndirectDrawConstants));
+
 /// @brief params.w의 World 공간 표시 값이다. scene.vert의 분기와 같아야 한다.
 inline constexpr std::uint32_t kObjectSpaceWorld = 0u;
 

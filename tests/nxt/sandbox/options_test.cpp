@@ -43,6 +43,7 @@ TEST_CASE("sandbox options default to the latest product features (3-D0-1)") {
     CHECK_FALSE(options.features.multiDraw);
     CHECK(options.features.bindless);
     CHECK_FALSE(options.features.indirect);
+    CHECK_FALSE(options.features.multiIndirect);
     CHECK_FALSE(options.features.asyncCompute);
     CHECK_FALSE(options.features.transferQueue);
 }
@@ -579,6 +580,24 @@ TEST_CASE("sandbox gpu cull and indirect verify options are parsed (5-C4)") {
     }
 }
 
+TEST_CASE("sandbox multi indirect option is parsed (5-C5)") {
+    std::vector<std::string> storage;
+    {
+        nxt::sandbox::Options options;
+        REQUIRE(parse(storage, {"sandbox", "--multi-indirect", "on"}, options));
+        CHECK(options.features.multiIndirect);
+    }
+    {
+        nxt::sandbox::Options options;
+        REQUIRE(parse(storage, {"sandbox", "--multi-indirect", "off"}, options));
+        CHECK_FALSE(options.features.multiIndirect);
+    }
+    {
+        nxt::sandbox::Options options;
+        CHECK_FALSE(parse(storage, {"sandbox", "--multi-indirect", "maybe"}, options));
+    }
+}
+
 TEST_CASE("sandbox benchmark report json includes instance upload fields (4-D2)") {
     std::vector<std::string> storage;
     nxt::sandbox::Options options;
@@ -631,6 +650,7 @@ TEST_CASE("sandbox benchmark report json includes instance upload fields (4-D2)"
     CHECK(json.find("\"instances\":100000") != std::string::npos);
     CHECK(json.find("\"multiDraw\":\"off\"") != std::string::npos);
     CHECK(json.find("\"indirect\":\"off\"") != std::string::npos);
+    CHECK(json.find("\"multiIndirect\":\"off\"") != std::string::npos);
     CHECK(json.find("\"batches\":7") != std::string::npos);
     CHECK(json.find("\"instanceUploadBytes\":8000000") != std::string::npos);
     CHECK(json.find("\"instanceBuffers\":2") != std::string::npos);

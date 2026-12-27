@@ -369,7 +369,7 @@ graphics/backends/vulkan        bindless descriptor · indirect · transfer/comp
   `compute ms`·`queue wait`가 기록된다.
 - **검증:** WSLg/dzn에서 `--scene demo`·`--scene objects --objects 1000`·`--scene instances --instances 32`를 `--gpu-cull on --indirect-verify on`으로 실행해 `mismatchBytes=0`, `status=ok`, 검증 오류 0을 확인했다. `--scene instances --instances 384` 캡처는 `--gpu-cull off/on` 모두 `maxDiff=0 diffPixels=0/921600`이었다. `--scene objects --objects 1000 --bindless off --instancing off --multidraw off --indirect on --async-compute on`에서 `--gpu-cull on`은 `cull` 구간이 없고 `cpu record` p50 3.691ms로 `--gpu-cull off` 4.039ms 및 5-B4 on 기준선 5.342ms보다 감소했으며 `compute p50=0.884ms`, `queueWait p50=0.009ms`를 기록했다. 기본 경로 로그에는 Validation Error가 없다.
 
-### 5-C5 — 다중 간접 드로우 배치
+### 5-C5 — 다중 간접 드로우 배치 (완료)
 
 - **목표:** 오브젝트별 push constant와 draw 1회 제출을 없애고,
   배치당 한 번의 `drawIndirect`/`drawIndexedIndirect`(`drawCount > 1`)로 묶는다.
@@ -379,9 +379,11 @@ graphics/backends/vulkan        bindless descriptor · indirect · transfer/comp
   구간마다 다중 간접 드로우를 제출한다. `--bindless off`에서는 material set이 바뀔 때마다 구간을 나눈다.
   RHI·Vulkan 번역에 `drawCount > 1` 간접 제출과 `--multi-indirect on|off` 스위치를 추가하고,
   리포트에 `draws`, 배치 수, `indirectDraws`, `instances / draw`를 남긴다.
+- **구현:** `IndirectGpuWriter`가 소스를 (pipeline kind, mesh, material set) 키로 안정 정렬해 연속 구간으로 나누고, `indirect_cull.comp`이 구간별 순서 보존 compaction으로 간접 인수·오브젝트 레코드·구간 visible count를 작성한다. `ScenePass`는 구간마다 `drawIndirectCount`/`drawIndexedIndirectCount`로 `gl_DrawIDARB`(SPIR-V `DrawIndex`) 기반 오브젝트 레코드 storage buffer를 읽는 `scene_indirect.*`/`scene_pertexture_indirect.*` 파이프라인을 기록한다. `DeviceFeatures::shaderDrawParameters` 탐지·활성화와 `PipelineStage::VertexShader` 배리어를 추가했고, `--multi-indirect on`은 `--gpu-cull on`과 CPU 컬링 경로 모두에서 동작하며 미지원 환경은 5-B 경로로 폴백한다.
 - **완료 조건:** 같은 visible 집합과 화면(허용 오차 안)을 유지하면서 `draws`가 배치 수로 줄고,
   `cpu record`·`cpu submit`이 5-B4 대비 감소하며 검증 오류 0이다.
   `--multi-indirect off`는 5-B 경로로 폴백한다.
+- **검증:** WSLg/dzn에서 `--scene objects --objects 1000 --bindless off --instancing off --multidraw off --indirect on --gpu-cull on --multi-indirect on --indirect-verify on` 실행 시 `objects=1000 segments=1 visible=676 mismatchBytes=0`, `draws=1 batches=1 indirectDraws=1`을 확인했다. `--scene shadow-fixture --shadow off --multi-indirect on --indirect-verify on`은 `segments=2 visible=4 mismatchBytes=0`, `draws=2`였다. `--scene instances --instances 384` 및 `--scene demo --materials 8` 캡처 비교(bindless on/off, multi on/off)는 모두 `maxDiff=0 diffPixels=0/921600`이었다. `--scene objects --objects 1000 --bindless off --instancing off --multidraw off --indirect on --gpu-cull on --multi-indirect on --async-compute on`에서 `cpu record p50=2.464ms`, `cpu submit p50=0.077ms`로 5-B4 기준선(`cpu record p50=5.342ms`)과 같은 조건의 multi off(`4.013ms`, `0.116ms`)보다 감소했고 `compute p50=0.857ms`, `queueWait p50=0.010ms`를 기록했다. 모든 실행에서 검증 오류 0건이며, `--multi-indirect off`는 5-C4/5-B 경로로 폴백했다.
 
 ### 5-C6 — 비동기·GPU 구동 측정
 

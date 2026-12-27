@@ -5,6 +5,8 @@
 
 namespace {
 
+using nxt::renderer::IndirectDrawConstants;
+using nxt::renderer::kIndirectDrawPushConstantSize;
 using nxt::renderer::kObjectPushConstantSize;
 using nxt::renderer::kObjectSpaceClip;
 using nxt::renderer::kObjectSpaceWorld;
@@ -34,4 +36,12 @@ TEST_CASE("per-texture 오브젝트 push constant는 변환·색·파라미터�
     CHECK(alignof(PerTextureObjectPushConstants) == 16);
     CHECK(kPerTextureObjectPushConstantSize == 96);
     CHECK(std::is_trivially_copyable_v<PerTextureObjectPushConstants>);
+}
+
+TEST_CASE("다중 간접 draw push constant는 세그먼트 레코드 기준만 4바이트에 담는다 (5-C5)") {
+    CHECK(sizeof(IndirectDrawConstants) == 4);
+    CHECK(offsetof(IndirectDrawConstants, recordBase) == 0);
+    CHECK(alignof(IndirectDrawConstants) == 4);
+    CHECK(kIndirectDrawPushConstantSize == 4);
+    CHECK(std::is_trivially_copyable_v<IndirectDrawConstants>);
 }

@@ -156,6 +156,9 @@ struct FrameContext {
     /// @brief per-object draw를 간접 버퍼 기반 drawIndirect 경로로 기록할지 여부이다.
     bool indirect{false};
 
+    /// @brief 구간별 다중 간접 draw와 오브젝트 레코드 storage buffer를 사용할지 여부이다 (5-C5).
+    bool multiIndirect{false};
+
     /// @brief GPU 컬링 경로를 사용할지 여부이다 (5-C4).
     bool gpuCull{false};
 

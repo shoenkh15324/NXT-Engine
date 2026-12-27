@@ -178,6 +178,7 @@ std::string settingsJson(const Options& options, const BenchmarkReportInfo& info
     object.stringField("bindless", options.features.bindless ? "on" : "off");
     object.stringField("indirect", options.features.indirect ? "on" : "off");
     object.stringField("gpuCull", options.features.gpuCull ? "on" : "off");
+    object.stringField("multiIndirect", options.features.multiIndirect ? "on" : "off");
     object.stringField("indirectVerify", options.features.indirectVerify ? "on" : "off");
     object.stringField("asyncCompute", options.features.asyncCompute ? "on" : "off");
     object.stringField("transferQueue", options.features.transferQueue ? "on" : "off");

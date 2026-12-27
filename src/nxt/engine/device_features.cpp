@@ -27,7 +27,8 @@ std::string formatApiVersion(std::uint32_t apiVersion) {
 
 std::string describeDeviceFeatures(const graphics::rhi::DeviceFeatures& features) {
     return std::format(
-        "device={} api={} descriptorIndexing={} drawIndirect={} drawIndirectCount={} timestamp={} "
+        "device={} api={} descriptorIndexing={} drawIndirect={} drawIndirectCount={} "
+        "shaderDrawParameters={} timestamp={} "
         "maxPerStageDescriptorSamplers={} maxPerStageDescriptorSampledImages={} "
         "maxPerStageDescriptorUniformBuffers={} maxPerStageDescriptorStorageBuffers={} "
         "maxPerStageDescriptorStorageImages={} graphicsQueueFamily={} computeQueueFamily={} transferQueueFamily={} "
@@ -36,8 +37,8 @@ std::string describeDeviceFeatures(const graphics::rhi::DeviceFeatures& features
         "gpuCullFallback=per-object-cull timestampFallback=cpu-timer "
         "asyncComputeFallback=graphics-queue transferQueueFallback=graphics-queue",
         features.deviceName, formatApiVersion(features.apiVersion), onOff(features.descriptorIndexing),
-        onOff(features.drawIndirect), onOff(features.drawIndirectCount), onOff(features.timestamp),
-        features.maxPerStageDescriptorSamplers,
+        onOff(features.drawIndirect), onOff(features.drawIndirectCount), onOff(features.shaderDrawParameters),
+        onOff(features.timestamp), features.maxPerStageDescriptorSamplers,
         features.maxPerStageDescriptorSampledImages, features.maxPerStageDescriptorUniformBuffers,
         features.maxPerStageDescriptorStorageBuffers, features.maxPerStageDescriptorStorageImages,
         queueFamilyText(features.graphicsQueueFamily), queueFamilyText(features.dedicatedComputeQueueFamily),

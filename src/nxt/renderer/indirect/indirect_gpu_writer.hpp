@@ -7,6 +7,8 @@
 #include <nxt/math/mat4.hpp>
 #include <nxt/math/vec4.hpp>
 #include <nxt/renderer/indirect/indirect_buffer.hpp>
+#include <nxt/renderer/mesh/mesh_handle.hpp>
+#include <nxt/renderer/texture/texture_handle.hpp>
 #include <span>
 #include <vector>
 
@@ -16,6 +18,7 @@ namespace rhi = ::nxt::graphics::rhi;
 
 class FrameContext;
 class MeshRegistry;
+class TextureRegistry;
 class World;
 
 /// @brief 5-B3 CPU visible 압축 셰이더의 입력 struct이다.
@@ -30,15 +33,15 @@ struct IndirectSource {
 inline constexpr std::uint32_t kIndirectSourceSize = 20u;
 static_assert(sizeof(IndirectSource) == kIndirectSourceSize, "IndirectSource는 20바이트여야 한다.");
 
-/// @brief GPU 컬링 입력 오브젝트 레코드이다 (5-C4).
+/// @brief GPU 컬링·다중 간접 인수용 오브젝트 입력 레코드이다 (5-C4, 5-C5).
 struct alignas(16) IndirectCullSource {
     math::Mat4 transform{};
     math::Vec4 boundsMin{};
     math::Vec4 boundsMax{};
     math::Vec4 baseColor{1.0f, 1.0f, 1.0f, 1.0f};
-    /// @brief x=metallic, y=roughness, z=worldSpace(1)/clipSpace(0), w=unused.
+    /// @brief x=metallic, y=roughness, z=worldSpace(1)/clipSpace(0), w=useTexture.
     math::Vec4 params{};
-    /// @brief x=textureIndex, y=materialIndex, z=unused, w=unused.
+    /// @brief x=textureIndex(bindless), y=segmentIndex(5-C5), z/w unused.
     std::array<std::uint32_t, 4> indices{};
     std::uint32_t kind{0};
     std::uint32_t count{0};
@@ -49,13 +52,15 @@ struct alignas(16) IndirectCullSource {
 inline constexpr std::uint32_t kIndirectCullSourceSize = 160u;
 static_assert(sizeof(IndirectCullSource) == kIndirectCullSourceSize, "IndirectCullSource는 160바이트여야 한다.");
 
-/// @brief GPU 컬링이 작성하는 draw별 오브젝트 레코드이다 (5-C4).
+/// @brief GPU 컬링이 작성하는 draw별 오브젝트 레코드이다 (5-C4, 5-C5).
 struct alignas(16) IndirectObjectRecord {
     math::Mat4 transform{};
     math::Vec4 baseColor{1.0f, 1.0f, 1.0f, 1.0f};
+    /// @brief x=metallic, y=roughness, z=worldSpace(1)/clip(0), w=useTexture.
     math::Vec4 params{};
+    /// @brief x=textureIndex(bindless), y/z/w unused.
     std::array<std::uint32_t, 4> indices{};
-    /// @brief x=kind, y=sourceIndex, z=visibleOrdinal, w=unused.
+    /// @brief x=kind, y=sourceIndex, z=visibleOrdinal, w=segmentIndex.
     std::array<std::uint32_t, 4> meta{};
 };
 
@@ -63,11 +68,40 @@ inline constexpr std::uint32_t kIndirectObjectRecordSize = 128u;
 static_assert(sizeof(IndirectObjectRecord) == kIndirectObjectRecordSize,
               "IndirectObjectRecord는 128바이트여야 한다.");
 
+/// @brief counts 버퍼 앞 네 항목(plain/indexed/visible 예약) 뒤의 세그먼트 count 시작 오프셋이다.
+inline constexpr std::uint32_t kIndirectMultiCountHeader = 4u;
+
 /**
- * @brief 프레임 오브젝트 입력으로 GPU 간접 인수·오브젝트 레코드를 작성하는 경로이다 (5-B3, 5-C4).
+ * @brief 다중 간접 드로우 한 구간의 렌더 상태이다 (5-C5).
+ *
+ * 첫Source부터 sourceCount개의 소스가 같은 pipeline·mesh·material set 키로 묶여
+ * 인수와 오브젝트 레코드가 이 구간 안에서 순서 보존 compaction된다. draw 인수는
+ * firstSource * stride 위치에서 시작하고 count는 counts[4 + segmentIndex]에 있다.
+ */
+struct IndirectMultiDrawSegment {
+    /// @brief 이 구간의 첫 소스 인덱스이며 동시에 draw 인수·레코드 기준 인덱스이다.
+    std::uint32_t firstSource{0};
+
+    /// @brief 이 구간에 속한 소스 수이며 drawIndirectCount의 최대 draw 수이다.
+    std::uint32_t sourceCount{0};
+
+    /// @brief 0이면 비인덱스 draw, 1이면 인덱스 draw이다.
+    std::uint32_t drawKind{0};
+
+    /// @brief 이 구간에 묶인 메시 핸들이다. 무효면 단위 삼각형 경로이다.
+    MeshHandle mesh{};
+
+    /// @brief bindless=false일 때 이 구간이 공유하는 텍스처 핸들이다.
+    TextureHandle texture{};
+};
+
+/**
+ * @brief 프레임 오브젝트 입력으로 GPU 간접 인수·오브젝트 레코드를 작성하는 경로이다 (5-B3, 5-C4, 5-C5).
  *
  * gpuCull=false이면 CPU visible 목록을 compact하고, gpuCull=true이면 전체 월드 오브젝트를
- * compute shader에서 프러스텀 컬링·순서 보존 compaction한다. 기본 측정 경로에서는 compute를
+ * compute shader에서 프러스텀 컬링·순서 보존 compaction한다. multiIndirect=true이면 소스를
+ * (pipeline kind, mesh, material set) 키로 안정 정렬해 연속 구간으로 만들고 구간별로
+ * 오브젝트 레코드와 간접 인수를 GPU에 작성한다. 기본 측정 경로에서는 compute를
  * 비동기 compute encoder에 기록하고 CPU fence 대기·readback을 하지 않는다. verify=true일
  * 때만 동기 submit·fence 대기와 CPU 바이트 비교를 수행한다.
  *
@@ -75,7 +109,7 @@ static_assert(sizeof(IndirectObjectRecord) == kIndirectObjectRecordSize,
  */
 class IndirectGpuWriter final {
 public:
-    IndirectGpuWriter(const rhi::Device& device, bool enabled, bool gpuCull, bool verify,
+    IndirectGpuWriter(const rhi::Device& device, bool enabled, bool gpuCull, bool multiIndirect, bool verify,
                       std::span<const std::uint32_t> compactShader, std::span<const std::uint32_t> cullShader);
     ~IndirectGpuWriter();
 
@@ -86,6 +120,7 @@ public:
 
     /// @brief 프레임 입력을 준비하고 검증 모드이면 동기 GPU 실행·비교까지 수행한다.
     void prepare(const FrameContext& context, const World& world, const MeshRegistry& meshes,
+                 const TextureRegistry& textures, bool bindless, std::uint32_t fallbackTextureIndex,
                  const IndirectBuffer& cpuPlain, const IndirectBuffer& cpuIndexed) const;
 
     /// @brief 비동기 compute encoder에 culling/compaction dispatch를 기록한다.
@@ -93,7 +128,7 @@ public:
     [[nodiscard]]
     bool recordCompute(rhi::CommandEncoder& encoder) const;
 
-    /// @brief compute 결과를 drawIndirect/drawIndexedIndirect가 읽을 수 있게 하는 배리어를 기록한다.
+    /// @brief compute 결과를 drawIndirect/drawIndexedIndirect/drawIndirectCount가 읽을 수 있게 하는 배리어를 기록한다.
     void recordBarrier(rhi::CommandEncoder& encoder) const;
 
     [[nodiscard]]
@@ -104,6 +139,11 @@ public:
     [[nodiscard]]
     bool gpuCull() const noexcept {
         return gpuCull_;
+    }
+
+    [[nodiscard]]
+    bool multiIndirect() const noexcept {
+        return multiIndirect_;
     }
 
     [[nodiscard]]
@@ -129,6 +169,37 @@ public:
     [[nodiscard]]
     const IndirectGpuView& sourceIndexedView() const noexcept {
         return sourceIndexedView_;
+    }
+
+    [[nodiscard]]
+    const IndirectGpuView& multiPlainView() const noexcept {
+        return multiPlainView_;
+    }
+
+    [[nodiscard]]
+    const IndirectGpuView& multiIndexedView() const noexcept {
+        return multiIndexedView_;
+    }
+
+    [[nodiscard]]
+    const rhi::Buffer& multiCountBuffer() const noexcept {
+        return multiCountBuffer_;
+    }
+
+    [[nodiscard]]
+    const rhi::DescriptorSet& multiRecordSet() const noexcept {
+        return multiRecordSet_;
+    }
+
+    [[nodiscard]]
+    std::span<const IndirectMultiDrawSegment> multiSegments() const noexcept {
+        return {multiSegments_.data(), multiSegments_.size()};
+    }
+
+    /// @brief 다중 간접 draw 오브젝트 레코드 storage buffer의 descriptor set layout이다.
+    [[nodiscard]]
+    const rhi::DescriptorSetLayout& objectRecordLayout() const noexcept {
+        return objectRecordLayout_;
     }
 
     [[nodiscard]]
@@ -158,6 +229,7 @@ private:
     struct CullSlot {
         bool allocated{false};
         rhi::DescriptorSet set{};
+        rhi::DescriptorSet recordSet{};
         MappedBuffer source{};
         MappedBuffer plainArgs{};
         MappedBuffer indexedArgs{};
@@ -173,6 +245,10 @@ private:
     void ensureCullSlot(std::uint32_t slot) const;
     void destroyCullSlot(CullSlot& slot) noexcept;
 
+    void prepareMulti(const FrameContext& context, const World& world, const MeshRegistry& meshes,
+                      const TextureRegistry& textures, bool bindless, std::uint32_t fallbackTextureIndex,
+                      std::uint32_t slot) const;
+
     void recordCompact(rhi::CommandEncoder& encoder, std::uint32_t slot, std::uint32_t count) const;
     void recordCull(rhi::CommandEncoder& encoder, std::uint32_t slot) const;
     void runVerifySync(std::uint32_t slot, bool cullPath) const;
@@ -181,12 +257,20 @@ private:
                        std::span<const IndirectSource> sources) const;
     void verifyCull(const FrameContext& context, const World& world, const MeshRegistry& meshes,
                     const std::vector<IndirectCullSource>& sources, std::uint32_t slot) const;
+    void verifyMulti(const FrameContext& context, const std::vector<IndirectCullSource>& sources,
+                     std::span<const IndirectMultiDrawSegment> segments, std::uint32_t slot,
+                     bool cullingEnabled) const;
 
     const rhi::Device& device_;
     bool enabled_{false};
     bool gpuCull_{false};
+    bool multiIndirect_{false};
     bool verify_{false};
     bool destroyed_{false};
+
+    // 다중 간접 draw 오브젝트 레코드 descriptor layout·pool
+    rhi::DescriptorSetLayout objectRecordLayout_{};
+    rhi::DescriptorPool recordPool_{};
 
     // 5-B3 compact 경로
     rhi::Shader compactShader_{};
@@ -198,7 +282,7 @@ private:
     MappedBuffer plainBuffer_{};
     MappedBuffer indexedBuffer_{};
 
-    // 5-C4 GPU cull 경로
+    // 5-C4/5-C5 GPU cull·다중 간접 경로
     rhi::Shader cullShader_{};
     rhi::DescriptorSetLayout cullSetLayout_{};
     rhi::DescriptorPool cullPool_{};
@@ -213,6 +297,11 @@ private:
     mutable IndirectGpuView indexedDrawView_{};
     mutable IndirectGpuView sourcePlainView_{};
     mutable IndirectGpuView sourceIndexedView_{};
+    mutable IndirectGpuView multiPlainView_{};
+    mutable IndirectGpuView multiIndexedView_{};
+    mutable rhi::Buffer multiCountBuffer_{};
+    mutable rhi::DescriptorSet multiRecordSet_{};
+    mutable std::vector<IndirectMultiDrawSegment> multiSegments_;
     mutable bool ready_{false};
     mutable bool logged_{false};
     mutable std::uint64_t mismatchBytes_{0};
