@@ -110,6 +110,15 @@ struct ResourceSnapshot {
 
     /// @brief 인스턴스 슬롯 버퍼를 할당한 누적 횟수이다 (4-D5).
     std::uint64_t instanceAllocationCount{0};
+
+    /// @brief 현재 살아 있는 간접·GPU 컬링 버퍼 수이다 (5-C6).
+    std::size_t indirectBufferCount{0};
+
+    /// @brief 현재 살아 있는 간접·GPU 컬링 버퍼의 총 바이트이다 (5-C6).
+    std::uint64_t indirectBufferBytes{0};
+
+    /// @brief 간접·GPU 컬링 버퍼를 할당한 누적 횟수이다 (5-C6).
+    std::uint64_t indirectAllocationCount{0};
 };
 
 /**

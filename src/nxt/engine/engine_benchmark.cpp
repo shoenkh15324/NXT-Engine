@@ -149,6 +149,9 @@ ResourceSnapshot Engine::resourceSnapshot() const noexcept {
         .instanceBufferCount = graph.instanceBufferCount,
         .instanceBufferBytes = graph.instanceBufferBytes,
         .instanceAllocationCount = graph.instanceAllocationCount,
+        .indirectBufferCount = graph.indirectBufferCount,
+        .indirectBufferBytes = graph.indirectBufferBytes,
+        .indirectAllocationCount = graph.indirectAllocationCount,
     };
 }
 
