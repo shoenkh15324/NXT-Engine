@@ -71,6 +71,14 @@ static_assert(sizeof(IndirectObjectRecord) == kIndirectObjectRecordSize,
 /// @brief counts 버퍼 앞 네 항목(plain/indexed/visible 예약) 뒤의 세그먼트 count 시작 오프셋이다.
 inline constexpr std::uint32_t kIndirectMultiCountHeader = 4u;
 
+/// @brief 다중 간접 한 구간의 최대 소스 수이다. GPU cull dispatch를 병렬화하는 청크 크기이다.
+inline constexpr std::uint32_t kIndirectMultiSegmentChunk = 32768u;
+
+/// @brief GPU cull/compaction workgroup 크기이다. 셰이더 local_size_x와 같아야 한다 (5-C5 부채 해소).
+inline constexpr std::uint32_t kIndirectCullWorkgroupSize = 64u;
+static_assert(kIndirectMultiSegmentChunk % kIndirectCullWorkgroupSize == 0u,
+              "다중 간접 청크는 workgroup 크기의 배수여야 한다.");
+
 /**
  * @brief 다중 간접 드로우 한 구간의 렌더 상태이다 (5-C5).
  *
@@ -124,9 +132,9 @@ public:
                  const IndirectBuffer& cpuPlain, const IndirectBuffer& cpuIndexed) const;
 
     /// @brief 비동기 compute encoder에 culling/compaction dispatch를 기록한다.
-    /// @return 실제 dispatch를 기록했으면 true.
+    /// @return 기록한 compute dispatch 수이며, 기록하지 않았으면 0이다.
     [[nodiscard]]
-    bool recordCompute(rhi::CommandEncoder& encoder) const;
+    std::uint32_t recordCompute(rhi::CommandEncoder& encoder) const;
 
     /// @brief compute 결과를 drawIndirect/drawIndexedIndirect/drawIndirectCount가 읽을 수 있게 하는 배리어를 기록한다.
     void recordBarrier(rhi::CommandEncoder& encoder) const;
@@ -196,6 +204,22 @@ public:
         return {multiSegments_.data(), multiSegments_.size()};
     }
 
+    /// @brief GPU 컬링·다중 간접 슬롯이 현재 살아 있는 버퍼 수·바이트·누적 할당 횟수이다.
+    [[nodiscard]]
+    std::size_t bufferCount() const noexcept {
+        return cullBufferCount_;
+    }
+
+    [[nodiscard]]
+    std::uint64_t bufferBytes() const noexcept {
+        return cullBufferBytes_;
+    }
+
+    [[nodiscard]]
+    std::uint64_t bufferAllocationCount() const noexcept {
+        return cullBufferAllocationCount_;
+    }
+
     /// @brief 다중 간접 draw 오브젝트 레코드 storage buffer의 descriptor set layout이다.
     [[nodiscard]]
     const rhi::DescriptorSetLayout& objectRecordLayout() const noexcept {
@@ -228,15 +252,18 @@ private:
 
     struct CullSlot {
         bool allocated{false};
+        std::uint64_t allocatedBytes{0};
         rhi::DescriptorSet set{};
         rhi::DescriptorSet recordSet{};
         MappedBuffer source{};
-        MappedBuffer plainArgs{};
-        MappedBuffer indexedArgs{};
         MappedBuffer records{};
         MappedBuffer sourcePlain{};
         MappedBuffer sourceIndexed{};
         MappedBuffer counts{};
+        MappedBuffer segmentDescs{};
+        MappedBuffer blockSums{};
+        MappedBuffer blockOffsets{};
+        MappedBuffer sourceVisible{};
     };
 
     void destroyMapped(MappedBuffer& buffer) noexcept;
@@ -307,11 +334,16 @@ private:
     mutable std::uint64_t mismatchBytes_{0};
     mutable std::uint64_t verifiedFrames_{0};
     mutable std::uint64_t sourceBytes_{0};
+    mutable std::size_t cullBufferCount_{0};
+    mutable std::uint64_t cullBufferBytes_{0};
+    mutable std::uint64_t cullBufferAllocationCount_{0};
 
     // 비동기 compute 기록을 위해 prepare가 남기는 상태
     mutable bool pendingAsync_{false};
     mutable std::uint32_t pendingSlot_{kInvalidIndirectSlot};
     mutable std::uint32_t pendingCount_{0};
+    mutable std::uint32_t pendingSegmentCount_{0};
+    mutable std::uint32_t pendingMaxBlocksPerSegment_{0};
     mutable math::Mat4 pendingViewProjection_{};
     mutable bool pendingCullingEnabled_{true};
 };

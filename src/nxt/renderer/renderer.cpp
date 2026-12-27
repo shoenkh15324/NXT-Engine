@@ -532,8 +532,11 @@ std::uint32_t Renderer::record(rhi::CommandEncoder& encoder, const FrameContext&
     rhi::CommandEncoder* computeEncoder = nullptr;
     if (computePass_.enabled() || indirectGpuWriter_.enabled()) {
         computeEncoder = computeQueue_.beginEncoder();
-        if ((computeEncoder != nullptr) && indirectGpuWriter_.recordCompute(*computeEncoder)) {
-            computeQueue_.noteDispatch();
+        if (computeEncoder != nullptr) {
+            const std::uint32_t writerDispatches = indirectGpuWriter_.recordCompute(*computeEncoder);
+            if (writerDispatches > 0u) {
+                computeQueue_.noteDispatch(writerDispatches);
+            }
         }
     }
 
@@ -615,10 +618,13 @@ std::uint32_t Renderer::record(rhi::CommandEncoder& encoder, const FrameContext&
     stats.indirectDraws = passStats.indirectDraws;
     const IndirectPathStats indirectStats = indirectPath_.stats();
     stats.indirectUploadBytes = indirectStats.drawUpload.uploadedBytes + indirectStats.indexedUpload.uploadedBytes;
-    stats.indirectBufferCount = indirectStats.drawUpload.bufferCount + indirectStats.indexedUpload.bufferCount;
-    stats.indirectBufferBytes = indirectStats.drawUpload.allocatedBytes + indirectStats.indexedUpload.allocatedBytes;
-    stats.indirectAllocationCount =
-        indirectStats.drawUpload.allocationCount + indirectStats.indexedUpload.allocationCount;
+    stats.indirectBufferCount = indirectStats.drawUpload.bufferCount + indirectStats.indexedUpload.bufferCount +
+                                indirectGpuWriter_.bufferCount();
+    stats.indirectBufferBytes = indirectStats.drawUpload.allocatedBytes + indirectStats.indexedUpload.allocatedBytes +
+                                indirectGpuWriter_.bufferBytes();
+    stats.indirectAllocationCount = indirectStats.drawUpload.allocationCount +
+                                    indirectStats.indexedUpload.allocationCount +
+                                    indirectGpuWriter_.bufferAllocationCount();
 
     stats.uploadQueueActive = uploadQueue_.active();
     stats.uploadBytes = lastUploadStats_.bytes;
