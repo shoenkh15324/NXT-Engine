@@ -95,7 +95,11 @@ TEST_CASE("feature report json uses DeviceFeatures values and fallback keys (5-A
 
 TEST_CASE("benchmark report json includes device feature judgment (5-A0)") {
     nxt::sandbox::Options options;
+    options.features.asyncCompute = true;
+    options.features.transferQueue = true;
     nxt::engine::BenchmarkResult result;
+    result.summary.queueWaitMs = 1.25;
+    result.summary.queueWaitP95Ms = 2.5;
     nxt::sandbox::BenchmarkReportInfo info;
     info.deviceFeatures = sampleFeatures();
     const nxt::renderer::Camera camera;
@@ -115,4 +119,7 @@ TEST_CASE("benchmark report json includes device feature judgment (5-A0)") {
     CHECK(json.find("\"drawIndirect\":true") != std::string::npos);
     CHECK(json.find("\"bindlessFallback\"") == std::string::npos);
     CHECK(json.find("\"bindless\":\"per-object-descriptor\"") != std::string::npos);
+    CHECK(json.find("\"asyncCompute\":\"on\"") != std::string::npos);
+    CHECK(json.find("\"transferQueue\":\"on\"") != std::string::npos);
+    CHECK(json.find("\"queueMs\":{\"p50\":1.250,\"p95\":2.500}") != std::string::npos);
 }

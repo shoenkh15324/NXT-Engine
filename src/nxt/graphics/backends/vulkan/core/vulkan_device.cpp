@@ -33,17 +33,17 @@ struct DeviceSelection {
 [[nodiscard]]
 int deviceTypePriority(vk::PhysicalDeviceType type) noexcept {
     switch (type) {
-    case vk::PhysicalDeviceType::eDiscreteGpu:
-        return 4;
-    case vk::PhysicalDeviceType::eIntegratedGpu:
-        return 3;
-    case vk::PhysicalDeviceType::eVirtualGpu:
-        return 2;
-    case vk::PhysicalDeviceType::eCpu:
-        return 1;
-    case vk::PhysicalDeviceType::eOther:
-    default:
-        return 0;
+        case vk::PhysicalDeviceType::eDiscreteGpu:
+            return 4;
+        case vk::PhysicalDeviceType::eIntegratedGpu:
+            return 3;
+        case vk::PhysicalDeviceType::eVirtualGpu:
+            return 2;
+        case vk::PhysicalDeviceType::eCpu:
+            return 1;
+        case vk::PhysicalDeviceType::eOther:
+        default:
+            return 0;
     }
 }
 
@@ -93,8 +93,8 @@ DeviceSelection selectDevice(vk::Instance instance, vk::SurfaceKHR surface) {
             // 처리하고 다음 후보로 넘어간다. 비 conformant 드라이버 하나 때문에 정상
             // 디바이스까지 못 쓰게 되면 안 된다.
             vk::Bool32 supported = VK_FALSE;
-            const VkResult supportResult = VULKAN_HPP_DEFAULT_DISPATCHER.vkGetPhysicalDeviceSurfaceSupportKHR(
-                device, index, surface, &supported);
+            const VkResult supportResult =
+                VULKAN_HPP_DEFAULT_DISPATCHER.vkGetPhysicalDeviceSurfaceSupportKHR(device, index, surface, &supported);
             if (supportResult != VK_SUCCESS) {
                 NXT_LOG_WARN(Graphics, Vulkan, "surface support query failed ({}); skipping device",
                              vk::to_string(static_cast<vk::Result>(supportResult)));
@@ -227,18 +227,36 @@ rhi::DeviceFeatures queryDeviceFeatures(vk::PhysicalDevice physicalDevice, std::
 std::unique_ptr<VulkanDevice> VulkanDevice::create(vk::Instance instance, vk::SurfaceKHR surface) {
     const DeviceSelection selection = selectDevice(instance, surface);
 
-    const float priority = 1.0f;
-    vk::DeviceQueueCreateInfo queueInfo{};
-    queueInfo.queueFamilyIndex = selection.queueFamily;
-    queueInfo.queueCount = 1;
-    queueInfo.pQueuePriorities = &priority;
-
     // VK_KHR_swapchain은 디바이스 확장이다. A5에서 swapchain을 만들기 시작하므로
     // 여기서 켠다 (rhi.md §8). 확장이 없으면 vkCreateDevice가 실패하는데 그때는
     // 원인을 알 수 없으므로 먼저 지원 여부를 확인한다.
     requireDeviceExtension(selection.physicalDevice, vk::KHRSwapchainExtensionName);
 
     const char* const enabledExtensions[] = {vk::KHRSwapchainExtensionName};
+
+    // 5-C1: 전용 compute/transfer queue family를 queue create info에 넣으려면
+    // 디바이스 생성 전에 기능을 조회해야 한다.
+    rhi::DeviceFeatures features = queryDeviceFeatures(selection.physicalDevice, selection.queueFamily);
+
+    const float priority = 1.0f;
+    std::vector<vk::DeviceQueueCreateInfo> queueInfos;
+    queueInfos.reserve(3);
+
+    const auto addQueueFamily = [&](std::uint32_t family) {
+        vk::DeviceQueueCreateInfo queueInfo{};
+        queueInfo.queueFamilyIndex = family;
+        queueInfo.queueCount = 1;
+        queueInfo.pQueuePriorities = &priority;
+        queueInfos.push_back(queueInfo);
+    };
+
+    addQueueFamily(selection.queueFamily);
+    if (features.hasDedicatedComputeQueue()) {
+        addQueueFamily(features.dedicatedComputeQueueFamily);
+    }
+    if (features.hasDedicatedTransferQueue()) {
+        addQueueFamily(features.dedicatedTransferQueueFamily);
+    }
 
     // 5-A2: 고정 크기 sampler2D 배열을 push constant 인덱스로 동적 샘플링한다.
     // 이 기능은 Vulkan 1.0 선택 기능이라 디바이스 생성 시 명시적으로 켜야 한다.
@@ -249,8 +267,8 @@ std::unique_ptr<VulkanDevice> VulkanDevice::create(vk::Instance instance, vk::Su
     enabledFeatures.shaderSampledImageArrayDynamicIndexing = VK_TRUE;
 
     vk::DeviceCreateInfo createInfo{};
-    createInfo.queueCreateInfoCount = 1;
-    createInfo.pQueueCreateInfos = &queueInfo;
+    createInfo.queueCreateInfoCount = static_cast<std::uint32_t>(queueInfos.size());
+    createInfo.pQueueCreateInfos = queueInfos.data();
     createInfo.enabledExtensionCount = 1;
     createInfo.ppEnabledExtensionNames = enabledExtensions;
     createInfo.pEnabledFeatures = &enabledFeatures;
@@ -259,13 +277,21 @@ std::unique_ptr<VulkanDevice> VulkanDevice::create(vk::Instance instance, vk::Su
     VK_CHECK(created.result);
     const vk::Device device = created.value;
 
-    // queue family를 하나만 쓰므로 graphics와 present가 같은 큐다 (rhi.md §8).
+    // 5-C1: 역할별 큐를 얻는다. 전용 family가 없으면 그래픽스 큐로 폴백한다.
     const vk::Queue graphicsQueue = device.getQueue(selection.queueFamily, 0);
-    const vk::Queue presentQueue = device.getQueue(selection.queueFamily, 0);
+    const Queues queues{
+        .graphics = graphicsQueue,
+        .present = graphicsQueue,
+        .compute = features.hasDedicatedComputeQueue()
+                       ? device.getQueue(features.dedicatedComputeQueueFamily, 0)
+                       : graphicsQueue,
+        .transfer = features.hasDedicatedTransferQueue()
+                        ? device.getQueue(features.dedicatedTransferQueueFamily, 0)
+                        : graphicsQueue,
+    };
 
-    // 커맨드 버퍼는 pool에서 꺼낸다. 스레드도 큐도 하나라 pool을 나눌 이유가 없다
-    // (rhi.md §8). eResetCommandBuffer는 매 프레임 같은 버퍼를 다시 기록하기 위한
-    // 것이다 (frame.md §5).
+    // 커맨드 버퍼는 그래픽스 pool에서 꺼낸다. compute/transfer 전용 command pool은
+    // 실제 패스가 생기는 5-C2·5-C3에서 나눈다.
     vk::CommandPoolCreateInfo poolInfo{};
     poolInfo.flags = vk::CommandPoolCreateFlagBits::eResetCommandBuffer;
     poolInfo.queueFamilyIndex = selection.queueFamily;
@@ -273,23 +299,22 @@ std::unique_ptr<VulkanDevice> VulkanDevice::create(vk::Instance instance, vk::Su
     const auto pool = device.createCommandPool(poolInfo);
     VK_CHECK(pool.result);
 
-    rhi::DeviceFeatures features = queryDeviceFeatures(selection.physicalDevice, selection.queueFamily);
-
     // make_unique는 private 생성자를 못 부른다. 여기서만 new를 쓴다.
-    return std::unique_ptr<VulkanDevice>(new VulkanDevice(selection.physicalDevice, device, pool.value, graphicsQueue,
-                                                          presentQueue, selection.queueFamily, std::move(features)));
+    return std::unique_ptr<VulkanDevice>(new VulkanDevice(Init{
+        .physicalDevice = selection.physicalDevice,
+        .device = device,
+        .commandPool = pool.value,
+        .queues = queues,
+        .features = std::move(features),
+    }));
 }
 
-VulkanDevice::VulkanDevice(vk::PhysicalDevice physicalDevice, vk::Device device, vk::CommandPool commandPool,
-                           vk::Queue graphicsQueue, vk::Queue presentQueue, std::uint32_t queueFamilyIndex,
-                           rhi::DeviceFeatures features) noexcept
-    : physicalDevice_{physicalDevice},
-      device_{device},
-      graphicsQueue_{graphicsQueue},
-      presentQueue_{presentQueue},
-      commandPool_{commandPool},
-      queueFamilyIndex_{queueFamilyIndex},
-      features_{std::move(features)} {}
+VulkanDevice::VulkanDevice(Init init) noexcept
+    : physicalDevice_{init.physicalDevice},
+      device_{init.device},
+      queues_{init.queues},
+      commandPool_{init.commandPool},
+      features_{std::move(init.features)} {}
 
 VulkanDevice::~VulkanDevice() {
     // 파이프라인이 정상적으로 파괴되면 목록은 비어 있다. 남아 있으면 여기서
@@ -305,11 +330,70 @@ VulkanDevice::~VulkanDevice() {
 }
 
 rhi::Queue VulkanDevice::graphicsQueue() const noexcept {
-    return fromVkHandle<rhi::QueueTag>(graphicsQueue_);
+    return fromVkHandle<rhi::QueueTag>(queues_.graphics);
 }
 
 rhi::Queue VulkanDevice::presentQueue() const noexcept {
-    return fromVkHandle<rhi::QueueTag>(presentQueue_);
+    return fromVkHandle<rhi::QueueTag>(queues_.present);
+}
+
+rhi::Queue VulkanDevice::queue(rhi::QueueRole role) const noexcept {
+    switch (role) {
+        case rhi::QueueRole::Compute:
+            return fromVkHandle<rhi::QueueTag>(queues_.compute);
+        case rhi::QueueRole::Transfer:
+            return fromVkHandle<rhi::QueueTag>(queues_.transfer);
+        case rhi::QueueRole::Graphics:
+        default:
+            return fromVkHandle<rhi::QueueTag>(queues_.graphics);
+    }
+}
+
+rhi::QueueInfo VulkanDevice::queueInfo(rhi::QueueRole role) const noexcept {
+    switch (role) {
+        case rhi::QueueRole::Compute:
+            if (features_.hasDedicatedComputeQueue()) {
+                return rhi::QueueInfo{
+                    .family = features_.dedicatedComputeQueueFamily,
+                    .index = 0,
+                    .dedicated = true,
+                    .fallback = false,
+                };
+            }
+            break;
+        case rhi::QueueRole::Transfer:
+            if (features_.hasDedicatedTransferQueue()) {
+                return rhi::QueueInfo{
+                    .family = features_.dedicatedTransferQueueFamily,
+                    .index = 0,
+                    .dedicated = true,
+                    .fallback = false,
+                };
+            }
+            break;
+        case rhi::QueueRole::Graphics:
+        default:
+            break;
+    }
+
+    return rhi::QueueInfo{
+        .family = features_.graphicsQueueFamily,
+        .index = 0,
+        .dedicated = false,
+        .fallback = (role != rhi::QueueRole::Graphics),
+    };
+}
+
+void VulkanDevice::waitQueueIdle(rhi::QueueRole role) const {
+    if ((role == rhi::QueueRole::Compute) && features_.hasDedicatedComputeQueue()) {
+        VK_CHECK(queues_.compute.waitIdle());
+        return;
+    }
+    if ((role == rhi::QueueRole::Transfer) && features_.hasDedicatedTransferQueue()) {
+        VK_CHECK(queues_.transfer.waitIdle());
+        return;
+    }
+    VK_CHECK(queues_.graphics.waitIdle());
 }
 
 const rhi::DeviceFeatures& VulkanDevice::features() const noexcept {

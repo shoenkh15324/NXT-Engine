@@ -236,3 +236,17 @@ TEST_CASE("구간은 이름과 함께 중앙값 · p95를 낸다.") {
     CHECK(summary.segments[1].medianMs == doctest::Approx(12.0));
     CHECK(summary.segments[1].p95Ms == doctest::Approx(13.0));
 }
+
+TEST_CASE("queue wait 표본은 중앙값과 p95로 집계된다 (5-C1)") {
+    engine::FrameStats stats{0};
+
+    for (const std::uint64_t value : {5ull, 1ull, 3ull}) {
+        engine::FrameSample sample = makeSample(1);
+        sample.queueWaitNs = value * kMs;
+        stats.add(sample);
+    }
+
+    const engine::FrameSummary summary = stats.summary();
+    CHECK(summary.queueWaitMs == doctest::Approx(3.0));
+    CHECK(summary.queueWaitP95Ms == doctest::Approx(5.0));
+}

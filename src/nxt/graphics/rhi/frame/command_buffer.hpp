@@ -4,6 +4,7 @@
 #include <memory>
 #include <nxt/graphics/rhi/common/enums.hpp>
 #include <nxt/graphics/rhi/common/handle.hpp>
+#include <nxt/graphics/rhi/core/device.hpp>
 #include <nxt/graphics/rhi/frame/fence.hpp>
 #include <nxt/graphics/rhi/frame/query.hpp>
 #include <nxt/graphics/rhi/frame/semaphore.hpp>
@@ -706,7 +707,7 @@ protected:
 };
 
 /**
- * @brief submit()이 기다리고 신호할 동기화 객체들이다.
+ * @brief submit()이 기다리고 신호할 동기화 객체들과 제출 대상 큐이다.
  *
  * 두 semaphore의 색인 체계가 다르다. waitSemaphore는 프레임 인덱스로,
  * signalSemaphore는 swapchain 이미지 인덱스로 고른다 (frame.md §5). 지정 초기화로
@@ -721,19 +722,22 @@ struct SubmitDesc {
 
     /// @brief 제출이 끝나면 신호할 fence. CPU는 다음 프레임에 이 fence를 기다린다.
     Fence fence;
+
+    /// @brief 이 제출을 받을 큐 역할이다. 기본값은 그래픽스 큐이다.
+    QueueRole queueRole = QueueRole::Graphics;
 };
 
 /**
  * @brief 기록한 command buffer를 큐에 올린다.
  *
  * 제출은 waitSemaphore를 기다렸다가 시작하고, 끝나면 signalSemaphore와 fence를
- * 신호한다. fence가 백프레시의 근거다 — 다음 프레임이 이 fence를 기다리면 GPU보다
+ * 신호한다. fence가 백프레셔의 근거다 — 다음 프레임이 이 fence를 기다리면 GPU보다
  * 앞서가지 못하고, 지연 파괴도 이 신호를 "더는 쓰지 않는다"의 증거로 쓴다
  * (frame.md §5, §9).
  *
  * @param[in] device        command buffer를 만든 디바이스.
  * @param[in] commandBuffer 기록을 닫은 command buffer.
- * @param[in] desc          기다릴 semaphore, 신호할 semaphore와 fence.
+ * @param[in] desc          기다릴 semaphore, 신호할 semaphore, fence와 제출 대상 큐 역할.
  *
  * @note 레이아웃 전이는 호출자가 하지 않는다. render pass가 initialLayout과
  *       finalLayout으로 처리하므로 제출 앞뒤에 barrier를 넣을 필요가 없다
@@ -742,7 +746,7 @@ struct SubmitDesc {
 void submit(const Device& device, const CommandBuffer& commandBuffer, const SubmitDesc& desc);
 
 /**
- * @brief swapchain과 무관한 command buffer를 제출하고 fence로 완료를 알린다.
+ * @brief swapchain과 무관한 command buffer를 그래픽스 큐로 제출하고 fence로 완료를 알린다.
  *
  * 업로드 전용이다. wait/signal semaphore가 없으므로 acquire/present와 얽히지 않는다.
  * fence가 신호된 뒤에 staging을 해제해야 한다.
@@ -752,5 +756,15 @@ void submit(const Device& device, const CommandBuffer& commandBuffer, const Subm
  * @param[in] fence         제출 완료를 알릴 fence.
  */
 void submit(const Device& device, const CommandBuffer& commandBuffer, const Fence& fence);
+
+/**
+ * @brief swapchain과 무관한 command buffer를 지정한 역할의 큐로 제출하고 fence로 완료를 알린다 (5-C1).
+ *
+ * @param[in] device        command buffer를 만든 디바이스.
+ * @param[in] commandBuffer 기록을 닫은 command buffer.
+ * @param[in] fence         제출 완료를 알릴 fence.
+ * @param[in] queueRole     제출 대상 큐 역할. 전용 큐가 없으면 그래픽스 큐로 폴백한다.
+ */
+void submit(const Device& device, const CommandBuffer& commandBuffer, const Fence& fence, QueueRole queueRole);
 
 } // namespace nxt::graphics::rhi

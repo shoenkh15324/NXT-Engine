@@ -745,8 +745,20 @@ void submit(const Device& device, const CommandBuffer& commandBuffer, const Subm
     // 기다리는 지점을 ColorAttachmentOutput으로 둔다 (frame.md §8의 hand-off barrier).
     // 4-A4의 카피 패스는 swapchain 이미지에 transfer로 쓰므로 Transfer 단계도 함께
     // 기다린다. Transfer를 빼면 acquire보다 blit이 먼저 시작될 수 있다.
-    const vk::PipelineStageFlags waitStage =
+    // 5-C1: compute/transfer 역할은 각자의 파이프라인 단계에서 기다린다.
+    vk::PipelineStageFlags waitStage =
         vk::PipelineStageFlagBits::eColorAttachmentOutput | vk::PipelineStageFlagBits::eTransfer;
+    switch (desc.queueRole) {
+        case QueueRole::Compute:
+            waitStage = vk::PipelineStageFlags{vk::PipelineStageFlagBits::eComputeShader};
+            break;
+        case QueueRole::Transfer:
+            waitStage = vk::PipelineStageFlags{vk::PipelineStageFlagBits::eTransfer};
+            break;
+        case QueueRole::Graphics:
+        default:
+            break;
+    }
 
     vk::SubmitInfo submitInfo{};
     submitInfo.waitSemaphoreCount = 1;
@@ -757,7 +769,7 @@ void submit(const Device& device, const CommandBuffer& commandBuffer, const Subm
     submitInfo.signalSemaphoreCount = 1;
     submitInfo.pSignalSemaphores = &signal;
 
-    const vk::Queue queue = vulkan::toVkHandle<vk::Queue>(vulkanDevice.graphicsQueue());
+    const vk::Queue queue = vulkan::toVkHandle<vk::Queue>(vulkanDevice.queue(desc.queueRole));
 
     // Hpp의 편의 오버로드는 실패를 assert로만 남긴다. VULKAN_HPP_NO_EXCEPTIONS에서
     // Release에 사라지므로 반환된 Result를 여기서 검사한다 (rhi.md §7).
@@ -765,6 +777,10 @@ void submit(const Device& device, const CommandBuffer& commandBuffer, const Subm
 }
 
 void submit(const Device& device, const CommandBuffer& commandBuffer, const Fence& fence) {
+    submit(device, commandBuffer, fence, QueueRole::Graphics);
+}
+
+void submit(const Device& device, const CommandBuffer& commandBuffer, const Fence& fence, QueueRole queueRole) {
     NXT_ASSERT_MSG(commandBuffer.valid(), "유효하지 않은 command buffer를 제출하려 했다.");
     NXT_ASSERT_MSG(fence.valid(), "제출이 신호할 fence가 없다.");
 
@@ -777,7 +793,7 @@ void submit(const Device& device, const CommandBuffer& commandBuffer, const Fenc
     submitInfo.commandBufferCount = 1;
     submitInfo.pCommandBuffers = &vkCommandBuffer;
 
-    const vk::Queue queue = vulkan::toVkHandle<vk::Queue>(vulkanDevice.graphicsQueue());
+    const vk::Queue queue = vulkan::toVkHandle<vk::Queue>(vulkanDevice.queue(queueRole));
     VK_CHECK(queue.submit(submitInfo, vkFence));
 }
 

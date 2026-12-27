@@ -179,10 +179,12 @@ draw 인수 전용 용도입니다. `BufferDesc::memoryProperty`의 기본값은
 | `src/nxt/graphics/rhi/resource/sampler.hpp` | Sampler 생성·해제 |
 | `src/nxt/graphics/rhi/resource/descriptor.hpp` | descriptor set layout·pool·set |
 | `src/nxt/graphics/rhi/core/device_features.hpp` | DeviceFeatures 기능·한계·큐 판정 (5-A0) |
+| `src/nxt/graphics/rhi/core/device.hpp` | QueueRole·QueueInfo·역할별 Device 큐 계약 (5-C1) |
 | `src/nxt/engine/device_features.hpp` | 기능 판정 로그·리포트 문자열 (5-A0) |
 | `apps/sandbox/feature_report.cpp` | `--feature-report` JSON 출력 (5-A0) |
 | `src/nxt/graphics/backends/vulkan/` | Vulkan 백엔드 구현 |
-| `src/nxt/graphics/backends/vulkan/frame/vulkan_command_buffer.cpp` | `vkCmdDrawIndirect`·`vkCmdDrawIndexedIndirect` 번역 (5-B2) |
+| `src/nxt/graphics/backends/vulkan/core/vulkan_device.cpp` | 역할별 큐 생성·폴백·대기 (5-C1) |
+| `src/nxt/graphics/backends/vulkan/frame/vulkan_command_buffer.cpp` | `vkCmdDrawIndirect`·`vkCmdDrawIndexedIndirect` 번역 (5-B2), 역할별 제출 (5-C1) |
 
 ---
 
@@ -236,3 +238,35 @@ draw 인수 전용 용도입니다. `BufferDesc::memoryProperty`의 기본값은
   offscreen 형식 회피로 처리한다.
 - 실제 판정값은 `./build/gcc/apps/sandbox/sandbox --feature-report <path>` 또는
   시작 로그의 `device features:` 줄로 확인한다.
+
+---
+
+## 10. 큐 계약 (5-C1)
+
+RHI는 그래픽스·compute·transfer 역할을 `QueueRole`로 구분하고, 역할별 큐 핸들과
+family·index·전용/폴백 여부를 `QueueInfo`로 노출한다.
+`Device`는 기존 `graphicsQueue()`·`presentQueue()`를 유지하면서 `queue(role)`,
+`computeQueue()`, `transferQueue()`, `queueInfo(role)`, `waitQueueIdle(role)`을 제공한다.
+기본 구현은 전용 큐가 없는 단일 큐 장치를 가정해 그래픽스 큐와 `fallback=true`로 내려간다.
+
+`SubmitDesc`에는 `queueRole`(기본 `QueueRole::Graphics`)이 있고, fence 제출에는
+역할을 받는 오버로드가 있다. Vulkan 백엔드는 `desc.queueRole`에 해당하는 큐로 제출하고
+wait semaphore가 기다릴 파이프라인 단계를 역할에 맞춘다.
+
+| 역할 | wait stage | 비고 |
+|---|---|---|
+| `Graphics` | `ColorAttachmentOutput \| Transfer` | 기존 acquire/present 경로 유지 |
+| `Compute` | `ComputeShader` | 전용 family 없으면 그래픽스 큐로 폴백 |
+| `Transfer` | `Transfer` | 전용 family 없으면 그래픽스 큐로 폴백 |
+
+Vulkan `VulkanDevice`는 디바이스 생성 전에 기능을 조회해 그래픽스 family와 전용
+compute/transfer family의 `VkDeviceQueueCreateInfo`를 만든다. 전용 family가 없는 역할은
+그래픽스 큐 핸들을 그대로 쓰며 `queueInfo()`가 `fallback=true`를 돌려준다.
+현재 command pool은 그래픽스 family 하나이며 compute/transfer 전용 pool은 해당 제출
+경로를 실제로 쓰는 5-C2·5-C3에서 나눈다.
+
+Engine은 `RenderFeatures::asyncCompute`·`transferQueue`(기본 off)를 요청받으면 장치 지원을
+확인하고, 미지원 요청은 경고 후 끈 유효 기능으로 실행한다.
+샌드박스는 `--async-compute on|off`, `--transfer-queue on|off`로 같은 경로를 비교하며,
+벤치마크 로그와 JSON(`queueMs`)은 acquire 대기에서 시작한 `queue wait`를 기록한다.
+compute/transfer 세마포어 대기는 5-C2·5-C3에서 같은 지표에 합산한다.

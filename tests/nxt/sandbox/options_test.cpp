@@ -43,6 +43,8 @@ TEST_CASE("sandbox options default to the latest product features (3-D0-1)") {
     CHECK_FALSE(options.features.multiDraw);
     CHECK(options.features.bindless);
     CHECK_FALSE(options.features.indirect);
+    CHECK_FALSE(options.features.asyncCompute);
+    CHECK_FALSE(options.features.transferQueue);
 }
 
 TEST_CASE("sandbox feature switches share one definition (3-D0-1)") {
@@ -427,6 +429,28 @@ TEST_CASE("sandbox bindless option is parsed (5-A4)") {
     {
         nxt::sandbox::Options options;
         CHECK_FALSE(parse(storage, {"sandbox", "--bindless", "maybe"}, options));
+    }
+}
+
+TEST_CASE("sandbox queue role options are parsed (5-C1)") {
+    std::vector<std::string> storage;
+
+    {
+        nxt::sandbox::Options options;
+        REQUIRE(parse(storage, {"sandbox", "--async-compute", "on", "--transfer-queue", "on"}, options));
+        CHECK(options.features.asyncCompute);
+        CHECK(options.features.transferQueue);
+    }
+    {
+        nxt::sandbox::Options options;
+        REQUIRE(parse(storage, {"sandbox", "--async-compute", "off", "--transfer-queue", "off"}, options));
+        CHECK_FALSE(options.features.asyncCompute);
+        CHECK_FALSE(options.features.transferQueue);
+    }
+    {
+        nxt::sandbox::Options options;
+        CHECK_FALSE(parse(storage, {"sandbox", "--async-compute", "maybe"}, options));
+        CHECK_FALSE(parse(storage, {"sandbox", "--transfer-queue", "maybe"}, options));
     }
 }
 

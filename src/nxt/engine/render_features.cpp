@@ -1,21 +1,56 @@
 #include <format>
 #include <nxt/engine/render_features.hpp>
+#include <string_view>
 
 namespace nxt::engine {
 
+namespace {
+
+[[nodiscard]]
+const char* onOff(bool value) noexcept {
+    return value ? "on" : "off";
+}
+
+} // namespace
+
 std::string describeRenderFeatures(const RenderFeatures& features) {
-    const auto onOff = [](bool value) { return value ? "on" : "off"; };
-    return std::format(
-        "culling={} depth={} transform={} camera={} projection={} view={} control={} profiler={} multipass={} "
-        "skybox={} grid={} env={} gridScale={:.3g} lighting={} shadow={} shadowSize={} shadowPcf={} instancing={} "
-        "multidraw={} bindless={} indirect={}",
-        onOff(features.culling), onOff(features.depthEnabled), onOff(features.transformEnabled),
-        onOff(features.cameraEnabled), onOff(features.projectionEnabled),
-        (features.projectionMode == ProjectionMode::Orthographic) ? "2d" : "perspective", onOff(features.cameraControl),
-        onOff(features.profiler), onOff(features.multipass), onOff(features.skybox), onOff(features.grid),
-        renderer::environmentPresetName(features.environmentPreset), features.gridScale, onOff(features.lighting),
-        onOff(features.shadow), features.shadowSize, onOff(features.shadowPcf), onOff(features.instancing),
-        onOff(features.multiDraw), onOff(features.bindless), onOff(features.indirect));
+    std::string line;
+    line.reserve(384);
+
+    const auto append = [&line](std::string_view key, std::string_view value) {
+        if (!line.empty()) {
+            line.push_back(' ');
+        }
+        line += key;
+        line.push_back('=');
+        line += value;
+    };
+
+    append("culling", onOff(features.culling));
+    append("depth", onOff(features.depthEnabled));
+    append("transform", onOff(features.transformEnabled));
+    append("camera", onOff(features.cameraEnabled));
+    append("projection", onOff(features.projectionEnabled));
+    append("view", (features.projectionMode == ProjectionMode::Orthographic) ? "2d" : "perspective");
+    append("control", onOff(features.cameraControl));
+    append("profiler", onOff(features.profiler));
+    append("multipass", onOff(features.multipass));
+    append("skybox", onOff(features.skybox));
+    append("grid", onOff(features.grid));
+    append("env", renderer::environmentPresetName(features.environmentPreset));
+    append("gridScale", std::format("{:.3g}", features.gridScale));
+    append("lighting", onOff(features.lighting));
+    append("shadow", onOff(features.shadow));
+    append("shadowSize", std::format("{}", features.shadowSize));
+    append("shadowPcf", onOff(features.shadowPcf));
+    append("instancing", onOff(features.instancing));
+    append("multidraw", onOff(features.multiDraw));
+    append("bindless", onOff(features.bindless));
+    append("indirect", onOff(features.indirect));
+    append("asyncCompute", onOff(features.asyncCompute));
+    append("transferQueue", onOff(features.transferQueue));
+
+    return line;
 }
 
 } // namespace nxt::engine

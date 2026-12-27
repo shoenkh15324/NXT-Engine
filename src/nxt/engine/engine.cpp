@@ -186,6 +186,20 @@ Engine::Engine(const EngineDesc& desc, std::unique_ptr<platform::window::Window>
     surface_ = instance_->createSurface(window_->native());
     device_ = instance_->createDevice(rhi::DeviceDesc{.surface = surface_});
     NXT_LOG_INFO(Engine, None, "device features: {}", describeDeviceFeatures(device_->features()));
+
+    // 5-C1: 전용 큐를 요청했지만 장치가 지원하지 않으면 단일 그래픽스 큐로 폴백한다.
+    RenderFeatures effectiveFeatures = desc.features;
+    if (effectiveFeatures.asyncCompute && !device_->features().hasDedicatedComputeQueue()) {
+        NXT_LOG_WARN(Engine, None,
+                     "async compute requested but no dedicated compute queue; falling back to graphics queue");
+        effectiveFeatures.asyncCompute = false;
+    }
+    if (effectiveFeatures.transferQueue && !device_->features().hasDedicatedTransferQueue()) {
+        NXT_LOG_WARN(Engine, None,
+                     "transfer queue requested but no dedicated transfer queue; falling back to graphics queue");
+        effectiveFeatures.transferQueue = false;
+    }
+
     swapchain_ = rhi::Swapchain::create(
         *device_, rhi::SwapchainDesc{.surface = surface_,
                                      .presentMode = desc.presentMode,
@@ -263,7 +277,7 @@ Engine::Engine(const EngineDesc& desc, std::unique_ptr<platform::window::Window>
     // 시점의 swapchain aspect로 행렬을 한 번 계산해 두고, 프레임 경로는 그 값을
     // 그대로 쓴다. 렌더 결과와 draw call 수는 켠 실행과 같다.
     cameraEnabled_ = desc.features.cameraEnabled;
-    features_ = desc.features;
+    features_ = effectiveFeatures;
     cullingEnabled_ = desc.features.culling;
 
     // 3-B3: 생성 시점에도 실제 swapchain extent로 aspect를 맞춘다. --camera off는
@@ -298,7 +312,7 @@ Engine::Engine(const EngineDesc& desc, std::unique_ptr<platform::window::Window>
 
     frameLoop_->setProfilerEnabled(desc.features.profiler);
     renderer_->setResourceDeletion(&frameLoop_->deletion());
-    NXT_LOG_INFO(Engine, None, "features: {}", describeRenderFeatures(desc.features));
+    NXT_LOG_INFO(Engine, None, "features: {}", describeRenderFeatures(effectiveFeatures));
 }
 
 std::uint32_t Engine::recordFrame(rhi::CommandEncoder& encoder, const FrameTarget& target) {

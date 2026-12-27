@@ -88,6 +88,12 @@ struct RenderFeatures {
     /// @brief per-object draw를 간접 버퍼 기반 drawIndirect 경로로 기록할지 여부이다 (5-B2).
     ///        기본값은 off이며 장치가 drawIndirect를 지원할 때만 켜진다.
     bool indirect = false;
+
+    /// @brief 전용 compute 큐에서 비동기 compute를 쓸지 여부이다. 기본값 off.
+    bool asyncCompute = false;
+
+    /// @brief 전용 transfer 큐에서 업로드를 제출할지 여부이다. 기본값 off.
+    bool transferQueue = false;
 };
 
 /**
