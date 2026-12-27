@@ -12,8 +12,8 @@ namespace nxt::graphics::vulkan {
 /**
  * @brief rhi::Device의 Vulkan 구현이다.
  *
- * 물리 디바이스를 하나 골라 논리 디바이스를 만들고 queue를 얻는다. Phase 0은
- * queue family를 하나만 쓴다 — 그래픽스와 present가 같은 큐일 수 있다 (rhi.md §8).
+ * 물리 디바이스를 하나 골라 논리 디바이스를 만들고 역할별 queue를 얻는다.
+ * 전용 compute/transfer family가 없으면 해당 역할은 그래픽스 큐로 폴백한다 (5-C1).
  *
  * @note rhi::Instance::createDevice()가 이 클래스를 만들어
  *       unique_ptr<rhi::Device>로 돌려준다. 직접 만들지 않는다.
@@ -42,13 +42,24 @@ public:
     [[nodiscard]]
     rhi::Queue graphicsQueue() const noexcept override;
 
-    /// @brief present에 쓸 큐를 반환한다. Phase 0에서는 graphicsQueue()와 같을 수 있다.
+    /// @brief present에 쓸 큐를 반환한다. 그래픽스 큐와 같은 큐일 수 있다.
     [[nodiscard]]
     rhi::Queue presentQueue() const noexcept override;
+
+    /// @brief 역할에 해당하는 큐를 반환한다. 전용 큐가 없으면 그래픽스 큐이다.
+    [[nodiscard]]
+    rhi::Queue queue(rhi::QueueRole role) const noexcept override;
+
+    /// @brief 역할에 해당하는 큐의 family·index·전용/폴백 여부를 반환한다.
+    [[nodiscard]]
+    rhi::QueueInfo queueInfo(rhi::QueueRole role) const noexcept override;
 
     /// @brief 시작 시 조회해 캐시한 선택 기능과 한계를 반환한다.
     [[nodiscard]]
     const rhi::DeviceFeatures& features() const noexcept override;
+
+    /// @brief 역할에 해당하는 큐가 유휴 상태가 될 때까지 기다린다.
+    void waitQueueIdle(rhi::QueueRole role) const override;
 
     /// @brief 제출된 모든 GPU 작업이 끝날 때까지 기다린다 (리사이즈·종료 경로).
     void waitIdle() const override;
@@ -103,16 +114,31 @@ public:
     [[nodiscard]]
     vk::PipelineLayout takePipelineLayout(std::uint64_t pipeline) const;
 
-    /// @brief 이 디바이스가 쓴 queue family 인덱스이다 (timestamp 지원 조회).
+    /// @brief 이 디바이스가 쓴 그래픽스 queue family 인덱스이다 (timestamp 지원 조회).
     [[nodiscard]]
     std::uint32_t queueFamilyIndex() const noexcept {
-        return queueFamilyIndex_;
+        return features_.graphicsQueueFamily;
     }
 
 private:
-    VulkanDevice(vk::PhysicalDevice physicalDevice, vk::Device device, vk::CommandPool commandPool,
-                 vk::Queue graphicsQueue, vk::Queue presentQueue, std::uint32_t queueFamilyIndex,
-                 rhi::DeviceFeatures features) noexcept;
+    /// @brief 역할별 큐 핸들이다. 전용 큐가 없으면 그래픽스 큐와 같은 핸들이다.
+    struct Queues {
+        vk::Queue graphics{};
+        vk::Queue present{};
+        vk::Queue compute{};
+        vk::Queue transfer{};
+    };
+
+    /// @brief 생성자에 한 번 넘기는 디바이스 구성 요소이다.
+    struct Init {
+        vk::PhysicalDevice physicalDevice{};
+        vk::Device device{};
+        vk::CommandPool commandPool{};
+        Queues queues{};
+        rhi::DeviceFeatures features{};
+    };
+
+    explicit VulkanDevice(Init init) noexcept;
 
     /// @brief memory type과 surface 지원 조회에 쓴다.
     vk::PhysicalDevice physicalDevice_{};
@@ -120,11 +146,8 @@ private:
     /// @brief 이 디바이스가 만든 리소스(fence · semaphore · memory)의 소유자이다.
     vk::Device device_{};
 
-    /// @brief 커맨드 제출에 쓰는 큐.
-    vk::Queue graphicsQueue_{};
-
-    /// @brief present에 쓰는 큐.
-    vk::Queue presentQueue_{};
+    /// @brief 역할별 큐 핸들이다.
+    Queues queues_{};
 
     /// @brief 이 디바이스가 만든 커맨드 버퍼의 소유자이다. 디바이스보다 먼저 파괴한다.
     vk::CommandPool commandPool_{};
@@ -136,9 +159,6 @@ private:
      * 모두 백엔드 내부에서만 일어나고 한 스레드에서만 실행된다.
      */
     mutable std::unordered_map<std::uint64_t, vk::PipelineLayout> pipelineLayouts_;
-
-    /// @brief 논리 디바이스를 만든 queue family이다. timestamp 지원 조회에 쓴다.
-    std::uint32_t queueFamilyIndex_{0};
 
     /// @brief 시작 시 조회한 선택 기능과 한계이다.
     rhi::DeviceFeatures features_{};

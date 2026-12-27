@@ -112,9 +112,10 @@ BenchmarkResult Engine::runBenchmark(std::size_t warmupFrames, std::size_t frame
                  graphStats.indirectBufferBytes, graphStats.indirectAllocationCount);
     NXT_LOG_INFO(Engine, FrameLoop,
                  "benchmark: cpu p50={:.3f} p95={:.3f}ms gpu{} p50={:.3f} p95={:.3f}ms shadowGpu {} fence p50={:.3f} "
-                 "p95={:.3f}ms",
+                 "p95={:.3f}ms queueWait p50={:.3f} p95={:.3f}ms",
                  summary.cpuFrameMs, summary.cpuFrameP95Ms, summary.gpuApproximate ? "~" : "", summary.gpuFrameMs,
-                 summary.gpuFrameP95Ms, shadowGpuText, summary.fenceWaitMs, summary.fenceWaitP95Ms);
+                 summary.gpuFrameP95Ms, shadowGpuText, summary.fenceWaitMs, summary.fenceWaitP95Ms, summary.queueWaitMs,
+                 summary.queueWaitP95Ms);
 
     // 2-D2: 요청·업로드 총계와 실행 중 최대 생존 자원을 같은 리포트에 남긴다.
     const AssetLoader::AssetTotals& totals = assetLoader_->totals();
@@ -239,16 +240,16 @@ void Engine::logFrameSummary() {
     const renderer::Renderer::GraphStats graphStats = renderer_->lastGraphStats();
     NXT_LOG_INFO(Engine, FrameLoop,
                  "frame: n={} cpu p50={:.2f} p95={:.2f}ms gpu{} p50={:.2f} p95={:.2f}ms fence p50={:.2f} "
-                 "p95={:.2f}ms draws={} subDraws={} vertices={} instances={} batches={} instancesPerDraw={:.2} profiler={} "
-                 "graphPasses={} barriers={} transientBytes={} materialBinds={} descriptorBinds={} "
-                 "descriptorUpdates={} pipelines={} pipelineCreates={} instanceUploadBytes={} instanceBuffers={} "
-                 "instanceBufferBytes={} instanceAllocations={} bindlessAllocations={} bindlessReallocations={} "
-                 "bindlessMemoryBytes={} indirectDraws={} indirectUploadBytes={} indirectBuffers={} "
-                 "indirectBufferBytes={} indirectAllocations={}",
+                 "p95={:.2f}ms queueWait p50={:.2f} p95={:.2f}ms draws={} subDraws={} vertices={} instances={} "
+                 "batches={} instancesPerDraw={:.2} profiler={} graphPasses={} barriers={} transientBytes={} "
+                 "materialBinds={} descriptorBinds={} descriptorUpdates={} pipelines={} pipelineCreates={} "
+                 "instanceUploadBytes={} instanceBuffers={} instanceBufferBytes={} instanceAllocations={} "
+                 "bindlessAllocations={} bindlessReallocations={} bindlessMemoryBytes={} indirectDraws={} "
+                 "indirectUploadBytes={} indirectBuffers={} indirectBufferBytes={} indirectAllocations={}",
                  summary.frames, summary.cpuFrameMs, summary.cpuFrameP95Ms, summary.gpuApproximate ? "~" : "",
                  summary.gpuFrameMs, summary.gpuFrameP95Ms, summary.fenceWaitMs, summary.fenceWaitP95Ms,
-                 graphStats.draws, graphStats.subDraws, graphStats.vertices, graphStats.instances,
-                 graphStats.batches, graphStats.instancesPerDraw,
+                 summary.queueWaitMs, summary.queueWaitP95Ms, graphStats.draws, graphStats.subDraws,
+                 graphStats.vertices, graphStats.instances, graphStats.batches, graphStats.instancesPerDraw,
                  frameLoop_->profilerEnabled() ? "on" : "off", graphStats.passCount, graphStats.barrierCount,
                  graphStats.transientBytes, graphStats.materialBinds, graphStats.descriptorBinds,
                  graphStats.descriptorUpdates, graphStats.pipelineCount, graphStats.pipelineCreations,

@@ -72,7 +72,13 @@ FrameLoop::Status FrameLoop::frame() {
 
     // 2. acquire. 실패하면 아직 아무것도 제출하지 않았으므로 fence를 건드리지 않고 돌아간다.
     //    여기서 reset하면 신호되지 않은 fence가 남아 다음 waitFence가 영원히 멈춘다.
+
+    // 5-C1: acquire는 이미지가 빌 때까지 기다리는 큐 간 동기화 지점이다.
+    // compute/transfer 세마포어 대기는 5-C2·5-C3에서 이 값에 합산한다.
+    const core::time::Timestamp acquireStart = core::time::now();
     const std::optional<std::uint32_t> acquired = swapchain_.acquireNextImage(acquireSemaphores_[frameIndex]);
+    const std::uint64_t queueWaitNs = (core::time::now() - acquireStart).ns();
+
     if (!acquired) {
         NXT_LOG_DEBUG(Engine, FrameLoop, "frame skipped: swapchain out of date");
         return Status::OutOfDate;
@@ -123,10 +129,12 @@ FrameLoop::Status FrameLoop::frame() {
     // 5. present. 실패해도 제출은 이미 큐에 있으므로 레인은 넘긴다.
     const bool presented = swapchain_.present(imageIndex, presentSemaphores_[imageIndex]);
 
-    storePendingSample(frameIndex,
-                       FrameSample{.cpuFrameNs = (submitted - frameStart).ns(),
-                                   .fenceWaitNs = fenceWaitNs,
-                                   .drawCalls = drawCalls});
+    storePendingSample(frameIndex, FrameSample{
+                                       .cpuFrameNs = (submitted - frameStart).ns(),
+                                       .fenceWaitNs = fenceWaitNs,
+                                       .queueWaitNs = queueWaitNs,
+                                       .drawCalls = drawCalls,
+                                   });
     hasSubmitted_ = true;
     frameIndex_ = (frameIndex_ + 1) % imageCount_;
 
@@ -137,8 +145,7 @@ FrameLoop::Status FrameLoop::frame() {
     return Status::Presented;
 }
 
-void FrameLoop::recordCapture(rhi::CommandEncoder& encoder, std::uint32_t imageIndex,
-                                      std::uint32_t frameIndex) {
+void FrameLoop::recordCapture(rhi::CommandEncoder& encoder, std::uint32_t imageIndex, std::uint32_t frameIndex) {
     if (!captureRequested_) {
         return;
     }
@@ -354,8 +361,8 @@ void FrameLoop::completePendingSample(std::uint32_t frameIndex, const rhi::Times
         pending.sample.gpuFrameNs = gpuNs.value_or(0);
         pending.sample.gpuApproximate = false;
 
-        const std::optional<std::uint64_t> shadowNs = rhi::readElapsedNs(
-            device_, timestamps, renderer::kTimestampShadowBegin, renderer::kTimestampShadowEnd);
+        const std::optional<std::uint64_t> shadowNs =
+            rhi::readElapsedNs(device_, timestamps, renderer::kTimestampShadowBegin, renderer::kTimestampShadowEnd);
         pending.sample.shadowGpuNs = shadowNs.value_or(0);
         pending.sample.shadowTimed = shadowNs.has_value();
     } else {

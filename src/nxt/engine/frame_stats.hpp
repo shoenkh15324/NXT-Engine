@@ -26,6 +26,9 @@ struct FrameSample {
     /// @brief 이 레인의 fence를 기다린 시간(나노초)이다.
     std::uint64_t fenceWaitNs{0};
 
+    /// @brief 큐 동기화 대기(예: swapchain acquire 대기) 시간(나노초)이다.
+    std::uint64_t queueWaitNs{0};
+
     /// @brief 이 프레임에 기록한 draw call 수이다.
     std::uint32_t drawCalls{0};
 
@@ -97,6 +100,12 @@ struct FrameSummary {
 
     /// @brief fence wait p95(밀리초)이다.
     double fenceWaitP95Ms{0.0};
+
+    /// @brief queue wait 중앙값(밀리초)이다.
+    double queueWaitMs{0.0};
+
+    /// @brief queue wait p95(밀리초)이다.
+    double queueWaitP95Ms{0.0};
 
     /// @brief 가장 최근 표본의 draw call 수이다. 창 안에서는 보통 일정하다.
     std::uint32_t drawCalls{0};

@@ -115,6 +115,7 @@ FrameSummary FrameStats::summary() const noexcept {
 
     WindowValues cpu;
     WindowValues fence;
+    WindowValues queueWait;
     WindowValues gpu;
     WindowValues shadowGpu;
     std::array<WindowValues, core::diag::kMaxSamplesPerFrame> segmentValues{};
@@ -124,6 +125,7 @@ FrameSummary FrameStats::summary() const noexcept {
 
         cpu.add(sample.cpuFrameNs);
         fence.add(sample.fenceWaitNs);
+        queueWait.add(sample.queueWaitNs);
 
         if (sample.gpuApproximate) {
             result.gpuApproximate = true;
@@ -143,6 +145,7 @@ FrameSummary FrameStats::summary() const noexcept {
 
     cpu.sort();
     fence.sort();
+    queueWait.sort();
     gpu.sort();
     shadowGpu.sort();
 
@@ -154,6 +157,8 @@ FrameSummary FrameStats::summary() const noexcept {
     result.cpuFrameP95Ms = p95Ms(cpu);
     result.fenceWaitMs = medianMs(fence);
     result.fenceWaitP95Ms = p95Ms(fence);
+    result.queueWaitMs = medianMs(queueWait);
+    result.queueWaitP95Ms = p95Ms(queueWait);
     result.gpuFrameMs = medianMs(gpu);
     result.gpuFrameP95Ms = p95Ms(gpu);
     result.shadowGpuMs = medianMs(shadowGpu);

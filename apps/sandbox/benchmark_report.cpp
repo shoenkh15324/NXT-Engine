@@ -73,12 +73,14 @@ std::string settingsJson(const Options& options, const BenchmarkReportInfo& info
     return std::format(
         "\"scene\":\"{}\",\"content\":\"{}\",\"objects\":{},\"instances\":{},\"meshes\":{},\"materials\":{},"
         "\"requestedFrames\":{},\"warmup\":{},\"workers\":{},\"loadWorkers\":{},\"uploadBytesPerFrame\":{},"
-        "\"present\":\"{}\",\"instancing\":\"{}\",\"multiDraw\":\"{}\",\"bindless\":\"{}\",\"indirect\":\"{}\"",
+        "\"present\":\"{}\",\"instancing\":\"{}\",\"multiDraw\":\"{}\",\"bindless\":\"{}\",\"indirect\":\"{}\","
+        "\"asyncCompute\":\"{}\",\"transferQueue\":\"{}\"",
         sceneKindName(sceneKind), jsonEscape(options.contentRoot.string()), sceneObjects, sceneInstances,
         info.meshCount, info.materialCount, options.benchmarkFrames, warmupFrames, info.actualWorkers,
         options.loadWorkerCount, options.uploadBytesPerFrame, presentModeName(options.presentMode),
         options.features.instancing ? "on" : "off", options.features.multiDraw ? "on" : "off",
-        options.features.bindless ? "on" : "off", options.features.indirect ? "on" : "off");
+        options.features.bindless ? "on" : "off", options.features.indirect ? "on" : "off",
+        options.features.asyncCompute ? "on" : "off", options.features.transferQueue ? "on" : "off");
 }
 
 [[nodiscard]]
@@ -179,6 +181,7 @@ bool writeBenchmarkReportJson(const std::filesystem::path& path, const Options& 
         "\"cpuMs\":{{\"p50\":{:.3f},\"p95\":{:.3f}}},"
         "\"gpuMs\":{{\"p50\":{:.3f},\"p95\":{:.3f},\"approximate\":{}}},"
         "\"fenceMs\":{{\"p50\":{:.3f},\"p95\":{:.3f}}},"
+        "\"queueMs\":{{\"p50\":{:.3f},\"p95\":{:.3f}}},"
         "\"segments\":[{}],"
         "\"assets\":{{{}}},"
         "\"peak\":{{{}}}}}\n",
@@ -187,7 +190,8 @@ bool writeBenchmarkReportJson(const std::filesystem::path& path, const Options& 
         cameraJson(camera), deviceFeaturesJsonObject(info.deviceFeatures),
         settingsJson(options, info, result.warmupFrames), shadowJson(options, result), resultJson(result),
         summary.cpuFrameMs, summary.cpuFrameP95Ms, summary.gpuFrameMs, summary.gpuFrameP95Ms,
-        summary.gpuApproximate ? "true" : "false", summary.fenceWaitMs, summary.fenceWaitP95Ms, segmentsJson(summary),
+        summary.gpuApproximate ? "true" : "false", summary.fenceWaitMs, summary.fenceWaitP95Ms,
+        summary.queueWaitMs, summary.queueWaitP95Ms, segmentsJson(summary),
         assetsJson(result.assetTotals), peakJson(result));
 
     std::ofstream output(path, std::ios::binary | std::ios::trunc);

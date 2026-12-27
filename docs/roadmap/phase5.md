@@ -307,14 +307,26 @@ graphics/backends/vulkan        bindless descriptor · indirect · transfer/comp
 
 **순서**: 5-C1 → 5-C2 → 5-C3 → 5-C4 → 5-C5 → 5-C6
 
-### 5-C1 — 큐 계약
+### 5-C1 — 큐 계약 (완료)
 
 - **목표:** 그래픽스·compute·transfer 큐의 역할과 동기화 지점을 고정한다.
 - **작업 내용:** RHI에 큐 생성·제출·대기 API를 추가한다.
   큐 패밀리·큐 인덱스·세마포어·펜스 연동을 정한다.
   장치 기능 탐지(`asyncCompute`, `transferQueue`)와 단일 큐 폴백, `queue wait` 계측을 함께 넣는다.
+- **구현:** RHI `Device`에 `QueueRole`·`QueueInfo`, `queue()`·`computeQueue()`·`transferQueue()`·
+  `queueInfo()`·`waitQueueIdle()`을 추가하고, `SubmitDesc::queueRole`과 4인자 fence 제출 오버로드로
+  제출 대상 큐를 고른다. Vulkan `VulkanDevice`는 그래픽스 외 전용 compute/transfer family가 있으면
+  큐를 만들고 없으면 그래픽스 큐로 폴백한다. 제출 대기 단계도 역할별로 compute는 `ComputeShader`,
+  transfer는 `Transfer`, 그래픽스는 `ColorAttachmentOutput | Transfer`를 쓴다. `RenderFeatures`에
+  `asyncCompute`·`transferQueue`(기본 off)를 추가하고 Engine은 미지원 요청을 경고 후 단일 큐로
+  폴백한다. `queue wait`는 현재 swapchain acquire 대기를 계측하며 compute/transfer 세마포어 대기는
+  5-C2·5-C3에서 같은 지표에 합산한다. 샌드박스 `--async-compute`·`--transfer-queue`,
+  벤치마크 로그·JSON의 `queueWait`/`queueMs`와 설정 플래그를 함께 넣었다.
 - **완료 조건:** 큐 생성·제출이 결정적이고, 그래픽스·compute 동기화가 검증 레이어에서 오류 없이 통과한다.
   미지원 환경에서 기존 그래픽스 큐 경로가 그대로 동작한다.
+- **검증:** 전용 compute family만 있는 dzn에서 `--async-compute on --transfer-queue on` 실행 시
+  transfer 큐 폴백 경고와 유효 기능(`transferQueue=off`)이 기록되고, 검증 레이어 오류 없이
+  벤치마크가 `status=ok`로 끝났다. 단위 테스트는 engine·graphics·renderer·sandbox 모듈에서 통과했다.
 
 ### 5-C2 — 비동기 업로드
 
