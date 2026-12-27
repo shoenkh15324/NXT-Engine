@@ -16,7 +16,7 @@ namespace nxt::math {
  *
  * 기본 생성 결과는 단위 행렬이다. 변환을 누적할 때 초기값으로 바로 쓸 수 있다.
  */
-class Mat4 {
+class alignas(16) Mat4 {
 public:
     /// 단위 행렬을 만든다.
     constexpr Mat4() noexcept

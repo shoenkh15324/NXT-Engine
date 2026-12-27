@@ -122,19 +122,22 @@ bool sameFrameResources(const eng::ResourceSnapshot& lhs, const eng::ResourceSna
            (lhs.worldObjects == rhs.worldObjects) && (lhs.transientBytes == rhs.transientBytes) &&
            (lhs.descriptorUpdates == rhs.descriptorUpdates) && (lhs.pipelineCount == rhs.pipelineCount) &&
            (lhs.pipelineCreations == rhs.pipelineCreations) && (lhs.shadowResolution == rhs.shadowResolution) &&
-           (lhs.shadowMemoryBytes == rhs.shadowMemoryBytes) &&
-           (lhs.instanceBufferCount == rhs.instanceBufferCount) &&
+           (lhs.shadowMemoryBytes == rhs.shadowMemoryBytes) && (lhs.instanceBufferCount == rhs.instanceBufferCount) &&
            (lhs.instanceBufferBytes == rhs.instanceBufferBytes) &&
-           (lhs.instanceAllocationCount == rhs.instanceAllocationCount);
+           (lhs.instanceAllocationCount == rhs.instanceAllocationCount) &&
+           (lhs.indirectBufferCount == rhs.indirectBufferCount) &&
+           (lhs.indirectBufferBytes == rhs.indirectBufferBytes) &&
+           (lhs.indirectAllocationCount == rhs.indirectAllocationCount);
 }
 
 void logFrameSnapshot(const char* label, const eng::ResourceSnapshot& snapshot) {
     NXT_LOG_INFO(Engine, None,
                  "stress: {} render(transient={}B descriptors={} pipelines={} creates={} shadow={}px={}B "
-                 "instances(buffers={} bytes={} allocations={}))",
+                 "instances(buffers={} bytes={} allocations={}) indirect(buffers={} bytes={} allocations={}))",
                  label, snapshot.transientBytes, snapshot.descriptorUpdates, snapshot.pipelineCount,
                  snapshot.pipelineCreations, snapshot.shadowResolution, snapshot.shadowMemoryBytes,
-                 snapshot.instanceBufferCount, snapshot.instanceBufferBytes, snapshot.instanceAllocationCount);
+                 snapshot.instanceBufferCount, snapshot.instanceBufferBytes, snapshot.instanceAllocationCount,
+                 snapshot.indirectBufferCount, snapshot.indirectBufferBytes, snapshot.indirectAllocationCount);
 }
 
 const char* phaseName(int phase) noexcept {
