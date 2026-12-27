@@ -200,6 +200,8 @@ enum class PipelineStage : std::uint8_t {
     TopOfPipe,
     /// @brief 정점·인덱스를 읽는 단계이다.
     VertexInput,
+    /// @brief 버텍스 셰이더가 storage buffer를 읽는 단계이다 (5-C5).
+    VertexShader,
     /// @brief 프래그먼트 셰이더가 텍스처를 읽는 단계이다.
     FragmentShader,
     /// @brief 색상 부착물 출력(color attachment write) 단계이다.

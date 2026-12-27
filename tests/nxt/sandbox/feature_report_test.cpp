@@ -26,6 +26,7 @@ nxt::graphics::rhi::DeviceFeatures sampleFeatures() {
     features.descriptorIndexing = false;
     features.drawIndirect = true;
     features.drawIndirectCount = true;
+    features.shaderDrawParameters = true;
     features.timestamp = true;
     features.maxPerStageDescriptorSamplers = 32;
     features.maxPerStageDescriptorSampledImages = 128;
@@ -84,6 +85,7 @@ TEST_CASE("feature report json uses DeviceFeatures values and fallback keys (5-A
     CHECK(json.find("\"descriptorIndexing\":false") != std::string::npos);
     CHECK(json.find("\"drawIndirect\":true") != std::string::npos);
     CHECK(json.find("\"drawIndirectCount\":true") != std::string::npos);
+    CHECK(json.find("\"shaderDrawParameters\":true") != std::string::npos);
     CHECK(json.find("\"maxPerStageDescriptorSampledImages\":128") != std::string::npos);
     CHECK(json.find("\"computeFamily\":null") != std::string::npos);
     CHECK(json.find("\"transferFamily\":2") != std::string::npos);

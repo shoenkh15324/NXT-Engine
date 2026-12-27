@@ -64,6 +64,9 @@ struct RendererFeatureDesc {
 
     /// @brief GPU 작성 결과와 CPU 경로를 비교 검증한다 (5-C4).
     bool indirectVerify{false};
+
+    /// @brief 구간별 다중 간접 draw와 오브젝트 레코드 storage buffer를 사용한다 (5-C5).
+    bool multiIndirect{false};
 };
 
 /// @brief 패스와 업로더가 소비하는 셰이더 SPIR-V 묶음이다.
@@ -86,6 +89,12 @@ struct RendererShaderSet {
     /// @brief 인스턴스 드로우용 버텍스 단계 SPIR-V 워드 배열이다 (4-D3).
     std::span<const std::uint32_t> sceneInstancedVertex;
 
+    /// @brief bindless 다중 간접 draw용 버텍스 셰이더이다 (5-C5).
+    std::span<const std::uint32_t> sceneIndirectVertex;
+
+    /// @brief bindless 다중 간접 draw용 프래그먼트 셰이더이다 (5-C5).
+    std::span<const std::uint32_t> sceneIndirectFragment;
+
     /// @brief bindless=false일 때 쓰는 per-texture 씬 버텍스 셰이더이다 (5-A4).
     std::span<const std::uint32_t> perTextureVertex;
 
@@ -94,6 +103,12 @@ struct RendererShaderSet {
 
     /// @brief bindless=false일 때 쓰는 per-texture 인스턴스 셰이더이다 (5-A4).
     std::span<const std::uint32_t> perTextureInstancedVertex;
+
+    /// @brief bindless=false 다중 간접 draw용 버텍스 셰이더이다 (5-C5).
+    std::span<const std::uint32_t> perTextureIndirectVertex;
+
+    /// @brief bindless=false 다중 간접 draw용 프래그먼트 셰이더이다 (5-C5).
+    std::span<const std::uint32_t> perTextureIndirectFragment;
 
     /// @brief 스카이 버텍스 단계 SPIR-V 워드 배열.
     std::span<const std::uint32_t> skyVertex;

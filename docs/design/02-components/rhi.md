@@ -287,3 +287,7 @@ RHI descriptor는 `DescriptorType::StorageImage`와 `updateStorageImage()`를 �
 ## 5-C4 drawIndirectCount
 
 RHI `CommandEncoder`에 `drawIndirectCount`/`drawIndexedIndirectCount`를 추가하고 Vulkan core 명령으로 번역한다. `DeviceFeatures::drawIndirectCount`는 Vulkan 1.2 feature 조회와 device feature 활성화 결과를 반영하며, 미지원 환경은 GPU 컬링을 CPU 경로로 폴백한다.
+
+## 5-C5 DrawIndex와 다중 간접 제출
+
+Vulkan 1.1 `shaderDrawParameters` feature를 조회·활성화해 `gl_DrawIDARB`(SPIR-V `DrawIndex`)를 사용하는 scene 셰이더를 지원한다. RHI `PipelineStage::VertexShader`를 추가해 compute가 작성한 오브젝트 레코드 storage buffer를 버텍스 셰이더 읽기 단계로 배리어한다. 구간별 `drawIndirectCount`/`drawIndexedIndirectCount`와 `drawCount > 1` 간접 제출로 다중 draw를 한 명령에 묶는다.

@@ -383,6 +383,10 @@ swapchain이 sRGB 형식이므로 최종 출력 인코딩은 하드웨어가 맡
 - 투명 오브젝트 정렬이나 별도 투명 패스가 없어 모두 불투명 경로로 그립니다.
 - 인스턴스 경로는 ShadowPass가 아직 사용하지 않습니다. 그림자 패스는 여전히 오브젝트마다 draw를 기록합니다.
 
+### 9.1 다중 간접 드로우 경로 (5-C5)
+
+`resources.multiIndirectReady`가 참이면 ScenePass는 구간 목록을 돌며 `drawIndirectCount`/`drawIndexedIndirectCount`를 한 구간당 한 번 기록합니다. 구간 안의 draw 인수와 `IndirectObjectRecord`는 set 4 storage buffer에서 읽고, `scene_indirect.*`/`scene_pertexture_indirect.*` 정점 셰이더가 `gl_DrawIDARB`(SPIR-V `DrawIndex`)와 4바이트 `recordBase` push constant로 레코드를 고릅니다. bindless off에서는 구간마다 texture descriptor set을 한 번 bind하고, 구간 경계는 `IndirectGpuWriter`가 (pipeline kind, mesh, material set) 키로 만든 안정 정렬 순서를 따릅니다.
+
 ---
 
 ## 10. 핵심 코드

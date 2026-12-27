@@ -224,6 +224,8 @@ inline vk::PipelineStageFlags toVulkan(rhi::PipelineStage stage) noexcept {
             return vk::PipelineStageFlagBits::eTransfer;
         case rhi::PipelineStage::VertexInput:
             return vk::PipelineStageFlagBits::eVertexInput;
+        case rhi::PipelineStage::VertexShader:
+            return vk::PipelineStageFlagBits::eVertexShader;
         case rhi::PipelineStage::FragmentShader:
             return vk::PipelineStageFlagBits::eFragmentShader;
         case rhi::PipelineStage::ColorAttachmentOutput:

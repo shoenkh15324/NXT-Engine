@@ -95,6 +95,9 @@ struct RenderFeatures {
     /// @brief GPU 작성 결과를 CPU 경로와 비교하는 검증 모드이다 (5-C4). 기본 off.
     bool indirectVerify = false;
 
+    /// @brief 구간별 다중 간접 draw와 오브젝트 레코드 storage buffer를 사용한다 (5-C5). 기본 off.
+    bool multiIndirect = false;
+
     /// @brief 전용 compute 큐에서 비동기 compute를 쓸지 여부이다. 기본값 off.
     bool asyncCompute = false;
 

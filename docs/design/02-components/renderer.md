@@ -723,3 +723,7 @@ Renderer와 Engine은 매 프레임과 벤치마크 끝에 다음 값을 남깁�
 ## 5-C4 GPU 컬링·비동기 간접 인수
 
 `IndirectGpuWriter`는 GPU 컬링 경로에서 `IndirectCullSource`를 프레임 슬롯 storage buffer에 올리고 `indirect_cull.comp`으로 프러스텀 컬링·순서 보존 compaction을 수행한다. 결과는 소스 인덱스별 간접 인수, compacted plain/indexed 인수, draw별 `IndirectObjectRecord`, visible count로 작성된다. 기본 경로는 `AsyncComputeQueue` encoder에 기록하고 CPU fence 대기·readback을 하지 않으며, `--indirect-verify on`일 때만 동기 제출·fence 대기 후 CPU 결과와 비교한다. GPU 컬링은 `ScenePass`가 전체 월드 오브젝트를 순회하며 GPU 작성 간접 인수로 그린다.
+
+## 5-C5 다중 간접 드로우 배치
+
+`IndirectGpuWriter`는 다중 간접 경로에서 소스를 (pipeline kind, mesh, material set) 키로 안정 정렬해 연속 구간으로 나누고, `indirect_cull.comp`이 구간별 순서 보존 compaction으로 간접 인수·`IndirectObjectRecord`·구간 visible count를 프레임 슬롯 storage buffer에 작성한다. `ScenePass`는 구간마다 `drawIndirectCount`/`drawIndexedIndirectCount`를 제출하고, push constant에는 세그먼트 레코드 기준 인덱스만 넘긴다. `scene_indirect.*`/`scene_pertexture_indirect.*` 셰이더는 `gl_DrawIDARB`(SPIR-V `DrawIndex`)로 set 4 storage buffer의 오브젝트 레코드를 읽는다. `--bindless off`에서는 material set이 바뀔 때마다 구간이 나뉘며, `--multi-indirect off`는 기존 5-B/5-C4 경로를 쓴다.

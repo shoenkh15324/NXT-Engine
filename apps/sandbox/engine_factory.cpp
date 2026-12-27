@@ -10,9 +10,13 @@ std::optional<ShaderSet> loadEngineShaders(const std::filesystem::path& shaderDi
     shaders.vertex = app::loadSpirv(shaderDir / "scene.vert.spv");
     shaders.fragment = app::loadSpirv(shaderDir / "scene.frag.spv");
     shaders.instancedVertex = app::loadSpirv(shaderDir / "scene_instanced.vert.spv");
+    shaders.indirectVertex = app::loadSpirv(shaderDir / "scene_indirect.vert.spv");
+    shaders.indirectFragment = app::loadSpirv(shaderDir / "scene_indirect.frag.spv");
     shaders.perTextureVertex = app::loadSpirv(shaderDir / "scene_pertexture.vert.spv");
     shaders.perTextureFragment = app::loadSpirv(shaderDir / "scene_pertexture.frag.spv");
     shaders.perTextureInstancedVertex = app::loadSpirv(shaderDir / "scene_pertexture_instanced.vert.spv");
+    shaders.perTextureIndirectVertex = app::loadSpirv(shaderDir / "scene_pertexture_indirect.vert.spv");
+    shaders.perTextureIndirectFragment = app::loadSpirv(shaderDir / "scene_pertexture_indirect.frag.spv");
     shaders.skyVertex = app::loadSpirv(shaderDir / "sky.vert.spv");
     shaders.skyFragment = app::loadSpirv(shaderDir / "sky.frag.spv");
     shaders.gridVertex = app::loadSpirv(shaderDir / "grid.vert.spv");
@@ -24,10 +28,12 @@ std::optional<ShaderSet> loadEngineShaders(const std::filesystem::path& shaderDi
     shaders.indirectCullCompute = app::loadSpirv(shaderDir / "indirect_cull.comp.spv");
 
     if (shaders.vertex.empty() || shaders.fragment.empty() || shaders.instancedVertex.empty() ||
-        shaders.perTextureVertex.empty() || shaders.perTextureFragment.empty() ||
-        shaders.perTextureInstancedVertex.empty() || shaders.skyVertex.empty() || shaders.skyFragment.empty() ||
-        shaders.gridVertex.empty() || shaders.gridFragment.empty() || shaders.shadowVertex.empty() ||
-        shaders.shadowFragment.empty() || shaders.indirectCompute.empty() || shaders.postProcessCompute.empty() ||
+        shaders.indirectVertex.empty() || shaders.indirectFragment.empty() || shaders.perTextureVertex.empty() ||
+        shaders.perTextureFragment.empty() || shaders.perTextureInstancedVertex.empty() ||
+        shaders.perTextureIndirectVertex.empty() || shaders.perTextureIndirectFragment.empty() ||
+        shaders.skyVertex.empty() || shaders.skyFragment.empty() || shaders.gridVertex.empty() ||
+        shaders.gridFragment.empty() || shaders.shadowVertex.empty() || shaders.shadowFragment.empty() ||
+        shaders.indirectCompute.empty() || shaders.postProcessCompute.empty() ||
         shaders.indirectCullCompute.empty()) {
         NXT_LOG_ERROR(Engine, None, "shader load failed: {}", shaderDir.string());
         return std::nullopt;
@@ -58,9 +64,13 @@ engine::EngineDesc makeEngineDesc(Options& options, const ShaderSet& shaders) {
         .vertexShader = shaders.vertex,
         .fragmentShader = shaders.fragment,
         .instancedVertexShader = shaders.instancedVertex,
+        .indirectVertexShader = shaders.indirectVertex,
+        .indirectFragmentShader = shaders.indirectFragment,
         .perTextureVertexShader = shaders.perTextureVertex,
         .perTextureFragmentShader = shaders.perTextureFragment,
         .perTextureInstancedVertexShader = shaders.perTextureInstancedVertex,
+        .perTextureIndirectVertexShader = shaders.perTextureIndirectVertex,
+        .perTextureIndirectFragmentShader = shaders.perTextureIndirectFragment,
         .skyVertexShader = shaders.skyVertex,
         .skyFragmentShader = shaders.skyFragment,
         .gridVertexShader = shaders.gridVertex,

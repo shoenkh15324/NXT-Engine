@@ -40,6 +40,9 @@ struct DeviceFeatures {
     /// @brief drawIndirectCount/drawIndexedIndirectCount를 사용할 수 있는지 (5-C4).
     bool drawIndirectCount{false};
 
+    /// @brief shader의 gl_DrawID/gl_BaseInstance를 사용할 수 있는지 (5-C5).
+    bool shaderDrawParameters{false};
+
     /// @brief 선택한 그래픽스 queue family가 timestamp를 지원하는지 여부이다.
     bool timestamp{false};
 

@@ -26,6 +26,7 @@ TEST_CASE("RenderFeatures defaults are the product defaults (3-D0-1)") {
     CHECK_FALSE(features.indirect);     // 5-B2
     CHECK_FALSE(features.gpuCull);      // 5-C4
     CHECK_FALSE(features.indirectVerify); // 5-C4
+    CHECK_FALSE(features.multiIndirect); // 5-C5
     CHECK_FALSE(features.asyncCompute); // 5-C1
     CHECK_FALSE(features.transferQueue); // 5-C1
 }
@@ -35,8 +36,8 @@ TEST_CASE("describeRenderFeatures is the single settings line (3-D0-1)") {
     CHECK(nxt::engine::describeRenderFeatures(features) ==
           "culling=on depth=on transform=on camera=on projection=on view=perspective control=off profiler=on "
           "multipass=off skybox=on grid=on env=dark gridScale=1 lighting=on shadow=off shadowSize=2048 shadowPcf=on "
-          "instancing=off multidraw=off bindless=on indirect=off gpuCull=off indirectVerify=off asyncCompute=off "
-          "transferQueue=off");
+          "instancing=off multidraw=off bindless=on indirect=off gpuCull=off indirectVerify=off multiIndirect=off "
+          "asyncCompute=off transferQueue=off");
 
     nxt::engine::RenderFeatures custom = features;
     custom.culling = false;
@@ -56,6 +57,7 @@ TEST_CASE("describeRenderFeatures is the single settings line (3-D0-1)") {
     custom.indirect = true;
     custom.gpuCull = true;
     custom.indirectVerify = true;
+    custom.multiIndirect = true;
     custom.asyncCompute = true;
     custom.transferQueue = true;
     CHECK(nxt::engine::describeRenderFeatures(custom).find("culling=off") != std::string::npos);
@@ -75,6 +77,7 @@ TEST_CASE("describeRenderFeatures is the single settings line (3-D0-1)") {
     CHECK(nxt::engine::describeRenderFeatures(custom).find("indirect=on") != std::string::npos);
     CHECK(nxt::engine::describeRenderFeatures(custom).find("gpuCull=on") != std::string::npos);
     CHECK(nxt::engine::describeRenderFeatures(custom).find("indirectVerify=on") != std::string::npos);
+    CHECK(nxt::engine::describeRenderFeatures(custom).find("multiIndirect=on") != std::string::npos);
     CHECK(nxt::engine::describeRenderFeatures(custom).find("asyncCompute=on") != std::string::npos);
     CHECK(nxt::engine::describeRenderFeatures(custom).find("transferQueue=on") != std::string::npos);
 }

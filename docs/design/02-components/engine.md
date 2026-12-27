@@ -225,3 +225,7 @@ FrameLoop는 그래픽스 command buffer 기록 뒤 `Renderer::flushCompute()`�
 ## 5-C4 GPU 컬링 옵션과 검증
 
 `--gpu-cull on|off`, `--indirect-verify on|off` 옵션을 추가했다. GPU 컬링이 활성화되면 Engine은 CPU `cull()`과 배치 루프를 건너뛰고 전체 월드 오브젝트를 FrameContext로 전달한다. 장치가 `drawIndirectCount`와 GPU 컬링 셰이더를 지원하지 않으면 CPU 5-B3 간접 경로(`indirect` 활성화)로 폴백한다. 검증 모드에서만 동기 fence 대기·readback이 발생하며 기본 측정 경로는 비동기다.
+
+## 5-C5 다중 간접 옵션과 폴백
+
+`--multi-indirect on|off` 옵션을 추가했다. 활성화하면 Engine은 `indirect`/`gpuCull` 조합에 맞춰 CPU 컬링 목록 또는 전체 월드 오브젝트를 다중 간접 경로에 넘기고, 인스턴싱 배치 목록 생성은 건너뛴다. `drawIndirectCount`, `shaderDrawParameters`, GPU 컬링 compute 셰이더와 bindless/per-texture indirect scene 셰이더가 없으면 경고를 남기고 5-B/5-C4 경로로 폴백한다. `--multi-indirect off`는 기존 경로를 그대로 사용한다.

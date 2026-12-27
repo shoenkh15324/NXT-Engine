@@ -8,6 +8,7 @@ TEST_CASE("DeviceFeatures defaults are unsupported with explicit fallback keys (
     CHECK_FALSE(features.descriptorIndexing);
     CHECK_FALSE(features.drawIndirect);
     CHECK_FALSE(features.drawIndirectCount);
+    CHECK_FALSE(features.shaderDrawParameters);
     CHECK_FALSE(features.timestamp);
     CHECK_FALSE(features.hasDedicatedComputeQueue());
     CHECK_FALSE(features.hasDedicatedTransferQueue());
@@ -19,6 +20,7 @@ TEST_CASE("DeviceFeatures defaults are unsupported with explicit fallback keys (
     CHECK(line.find("indirect=off") != std::string::npos);
     CHECK(line.find("indirectFallback=per-object-draw") != std::string::npos);
     CHECK(line.find("drawIndirectCount=off") != std::string::npos);
+    CHECK(line.find("shaderDrawParameters=off") != std::string::npos);
     CHECK(line.find("gpuCull=off") != std::string::npos);
     CHECK(line.find("gpuCullFallback=per-object-cull") != std::string::npos);
     CHECK(line.find("timestamp=off") != std::string::npos);
@@ -36,6 +38,7 @@ TEST_CASE("describeDeviceFeatures reports detected values (5-A0)") {
     features.descriptorIndexing = true;
     features.drawIndirect = true;
     features.drawIndirectCount = true;
+    features.shaderDrawParameters = true;
     features.timestamp = true;
     features.maxPerStageDescriptorSamplers = 32;
     features.maxPerStageDescriptorSampledImages = 128;
@@ -59,6 +62,7 @@ TEST_CASE("describeDeviceFeatures reports detected values (5-A0)") {
     CHECK(line.find("bindless=on") != std::string::npos);
     CHECK(line.find("indirect=on") != std::string::npos);
     CHECK(line.find("drawIndirectCount=on") != std::string::npos);
+    CHECK(line.find("shaderDrawParameters=on") != std::string::npos);
     CHECK(line.find("gpuCull=on") != std::string::npos);
     CHECK(line.find("asyncCompute=on") != std::string::npos);
     CHECK(line.find("transferQueue=on") != std::string::npos);

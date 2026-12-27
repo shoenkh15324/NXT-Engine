@@ -10,6 +10,7 @@
 #include <nxt/renderer/frame/frame_context.hpp>
 #include <nxt/renderer/graph/render_graph.hpp>
 #include <nxt/renderer/indirect/indirect_buffer.hpp>
+#include <nxt/renderer/indirect/indirect_gpu_writer.hpp>
 #include <nxt/renderer/mesh/mesh_registry.hpp>
 #include <nxt/renderer/passes/frame_uniforms.hpp>
 #include <nxt/renderer/texture/texture_registry.hpp>
@@ -46,6 +47,10 @@ struct ScenePassDesc {
 
     /// @brief 인스턴스 드로우용 버텍스 셰이더이다. 비어 있으면 instanced 경로를 만들지 않는다.
     std::span<const std::uint32_t> instancedVertexShader;
+
+    /// @brief 다중 간접 draw용 셰이더이다. 비어 있으면 multi indirect 파이프라인을 만들지 않는다 (5-C5).
+    std::span<const std::uint32_t> indirectVertexShader;
+    std::span<const std::uint32_t> indirectFragmentShader;
 
     /// @brief set 1과 push constant를 bindless 배열 경로로 쓸지 여부이다 (5-A4).
     ///        false면 per-texture descriptor set과 96바이트 push constant를 쓴다.
@@ -99,6 +104,24 @@ struct ScenePassResources {
 
     /// @brief GPU가 작성한 소스 인덱스별 인덱스 간접 인수 버퍼이다 (5-C4).
     IndirectGpuView sourceIndexedDraw{};
+
+    /// @brief 다중 간접 draw 경로가 준비되었는지 여부이다 (5-C5).
+    bool multiIndirectReady{false};
+
+    /// @brief 다중 간접 draw 구간 목록이다 (5-C5).
+    std::span<const IndirectMultiDrawSegment> multiSegments{};
+
+    /// @brief 구간별 비인덱스 간접 인수 버퍼이다 (5-C5).
+    IndirectGpuView multiPlainDraw{};
+
+    /// @brief 구간별 인덱스 간접 인수 버퍼이다 (5-C5).
+    IndirectGpuView multiIndexedDraw{};
+
+    /// @brief 구간별 visible draw 수를 담은 GPU count 버퍼이다 (5-C5).
+    rhi::Buffer multiCountBuffer{};
+
+    /// @brief 다중 간접 draw 오브젝트 레코드 storage buffer descriptor set이다 (5-C5).
+    rhi::DescriptorSet objectRecordSet{};
 };
 
 /**
@@ -164,8 +187,8 @@ public:
      * @param[in] materialLayout set 1 bindless 재질 세트의 descriptor set layout. 이 객체보다 오래 산다.
      */
     ScenePass(const rhi::Device& device, const ScenePassDesc& desc, const rhi::DescriptorSetLayout& materialLayout,
-              const rhi::DescriptorSetLayout& shadowParamsLayout,
-              const rhi::DescriptorSetLayout& postProcessLayout);
+              const rhi::DescriptorSetLayout& shadowParamsLayout, const rhi::DescriptorSetLayout& postProcessLayout,
+              const rhi::DescriptorSetLayout& objectRecordLayout);
 
     /**
      * @brief 파이프라인과 정점 버퍼를 해제한다.
@@ -241,6 +264,8 @@ private:
         IndexedMesh,
         InstancedUnitTriangle,
         InstancedIndexedMesh,
+        MultiIndirectUnitTriangle,
+        MultiIndirectIndexedMesh,
     };
 
     /// @brief 파이프라인 캐시 키이다. 재질 변형이 생기면 여기에 키를 더한다.
@@ -308,6 +333,10 @@ private:
                        const ScenePassResources& resources, const rhi::DescriptorSet& frameSet, std::size_t frameSlot,
                        const rhi::DescriptorSet& materialSet) const;
 
+    void recordMultiIndirect(rhi::CommandEncoder& encoder, const rhi::RenderPassDesc& target, const FrameContext& context,
+                             const ScenePassResources& resources, const rhi::DescriptorSet& frameSet,
+                             std::size_t frameSlot, const rhi::DescriptorSet& materialSet) const;
+
     /// @brief 프레임 공통 uniform의 layout·pool·슬롯을 만든다. 생성자에서만 부른다.
     void createFrameUniforms();
 
@@ -337,6 +366,9 @@ private:
 
     /// @brief compute 패스 gain sampled image layout (set 3, 5-C3).
     rhi::DescriptorSetLayout postProcessLayout_{};
+
+    /// @brief 다중 간접 draw 오브젝트 레코드 layout (set 4, 5-C5). 외부 소유 핸들이다.
+    rhi::DescriptorSetLayout objectRecordLayout_{};
 
     /// @brief 프레임 공통 uniform set을 발급하는 pool이다.
     rhi::DescriptorPool frameUniformPool_{};

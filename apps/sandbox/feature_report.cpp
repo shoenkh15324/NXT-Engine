@@ -39,7 +39,8 @@ std::string queueFamilyJson(std::uint32_t family) {
 std::string deviceFeaturesJsonObject(const graphics::rhi::DeviceFeatures& features) {
     return std::format(
         "{{\"name\":\"{}\",\"api\":\"{}\",\"summary\":\"{}\","
-        "\"descriptorIndexing\":{},\"drawIndirect\":{},\"drawIndirectCount\":{},\"timestamp\":{},"
+        "\"descriptorIndexing\":{},\"drawIndirect\":{},\"drawIndirectCount\":{},\"shaderDrawParameters\":{},"
+        "\"timestamp\":{},"
         "\"limits\":{{\"maxPerStageDescriptorSamplers\":{},"
         "\"maxPerStageDescriptorSampledImages\":{},"
         "\"maxPerStageDescriptorUniformBuffers\":{},"
@@ -52,7 +53,8 @@ std::string deviceFeaturesJsonObject(const graphics::rhi::DeviceFeatures& featur
         "\"asyncCompute\":\"graphics-queue\",\"transferQueue\":\"graphics-queue\"}}}}",
         jsonEscape(features.deviceName), engine::formatApiVersion(features.apiVersion),
         jsonEscape(engine::describeDeviceFeatures(features)), boolJson(features.descriptorIndexing),
-        boolJson(features.drawIndirect), boolJson(features.drawIndirectCount), boolJson(features.timestamp),
+        boolJson(features.drawIndirect), boolJson(features.drawIndirectCount),
+        boolJson(features.shaderDrawParameters), boolJson(features.timestamp),
         features.maxPerStageDescriptorSamplers,
         features.maxPerStageDescriptorSampledImages, features.maxPerStageDescriptorUniformBuffers,
         features.maxPerStageDescriptorStorageBuffers, features.maxPerStageDescriptorStorageImages,

@@ -5,6 +5,7 @@
 #include <nxt/renderer/passes/scene_shader_contract.hpp>
 #include <nxt/renderer/shadow/shadow_params.hpp>
 #include <optional>
+#include <set>
 #include <span>
 #include <string>
 #include <utility>
@@ -22,6 +23,7 @@ constexpr std::uint32_t kOpTypeVector = 23;
 constexpr std::uint32_t kOpTypeMatrix = 24;
 constexpr std::uint32_t kOpTypeSampledImage = 27;
 constexpr std::uint32_t kOpTypeArray = 28;
+constexpr std::uint32_t kOpTypeRuntimeArray = 29;
 constexpr std::uint32_t kOpTypeStruct = 30;
 constexpr std::uint32_t kOpTypePointer = 32;
 constexpr std::uint32_t kOpConstant = 43;
@@ -29,6 +31,8 @@ constexpr std::uint32_t kOpVariable = 59;
 constexpr std::uint32_t kOpEntryPoint = 15;
 constexpr std::uint32_t kOpDecorate = 71;
 
+constexpr std::uint32_t kDecorationBufferBlock = 3;
+constexpr std::uint32_t kDecorationBuiltIn = 11;
 constexpr std::uint32_t kDecorationLocation = 30;
 constexpr std::uint32_t kDecorationBinding = 33;
 constexpr std::uint32_t kDecorationDescriptorSet = 34;
@@ -37,6 +41,7 @@ constexpr std::uint32_t kStorageUniformConstant = 0;
 constexpr std::uint32_t kStorageInput = 1;
 constexpr std::uint32_t kStorageUniform = 2;
 constexpr std::uint32_t kStoragePushConstant = 9;
+constexpr std::uint32_t kStorageStorageBuffer = 12;
 
 constexpr std::uint32_t kModelVertex = 0;
 constexpr std::uint32_t kModelFragment = 4;
@@ -81,6 +86,8 @@ struct ModuleInfo {
     std::map<std::uint32_t, std::uint32_t> locations;
     std::map<std::uint32_t, std::uint32_t> bindings;
     std::map<std::uint32_t, std::uint32_t> descriptorSets;
+    std::map<std::uint32_t, std::uint32_t> builtins;
+    std::set<std::uint32_t> bufferBlocks;
     std::map<std::uint32_t, std::uint32_t> constants;
     std::vector<EntryPointInfo> entries;
 };
@@ -133,16 +140,23 @@ std::optional<std::string> parseModule(std::span<const std::uint32_t> words, Mod
                 break;
             }
             case kOpDecorate: {
-                if (operands.size() >= 3) {
+                if (operands.size() >= 2) {
                     const std::uint32_t targetId = operands[0];
                     const std::uint32_t decoration = operands[1];
-                    const std::uint32_t value = operands[2];
-                    if (decoration == kDecorationLocation) {
-                        module.locations[targetId] = value;
-                    } else if (decoration == kDecorationBinding) {
-                        module.bindings[targetId] = value;
-                    } else if (decoration == kDecorationDescriptorSet) {
-                        module.descriptorSets[targetId] = value;
+                    if (decoration == kDecorationBufferBlock) {
+                        module.bufferBlocks.insert(targetId);
+                    }
+                    if (operands.size() >= 3) {
+                        const std::uint32_t value = operands[2];
+                        if (decoration == kDecorationLocation) {
+                            module.locations[targetId] = value;
+                        } else if (decoration == kDecorationBinding) {
+                            module.bindings[targetId] = value;
+                        } else if (decoration == kDecorationDescriptorSet) {
+                            module.descriptorSets[targetId] = value;
+                        } else if (decoration == kDecorationBuiltIn) {
+                            module.builtins[targetId] = value;
+                        }
                     }
                 }
                 break;
@@ -252,6 +266,19 @@ std::optional<std::string> parseModule(std::span<const std::uint32_t> words, Mod
                 }
                 break;
             }
+            case kOpTypeRuntimeArray: {
+                if (operands.size() >= 2) {
+                    const auto elementIt = module.types.find(operands[1]);
+                    if (elementIt == module.types.end()) {
+                        return "SPIR-V runtime array element type is missing";
+                    }
+                    TypeInfo info = elementIt->second;
+                    info.isArray = true;
+                    info.arrayLength = 0;
+                    module.types[operands[0]] = info;
+                }
+                break;
+            }
             case kOpTypeStruct: {
                 if (operands.empty()) {
                     break;
@@ -325,7 +352,7 @@ const TypeInfo* resolveVariableType(const ModuleInfo& module, const VariableInfo
 } // namespace
 
 std::optional<std::string> validateSceneVertexShader(std::span<const std::uint32_t> words, bool instanced,
-                                                     bool bindless) {
+                                                     bool bindless, bool indirect) {
     ModuleInfo module{};
     if (const std::optional<std::string> error = parseModule(words, module)) {
         return error;
@@ -344,6 +371,9 @@ std::optional<std::string> validateSceneVertexShader(std::span<const std::uint32
         }
         const VariableInfo& variable = variableIt->second;
         if (variable.storageClass != kStorageInput) {
+            continue;
+        }
+        if (module.builtins.contains(id)) {
             continue;
         }
         const auto locationIt = module.locations.find(id);
@@ -405,7 +435,8 @@ std::optional<std::string> validateSceneVertexShader(std::span<const std::uint32
         }
         foundPushConstant = true;
         const std::uint32_t expectedPushConstantSize =
-            bindless ? kObjectPushConstantSize : kPerTextureObjectPushConstantSize;
+            indirect ? kIndirectDrawPushConstantSize
+                     : (bindless ? kObjectPushConstantSize : kPerTextureObjectPushConstantSize);
         if (type->sizeBytes != expectedPushConstantSize) {
             return "push constant block size is " + std::to_string(type->sizeBytes) + " bytes, expected " +
                    std::to_string(expectedPushConstantSize);
@@ -415,9 +446,44 @@ std::optional<std::string> validateSceneVertexShader(std::span<const std::uint32
         return "push constant variable not found";
     }
 
+    bool foundObjectRecords = false;
+    for (const auto& [id, variable] : module.variables) {
+        bool isStorageBuffer = (variable.storageClass == kStorageStorageBuffer);
+        if (!isStorageBuffer && (variable.storageClass == kStorageUniform)) {
+            const auto pointerIt = module.types.find(variable.resultTypeId);
+            isStorageBuffer = (pointerIt != module.types.end()) && pointerIt->second.isPointer &&
+                              module.bufferBlocks.contains(pointerIt->second.pointeeType);
+        }
+        if (!isStorageBuffer) {
+            continue;
+        }
+        const auto setIt = module.descriptorSets.find(id);
+        if (setIt == module.descriptorSets.end()) {
+            return "object record buffer id " + std::to_string(id) + " has no DescriptorSet decoration";
+        }
+        const auto bindingIt = module.bindings.find(id);
+        if (bindingIt == module.bindings.end()) {
+            return "object record buffer id " + std::to_string(id) + " has no Binding decoration";
+        }
+        if (!indirect || (setIt->second != kObjectRecordSet) || (bindingIt->second != kObjectRecordBinding)) {
+            return "unexpected object record buffer at set " + std::to_string(setIt->second) + " binding " +
+                   std::to_string(bindingIt->second);
+        }
+        foundObjectRecords = true;
+    }
+    if (indirect && !foundObjectRecords) {
+        return "object record buffer (set " + std::to_string(kObjectRecordSet) + ", binding " +
+               std::to_string(kObjectRecordBinding) + ") not found";
+    }
+
     bool foundFrameUniform = false;
     for (const auto& [id, variable] : module.variables) {
         if (variable.storageClass != kStorageUniform) {
+            continue;
+        }
+        const auto pointerIt = module.types.find(variable.resultTypeId);
+        if ((pointerIt != module.types.end()) && pointerIt->second.isPointer &&
+            module.bufferBlocks.contains(pointerIt->second.pointeeType)) {
             continue;
         }
         const TypeInfo* type = resolveVariableType(module, variable);
@@ -451,7 +517,8 @@ std::optional<std::string> validateSceneVertexShader(std::span<const std::uint32
     return std::nullopt;
 }
 
-std::optional<std::string> validateSceneFragmentShader(std::span<const std::uint32_t> words, bool bindless) {
+std::optional<std::string> validateSceneFragmentShader(std::span<const std::uint32_t> words, bool bindless,
+                                                       bool indirect) {
     ModuleInfo module{};
     if (const std::optional<std::string> error = parseModule(words, module)) {
         return error;
@@ -540,7 +607,7 @@ std::optional<std::string> validateSceneFragmentShader(std::span<const std::uint
                std::to_string(kBaseColorTextureSet) + ", binding " + std::to_string(kBaseColorTextureBinding) +
                ") not found";
     }
-    if (bindless && !foundMaterialBuffer) {
+    if (bindless && !indirect && !foundMaterialBuffer) {
         return "material uniform buffer (set " + std::to_string(kBaseColorTextureSet) + ", binding " +
                std::to_string(kMaterialBufferBinding) + ") not found";
     }

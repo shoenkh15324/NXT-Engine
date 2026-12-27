@@ -76,6 +76,13 @@ TEST_CASE("IndirectBuffer command layouts match Vulkan indirect argument sizes (
     CHECK(kIndirectBufferFrameSlots >= 3u);
     CHECK(nxt::renderer::kIndirectCullSourceSize == 160u);
     CHECK(nxt::renderer::kIndirectObjectRecordSize == 128u);
+    CHECK(nxt::renderer::kIndirectMultiCountHeader == 4u);
+    const nxt::renderer::IndirectMultiDrawSegment segment{};
+    CHECK(segment.firstSource == 0u);
+    CHECK(segment.sourceCount == 0u);
+    CHECK(segment.drawKind == 0u);
+    CHECK_FALSE(segment.mesh.valid());
+    CHECK_FALSE(segment.texture.valid());
     CHECK(indirectBufferSlot(0, 16) == 0u);
     CHECK(indirectBufferSlot(15, 16) == 15u);
     CHECK(indirectBufferSlot(16, 16) == 0u);

@@ -16,6 +16,12 @@ inline constexpr std::uint32_t kPostProcessOutputSet = 3;
 /// @brief 후처리 gain sampled image binding 번호다 (5-C3).
 inline constexpr std::uint32_t kPostProcessOutputBinding = 0;
 
+/// @brief 다중 간접 draw의 오브젝트 레코드 storage buffer set 번호다 (5-C5).
+inline constexpr std::uint32_t kObjectRecordSet = 4;
+
+/// @brief 오브젝트 레코드 storage buffer binding 번호다 (5-C5).
+inline constexpr std::uint32_t kObjectRecordBinding = 0;
+
 /**
  * @brief 현재 씬 셰이더가 기대하는 인터페이스를 시작 시 검증한다.
  *
@@ -33,10 +39,12 @@ inline constexpr std::uint32_t kPostProcessOutputBinding = 0;
  * instanced=true이면 location 3~7의 vec4 인스턴스 속성까지 검사한다.
  * bindless=true이면 80바이트 push constant를, false이면 96바이트 per-texture
  * push constant를 기대한다 (5-A4).
+ * indirect=true이면 다중 간접 draw 셰이더로 보고 4바이트 세그먼트 기준 push constant와
+ * set 4, binding 0의 오브젝트 레코드 storage buffer를 검사한다 (5-C5).
  */
 [[nodiscard]]
 std::optional<std::string> validateSceneVertexShader(std::span<const std::uint32_t> words, bool instanced = false,
-                                                     bool bindless = true);
+                                                     bool bindless = true, bool indirect = false);
 
 /**
  * @brief 프래그먼트 셰이더가 씬 패스 계약과 맞는지 검사한다.
@@ -50,9 +58,13 @@ std::optional<std::string> validateSceneVertexShader(std::span<const std::uint32
  * block이 set kShadowParamsSet, binding kShadowParamsBinding에 kShadowParamsSize
  * 크기로 있어야 한다.
  *
+ * indirect=true이면 다중 간접 draw 셰이더로 보고 bindless에서도 MaterialBuffer
+ * uniform block을 필수로 요구하지 않는다 (5-C5).
+ *
  * @return 문제가 없으면 std::nullopt, 있으면 첫 불일치 설명.
  */
 [[nodiscard]]
-std::optional<std::string> validateSceneFragmentShader(std::span<const std::uint32_t> words, bool bindless = true);
+std::optional<std::string> validateSceneFragmentShader(std::span<const std::uint32_t> words, bool bindless = true,
+                                                       bool indirect = false);
 
 } // namespace nxt::renderer
