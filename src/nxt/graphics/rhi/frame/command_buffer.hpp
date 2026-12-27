@@ -683,6 +683,15 @@ public:
     virtual void drawIndexedIndirect(const Buffer& buffer, std::uint64_t offset, std::uint32_t drawCount,
                                      std::uint32_t stride) = 0;
 
+    /// @brief GPU count buffer를 사용하는 비인덱스 간접 draw (5-C4).
+    virtual void drawIndirectCount(const Buffer& buffer, std::uint64_t offset, const Buffer& countBuffer,
+                                   std::uint64_t countOffset, std::uint32_t maxDrawCount, std::uint32_t stride) = 0;
+
+    /// @brief GPU count buffer를 사용하는 인덱스 간접 draw (5-C4).
+    virtual void drawIndexedIndirectCount(const Buffer& buffer, std::uint64_t offset, const Buffer& countBuffer,
+                                          std::uint64_t countOffset, std::uint32_t maxDrawCount,
+                                          std::uint32_t stride) = 0;
+
     /**
      * @brief compute pipeline을 묶는다.
      *
@@ -735,6 +744,9 @@ struct SubmitDesc {
 
     /// @brief 업로드 큐 제출이 신호하는 semaphore이다.
     Semaphore uploadWaitSemaphore{};
+
+    /// @brief compute 제출이 신호하는 semaphore (5-C3). 그래픽스 제출이 기다린다.
+    Semaphore computeWaitSemaphore{};
 
     /// @brief 이 제출을 받을 큐 역할이다. 기본값은 그래픽스 큐이다.
     QueueRole queueRole = QueueRole::Graphics;

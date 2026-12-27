@@ -190,6 +190,7 @@ rhi::DeviceFeatures queryDeviceFeatures(vk::PhysicalDevice physicalDevice, std::
         features2.pNext = &vulkan12;
         physicalDevice.getFeatures2(&features2);
         features.descriptorIndexing = (vulkan12.descriptorIndexing == VK_TRUE);
+        features.drawIndirectCount = (vulkan12.drawIndirectCount == VK_TRUE);
     }
 
     const vk::PhysicalDeviceLimits& limits = properties.limits;
@@ -267,12 +268,18 @@ std::unique_ptr<VulkanDevice> VulkanDevice::create(vk::Instance instance, vk::Su
     vk::PhysicalDeviceFeatures enabledFeatures{};
     enabledFeatures.shaderSampledImageArrayDynamicIndexing = VK_TRUE;
 
+    vk::PhysicalDeviceVulkan12Features vulkan12Features{};
+    vulkan12Features.drawIndirectCount = (features.drawIndirectCount ? VK_TRUE : VK_FALSE);
+
     vk::DeviceCreateInfo createInfo{};
     createInfo.queueCreateInfoCount = static_cast<std::uint32_t>(queueInfos.size());
     createInfo.pQueueCreateInfos = queueInfos.data();
     createInfo.enabledExtensionCount = 1;
     createInfo.ppEnabledExtensionNames = enabledExtensions;
     createInfo.pEnabledFeatures = &enabledFeatures;
+    if (features.drawIndirectCount) {
+        createInfo.pNext = &vulkan12Features;
+    }
 
     const auto created = selection.physicalDevice.createDevice(createInfo);
     VK_CHECK(created.result);

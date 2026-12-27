@@ -75,6 +75,11 @@ struct RendererGraphStats {
     std::uint64_t uploadBytes{0};
     /// @brief 마지막 업로드 배치의 업로드 요청 수이다 (5-C2).
     std::uint32_t uploadCount{0};
+
+    /// @brief compute 제출 큐가 활성화되어 있는지 (5-C3).
+    bool computeQueueActive{false};
+    /// @brief 이번 프레임에 제출한 compute dispatch 수 (5-C3).
+    std::uint32_t computeDispatches{0};
 };
 
 } // namespace nxt::renderer

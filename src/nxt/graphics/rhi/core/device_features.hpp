@@ -37,6 +37,9 @@ struct DeviceFeatures {
     /// @brief 간접 드로우 지원 여부이다. Vulkan 1.0 core 필수 기능이라 항상 true이다.
     bool drawIndirect{false};
 
+    /// @brief drawIndirectCount/drawIndexedIndirectCount를 사용할 수 있는지 (5-C4).
+    bool drawIndirectCount{false};
+
     /// @brief 선택한 그래픽스 queue family가 timestamp를 지원하는지 여부이다.
     bool timestamp{false};
 

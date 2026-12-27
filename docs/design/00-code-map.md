@@ -47,6 +47,7 @@ git show <hash> -- <핵심 파일>
 |---|---|
 | `frame/` | `frame_context.*` — 한 프레임 임시 상태 |
 | `scene/` | `draw_list.*`, `batch_list.*` — 컬링 결과와 배치 목록 |
+| `compute/` | `compute_queue.*` — compute 제출·세마포어·`compute ms` 타임스탬프 공통 경로 (5-C3) |
 | `upload/` | `upload_queue.*`, `instance_upload.*` — 비동기 업로드 배치와 인스턴스 슬롯 링 |
 | `indirect/` | `indirect_buffer.*`, `indirect_path.*`, `indirect_gpu_writer.*` — 간접 draw 경로 |
 | `passes/` | `scene_pass.*`, `environment_pass.*`, `shadow_pass.*`, `copy_pass.*` 등 |

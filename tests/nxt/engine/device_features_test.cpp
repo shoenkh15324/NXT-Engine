@@ -7,6 +7,7 @@ TEST_CASE("DeviceFeatures defaults are unsupported with explicit fallback keys (
     const nxt::graphics::rhi::DeviceFeatures features;
     CHECK_FALSE(features.descriptorIndexing);
     CHECK_FALSE(features.drawIndirect);
+    CHECK_FALSE(features.drawIndirectCount);
     CHECK_FALSE(features.timestamp);
     CHECK_FALSE(features.hasDedicatedComputeQueue());
     CHECK_FALSE(features.hasDedicatedTransferQueue());
@@ -17,6 +18,9 @@ TEST_CASE("DeviceFeatures defaults are unsupported with explicit fallback keys (
     CHECK(line.find("bindlessFallback=per-object-descriptor") != std::string::npos);
     CHECK(line.find("indirect=off") != std::string::npos);
     CHECK(line.find("indirectFallback=per-object-draw") != std::string::npos);
+    CHECK(line.find("drawIndirectCount=off") != std::string::npos);
+    CHECK(line.find("gpuCull=off") != std::string::npos);
+    CHECK(line.find("gpuCullFallback=per-object-cull") != std::string::npos);
     CHECK(line.find("timestamp=off") != std::string::npos);
     CHECK(line.find("timestampFallback=cpu-timer") != std::string::npos);
     CHECK(line.find("asyncCompute=off") != std::string::npos);
@@ -31,6 +35,7 @@ TEST_CASE("describeDeviceFeatures reports detected values (5-A0)") {
     features.apiVersion = (1u << 22u) | (3u << 12u);
     features.descriptorIndexing = true;
     features.drawIndirect = true;
+    features.drawIndirectCount = true;
     features.timestamp = true;
     features.maxPerStageDescriptorSamplers = 32;
     features.maxPerStageDescriptorSampledImages = 128;
@@ -53,6 +58,8 @@ TEST_CASE("describeDeviceFeatures reports detected values (5-A0)") {
     CHECK(line.find("transferQueueFamily=3") != std::string::npos);
     CHECK(line.find("bindless=on") != std::string::npos);
     CHECK(line.find("indirect=on") != std::string::npos);
+    CHECK(line.find("drawIndirectCount=on") != std::string::npos);
+    CHECK(line.find("gpuCull=on") != std::string::npos);
     CHECK(line.find("asyncCompute=on") != std::string::npos);
     CHECK(line.find("transferQueue=on") != std::string::npos);
     CHECK(line.find("timestampFallback=cpu-timer") != std::string::npos);

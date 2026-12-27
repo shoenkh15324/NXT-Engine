@@ -183,10 +183,14 @@ renderer::RendererDesc makeRendererDesc(const EngineDesc& desc, const RenderFeat
                 .indirect = features.indirect,
                 .asyncCompute = features.asyncCompute,
                 .transferQueue = features.transferQueue,
+                .gpuCull = features.gpuCull,
+                .indirectVerify = features.indirectVerify,
             },
         .shaders =
             renderer::RendererShaderSet{
                 .indirectCompute = desc.indirectComputeShader,
+                .postProcessCompute = desc.postProcessComputeShader,
+                .indirectCullCompute = desc.indirectCullComputeShader,
                 .sceneVertex = desc.vertexShader,
                 .sceneFragment = desc.fragmentShader,
                 .sceneInstancedVertex = desc.instancedVertexShader,
@@ -246,6 +250,17 @@ Engine::Engine(const EngineDesc& desc, std::unique_ptr<platform::window::Window>
                      "transfer queue requested but no dedicated transfer queue; falling back to graphics queue");
         effectiveFeatures.transferQueue = false;
     }
+    const bool gpuCullSupported = effectiveFeatures.gpuCull && device_->features().drawIndirect &&
+                                  device_->features().drawIndirectCount && !desc.indirectCullComputeShader.empty();
+    if (effectiveFeatures.gpuCull && !gpuCullSupported) {
+        NXT_LOG_WARN(Engine, None,
+                     "gpu cull requested but drawIndirectCount/cull shader is unavailable; "
+                     "falling back to 5-B3 CPU indirect path");
+        effectiveFeatures.gpuCull = false;
+        if (device_->features().drawIndirect) {
+            effectiveFeatures.indirect = true;
+        }
+    }
 
     swapchain_ = rhi::Swapchain::create(
         *device_, rhi::SwapchainDesc{.surface = surface_,
@@ -300,6 +315,7 @@ Engine::Engine(const EngineDesc& desc, std::unique_ptr<platform::window::Window>
     // 그대로 쓴다. 렌더 결과와 draw call 수는 켠 실행과 같다.
     cameraEnabled_ = desc.features.cameraEnabled;
     features_ = effectiveFeatures;
+    gpuCullActive_ = gpuCullSupported;
     cullingEnabled_ = desc.features.culling;
 
     // 3-B3: 생성 시점에도 실제 swapchain extent로 aspect를 맞춘다. --camera off는
@@ -346,6 +362,23 @@ Engine::Engine(const EngineDesc& desc, std::unique_ptr<platform::window::Window>
                         .gpuTimed = stats.gpuTimed,
                     },
             };
+        },
+        [this](const FrameTarget& target) {
+            const renderer::ComputeFrameStats stats = renderer_->flushCompute(target.computeSemaphore);
+            return ComputeSubmission{
+                .waitSemaphore =
+                    (stats.submitted && target.computeSemaphore.valid()) ? target.computeSemaphore : rhi::Semaphore{},
+                .sample =
+                    FrameComputeSample{
+                        .active = stats.active,
+                        .submitted = stats.submitted,
+                        .cpuNs = stats.cpuNs,
+                        .gpuNs = stats.gpuNs,
+                        .waitNs = stats.waitNs,
+                        .dispatches = stats.dispatches,
+                        .gpuTimed = stats.gpuTimed,
+                    },
+            };
         });
 
     frameLoop_->setProfilerEnabled(desc.features.profiler);
@@ -374,14 +407,18 @@ std::uint32_t Engine::recordFrame(rhi::CommandEncoder& encoder, const FrameTarge
         cameraFrustum = math::Frustum::fromViewProjection(projection * view);
     }
 
-    {
-        NXT_PROFILE_SCOPE("cull");
-        renderer_->cull(world_, cameraFrustum, cullingEnabled_, drawList_);
-    }
+    if (!gpuCullActive_) {
+        {
+            NXT_PROFILE_SCOPE("cull");
+            renderer_->cull(world_, cameraFrustum, cullingEnabled_, drawList_);
+        }
 
-    if (features_.instancing) {
-        NXT_PROFILE_SCOPE("batch");
-        renderer::buildBatches(drawList_.objects(), batchList_);
+        if (features_.instancing) {
+            NXT_PROFILE_SCOPE("batch");
+            renderer::buildBatches(drawList_.objects(), batchList_);
+        }
+    } else {
+        drawList_.clear();
     }
 
     // 카메라 월드 위치 계산 (view 행렬의 역변환 원점)
@@ -426,7 +463,10 @@ std::uint32_t Engine::recordFrame(rhi::CommandEncoder& encoder, const FrameTarge
                                  .ambient = ambientFinal,
                                  .cameraPosition = cameraPos,
                                  .multiDraw = features_.multiDraw,
-                                 .indirect = features_.indirect,
+                                 .indirect = features_.indirect || gpuCullActive_,
+                                 .gpuCull = gpuCullActive_,
+                                 .cullingEnabled = cullingEnabled_,
+                                 .worldObjects = gpuCullActive_ ? world_.objects() : std::span<const renderer::SceneProxy>{},
                              },
                              world_);
 }

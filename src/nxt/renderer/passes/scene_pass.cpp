@@ -176,6 +176,7 @@ struct PipelineBindingState {
     const GpuMeshEntry* entry{nullptr};
     bool frameSetBound{false};
     bool shadowSetBound{false};
+    bool postProcessSetBound{false};
     bool materialSetBound{false};
     rhi::DescriptorSet textureSet{};
 };
@@ -191,6 +192,10 @@ void bindFrameAndShadowSets(rhi::CommandEncoder& encoder, const ScenePassResourc
     if (!state.shadowSetBound) {
         bindSceneSet(encoder, resources.shadowParamsSet, kShadowParamsSet, stats);
         state.shadowSetBound = true;
+    }
+    if (!state.postProcessSetBound) {
+        bindSceneSet(encoder, resources.postProcessSet, kPostProcessOutputSet, stats);
+        state.postProcessSetBound = true;
     }
 }
 
@@ -273,13 +278,15 @@ void recordMultiDrawBatch(rhi::CommandEncoder& encoder, const GpuMeshEntry* entr
 } // namespace
 
 ScenePass::ScenePass(const rhi::Device& device, const ScenePassDesc& desc,
-                     const rhi::DescriptorSetLayout& textureLayout, const rhi::DescriptorSetLayout& shadowParamsLayout)
+                     const rhi::DescriptorSetLayout& textureLayout, const rhi::DescriptorSetLayout& shadowParamsLayout,
+                     const rhi::DescriptorSetLayout& postProcessLayout)
     : device_{device},
       bindless_{desc.bindless},
       baseKey_{.kind = PipelineKind::UnitTriangle,
                .colorFormat = desc.colorFormat,
                .depthFormat = desc.depthFormat,
                .depthEnabled = desc.depthEnabled} {
+    postProcessLayout_ = postProcessLayout;
     // 셰이더 인터페이스가 파이프라인 기술자와 어긋나면 시작 시점에 명시적으로 실패시킨다.
     if (const auto error = validateSceneVertexShader(desc.vertexShader, false, bindless_)) {
         NXT_LOG_ERROR(Renderer, Passes, "scene vertex shader contract violated: {}", *error);
@@ -461,7 +468,8 @@ rhi::GraphicsPipeline ScenePass::createPipeline(const rhi::Shader& vertexShader,
                                                 const rhi::DescriptorSetLayout& textureLayout,
                                                 const rhi::DescriptorSetLayout& shadowParamsLayout) const {
     // set 0: 프레임 공통 uniform, set 1: base color 텍스처, set 2: shadow sampling (4-C2)
-    const std::array<rhi::DescriptorSetLayout, 3> setLayouts{frameUniformLayout_, textureLayout, shadowParamsLayout};
+    const std::array<rhi::DescriptorSetLayout, 4> setLayouts{frameUniformLayout_, textureLayout, shadowParamsLayout,
+                                                             postProcessLayout_};
     const std::uint32_t pushConstantSize = bindless_ ? kObjectPushConstantSize : kPerTextureObjectPushConstantSize;
     const std::array<rhi::PushConstantRange, 1> pushRanges{
         {rhi::PushConstantRange{.stage = rhi::ShaderStage::VertexFragment, .offset = 0, .size = pushConstantSize}}};
@@ -547,6 +555,7 @@ void ScenePass::recordInstanced(rhi::CommandEncoder& encoder, const rhi::RenderP
     rhi::DescriptorSet boundTextureSet{};
     bool frameSetBound = false;
     bool shadowSetBound = false;
+    bool postProcessSetBound = false;
     bool materialSetBound = false;
     bool instanceBufferBound = false;
     bool unitVertexBound = false;
@@ -564,6 +573,7 @@ void ScenePass::recordInstanced(rhi::CommandEncoder& encoder, const rhi::RenderP
             boundTextureSet = {};
             frameSetBound = false;
             shadowSetBound = false;
+            postProcessSetBound = false;
             materialSetBound = false;
             instanceBufferBound = false;
             unitVertexBound = false;
@@ -578,6 +588,11 @@ void ScenePass::recordInstanced(rhi::CommandEncoder& encoder, const rhi::RenderP
         if (!shadowSetBound) {
             bindSceneSet(encoder, resources.shadowParamsSet, kShadowParamsSet, lastStats_);
             shadowSetBound = true;
+        }
+
+        if (!postProcessSetBound) {
+            bindSceneSet(encoder, resources.postProcessSet, kPostProcessOutputSet, lastStats_);
+            postProcessSetBound = true;
         }
 
         if (useIndexed) {
@@ -757,6 +772,72 @@ void ScenePass::recordPerObject(rhi::CommandEncoder& encoder, const rhi::RenderP
     }
 }
 
+void ScenePass::recordGpuCull(rhi::CommandEncoder& encoder, const rhi::RenderPassDesc& target,
+                              const FrameContext& context, const ScenePassResources& resources,
+                              const rhi::DescriptorSet& frameSet, std::size_t frameSlot,
+                              const rhi::DescriptorSet& materialSet) const {
+    (void)context;
+    NXT_ASSERT_MSG(resources.sourcePlainDraw.valid(), "GPU cull 소스 인덱스 인수 버퍼가 없다.");
+    NXT_ASSERT_MSG(resources.sourceIndexedDraw.valid(), "GPU cull 소스 인덱스 간접 인수 버퍼가 없다.");
+
+    const rhi::GraphicsPipeline* const unitPipeline =
+        findPipeline(keyFor(PipelineKind::UnitTriangle, target.colorFormat));
+    const rhi::GraphicsPipeline* const indexedPipeline =
+        findPipeline(keyFor(PipelineKind::IndexedMesh, target.colorFormat));
+    NXT_ASSERT_MSG(unitPipeline != nullptr, "GPU cull 단위 삼각형 파이프라인이 없다.");
+    NXT_ASSERT_MSG(indexedPipeline != nullptr, "GPU cull 메시 파이프라인이 없다.");
+
+    const MeshRegistry& meshes = resources.meshes;
+    const TextureRegistry& textures = resources.textures;
+
+    PipelineBindingState state{};
+    const std::span<const WorldObject> objects = resources.gpuCullObjects;
+    for (std::size_t sourceIndex = 0; sourceIndex < objects.size(); ++sourceIndex) {
+        const WorldObject& object = objects[sourceIndex];
+        const GpuMeshEntry* entry = meshes.find(object.mesh);
+        const GpuTexture* texture = object.texture.valid() ? textures.find(object.texture) : nullptr;
+        const ObjectRecord materialRecord = makeObjectRecord(bindless_, object, texture, resources, frameSlot);
+        const rhi::GraphicsPipeline* const pipeline = (entry != nullptr) ? indexedPipeline : unitPipeline;
+
+        if (state.pipeline != pipeline) {
+            encoder.setPipeline(*pipeline);
+            state = PipelineBindingState{};
+            state.pipeline = pipeline;
+            if (entry == nullptr) {
+                encoder.setVertexBuffer(kVertexBinding, vertexBuffer_.buffer);
+            }
+        }
+
+        bindFrameAndShadowSets(encoder, resources, frameSet, lastStats_, state);
+        if ((entry != nullptr) && (state.entry != entry)) {
+            encoder.setVertexBuffer(kVertexBinding, entry->mesh.vertexBuffer.buffer);
+            if (entry->draw.indexed()) {
+                encoder.setIndexBuffer(entry->mesh.indexBuffer.buffer, 0, rhi::IndexType::U32);
+            }
+            state.entry = entry;
+        }
+
+        bindObjectMaterialSet(bindless_, encoder, materialSet, materialRecord.textureSet, lastStats_, state);
+        pushObjectConstants(bindless_, encoder, materialRecord);
+
+        if ((entry != nullptr) && entry->draw.indexed()) {
+            const std::uint64_t byteOffset = resources.sourceIndexedDraw.byteOffset +
+                                             static_cast<std::uint64_t>(sourceIndex) * resources.sourceIndexedDraw.stride;
+            encoder.drawIndexedIndirect(resources.sourceIndexedDraw.buffer, byteOffset, 1,
+                                        resources.sourceIndexedDraw.stride);
+            accountDraw(lastStats_, entry->draw.indexCount, 1u);
+        } else {
+            const std::uint64_t byteOffset = resources.sourcePlainDraw.byteOffset +
+                                             static_cast<std::uint64_t>(sourceIndex) * resources.sourcePlainDraw.stride;
+            encoder.drawIndirect(resources.sourcePlainDraw.buffer, byteOffset, 1, resources.sourcePlainDraw.stride);
+            const std::uint32_t vertexCount =
+                (entry != nullptr) ? entry->draw.vertexCount : kUnitTriangleVertexCount;
+            accountDraw(lastStats_, vertexCount, 1u);
+        }
+        ++lastStats_.indirectDraws;
+    }
+}
+
 void ScenePass::recordMultiDraw(rhi::CommandEncoder& encoder, const rhi::RenderPassDesc& target,
                                 const FrameContext& context, const ScenePassResources& resources,
                                 const rhi::DescriptorSet& frameSet, std::size_t frameSlot,
@@ -884,6 +965,13 @@ void ScenePass::record(rhi::CommandEncoder& encoder, const rhi::RenderPassDesc& 
     std::memcpy(frameUniformMapped_[frameSlot], &frameUniforms, sizeof(frameUniforms));
     const rhi::DescriptorSet frameSet = frameUniformSets_[frameSlot];
 
+    if (resources.gpuCullReady && !resources.gpuCullObjects.empty()) {
+        recordGpuCull(encoder, target, context, resources, frameSet, frameSlot, materialSet);
+        lastStats_.pipelineCreations = pipelineCreations_ - pipelineCreationsAtStart;
+        encoder.endRenderPass();
+        return;
+    }
+
     if (context.indirect && resources.indirectReady) {
         recordPerObject(encoder, target, context, resources, frameSet, frameSlot, materialSet, true);
         lastStats_.pipelineCreations = pipelineCreations_ - pipelineCreationsAtStart;
@@ -913,11 +1001,18 @@ void ScenePass::record(rhi::CommandEncoder& encoder, const rhi::RenderPassDesc& 
 }
 
 std::size_t ScenePass::declare(RenderGraph& graph, ResourceRef colorAttachment, ResourceRef depthAttachment,
-                               std::optional<ResourceRef> shadowMap, PassCallback callback) const {
+                               std::optional<ResourceRef> shadowMap, std::optional<ResourceRef> postProcessOutput,
+                               PassCallback callback) const {
     std::vector<ResourceAccess> reads;
     if (shadowMap.has_value()) {
         reads.push_back(ResourceAccess{
             .resource = *shadowMap,
+            .usage = ResourceUsage::Sampled,
+        });
+    }
+    if (postProcessOutput.has_value()) {
+        reads.push_back(ResourceAccess{
+            .resource = *postProcessOutput,
             .usage = ResourceUsage::Sampled,
         });
     }

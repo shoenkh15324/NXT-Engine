@@ -84,6 +84,21 @@ struct ScenePassResources {
 
     /// @brief 인덱스 간접 draw 제출 뷰이다 (5-B2).
     IndirectGpuView indirectIndexedDraw{};
+
+    /// @brief compute 패스가 만든 후처리 gain sampled image set (5-C3, set 3).
+    rhi::DescriptorSet postProcessSet{};
+
+    /// @brief GPU 컬링 경로가 준비되었는지 여부이다 (5-C4).
+    bool gpuCullReady{false};
+
+    /// @brief GPU 컬링 입력 순서와 같은 전체 월드 오브젝트 목록이다 (5-C4).
+    std::span<const WorldObject> gpuCullObjects{};
+
+    /// @brief GPU가 작성한 소스 인덱스별 비인덱스 간접 인수 버퍼이다 (5-C4).
+    IndirectGpuView sourcePlainDraw{};
+
+    /// @brief GPU가 작성한 소스 인덱스별 인덱스 간접 인수 버퍼이다 (5-C4).
+    IndirectGpuView sourceIndexedDraw{};
 };
 
 /**
@@ -149,7 +164,8 @@ public:
      * @param[in] materialLayout set 1 bindless 재질 세트의 descriptor set layout. 이 객체보다 오래 산다.
      */
     ScenePass(const rhi::Device& device, const ScenePassDesc& desc, const rhi::DescriptorSetLayout& materialLayout,
-              const rhi::DescriptorSetLayout& shadowParamsLayout);
+              const rhi::DescriptorSetLayout& shadowParamsLayout,
+              const rhi::DescriptorSetLayout& postProcessLayout);
 
     /**
      * @brief 파이프라인과 정점 버퍼를 해제한다.
@@ -200,7 +216,8 @@ public:
      */
     [[nodiscard]]
     std::size_t declare(RenderGraph& graph, ResourceRef colorAttachment, ResourceRef depthAttachment,
-                        std::optional<ResourceRef> shadowMap, PassCallback callback) const;
+                        std::optional<ResourceRef> shadowMap, std::optional<ResourceRef> postProcessOutput,
+                        PassCallback callback) const;
 
     /// @brief 만들어 둔 파이프라인 수를 반환한다. 생성자 뒤에는 종류 수와 같다.
     [[nodiscard]]
@@ -287,6 +304,10 @@ private:
                          const ScenePassResources& resources, const rhi::DescriptorSet& frameSet, std::size_t frameSlot,
                          const rhi::DescriptorSet& materialSet, bool indirect) const;
 
+    void recordGpuCull(rhi::CommandEncoder& encoder, const rhi::RenderPassDesc& target, const FrameContext& context,
+                       const ScenePassResources& resources, const rhi::DescriptorSet& frameSet, std::size_t frameSlot,
+                       const rhi::DescriptorSet& materialSet) const;
+
     /// @brief 프레임 공통 uniform의 layout·pool·슬롯을 만든다. 생성자에서만 부른다.
     void createFrameUniforms();
 
@@ -313,6 +334,9 @@ private:
 
     /// @brief 프레임 공통 uniform block의 descriptor set layout이다. 파이프라인이 참조한다.
     rhi::DescriptorSetLayout frameUniformLayout_{};
+
+    /// @brief compute 패스 gain sampled image layout (set 3, 5-C3).
+    rhi::DescriptorSetLayout postProcessLayout_{};
 
     /// @brief 프레임 공통 uniform set을 발급하는 pool이다.
     rhi::DescriptorPool frameUniformPool_{};

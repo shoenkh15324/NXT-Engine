@@ -42,11 +42,11 @@ UsageMapping mappingFor(ResourceUsage usage) noexcept {
                     .access = rhi::Access::TransferWrite};
         case ResourceUsage::StorageRead:
             return {.layout = rhi::ImageLayout::General,
-                    .stage = rhi::PipelineStage::FragmentShader,
+                    .stage = rhi::PipelineStage::ComputeShader,
                     .access = rhi::Access::ShaderRead};
         case ResourceUsage::StorageWrite:
             return {.layout = rhi::ImageLayout::General,
-                    .stage = rhi::PipelineStage::FragmentShader,
+                    .stage = rhi::PipelineStage::ComputeShader,
                     .access = rhi::Access::ShaderWrite};
         case ResourceUsage::Present:
             // present 대기는 파이프라인 단계가 아니므로 BottomOfPipe로 경계를 삼는다.
@@ -124,7 +124,7 @@ std::uint64_t estimateTransientBytes(rhi::Format format, rhi::Extent2D extent, s
 }
 
 void recordImageBarrier(rhi::CommandEncoder& encoder, rhi::Image image, const BarrierStep& step,
-                        std::uint32_t mipLevels) {
+                        std::uint32_t mipLevels, bool computeQueue) {
     rhi::ImageBarrier barrier{};
     if (step.from.has_value()) {
         const UsageMapping source = mappingFor(*step.from);
@@ -151,6 +151,24 @@ void recordImageBarrier(rhi::CommandEncoder& encoder, rhi::Image image, const Ba
     barrier.destinationAccess = destination.access;
     barrier.baseMipLevel = 0;
     barrier.mipLevelCount = (mipLevels == 0) ? 1 : mipLevels;
+
+    // compute 전용 큐는 그래픽스 전용 stage를 src/dst mask에 넣을 수 없다.
+    // 이전 프레임의 그래픽스 접근은 프레임 fence로 완료된 뒤이므로 layout 전이만
+    // compute stage에서 수행한다.
+    if (computeQueue) {
+        const auto supportedOnCompute = [](rhi::PipelineStage stage) noexcept {
+            return (stage == rhi::PipelineStage::TopOfPipe) || (stage == rhi::PipelineStage::Transfer) ||
+                   (stage == rhi::PipelineStage::ComputeShader) || (stage == rhi::PipelineStage::BottomOfPipe) ||
+                   (stage == rhi::PipelineStage::None);
+        };
+        if (!supportedOnCompute(barrier.sourceStage)) {
+            barrier.sourceStage = rhi::PipelineStage::ComputeShader;
+            barrier.sourceAccess = rhi::Access::None;
+        }
+        if (!supportedOnCompute(barrier.destinationStage)) {
+            barrier.destinationStage = rhi::PipelineStage::ComputeShader;
+        }
+    }
 
     // 깊이를 건드리는 전이는 깊이 측면으로 기록한다. 색 측면으로 걸면
     // 깊이 형식 이미지에서 검증 오류가 난다.

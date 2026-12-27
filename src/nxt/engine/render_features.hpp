@@ -89,6 +89,12 @@ struct RenderFeatures {
     ///        기본값은 off이며 장치가 drawIndirect를 지원할 때만 켜진다.
     bool indirect = false;
 
+    /// @brief 프러스텀 컬링과 간접 인수 작성을 GPU compute로 수행한다 (5-C4). 기본 off.
+    bool gpuCull = false;
+
+    /// @brief GPU 작성 결과를 CPU 경로와 비교하는 검증 모드이다 (5-C4). 기본 off.
+    bool indirectVerify = false;
+
     /// @brief 전용 compute 큐에서 비동기 compute를 쓸지 여부이다. 기본값 off.
     bool asyncCompute = false;
 

@@ -500,6 +500,12 @@ std::optional<std::string> validateSceneFragmentShader(std::span<const std::uint
                 foundBaseColor = true;
             } else if ((setIt->second == kShadowParamsSet) && (bindingIt->second == kShadowMapBinding)) {
                 foundShadowMap = true;
+            } else if ((setIt->second == kPostProcessOutputSet) &&
+                       (bindingIt->second == kPostProcessOutputBinding)) {
+                if (type->isArray) {
+                    return "post-process gain sampled image at set " + std::to_string(kPostProcessOutputSet) +
+                           " binding " + std::to_string(kPostProcessOutputBinding) + " must not be an array";
+                }
             } else {
                 return "unexpected sampled image at set " + std::to_string(setIt->second) + " binding " +
                        std::to_string(bindingIt->second);

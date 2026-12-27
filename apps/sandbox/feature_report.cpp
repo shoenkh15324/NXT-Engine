@@ -39,24 +39,27 @@ std::string queueFamilyJson(std::uint32_t family) {
 std::string deviceFeaturesJsonObject(const graphics::rhi::DeviceFeatures& features) {
     return std::format(
         "{{\"name\":\"{}\",\"api\":\"{}\",\"summary\":\"{}\","
-        "\"descriptorIndexing\":{},\"drawIndirect\":{},\"timestamp\":{},"
+        "\"descriptorIndexing\":{},\"drawIndirect\":{},\"drawIndirectCount\":{},\"timestamp\":{},"
         "\"limits\":{{\"maxPerStageDescriptorSamplers\":{},"
         "\"maxPerStageDescriptorSampledImages\":{},"
         "\"maxPerStageDescriptorUniformBuffers\":{},"
         "\"maxPerStageDescriptorStorageBuffers\":{},"
         "\"maxPerStageDescriptorStorageImages\":{}}},"
         "\"queues\":{{\"graphicsFamily\":{},\"computeFamily\":{},\"transferFamily\":{}}},"
-        "\"support\":{{\"bindless\":{},\"indirect\":{},\"timestamp\":{},\"asyncCompute\":{},\"transferQueue\":{}}},"
+        "\"support\":{{\"bindless\":{},\"indirect\":{},\"gpuCull\":{},\"timestamp\":{},\"asyncCompute\":{},\"transferQueue\":{}}},"
         "\"fallback\":{{\"bindless\":\"per-object-descriptor\",\"indirect\":\"per-object-draw\","
-        "\"timestamp\":\"cpu-timer\",\"asyncCompute\":\"graphics-queue\",\"transferQueue\":\"graphics-queue\"}}}}",
+        "\"gpuCull\":\"per-object-cull\",\"timestamp\":\"cpu-timer\","
+        "\"asyncCompute\":\"graphics-queue\",\"transferQueue\":\"graphics-queue\"}}}}",
         jsonEscape(features.deviceName), engine::formatApiVersion(features.apiVersion),
         jsonEscape(engine::describeDeviceFeatures(features)), boolJson(features.descriptorIndexing),
-        boolJson(features.drawIndirect), boolJson(features.timestamp), features.maxPerStageDescriptorSamplers,
+        boolJson(features.drawIndirect), boolJson(features.drawIndirectCount), boolJson(features.timestamp),
+        features.maxPerStageDescriptorSamplers,
         features.maxPerStageDescriptorSampledImages, features.maxPerStageDescriptorUniformBuffers,
         features.maxPerStageDescriptorStorageBuffers, features.maxPerStageDescriptorStorageImages,
         queueFamilyJson(features.graphicsQueueFamily), queueFamilyJson(features.dedicatedComputeQueueFamily),
         queueFamilyJson(features.dedicatedTransferQueueFamily), boolJson(features.descriptorIndexing),
-        boolJson(features.drawIndirect), boolJson(features.timestamp), boolJson(features.hasDedicatedComputeQueue()),
+        boolJson(features.drawIndirect), boolJson(features.drawIndirectCount && features.drawIndirect),
+        boolJson(features.timestamp), boolJson(features.hasDedicatedComputeQueue()),
         boolJson(features.hasDedicatedTransferQueue()));
 }
 

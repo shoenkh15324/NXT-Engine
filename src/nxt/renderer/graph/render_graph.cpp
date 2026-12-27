@@ -400,6 +400,12 @@ std::string_view RenderGraph::passName(std::size_t passIndex) const noexcept {
 
 void RenderGraph::execute(rhi::CommandEncoder& encoder, const FrameContext& context, const CompileResult& compiled,
                           TransientPool& pool, const std::function<rhi::Image(ResourceRef)>& resolveImage) const {
+    execute(encoder, nullptr, context, compiled, pool, resolveImage);
+}
+
+void RenderGraph::execute(rhi::CommandEncoder& graphicsEncoder, rhi::CommandEncoder* computeEncoder,
+                          const FrameContext& context, const CompileResult& compiled, TransientPool& pool,
+                          const std::function<rhi::Image(ResourceRef)>& resolveImage) const {
     NXT_ASSERT_MSG(compiled.ok(), "그래프 실행에는 성공한 컴파일 결과가 필요하다.");
     if (!compiled.ok()) {
         return;
@@ -461,37 +467,41 @@ void RenderGraph::execute(rhi::CommandEncoder& encoder, const FrameContext& cont
     };
     const PassResources passResources{.image = resolveImageFor, .view = resolveViewFor};
 
-    const auto recordBarrier = [&encoder, this, &resolveImageFor](const BarrierStep& step) {
+    const auto recordBarrier = [this, &resolveImageFor](rhi::CommandEncoder& target, const BarrierStep& step,
+                                                       bool computeQueue) {
         const ResourceRecord& record = resources_[step.resource.index];
         const rhi::Image image = resolveImageFor(step.resource);
         NXT_ASSERT_MSG(image.valid(), "배리어를 걸 이미지를 찾지 못했다.");
         if (image.valid()) {
-            recordImageBarrier(encoder, image, step, record.desc.mipLevels);
+            recordImageBarrier(target, image, step, record.desc.mipLevels, computeQueue);
         }
     };
 
     for (const PassBarrierPlan& plan : compiled.passPlans) {
+        const PassDesc& pass = passes_[plan.passIndex];
+        const bool targetCompute = (pass.domain == PassDomain::Compute) && (computeEncoder != nullptr);
+        rhi::CommandEncoder& target = targetCompute ? *computeEncoder : graphicsEncoder;
+
         for (const BarrierStep& step : plan.barriers) {
             // 첨부 사용으로 들어가는 전이는 렌더 패스 시작이 맡는다.
             if ((step.to == ResourceUsage::ColorAttachment) || (step.to == ResourceUsage::DepthWrite)) {
                 continue;
             }
-            recordBarrier(step);
+            recordBarrier(target, step, targetCompute);
         }
 
-        const PassDesc& pass = passes_[plan.passIndex];
         if (!pass.callback.has_value()) {
             NXT_LOG_ERROR(Renderer, Graph, "graph pass '{}' has no execution callback", pass.name);
             NXT_ASSERT_MSG(false, "그래프 패스에 실행 콜백이 없다.");
             continue;
         }
-        (*pass.callback)(encoder, context, passResources);
+        (*pass.callback)(target, context, passResources);
     }
 
     // 모든 패스 뒤 마무리 전이이다. present 대기로 돌려주면 뒤의 렌더 패스가
     // 없으므로 첨부 사용으로 건너뛰는 규칙을 적용하지 않고 그대로 기록한다.
     for (const BarrierStep& step : compiled.finalBarriers) {
-        recordBarrier(step);
+        recordBarrier(graphicsEncoder, step, false);
     }
 
     pool.releaseAll();

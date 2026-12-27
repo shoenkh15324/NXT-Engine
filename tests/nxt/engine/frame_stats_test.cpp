@@ -281,3 +281,29 @@ TEST_CASE("upload CPU/GPU 표본은 업로드 프레임과 timed 표본만 집�
     CHECK_FALSE(untimed.summary().uploadTimed);
     CHECK(untimed.summary().uploadCpuMs == doctest::Approx(0.0));
 }
+
+TEST_CASE("compute CPU/GPU 샘플을 프레임 통계에 집계한다 (5-C3)") {
+    engine::FrameStats stats{0};
+
+    for (std::uint64_t value = 1; value <= 3; ++value) {
+        engine::FrameSample sample = makeSample(1);
+        sample.computeDispatches = 1;
+        sample.computeCpuNs = value * kMs;
+        sample.computeTimed = (value >= 2);
+        sample.computeGpuNs = (value >= 2) ? (value + 20) * kMs : 0;
+        stats.add(sample);
+    }
+
+    const engine::FrameSummary summary = stats.summary();
+    CHECK(summary.computeCpuMs == doctest::Approx(2.0));
+    CHECK(summary.computeCpuP95Ms == doctest::Approx(3.0));
+    CHECK(summary.computeTimed);
+    CHECK(summary.computeGpuMs == doctest::Approx(22.5));
+    CHECK(summary.computeGpuP95Ms == doctest::Approx(23.0));
+    CHECK(summary.computeDispatches == 1u);
+
+    engine::FrameStats untimed{0};
+    engine::FrameSample noCompute = makeSample(1);
+    untimed.add(noCompute);
+    CHECK_FALSE(untimed.summary().computeTimed);
+}

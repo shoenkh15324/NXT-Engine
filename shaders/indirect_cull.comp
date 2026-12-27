@@ -1,0 +1,169 @@
+#version 450
+
+layout(local_size_x = 1) in;
+
+struct CullSource {
+    mat4 transform;
+    vec4 boundsMin;
+    vec4 boundsMax;
+    vec4 baseColor;
+    vec4 params;   // x=metallic, y=roughness, z=worldSpace(1)/clipSpace(0), w=unused
+    uvec4 indices; // x=textureIndex, y=materialIndex
+    uint kind;     // 0 = plain, 1 = indexed
+    uint count;    // vertexCount or indexCount
+    uint first;    // firstVertex or firstIndex
+    uint vertexOffset;
+};
+
+struct ObjectRecord {
+    mat4 transform;
+    vec4 baseColor;
+    vec4 params;
+    uvec4 indices;
+    uvec4 meta; // x=kind, y=sourceIndex, z=visibleOrdinal, w=unused
+};
+
+layout(std430, set = 0, binding = 0) readonly buffer Sources {
+    CullSource sources[];
+};
+
+layout(std430, set = 0, binding = 1) writeonly buffer PlainOut {
+    uvec4 plainOut[];
+};
+
+layout(std430, set = 0, binding = 2) writeonly buffer IndexedOut {
+    uint indexedOut[];
+};
+
+layout(std430, set = 0, binding = 3) writeonly buffer RecordsOut {
+    ObjectRecord recordsOut[];
+};
+
+layout(std430, set = 0, binding = 4) writeonly buffer SourcePlainOut {
+    uvec4 sourcePlainOut[];
+};
+
+layout(std430, set = 0, binding = 5) writeonly buffer SourceIndexedOut {
+    uint sourceIndexedOut[];
+};
+
+layout(std430, set = 0, binding = 6) writeonly buffer Counts {
+    uint counts[];
+};
+
+layout(push_constant) uniform PushConstants {
+    mat4 viewProjection;
+    uint count;
+    uint cullingEnabled;
+    uint pad0;
+    uint pad1;
+} pc;
+
+vec4 normalizePlane(vec4 coefficients) {
+    float length = length(coefficients.xyz);
+    if (length > 0.0) {
+        return coefficients / length;
+    }
+    return coefficients;
+}
+
+bool intersectsFrustum(vec3 minBounds, vec3 maxBounds, vec4 planes[6]) {
+    for (int i = 0; i < 6; ++i) {
+        vec4 plane = planes[i];
+        vec3 farthest = vec3(plane.x >= 0.0 ? maxBounds.x : minBounds.x,
+                             plane.y >= 0.0 ? maxBounds.y : minBounds.y,
+                             plane.z >= 0.0 ? maxBounds.z : minBounds.z);
+        if (dot(plane.xyz, farthest) + plane.w < 0.0) {
+            return false;
+        }
+    }
+    return true;
+}
+
+void main() {
+    mat4 m = pc.viewProjection;
+    vec4 row0 = vec4(m[0][0], m[1][0], m[2][0], m[3][0]);
+    vec4 row1 = vec4(m[0][1], m[1][1], m[2][1], m[3][1]);
+    vec4 row2 = vec4(m[0][2], m[1][2], m[2][2], m[3][2]);
+    vec4 row3 = vec4(m[0][3], m[1][3], m[2][3], m[3][3]);
+
+    vec4 worldPlanes[6];
+    worldPlanes[0] = normalizePlane(row3 + row0);
+    worldPlanes[1] = normalizePlane(row3 - row0);
+    worldPlanes[2] = normalizePlane(row3 + row1);
+    worldPlanes[3] = normalizePlane(row3 - row1);
+    worldPlanes[4] = normalizePlane(row2);
+    worldPlanes[5] = normalizePlane(row3 - row2);
+
+    vec4 clipPlanes[6];
+    clipPlanes[0] = vec4(1.0, 0.0, 0.0, 1.0);
+    clipPlanes[1] = vec4(-1.0, 0.0, 0.0, 1.0);
+    clipPlanes[2] = vec4(0.0, 1.0, 0.0, 1.0);
+    clipPlanes[3] = vec4(0.0, -1.0, 0.0, 1.0);
+    clipPlanes[4] = vec4(0.0, 0.0, 1.0, 0.0);
+    clipPlanes[5] = vec4(0.0, 0.0, -1.0, 1.0);
+
+    uint plainOrdinal = 0u;
+    uint indexedOrdinal = 0u;
+    uint visibleOrdinal = 0u;
+
+    for (uint i = 0u; i < pc.count; ++i) {
+        CullSource s = sources[i];
+        uint sourceBase = i * 5u;
+        sourcePlainOut[i] = uvec4(0u, 0u, 0u, 0u);
+        for (uint j = 0u; j < 5u; ++j) {
+            sourceIndexedOut[sourceBase + j] = 0u;
+        }
+
+        bool visible = true;
+        if (pc.cullingEnabled != 0u) {
+            bool worldSpace = s.params.z > 0.5;
+            visible = worldSpace ? intersectsFrustum(s.boundsMin.xyz, s.boundsMax.xyz, worldPlanes)
+                                 : intersectsFrustum(s.boundsMin.xyz, s.boundsMax.xyz, clipPlanes);
+        }
+
+        if (s.kind == 0u) {
+            sourcePlainOut[i] = visible ? uvec4(s.count, 1u, s.first, 0u) : uvec4(0u, 0u, 0u, 0u);
+            if (visible) {
+                plainOut[plainOrdinal] = uvec4(s.count, 1u, s.first, 0u);
+                ObjectRecord record;
+                record.transform = s.transform;
+                record.baseColor = s.baseColor;
+                record.params = s.params;
+                record.indices = s.indices;
+                record.meta = uvec4(0u, i, visibleOrdinal, 0u);
+                recordsOut[visibleOrdinal] = record;
+                ++plainOrdinal;
+                ++visibleOrdinal;
+            }
+        } else {
+            if (visible) {
+                sourceIndexedOut[sourceBase + 0u] = s.count;
+                sourceIndexedOut[sourceBase + 1u] = 1u;
+                sourceIndexedOut[sourceBase + 2u] = s.first;
+                sourceIndexedOut[sourceBase + 3u] = s.vertexOffset;
+                sourceIndexedOut[sourceBase + 4u] = 0u;
+                uint base = indexedOrdinal * 5u;
+                indexedOut[base + 0u] = s.count;
+                indexedOut[base + 1u] = 1u;
+                indexedOut[base + 2u] = s.first;
+                indexedOut[base + 3u] = s.vertexOffset;
+                indexedOut[base + 4u] = 0u;
+                ObjectRecord record;
+                record.transform = s.transform;
+                record.baseColor = s.baseColor;
+                record.params = s.params;
+                record.indices = s.indices;
+                record.meta = uvec4(1u, i, visibleOrdinal, 0u);
+                recordsOut[visibleOrdinal] = record;
+                ++indexedOrdinal;
+                ++visibleOrdinal;
+            }
+        }
+    }
+
+    counts[0] = plainOrdinal;
+    counts[1] = indexedOrdinal;
+    counts[2] = visibleOrdinal;
+    counts[3] = 0u;
+}

@@ -122,6 +122,8 @@ inline vk::DescriptorType toVulkan(rhi::DescriptorType type) noexcept {
             return vk::DescriptorType::eUniformBuffer;
         case rhi::DescriptorType::StorageBuffer:
             return vk::DescriptorType::eStorageBuffer;
+        case rhi::DescriptorType::StorageImage:
+            return vk::DescriptorType::eStorageImage;
     }
 
     NXT_ASSERT(false && "rhi::DescriptorType 값이 매핑되지 않았다");

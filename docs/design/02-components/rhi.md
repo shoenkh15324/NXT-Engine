@@ -279,3 +279,11 @@ Engine은 `RenderFeatures::asyncCompute`·`transferQueue`(기본 off)를 요청�
 샌드박스는 `--async-compute on|off`, `--transfer-queue on|off`로 같은 경로를 비교하며,
 벤치마크 로그와 JSON(`queueMs`, `uploadCpuMs`, `uploadGpuMs`)은 acquire 대기와 업로드
 슬롯 fence 대기를 합친 `queue wait`, 업로드 CPU/GPU 시간을 기록한다.
+
+## 5-C3 storage image와 compute wait
+
+RHI descriptor는 `DescriptorType::StorageImage`와 `updateStorageImage()`를 지원한다. `SubmitDesc::computeWaitSemaphore`는 그래픽스 submit이 compute 제출 완료를 `AllCommands` 단계에서 기다리게 한다. compute 제출은 `submit(device, cb, fence, queueRole, signalSemaphore)`로 완료 세마포어를 신호한다. compute 타임스탬프는 선택된 queue role의 timestamp query pool로 측정한다.
+
+## 5-C4 drawIndirectCount
+
+RHI `CommandEncoder`에 `drawIndirectCount`/`drawIndexedIndirectCount`를 추가하고 Vulkan core 명령으로 번역한다. `DeviceFeatures::drawIndirectCount`는 Vulkan 1.2 feature 조회와 device feature 활성화 결과를 반영하며, 미지원 환경은 GPU 컬링을 CPU 경로로 폴백한다.

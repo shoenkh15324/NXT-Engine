@@ -216,6 +216,12 @@ struct EngineDesc {
     /// @brief GPU 간접 인수 작성용 compute 셰이더 SPIR-V이다.
     std::span<const std::uint32_t> indirectComputeShader;
 
+    /// @brief compute 후처리 gain 패스의 SPIR-V 워드 배열이다 (5-C3).
+    std::span<const std::uint32_t> postProcessComputeShader;
+
+    /// @brief GPU 컬링·간접 인수 compute 셰이더 SPIR-V 워드 배열이다 (5-C4).
+    std::span<const std::uint32_t> indirectCullComputeShader;
+
     /// @brief 컬링 잡을 실행할 worker 수이다. 0이면 hardware_concurrency()를 쓴다.
     std::size_t workerCount = 0;
 
@@ -770,6 +776,9 @@ private:
 
     /// @brief 방향광이다. 프레임마다 FrameUniforms로 복사한다.
     DirectionalLight directionalLight_;
+
+    /// @brief GPU 컬링 경로가 실제로 활성화되었는지 여부이다 (5-C4).
+    bool gpuCullActive_{false};
 };
 
 } // namespace nxt::engine

@@ -6,6 +6,7 @@
 #include <nxt/core/jobs/scheduler.hpp>
 #include <nxt/graphics/rhi/rhi.hpp>
 #include <nxt/math/frustum.hpp>
+#include <nxt/renderer/compute/compute_queue.hpp>
 #include <nxt/renderer/descriptor/bindless_heap.hpp>
 #include <nxt/renderer/descriptor/material_set.hpp>
 #include <nxt/renderer/frame/frame_context.hpp>
@@ -14,6 +15,7 @@
 #include <nxt/renderer/indirect/indirect_path.hpp>
 #include <nxt/renderer/mesh/mesh_registry.hpp>
 #include <nxt/renderer/mesh/mesh_upload.hpp>
+#include <nxt/renderer/passes/compute_pass.hpp>
 #include <nxt/renderer/passes/copy_pass.hpp>
 #include <nxt/renderer/passes/environment_pass.hpp>
 #include <nxt/renderer/passes/scene_pass.hpp>
@@ -115,6 +117,15 @@ public:
      */
     [[nodiscard]]
     UploadFrameStats flushUploads(const rhi::Semaphore& signalSemaphore);
+
+    /**
+     * @brief 기록된 compute 패스를 제출하고 이번 프레임 통계를 반환한다 (5-C3).
+     *
+     * FrameLoop가 그래픽스 command buffer 기록 뒤, 그래픽스 submit 전에 호출한다.
+     * 반환된 waitSemaphore가 있는 경우 그래픽스 submit이 computeWaitSemaphore로 기다린다.
+     */
+    [[nodiscard]]
+    ComputeFrameStats flushCompute(const rhi::Semaphore& signalSemaphore);
 
     /**
      * @brief 이번 프레임의 visible 목록을 기록한다.
@@ -308,6 +319,9 @@ private:
         /// @brief 가져온 그림자 맵 자원이다. 그림자 패스가 꺼져 있으면 무효 참조이다.
         ResourceRef shadowMapResource{};
 
+        /// @brief 가져온 compute 후처리 gain 리소스이다 (5-C3).
+        ResourceRef computeOutputResource{};
+
         /// @brief 컴파일 결과이다. 자원을 가져오지 못하면 거부 상태로 둔다.
         CompileResult compiled{};
 
@@ -335,7 +349,7 @@ private:
 
     /// @brief 현재 모드에 맞는 ScenePass 자원 묶음을 만든다 (5-A4).
     [[nodiscard]]
-    ScenePassResources makeScenePassResources(std::size_t frameSlot) const;
+    ScenePassResources makeScenePassResources(std::size_t frameSlot, const FrameContext& context) const;
 
     // --- 생성 의존성과 불변 모드 ---
 
@@ -427,6 +441,9 @@ private:
     /// @brief offscreen 색을 swapchain 이미지로 옮기는 카피 패스이다 (4-A4).
     CopyPass copyPass_;
 
+    /// @brief compute 후처리 패스 리소스 소유자 (5-C3).
+    ComputePass computePass_;
+
     // --- 프레임 임시 자원 ---
 
     /// @brief 프레임 슬롯별 persistent mapped 인스턴스 버퍼 링이다 (4-D2).
@@ -442,8 +459,14 @@ private:
     /// @brief staging 업로드를 배치로 묶어 비동기 큐에 제출하는 업로드 큐이다 (5-C2).
     AsyncUploadQueue uploadQueue_;
 
+    /// @brief compute 패스 제출·세마포어·타임스탬프 큐 (5-C3).
+    mutable AsyncComputeQueue computeQueue_;
+
     /// @brief 마지막 flushUploads()의 지표이다 (5-C2).
     UploadFrameStats lastUploadStats_{};
+
+    /// @brief 마지막 flushCompute()의 통계 (5-C3).
+    ComputeFrameStats lastComputeStats_{};
 
     /// @brief 청크별 visible 목록이다. 프레임 사이에 재사용해 할당을 줄인다.
     std::vector<DrawListChunk> chunkLists_;

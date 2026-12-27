@@ -5,6 +5,7 @@
 #include <doctest/doctest.h>
 #include <nxt/graphics/rhi/core/device_features.hpp>
 #include <nxt/renderer/indirect/indirect_buffer.hpp>
+#include <nxt/renderer/indirect/indirect_gpu_writer.hpp>
 #include <nxt/renderer/passes/frame_uniforms.hpp>
 #include <span>
 
@@ -73,6 +74,8 @@ TEST_CASE("IndirectBuffer command layouts match Vulkan indirect argument sizes (
 
     CHECK(kIndirectBufferFrameSlots == static_cast<std::uint32_t>(kFrameUniformSlots));
     CHECK(kIndirectBufferFrameSlots >= 3u);
+    CHECK(nxt::renderer::kIndirectCullSourceSize == 160u);
+    CHECK(nxt::renderer::kIndirectObjectRecordSize == 128u);
     CHECK(indirectBufferSlot(0, 16) == 0u);
     CHECK(indirectBufferSlot(15, 16) == 15u);
     CHECK(indirectBufferSlot(16, 16) == 0u);

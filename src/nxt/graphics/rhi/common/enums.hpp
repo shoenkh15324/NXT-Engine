@@ -179,6 +179,9 @@ enum class DescriptorType : std::uint8_t {
 
     /// @brief 셰이더가 읽고 쓰는 storage buffer 바인딩이다. 5-B3 compute 입력·출력이 쓴다.
     StorageBuffer,
+
+    /// @brief 이미지에서 읽고 쓰는 storage image 바인딩이다 (5-C3 compute 출력).
+    StorageImage,
 };
 
 /**

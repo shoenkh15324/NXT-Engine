@@ -621,6 +621,35 @@ public:
         commandBuffer_.drawIndexedIndirect(toVkHandle<vk::Buffer>(buffer), offset, drawCount, stride);
     }
 
+    void drawIndirectCount(const rhi::Buffer& buffer, std::uint64_t offset, const rhi::Buffer& countBuffer,
+                           std::uint64_t countOffset, std::uint32_t maxDrawCount, std::uint32_t stride) override {
+        NXT_ASSERT_MSG(passActive_, "render pass 밖에서 drawIndirectCount를 기록하려 했다.");
+        NXT_ASSERT_MSG(buffer.valid(), "유효하지 않은 간접 버퍼를 넘겼다.");
+        NXT_ASSERT_MSG(countBuffer.valid(), "유효하지 않은 count 버퍼를 넘겼다.");
+        NXT_ASSERT_MSG(maxDrawCount > 0, "간접 draw 최대 수가 0이다.");
+        NXT_ASSERT_MSG((offset % 4) == 0, "간접 draw 오프셋은 4바이트 배수여야 한다.");
+        NXT_ASSERT_MSG((countOffset % 4) == 0, "간접 count 오프셋은 4바이트 배수여야 한다.");
+        NXT_ASSERT_MSG((stride % 4) == 0, "간접 draw stride는 4바이트 배수여야 한다.");
+
+        commandBuffer_.drawIndirectCount(toVkHandle<vk::Buffer>(buffer), offset, toVkHandle<vk::Buffer>(countBuffer),
+                                         countOffset, maxDrawCount, stride);
+    }
+
+    void drawIndexedIndirectCount(const rhi::Buffer& buffer, std::uint64_t offset, const rhi::Buffer& countBuffer,
+                                  std::uint64_t countOffset, std::uint32_t maxDrawCount,
+                                  std::uint32_t stride) override {
+        NXT_ASSERT_MSG(passActive_, "render pass 밖에서 drawIndexedIndirectCount를 기록하려 했다.");
+        NXT_ASSERT_MSG(buffer.valid(), "유효하지 않은 간접 버퍼를 넘겼다.");
+        NXT_ASSERT_MSG(countBuffer.valid(), "유효하지 않은 count 버퍼를 넘겼다.");
+        NXT_ASSERT_MSG(maxDrawCount > 0, "간접 draw 최대 수가 0이다.");
+        NXT_ASSERT_MSG((offset % 4) == 0, "간접 draw 오프셋은 4바이트 배수여야 한다.");
+        NXT_ASSERT_MSG((countOffset % 4) == 0, "간접 count 오프셋은 4바이트 배수여야 한다.");
+        NXT_ASSERT_MSG((stride % 4) == 0, "간접 draw stride는 4바이트 배수여야 한다.");
+
+        commandBuffer_.drawIndexedIndirectCount(toVkHandle<vk::Buffer>(buffer), offset,
+                                                toVkHandle<vk::Buffer>(countBuffer), countOffset, maxDrawCount, stride);
+    }
+
     void dispatch(std::uint32_t groupCountX, std::uint32_t groupCountY, std::uint32_t groupCountZ) override {
         NXT_ASSERT_MSG(!passActive_, "render pass 안에서 dispatch를 기록하려 했다.");
         NXT_ASSERT_MSG((boundPipelineKind_ == PipelineKind::Compute) && boundComputePipeline_.valid(),
@@ -768,8 +797,8 @@ void submit(const Device& device, const CommandBuffer& commandBuffer, const Subm
             break;
     }
 
-    std::array<vk::Semaphore, 2> waitSemaphores{};
-    std::array<vk::PipelineStageFlags, 2> waitStages{};
+    std::array<vk::Semaphore, 3> waitSemaphores{};
+    std::array<vk::PipelineStageFlags, 3> waitStages{};
     std::uint32_t waitCount = 0;
     waitSemaphores[waitCount] = wait;
     waitStages[waitCount] = waitStage;
@@ -780,6 +809,14 @@ void submit(const Device& device, const CommandBuffer& commandBuffer, const Subm
     // 그래픽스 제출에서는 AllCommands에서 기다린다.
     if (desc.uploadWaitSemaphore.valid()) {
         waitSemaphores[waitCount] = vulkan::toVkHandle<vk::Semaphore>(desc.uploadWaitSemaphore);
+        waitStages[waitCount] = vk::PipelineStageFlags{vk::PipelineStageFlagBits::eAllCommands};
+        ++waitCount;
+    }
+
+    // 5-C3: compute 제출이 신호한 semaphore를 기다린다. compute command buffer의
+    // 배리어·dispatch 완료 전에 그래픽스 명령이 시작하지 않도록 AllCommands에서 기다린다.
+    if (desc.computeWaitSemaphore.valid()) {
+        waitSemaphores[waitCount] = vulkan::toVkHandle<vk::Semaphore>(desc.computeWaitSemaphore);
         waitStages[waitCount] = vk::PipelineStageFlags{vk::PipelineStageFlagBits::eAllCommands};
         ++waitCount;
     }

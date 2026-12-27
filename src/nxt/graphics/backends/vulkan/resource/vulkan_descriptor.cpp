@@ -48,10 +48,11 @@ void destroyDescriptorSetLayout(const Device& device, const DescriptorSetLayout&
 
 DescriptorPool createDescriptorPool(const Device& device, const DescriptorPoolDesc& desc) {
     NXT_ASSERT_MSG(desc.maxSets > 0, "set 수가 0인 descriptor pool은 만들 수 없다.");
-    NXT_ASSERT_MSG(desc.combinedImageSamplers > 0 || desc.uniformBuffers > 0 || desc.storageBuffers > 0,
+    NXT_ASSERT_MSG(desc.combinedImageSamplers > 0 || desc.uniformBuffers > 0 || desc.storageBuffers > 0 ||
+                       desc.storageImages > 0,
                    "descriptor가 0개인 pipeline pool은 만들 수 없다.");
 
-    std::array<vk::DescriptorPoolSize, 3> sizes{};
+    std::array<vk::DescriptorPoolSize, 4> sizes{};
     std::uint32_t sizeCount = 0;
     if (desc.combinedImageSamplers > 0) {
         sizes[sizeCount++] =
@@ -62,6 +63,9 @@ DescriptorPool createDescriptorPool(const Device& device, const DescriptorPoolDe
     }
     if (desc.storageBuffers > 0) {
         sizes[sizeCount++] = vk::DescriptorPoolSize{vk::DescriptorType::eStorageBuffer, desc.storageBuffers};
+    }
+    if (desc.storageImages > 0) {
+        sizes[sizeCount++] = vk::DescriptorPoolSize{vk::DescriptorType::eStorageImage, desc.storageImages};
     }
 
     vk::DescriptorPoolCreateInfo createInfo{};
@@ -76,8 +80,9 @@ DescriptorPool createDescriptorPool(const Device& device, const DescriptorPoolDe
 
     const DescriptorPool pool = vulkan::fromVkHandle<DescriptorPoolTag>(created.value);
     NXT_LOG_DEBUG(Graphics, Vulkan,
-                  "descriptor pool created: pool={:#x} maxSets={} samplers={} uniforms={} storages={}", pool.value(),
-                  desc.maxSets, desc.combinedImageSamplers, desc.uniformBuffers, desc.storageBuffers);
+                  "descriptor pool created: pool={:#x} maxSets={} samplers={} uniforms={} storages={} storageImages={}",
+                  pool.value(), desc.maxSets, desc.combinedImageSamplers, desc.uniformBuffers, desc.storageBuffers,
+                  desc.storageImages);
     return pool;
 }
 
@@ -191,6 +196,29 @@ void updateStorageBuffer(const Device& device, const DescriptorSet& set, std::ui
     vulkan::toVulkanDevice(device).device().updateDescriptorSets(1, &write, 0, nullptr);
     NXT_LOG_DEBUG(Graphics, Vulkan, "storage buffer bound: set={:#x} binding={} buffer={:#x} range={}", set.value(),
                   binding, buffer.value(), range);
+}
+
+void updateStorageImage(const Device& device, const DescriptorSet& set, std::uint32_t binding,
+                        const ImageView& view) {
+    NXT_ASSERT_MSG(set.valid(), "유효하지 않은 descriptor set을 갱신하려 했다.");
+    NXT_ASSERT_MSG(view.valid(), "유효하지 않은 image view를 storage descriptor에 묶으려 했다.");
+
+    vk::DescriptorImageInfo imageInfo{};
+    imageInfo.imageLayout = vk::ImageLayout::eGeneral;
+    imageInfo.imageView = vulkan::toVkHandle<vk::ImageView>(view);
+    imageInfo.sampler = vk::Sampler{};
+
+    vk::WriteDescriptorSet write{};
+    write.dstSet = vulkan::toVkHandle<vk::DescriptorSet>(set);
+    write.dstBinding = binding;
+    write.dstArrayElement = 0;
+    write.descriptorCount = 1;
+    write.descriptorType = vk::DescriptorType::eStorageImage;
+    write.pImageInfo = &imageInfo;
+
+    vulkan::toVulkanDevice(device).device().updateDescriptorSets(1, &write, 0, nullptr);
+    NXT_LOG_DEBUG(Graphics, Vulkan, "storage image bound: set={:#x} binding={} view={:#x}", set.value(), binding,
+                  view.value());
 }
 
 } // namespace nxt::graphics::rhi

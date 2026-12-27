@@ -17,6 +17,17 @@ struct FrameUploadSample {
     bool gpuTimed{false};
 };
 
+/// @brief 한 프레임에 FrameLoop가 받는 compute 지표 (5-C3).
+struct FrameComputeSample {
+    bool active{false};
+    bool submitted{false};
+    std::uint64_t cpuNs{0};
+    std::uint64_t gpuNs{0};
+    std::uint64_t waitNs{0};
+    std::uint32_t dispatches{0};
+    bool gpuTimed{false};
+};
+
 /**
  * @brief 한 프레임의 지표이다.
  *
@@ -53,6 +64,18 @@ struct FrameSample {
 
     /// @brief uploadGpuNs가 timestamp로 측정됐는지 여부이다 (5-C2).
     bool uploadTimed{false};
+
+    /// @brief 이번 프레임 compute 배치 CPU 기록·제출 시간(ns) (5-C3).
+    std::uint64_t computeCpuNs{0};
+
+    /// @brief 마지막으로 완료된 compute 배치 GPU 시간(ns) (5-C3).
+    std::uint64_t computeGpuNs{0};
+
+    /// @brief 이번 프레임에 제출한 compute dispatch 수 (5-C3).
+    std::uint32_t computeDispatches{0};
+
+    /// @brief computeGpuNs가 timestamp로 측정되었는지 (5-C3).
+    bool computeTimed{false};
 
     /// @brief 이 프레임에 기록한 draw call 수이다.
     std::uint32_t drawCalls{0};
@@ -152,6 +175,20 @@ struct FrameSummary {
 
     /// @brief 가장 최근 표본의 업로드 staging 바이트 수이다 (5-C2).
     std::uint64_t uploadBytes{0};
+
+    /// @brief compute CPU 시간 중앙값·p95(ms) (5-C3).
+    double computeCpuMs{0.0};
+    double computeCpuP95Ms{0.0};
+
+    /// @brief compute GPU 시간 중앙값·p95(ms) (5-C3).
+    double computeGpuMs{0.0};
+    double computeGpuP95Ms{0.0};
+
+    /// @brief compute GPU timestamp 샘플이 하나 이상 있었는지 (5-C3).
+    bool computeTimed{false};
+
+    /// @brief 가장 최근 샘플의 compute dispatch 수 (5-C3).
+    std::uint32_t computeDispatches{0};
 
     /// @brief 가장 최근 표본의 draw call 수이다. 창 안에서는 보통 일정하다.
     std::uint32_t drawCalls{0};

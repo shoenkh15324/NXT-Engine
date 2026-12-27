@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <nxt/graphics/rhi/rhi.hpp>
 #include <nxt/math/mat4.hpp>
+#include <nxt/renderer/world/scene_proxy.hpp>
 #include <span>
 
 namespace nxt::renderer {
@@ -154,6 +155,15 @@ struct FrameContext {
 
     /// @brief per-object draw를 간접 버퍼 기반 drawIndirect 경로로 기록할지 여부이다.
     bool indirect{false};
+
+    /// @brief GPU 컬링 경로를 사용할지 여부이다 (5-C4).
+    bool gpuCull{false};
+
+    /// @brief CPU 프러스텀 컬링을 켤지 여부이다 (5-C4 GPU 컬링 셰이더가 같은 조건을 쓴다).
+    bool cullingEnabled{true};
+
+    /// @brief GPU 컬링 입력으로 올릴 전체 월드 오브젝트 목록이다 (5-C4).
+    std::span<const SceneProxy> worldObjects{};
 };
 
 /**
