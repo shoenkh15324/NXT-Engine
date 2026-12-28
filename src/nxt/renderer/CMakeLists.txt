@@ -33,6 +33,7 @@ add_library(nxt_renderer STATIC
     shadow/shadow_matrix.cpp
     descriptor/bindless_heap.cpp
     descriptor/material_set.cpp
+    ibl/ibl_probe.cpp
 )
 
 target_sources(nxt_renderer
@@ -78,6 +79,7 @@ target_sources(nxt_renderer
             shadow/shadow_matrix.hpp
             descriptor/bindless_heap.hpp
             descriptor/material_set.hpp
+            ibl/ibl_probe.hpp
 )
 
 target_include_directories(nxt_renderer PUBLIC "${PROJECT_SOURCE_DIR}/src")
@@ -86,6 +88,7 @@ target_link_libraries(nxt_renderer
     PUBLIC nxt_core
     PUBLIC nxt_math
     PUBLIC nxt_graphics
+    PRIVATE nxt_assets
 )
 
 # material은 4-B에서 구현과 함께 신설한다.

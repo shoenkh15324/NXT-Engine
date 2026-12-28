@@ -45,6 +45,9 @@ ImageAllocation createImage(const Device& device, const ImageDesc& desc) {
     NXT_ASSERT_MSG(desc.format != Format::Undefined, "형식이 정해지지 않은 이미지는 만들 수 없다.");
     NXT_ASSERT_MSG(static_cast<std::uint32_t>(desc.usage) != 0, "용도가 없는 이미지는 만들 수 없다.");
     NXT_ASSERT_MSG(desc.mipLevels > 0, "밉 단계가 0인 이미지는 만들 수 없다.");
+    NXT_ASSERT_MSG(desc.arrayLayers > 0, "배열 레이어가 0인 이미지는 만들 수 없다.");
+    NXT_ASSERT_MSG(!desc.cubemap || (desc.arrayLayers == 6), "큐브맵 이미지는 6개 레이어여야 한다.");
+    NXT_ASSERT_MSG(!desc.cubemap || (desc.extent.width == desc.extent.height), "큐브맵 이미지는 정사각형이어야 한다.");
 
     const vulkan::VulkanDevice& vulkanDevice = vulkan::toVulkanDevice(device);
     const vk::Device vkDevice = vulkan::toVulkanDevice(device).device();
@@ -55,10 +58,13 @@ ImageAllocation createImage(const Device& device, const ImageDesc& desc) {
     createInfo.format = vulkan::toVulkan(desc.format);
     createInfo.extent = vk::Extent3D{desc.extent.width, desc.extent.height, 1};
     createInfo.mipLevels = desc.mipLevels;
-    createInfo.arrayLayers = 1;
+    createInfo.arrayLayers = desc.arrayLayers;
     createInfo.samples = vk::SampleCountFlagBits::e1;
     createInfo.tiling = vk::ImageTiling::eOptimal;
     createInfo.usage = vulkan::toVulkan(desc.usage);
+    if (desc.cubemap) {
+        createInfo.flags |= vk::ImageCreateFlagBits::eCubeCompatible;
+    }
     // 5-C2: 업로드 큐가 쓴 이미지를 그래픽스가 샘플링하므로 전용 family가 있으면
     // concurrent sharing으로 생성한다.
     if (sharingFamilies.size() > 1) {
@@ -108,10 +114,12 @@ ImageView createImageView(const Device& device, const ImageViewDesc& desc) {
     NXT_ASSERT_MSG(desc.image.valid(), "유효하지 않은 image로 image view를 만들려 했다.");
     NXT_ASSERT_MSG(desc.format != Format::Undefined, "형식이 정해지지 않은 image view는 만들 수 없다.");
     NXT_ASSERT_MSG(desc.mipLevelCount > 0, "밉 범위가 0인 image view는 만들 수 없다.");
+    NXT_ASSERT_MSG(desc.arrayLayerCount > 0, "레이어 범위가 0인 image view는 만들 수 없다.");
+    NXT_ASSERT_MSG(!desc.cubemap || (desc.arrayLayerCount == 6), "큐브맵 view는 6개 레이어여야 한다.");
 
     vk::ImageViewCreateInfo createInfo{};
     createInfo.image = vulkan::toVkHandle<vk::Image>(desc.image);
-    createInfo.viewType = vk::ImageViewType::e2D;
+    createInfo.viewType = desc.cubemap ? vk::ImageViewType::eCube : vk::ImageViewType::e2D;
     createInfo.format = vulkan::toVulkan(desc.format);
     // aspect가 Color(기본값)이면 형식에서 유도하고, Depth/Stencil이면 지정한 값을 쓴다.
     if (desc.aspect == rhi::ImageAspect::Color) {
@@ -123,8 +131,8 @@ ImageView createImageView(const Device& device, const ImageViewDesc& desc) {
     }
     createInfo.subresourceRange.baseMipLevel = desc.baseMipLevel;
     createInfo.subresourceRange.levelCount = desc.mipLevelCount;
-    createInfo.subresourceRange.baseArrayLayer = 0;
-    createInfo.subresourceRange.layerCount = 1;
+    createInfo.subresourceRange.baseArrayLayer = desc.baseArrayLayer;
+    createInfo.subresourceRange.layerCount = desc.arrayLayerCount;
 
     const auto created = vulkan::toVulkanDevice(device).device().createImageView(createInfo);
     VK_CHECK(created.result);

@@ -34,6 +34,11 @@ EnvironmentPass::EnvironmentPass(const rhi::Device& device, const EnvironmentPas
     : device_{device}, depthFormat_{desc.depthFormat} {
     const rhi::Shader skyVertex = rhi::createShader(device_, desc.skyVertexShader);
     const rhi::Shader skyFragment = rhi::createShader(device_, desc.skyFragmentShader);
+    const bool hasSkyCubemap = !desc.skyCubemapFragmentShader.empty() && desc.skyCubemapLayout.valid();
+    rhi::Shader skyCubemapFragment{};
+    if (hasSkyCubemap) {
+        skyCubemapFragment = rhi::createShader(device_, desc.skyCubemapFragmentShader);
+    }
     const rhi::Shader gridVertex = rhi::createShader(device_, desc.gridVertexShader);
     const rhi::Shader gridFragment = rhi::createShader(device_, desc.gridFragmentShader);
 
@@ -55,6 +60,7 @@ EnvironmentPass::EnvironmentPass(const rhi::Device& device, const EnvironmentPas
 
     const std::array<rhi::PushConstantRange, 1> skyRanges{
         {rhi::PushConstantRange{.stage = rhi::ShaderStage::Fragment, .offset = 0, .size = kSkyPushConstantSize}}};
+    const std::array<rhi::DescriptorSetLayout, 1> skyCubemapSetLayouts{desc.skyCubemapLayout};
     const std::array<rhi::DescriptorSetLayout, 1> gridSetLayouts{gridUniformLayout_};
 
     // 직접 경로(swapchain 형식)와 offscreen 경로(회피 형식)의 파이프라인을 모두
@@ -69,6 +75,12 @@ EnvironmentPass::EnvironmentPass(const rhi::Device& device, const EnvironmentPas
         skyPipelines_[colorFormat] =
             makePipeline(skyVertex, skyFragment, colorFormat,
                          rhi::DepthState{.testEnabled = false, .writeEnabled = false}, false, skyRanges, {});
+        if (hasSkyCubemap) {
+            skyCubemapPipelines_[colorFormat] =
+                makePipeline(skyVertex, skyCubemapFragment, colorFormat,
+                             rhi::DepthState{.testEnabled = false, .writeEnabled = false}, false, skyRanges,
+                             skyCubemapSetLayouts);
+        }
         gridPipelines_[colorFormat] =
             makePipeline(gridVertex, gridFragment, colorFormat,
                          rhi::DepthState{.testEnabled = true,
@@ -79,6 +91,9 @@ EnvironmentPass::EnvironmentPass(const rhi::Device& device, const EnvironmentPas
 
     rhi::destroyShader(device_, skyVertex);
     rhi::destroyShader(device_, skyFragment);
+    if (hasSkyCubemap) {
+        rhi::destroyShader(device_, skyCubemapFragment);
+    }
     rhi::destroyShader(device_, gridVertex);
     rhi::destroyShader(device_, gridFragment);
 }
@@ -95,6 +110,13 @@ void EnvironmentPass::destroy() noexcept {
         }
     }
     skyPipelines_.clear();
+    for (auto& entry : skyCubemapPipelines_) {
+        if (entry.second.valid()) {
+            rhi::destroyGraphicsPipeline(device_, entry.second);
+            entry.second = {};
+        }
+    }
+    skyCubemapPipelines_.clear();
     for (auto& entry : gridPipelines_) {
         if (entry.second.valid()) {
             rhi::destroyGraphicsPipeline(device_, entry.second);
@@ -162,14 +184,21 @@ std::size_t EnvironmentPass::declareGrid(RenderGraph& graph, ResourceRef colorAt
 }
 
 void EnvironmentPass::recordSky(rhi::CommandEncoder& encoder, const rhi::RenderPassDesc& target,
-                                const FrameContext& context) const {
-    const auto pipelineIt = skyPipelines_.find(target.colorFormat);
-    NXT_ASSERT_MSG((pipelineIt != skyPipelines_.end()) && pipelineIt->second.valid(), "스카이 파이프라인이 없다.");
+                                const FrameContext& context, const rhi::DescriptorSet& skyCubemapSet) const {
+    const auto cubemapIt = skyCubemapPipelines_.find(target.colorFormat);
+    const bool useCubemap = (context.environment.skybox == SkyboxMode::Cubemap) && skyCubemapSet.valid() &&
+                            (cubemapIt != skyCubemapPipelines_.end()) && cubemapIt->second.valid();
+    const auto proceduralIt = skyPipelines_.find(target.colorFormat);
+    NXT_ASSERT_MSG((proceduralIt != skyPipelines_.end()) && proceduralIt->second.valid(), "스카이 파이프라인이 없다.");
+    const rhi::GraphicsPipeline& pipeline = useCubemap ? cubemapIt->second : proceduralIt->second;
 
     encoder.beginRenderPass(target);
     encoder.setViewport(target.extent);
     encoder.setScissor(target.extent);
-    encoder.setPipeline(pipelineIt->second);
+    encoder.setPipeline(pipeline);
+    if (useCubemap) {
+        encoder.bindDescriptorSet(skyCubemapSet, 0);
+    }
 
     const EnvironmentColors& colors = environmentColorsFor(context.environment.preset);
     const math::Vec3 cameraPos = math::transformPoint(math::inverse(context.view), math::Vec3{});

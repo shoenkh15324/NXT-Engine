@@ -30,6 +30,17 @@ enum class EnvironmentPreset : std::uint8_t {
 [[nodiscard]]
 const char* environmentPresetName(EnvironmentPreset preset) noexcept;
 
+/// @brief 배경 스카이박스 방식이다 (5-D1).
+enum class SkyboxMode : std::uint8_t {
+    Procedural, ///< 4-A5 절차적 하늘이다.
+    Cubemap,    ///< pre-filtered environment cubemap이다.
+    Off,        ///< 배경 스카이를 그리지 않는다.
+};
+
+/// @brief 스카이박스 모드를 로그·CLI에 쓸 이름으로 바꾼다.
+[[nodiscard]]
+const char* skyboxModeName(SkyboxMode mode) noexcept;
+
 /// @brief 프레임 레인 timestamp query 배치이다 (4-C4).
 inline constexpr std::uint32_t kTimestampFrameBegin = 0;
 inline constexpr std::uint32_t kTimestampFrameEnd = 1;
@@ -44,8 +55,8 @@ inline constexpr std::uint32_t kFrameTimestampCount = 4;
  * 매 프레임 이 값으로 넘긴다. gridScale은 시작 설정(--grid-scale)만으로 정해진다.
  */
 struct EnvironmentSettings {
-    /// @brief 절차적 하늘을 그릴지 여부이다.
-    bool skybox = true;
+    /// @brief 배경 스카이박스 방식이다.
+    SkyboxMode skybox = SkyboxMode::Cubemap;
 
     /// @brief 기준면 그리드를 그릴지 여부이다.
     bool grid = true;

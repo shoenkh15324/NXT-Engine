@@ -204,6 +204,7 @@ renderer::RendererDesc makeRendererDesc(const EngineDesc& desc, const RenderFeat
                 .perTextureIndirectFragment = desc.perTextureIndirectFragmentShader,
                 .skyVertex = desc.skyVertexShader,
                 .skyFragment = desc.skyFragmentShader,
+                .skyCubemapFragment = desc.skyCubemapFragmentShader,
                 .gridVertex = desc.gridVertexShader,
                 .gridFragment = desc.gridFragmentShader,
                 .shadowVertex = desc.shadowVertexShader,
@@ -214,6 +215,10 @@ renderer::RendererDesc makeRendererDesc(const EngineDesc& desc, const RenderFeat
                 .enabled = features.shadow,
                 .size = features.shadowSize,
                 .pcfEnabled = features.shadowPcf,
+            },
+        .ibl =
+            renderer::RendererIblDesc{
+                .enabled = features.ibl,
             },
     };
 }
@@ -286,6 +291,13 @@ Engine::Engine(const EngineDesc& desc, std::unique_ptr<platform::window::Window>
         }
     }
 
+    if ((effectiveFeatures.skybox == renderer::SkyboxMode::Cubemap) &&
+        (!effectiveFeatures.ibl || desc.skyCubemapFragmentShader.empty())) {
+        NXT_LOG_WARN(Engine, None,
+                     "cubemap skybox requested but IBL/skybox shader is unavailable; falling back to procedural");
+        effectiveFeatures.skybox = renderer::SkyboxMode::Procedural;
+    }
+
     swapchain_ = rhi::Swapchain::create(
         *device_, rhi::SwapchainDesc{.surface = surface_,
                                      .presentMode = desc.presentMode,
@@ -345,7 +357,7 @@ Engine::Engine(const EngineDesc& desc, std::unique_ptr<platform::window::Window>
     // 3-B3: 생성 시점에도 실제 swapchain extent로 aspect를 맞춘다. --camera off는
     // 이 값을 캐시하므로 창이 16:9가 아니어도 화면 비율과 투영이 어긋나지 않는다.
     updateCameraAspect();
-    skyboxEnabled_ = desc.features.skybox;
+    skyboxMode_ = effectiveFeatures.skybox;
     gridEnabled_ = desc.features.grid;
     environmentPreset_ = desc.features.environmentPreset;
     gridScale_ = desc.features.gridScale;
@@ -478,7 +490,7 @@ std::uint32_t Engine::recordFrame(rhi::CommandEncoder& encoder, const FrameTarge
                                  .timestamps = target.timestamps,
                                  .view = view,
                                  .projection = projection,
-                                 .environment = {skyboxEnabled_, gridEnabled_, environmentPreset_, gridScale_},
+                                 .environment = {skyboxMode_, gridEnabled_, environmentPreset_, gridScale_},
                                  .drawList = drawList_.objects(),
                                  .batchList = (features_.instancing && !features_.multiIndirect) ? &batchList_ : nullptr,
                                  .lightDirection = lightDirView,
@@ -695,8 +707,23 @@ void Engine::handleEnvironmentKeys(const platform::input::InputState& state) noe
         NXT_LOG_INFO(Engine, None, "environment: grid={}", gridEnabled_ ? "on" : "off");
     }
     if (state.pressed(platform::input::Key::F2)) {
-        skyboxEnabled_ = !skyboxEnabled_;
-        NXT_LOG_INFO(Engine, None, "environment: skybox={}", skyboxEnabled_ ? "on" : "off");
+        if (features_.ibl) {
+            switch (skyboxMode_) {
+                case renderer::SkyboxMode::Procedural:
+                    skyboxMode_ = renderer::SkyboxMode::Cubemap;
+                    break;
+                case renderer::SkyboxMode::Cubemap:
+                    skyboxMode_ = renderer::SkyboxMode::Off;
+                    break;
+                case renderer::SkyboxMode::Off:
+                    skyboxMode_ = renderer::SkyboxMode::Procedural;
+                    break;
+            }
+        } else {
+            skyboxMode_ = (skyboxMode_ == renderer::SkyboxMode::Off) ? renderer::SkyboxMode::Procedural
+                                                                     : renderer::SkyboxMode::Off;
+        }
+        NXT_LOG_INFO(Engine, None, "environment: skybox={}", renderer::skyboxModeName(skyboxMode_));
     }
     if (state.pressed(platform::input::Key::F3)) {
         const auto next = static_cast<int>(environmentPreset_) + 1;

@@ -426,6 +426,7 @@ graphics/backends/vulkan        bindless descriptor · indirect · transfer/comp
 **제약**
 
 - 환경 광원은 정적 큐브맵 하나에서 시작한다.
+  카메라 시점 이동에 따른 반사는 큐브맵을 다시 굽지 않고 매 프레임 view 벡터로 계산한다.
   동적 환경 맵·파라락스 수정은 후보로 남긴다.
 - 4-A5의 절차적 스카이박스는 환경 맵이 없을 때 fallback으로 유지한다.
   IBL이 준비되면 pre-filtered environment map을 배경으로 쓰고, `--skybox procedural|cubemap|off`로 비교한다.
@@ -437,7 +438,7 @@ graphics/backends/vulkan        bindless descriptor · indirect · transfer/comp
   색 공간(linear → 출력 형식)은 한 번만 변환한다.
 - `--ibl on|off`, `--postprocess on|off`, 환경 맵 해상도 스윕으로 같은 빌드에서 비교한다.
 
-**순서**: 5-D1 → 5-D2 → 5-D3 → 5-D4 → 5-D5
+**순서**: 5-D1 → 5-D2 → 5-D3 → 5-D4 → 5-D5 → 5-D6
 
 ### 5-D1 — 환경 광원 계약
 
@@ -446,28 +447,40 @@ graphics/backends/vulkan        bindless descriptor · indirect · transfer/comp
   해상도·밉 수·샘플 수를 정한다.
 - **완료 조건:** 환경 맵이 재질의 base color/reflection과 배경 스카이박스에 반영되고, 검증 오류가 0이다.
 
-### 5-D2 — IBL 패스
+### 5-D2 — 시점 의존 IBL 반사
+
+- **목표:** 카메라가 WASD·마우스로 움직일 때 금속 재질의 환경 반사가 현재 시점을 따라 즉시 갱신되게 한다.
+- **작업 내용:** ScenePass가 매 프레임 갱신하는 world-space camera position·표면 world position·normal로
+  `V`와 `R = reflect(-V, N)`를 계산해 pre-filtered cubemap을 샘플링한다.
+  정적 큐브맵을 다시 굽지 않고 시점 변화만 반영하며, roughness에 따른 LOD와 BRDF LUT도 같은 시점 기준을 유지한다.
+  고정 카메라와 이동 카메라(또는 `--camera-motion`) 캡처를 비교해 금속 구 반사가 달라지는지 검증하고,
+  프레임마다 IBL 자원·descriptor를 재생성하지 않는지 확인한다.
+- **완료 조건:** 같은 정적 환경 큐브맵에서 카메라 위치·방향을 바꾸면 금속 구의 반사 방향과 하이라이트가 달라지고,
+  WASD 이동 중 반사가 끊기거나 이전 프레임 값에 고정되지 않으며, 검증 오류가 0이다.
+  `--ibl off`에서는 반사가 사라지고 `--skybox procedural`에서도 재질의 시점 의존 IBL 반사는 유지된다.
+
+### 5-D3 — IBL 패스
 
 - **목표:** irradiance·pre-filtered·BRDF 패스를 패스 그래프에 추가한다.
 - **작업 내용:** 그래프에 IBL 패스를 넣고, main 패스에서 sampled로 읽는다.
   transient/persistent 배치를 정하고, 그래프 배리어로 순서를 보장한다.
 - **완료 조건:** IBL on/off 출력이 구분되고, 패스 순서·배리어가 검증 레이어에서 오류 없이 통과한다.
 
-### 5-D3 — 후처리 패스
+### 5-D4 — 후처리 패스
 
 - **목표:** bloom·tonemap을 패스로 추가하고, present 전에 적용한다.
-- **작업 내용:** HDR render target·톤매핑·예posure를 추가한다.
+- **작업 내용:** HDR render target·톤매핑·exposure를 추가한다.
   bloom은 밝은 영역 추출·블러·합성으로 구현한다.
 - **완료 조건:** 후처리 on/off 출력이 구분되고, tonemap이 출력 형식 범위를 벗어나지 않으며, 검증 오류가 0이다.
 
-### 5-D4 — IBL·후처리 측정
+### 5-D5 — IBL·후처리 측정
 
 - **목표:** IBL·후처리 on/off와 해상도를 바꿔 비용과 품질을 분리한다.
 - **작업 내용:** `--ibl on|off`, `--postprocess on|off`, 환경 맵 해상도 스윕을 잰다.
   `ibl gpu`, `postprocess gpu`, `gpu frame`, `memory`, 시각적 차이를 기록한다.
 - **완료 조건:** 비교 표와 기본값이 정해지고, 기본 설정이 프레임 예산 안에 있다.
 
-### 5-D5 — 유지보수 게이트
+### 5-D6 — 유지보수 게이트
 
 - **목표:** Phase 5에서 늘어난 bindless·간접·GPU 컬링·다중 간접 드로우·비동기·후처리 경로의 부채를 닫고 Phase 6으로 넘긴다.
 - **작업 내용:** ASan/UBSan과 TSan stress를 그래픽스/컴퓨트 큐 동기화 경로에 적용한다.
@@ -484,6 +497,7 @@ graphics/backends/vulkan        bindless descriptor · indirect · transfer/comp
 - [ ] 미지원 기능이 폴백으로 내려가고, 기능 판정이 로그·리포트·문서에서 일치한다.
 - [ ] 그래픽스/컴퓨트/transfer 큐 동기화가 검증 레이어에서 오류 없이 동작한다.
 - [ ] IBL·후처리 on/off 품질 차이와 비용 표가 문서에 있다.
+- [ ] 카메라 이동 시 금속 재질의 IBL 반사가 시점에 따라 갱신되고, 정적 환경 맵만으로 검증된다.
 - [ ] Debug 검증 레이어 VUID/ERROR 0, ASan/UBSan 오류 0, TSan stress 통과.
 - [ ] 300프레임 수명 stress 후 자원 수·바이트가 기준 상태로 복귀한다.
 - [ ] Release/RelWithDebInfo 기준선과 Phase 4 회귀 결과가 같은 빌드에 있다.
@@ -525,8 +539,9 @@ graphics/backends/vulkan        bindless descriptor · indirect · transfer/comp
 | 다중 간접 드로우를 넣을 때? | 5-C5 | per-object push constant를 storage buffer로 옮긴 뒤 배치당 1회 제출 |
 | 성능·정확성 측정 빌드는? | 5-C6 | 성능은 RelWithDebInfo, 정확성·검증은 Debug+검증 레이어 |
 | 환경 맵 해상도 기본값은? | 5-D1 | irradiance 32, pre-filter 128, BRDF LUT 512 |
-| 후처리 기본값은? | 5-D3 | bloom on, tonemap on, FXAA/TAA off |
-| HDR 버퍼 형식을? | 5-D3 | 출력 형식과 호환되는 부동점 형식 |
+| 카메라 이동 시 반사 갱신은? | 5-D2 | 매 프레임 view·camera 위치로 `R = reflect(-V, N)` 재계산, 정적 큐브맵 재생성 없음 |
+| 후처리 기본값은? | 5-D4 | bloom on, tonemap on, FXAA/TAA off |
+| HDR 버퍼 형식을? | 5-D4 | 출력 형식과 호환되는 부동점 형식 |
 | ray tracing을 언제 검토할 때? | 5-D 게이트 D 이후 | 비용 근거가 생길 때 Phase 6 후보 |
 
 ---

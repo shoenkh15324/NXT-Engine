@@ -43,6 +43,7 @@ add_library(nxt_assets STATIC
     gltf/cgltf_impl.c
     gltf/gltf_texture.cpp
     image/image_decoder.cpp
+    ibl/ibl_probe_data.cpp
 )
 
 target_sources(nxt_assets
@@ -62,6 +63,7 @@ target_sources(nxt_assets
             types/cpu_material.hpp
             texture/texture_contract.hpp
             image/image_decoder.hpp
+            ibl/ibl_probe_data.hpp
 )
 
 # gltf 구현 파일들이 공유하는 내부 헤더다. 공개 계약이 아니므로 PRIVATE으로 둔다.
@@ -85,6 +87,7 @@ target_link_libraries(nxt_assets
     PUBLIC nxt_core
     PUBLIC nxt_platform
     PRIVATE nxt_stb_image
+    PRIVATE nxt_math
 )
 
 if(MSVC)

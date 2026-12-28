@@ -178,13 +178,13 @@ struct PipelineBindingState {
     bool shadowSetBound{false};
     bool postProcessSetBound{false};
     bool objectRecordSetBound{false};
+    bool iblSetBound{false};
     bool materialSetBound{false};
     rhi::DescriptorSet textureSet{};
 };
 
 void bindFrameAndShadowSets(rhi::CommandEncoder& encoder, const ScenePassResources& resources,
-                            const rhi::DescriptorSet& frameSet, ScenePassStats& stats,
-                            PipelineBindingState& state) {
+                            const rhi::DescriptorSet& frameSet, ScenePassStats& stats, PipelineBindingState& state) {
     if (!state.frameSetBound) {
         bindSceneSet(encoder, frameSet, kFrameUniformSet, stats);
         state.frameSetBound = true;
@@ -198,11 +198,14 @@ void bindFrameAndShadowSets(rhi::CommandEncoder& encoder, const ScenePassResourc
         bindSceneSet(encoder, resources.postProcessSet, kPostProcessOutputSet, stats);
         state.postProcessSetBound = true;
     }
+    if (!state.iblSetBound && resources.iblSet.valid()) {
+        bindSceneSet(encoder, resources.iblSet, kIblSet, stats);
+        state.iblSetBound = true;
+    }
 }
 
 void bindObjectMaterialSet(bool bindless, rhi::CommandEncoder& encoder, const rhi::DescriptorSet& materialSet,
-                           const rhi::DescriptorSet& textureSet, ScenePassStats& stats,
-                           PipelineBindingState& state) {
+                           const rhi::DescriptorSet& textureSet, ScenePassStats& stats, PipelineBindingState& state) {
     if (bindless) {
         if (!state.materialSetBound) {
             bindSceneSet(encoder, materialSet, kBaseColorTextureSet, stats);
@@ -218,8 +221,7 @@ void bindObjectMaterialSet(bool bindless, rhi::CommandEncoder& encoder, const rh
 
 void pushObjectConstants(bool bindless, rhi::CommandEncoder& encoder, const ObjectRecord& record) {
     if (bindless) {
-        encoder.pushConstants(rhi::ShaderStage::VertexFragment,
-                              std::as_bytes(std::span{&record.bindlessConstants, 1}));
+        encoder.pushConstants(rhi::ShaderStage::VertexFragment, std::as_bytes(std::span{&record.bindlessConstants, 1}));
     } else {
         encoder.pushConstants(rhi::ShaderStage::VertexFragment,
                               std::as_bytes(std::span{&record.perTextureConstants, 1}));
@@ -281,7 +283,7 @@ void recordMultiDrawBatch(rhi::CommandEncoder& encoder, const GpuMeshEntry* entr
 ScenePass::ScenePass(const rhi::Device& device, const ScenePassDesc& desc,
                      const rhi::DescriptorSetLayout& textureLayout, const rhi::DescriptorSetLayout& shadowParamsLayout,
                      const rhi::DescriptorSetLayout& postProcessLayout,
-                     const rhi::DescriptorSetLayout& objectRecordLayout)
+                     const rhi::DescriptorSetLayout& objectRecordLayout, const rhi::DescriptorSetLayout& iblLayout)
     : device_{device},
       bindless_{desc.bindless},
       baseKey_{.kind = PipelineKind::UnitTriangle,
@@ -290,6 +292,8 @@ ScenePass::ScenePass(const rhi::Device& device, const ScenePassDesc& desc,
                .depthEnabled = desc.depthEnabled} {
     postProcessLayout_ = postProcessLayout;
     objectRecordLayout_ = objectRecordLayout;
+    iblLayout_ = iblLayout;
+
     // 셰이더 인터페이스가 파이프라인 기술자와 어긋나면 시작 시점에 명시적으로 실패시킨다.
     if (const auto error = validateSceneVertexShader(desc.vertexShader, false, bindless_)) {
         NXT_LOG_ERROR(Renderer, Passes, "scene vertex shader contract violated: {}", *error);
@@ -301,7 +305,7 @@ ScenePass::ScenePass(const rhi::Device& device, const ScenePassDesc& desc,
             NXT_ASSERT_MSG(false, "instanced scene vertex shader contract violated");
         }
     }
-    if (const auto error = validateSceneFragmentShader(desc.fragmentShader, bindless_)) {
+    if (const auto error = validateSceneFragmentShader(desc.fragmentShader, bindless_, false, true)) {
         NXT_LOG_ERROR(Renderer, Passes, "scene fragment shader contract violated: {}", *error);
         NXT_ASSERT_MSG(false, "scene fragment shader contract violated");
     }
@@ -312,7 +316,7 @@ ScenePass::ScenePass(const rhi::Device& device, const ScenePassDesc& desc,
         }
     }
     if (!desc.indirectFragmentShader.empty()) {
-        if (const auto error = validateSceneFragmentShader(desc.indirectFragmentShader, bindless_, true)) {
+        if (const auto error = validateSceneFragmentShader(desc.indirectFragmentShader, bindless_, true, true)) {
             NXT_LOG_ERROR(Renderer, Passes, "indirect scene fragment shader contract violated: {}", *error);
             NXT_ASSERT_MSG(false, "indirect scene fragment shader contract violated");
         }
@@ -501,12 +505,13 @@ rhi::GraphicsPipeline ScenePass::createPipeline(const rhi::Shader& vertexShader,
                                                 const rhi::DescriptorSetLayout& textureLayout,
                                                 const rhi::DescriptorSetLayout& shadowParamsLayout) const {
     // set 0: 프레임 공통 uniform, set 1: base color 텍스처, set 2: shadow sampling (4-C2),
-    // set 3: compute 후처리 gain (5-C3), set 4: 다중 간접 draw 오브젝트 레코드 (5-C5)
+    // set 3: compute 후처리 gain (5-C3), set 4: 다중 간접 draw 오브젝트 레코드 (5-C5),
+    // set 5: IBL 환경 샘플러 (5-D1)
     const bool multiIndirect =
         (key.kind == PipelineKind::MultiIndirectUnitTriangle) || (key.kind == PipelineKind::MultiIndirectIndexedMesh);
-    const std::array<rhi::DescriptorSetLayout, 5> setLayouts{frameUniformLayout_, textureLayout, shadowParamsLayout,
-                                                             postProcessLayout_, objectRecordLayout_};
-    const std::span<const rhi::DescriptorSetLayout> setLayoutSpan{setLayouts.data(), multiIndirect ? 5u : 4u};
+    const std::array<rhi::DescriptorSetLayout, 6> setLayouts{
+        frameUniformLayout_, textureLayout, shadowParamsLayout, postProcessLayout_, objectRecordLayout_, iblLayout_};
+    const std::span<const rhi::DescriptorSetLayout> setLayoutSpan{setLayouts.data(), 6u};
     const std::uint32_t pushConstantSize =
         multiIndirect ? kIndirectDrawPushConstantSize
                       : (bindless_ ? kObjectPushConstantSize : kPerTextureObjectPushConstantSize);
@@ -596,6 +601,7 @@ void ScenePass::recordInstanced(rhi::CommandEncoder& encoder, const rhi::RenderP
     bool frameSetBound = false;
     bool shadowSetBound = false;
     bool postProcessSetBound = false;
+    bool iblSetBound = false;
     bool materialSetBound = false;
     bool instanceBufferBound = false;
     bool unitVertexBound = false;
@@ -614,6 +620,7 @@ void ScenePass::recordInstanced(rhi::CommandEncoder& encoder, const rhi::RenderP
             frameSetBound = false;
             shadowSetBound = false;
             postProcessSetBound = false;
+            iblSetBound = false;
             materialSetBound = false;
             instanceBufferBound = false;
             unitVertexBound = false;
@@ -633,6 +640,11 @@ void ScenePass::recordInstanced(rhi::CommandEncoder& encoder, const rhi::RenderP
         if (!postProcessSetBound) {
             bindSceneSet(encoder, resources.postProcessSet, kPostProcessOutputSet, lastStats_);
             postProcessSetBound = true;
+        }
+
+        if (!iblSetBound && resources.iblSet.valid()) {
+            bindSceneSet(encoder, resources.iblSet, kIblSet, lastStats_);
+            iblSetBound = true;
         }
 
         if (useIndexed) {
@@ -861,8 +873,9 @@ void ScenePass::recordGpuCull(rhi::CommandEncoder& encoder, const rhi::RenderPas
         pushObjectConstants(bindless_, encoder, materialRecord);
 
         if ((entry != nullptr) && entry->draw.indexed()) {
-            const std::uint64_t byteOffset = resources.sourceIndexedDraw.byteOffset +
-                                             static_cast<std::uint64_t>(sourceIndex) * resources.sourceIndexedDraw.stride;
+            const std::uint64_t byteOffset =
+                resources.sourceIndexedDraw.byteOffset +
+                static_cast<std::uint64_t>(sourceIndex) * resources.sourceIndexedDraw.stride;
             encoder.drawIndexedIndirect(resources.sourceIndexedDraw.buffer, byteOffset, 1,
                                         resources.sourceIndexedDraw.stride);
             accountDraw(lastStats_, entry->draw.indexCount, 1u);
@@ -870,8 +883,7 @@ void ScenePass::recordGpuCull(rhi::CommandEncoder& encoder, const rhi::RenderPas
             const std::uint64_t byteOffset = resources.sourcePlainDraw.byteOffset +
                                              static_cast<std::uint64_t>(sourceIndex) * resources.sourcePlainDraw.stride;
             encoder.drawIndirect(resources.sourcePlainDraw.buffer, byteOffset, 1, resources.sourcePlainDraw.stride);
-            const std::uint32_t vertexCount =
-                (entry != nullptr) ? entry->draw.vertexCount : kUnitTriangleVertexCount;
+            const std::uint32_t vertexCount = (entry != nullptr) ? entry->draw.vertexCount : kUnitTriangleVertexCount;
             accountDraw(lastStats_, vertexCount, 1u);
         }
         ++lastStats_.indirectDraws;
@@ -927,10 +939,8 @@ void ScenePass::recordMultiIndirect(rhi::CommandEncoder& encoder, const rhi::Ren
             state.entry = entry;
         }
 
-        const GpuTexture* texture =
-            segment.texture.valid() ? textures.find(segment.texture) : nullptr;
-        const rhi::DescriptorSet textureSet =
-            bindless_ ? rhi::DescriptorSet{} : perTextureSetFor(texture, resources);
+        const GpuTexture* texture = segment.texture.valid() ? textures.find(segment.texture) : nullptr;
+        const rhi::DescriptorSet textureSet = bindless_ ? rhi::DescriptorSet{} : perTextureSetFor(texture, resources);
         bindObjectMaterialSet(bindless_, encoder, materialSet, textureSet, lastStats_, state);
 
         const IndirectDrawConstants constants{.recordBase = segment.firstSource};
@@ -953,9 +963,8 @@ void ScenePass::recordMultiIndirect(rhi::CommandEncoder& encoder, const rhi::Ren
         }
 
         const std::uint32_t vertexCount =
-            (entry != nullptr)
-                ? (entry->draw.indexed() ? entry->draw.indexCount : entry->draw.vertexCount)
-                : kUnitTriangleVertexCount;
+            (entry != nullptr) ? (entry->draw.indexed() ? entry->draw.indexCount : entry->draw.vertexCount)
+                               : kUnitTriangleVertexCount;
         lastStats_.vertices += static_cast<std::uint64_t>(vertexCount) * segment.sourceCount;
         lastStats_.instances += segment.sourceCount;
         lastStats_.subDraws += segment.sourceCount;
@@ -1002,8 +1011,7 @@ void ScenePass::recordMultiDraw(rhi::CommandEncoder& encoder, const rhi::RenderP
             }
             if (!bindless_) {
                 const WorldObject* const object = objects[end];
-                const GpuTexture* const texture =
-                    object->texture.valid() ? textures.find(object->texture) : nullptr;
+                const GpuTexture* const texture = object->texture.valid() ? textures.find(object->texture) : nullptr;
                 if (perTextureSetFor(texture, resources) != runTextureSet) {
                     break;
                 }

@@ -421,6 +421,7 @@ public:
         NXT_ASSERT_MSG((region.bufferOffset % 4) == 0, "buffer-to-image copy의 offset은 4바이트 배수여야 한다.");
         NXT_ASSERT_MSG((region.imageExtent.width > 0) && (region.imageExtent.height > 0),
                        "buffer-to-image copy의 크기가 0이다.");
+        NXT_ASSERT_MSG(region.layerCount > 0, "buffer-to-image copy의 레이어 범위가 0이다.");
 
         vk::BufferImageCopy copy{};
         copy.bufferOffset = region.bufferOffset;
@@ -428,8 +429,8 @@ public:
         copy.bufferImageHeight = region.bufferImageHeight;
         copy.imageSubresource.aspectMask = vk::ImageAspectFlagBits::eColor;
         copy.imageSubresource.mipLevel = region.mipLevel;
-        copy.imageSubresource.baseArrayLayer = 0;
-        copy.imageSubresource.layerCount = 1;
+        copy.imageSubresource.baseArrayLayer = region.baseArrayLayer;
+        copy.imageSubresource.layerCount = region.layerCount;
         copy.imageOffset = vk::Offset3D{static_cast<std::int32_t>(region.imageOffset.x),
                                         static_cast<std::int32_t>(region.imageOffset.y), 0};
         copy.imageExtent = vk::Extent3D{region.imageExtent.width, region.imageExtent.height, 1};
@@ -446,6 +447,7 @@ public:
         NXT_ASSERT_MSG((region.bufferOffset % 4) == 0, "image-to-buffer copy의 offset은 4바이트 배수여야 한다.");
         NXT_ASSERT_MSG((region.imageExtent.width > 0) && (region.imageExtent.height > 0),
                        "image-to-buffer copy의 크기가 0이다.");
+        NXT_ASSERT_MSG(region.layerCount > 0, "image-to-buffer copy의 레이어 범위가 0이다.");
 
         vk::BufferImageCopy copy{};
         copy.bufferOffset = region.bufferOffset;
@@ -453,8 +455,8 @@ public:
         copy.bufferImageHeight = region.bufferImageHeight;
         copy.imageSubresource.aspectMask = vk::ImageAspectFlagBits::eColor;
         copy.imageSubresource.mipLevel = region.mipLevel;
-        copy.imageSubresource.baseArrayLayer = 0;
-        copy.imageSubresource.layerCount = 1;
+        copy.imageSubresource.baseArrayLayer = region.baseArrayLayer;
+        copy.imageSubresource.layerCount = region.layerCount;
         copy.imageOffset = vk::Offset3D{static_cast<std::int32_t>(region.imageOffset.x),
                                         static_cast<std::int32_t>(region.imageOffset.y), 0};
         copy.imageExtent = vk::Extent3D{region.imageExtent.width, region.imageExtent.height, 1};
@@ -467,6 +469,7 @@ public:
         NXT_ASSERT_MSG(!passActive_, "render pass 안에서 image barrier를 기록하려 했다.");
         NXT_ASSERT_MSG(image.valid(), "유효하지 않은 image에 barrier를 기록하려 했다.");
         NXT_ASSERT_MSG(barrier.mipLevelCount > 0, "밉 범위가 0인 image barrier를 기록하려 했다.");
+        NXT_ASSERT_MSG(barrier.layerCount > 0, "레이어 범위가 0인 image barrier를 기록하려 했다.");
 
         vk::ImageMemoryBarrier vkBarrier = {};
         vkBarrier.oldLayout = toVulkan(barrier.oldLayout);
@@ -477,8 +480,8 @@ public:
         vkBarrier.subresourceRange.aspectMask = toVulkan(barrier.aspect);
         vkBarrier.subresourceRange.baseMipLevel = barrier.baseMipLevel;
         vkBarrier.subresourceRange.levelCount = barrier.mipLevelCount;
-        vkBarrier.subresourceRange.baseArrayLayer = 0;
-        vkBarrier.subresourceRange.layerCount = 1;
+        vkBarrier.subresourceRange.baseArrayLayer = barrier.baseArrayLayer;
+        vkBarrier.subresourceRange.layerCount = barrier.layerCount;
         vkBarrier.srcAccessMask = toVulkan(barrier.sourceAccess);
         vkBarrier.dstAccessMask = toVulkan(barrier.destinationAccess);
 

@@ -1,5 +1,7 @@
 #include <doctest/doctest.h>
+#include <nxt/assets/ibl/ibl_probe_data.hpp>
 #include <nxt/renderer/passes/environment_pass.hpp>
+#include <string_view>
 
 namespace {
 
@@ -34,4 +36,39 @@ TEST_CASE("환경 프리셋 하늘 색은 로드맵 값을 그대로 담는다 (
 
     CHECK(nxt::renderer::kSkyPushConstantSize == 128);
     CHECK(nxt::renderer::kGridPushConstantSize == 208);
+    CHECK(std::string_view(nxt::renderer::skyboxModeName(nxt::renderer::SkyboxMode::Procedural)) == "procedural");
+    CHECK(std::string_view(nxt::renderer::skyboxModeName(nxt::renderer::SkyboxMode::Cubemap)) == "cubemap");
+    CHECK(std::string_view(nxt::renderer::skyboxModeName(nxt::renderer::SkyboxMode::Off)) == "off");
+}
+
+TEST_CASE("IBL 데이터 기본 해상도와 생성 결과가 고정 계약을 따른다 (5-D1)") {
+    const nxt::assets::ibl::IblProbeSettings settings{};
+    CHECK(settings.irradianceSize == 32u);
+    CHECK(settings.prefilterSize == 128u);
+    CHECK(settings.prefilterMipLevels == 5u);
+    CHECK(settings.brdfLutSize == 512u);
+
+    nxt::assets::ibl::IblProbeSettings small = settings;
+    small.environmentSize = 8;
+    small.irradianceSize = 4;
+    small.prefilterSize = 8;
+    small.prefilterMipLevels = 3;
+    small.brdfLutSize = 8;
+    small.irradianceSamples = 4;
+    small.prefilterSamples = 4;
+    small.brdfSamples = 4;
+    const nxt::assets::ibl::IblProbeData data = nxt::assets::ibl::generateIblProbeData(small);
+    CHECK(data.irradiance.size == 4u);
+    CHECK(data.irradiance.mipLevels == 1u);
+    CHECK(data.prefiltered.size == 8u);
+    CHECK(data.prefiltered.mipLevels == 3u);
+    CHECK(data.brdfLut.size == 8u);
+    CHECK(data.irradiance.pixels.size() == 6u * 4u * 4u * 4u);
+    CHECK(data.prefiltered.pixels.size() == 6u * (64u + 16u + 4u) * 4u);
+    CHECK(data.brdfLut.pixels.size() == 8u * 8u * 2u);
+    for (const float value : data.brdfLut.pixels) {
+        CHECK(value >= 0.0f);
+        CHECK(value <= 1.0f);
+    }
+    CHECK(data.cpuBytes() > 0u);
 }

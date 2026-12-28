@@ -122,6 +122,9 @@ struct ScenePassResources {
 
     /// @brief 다중 간접 draw 오브젝트 레코드 storage buffer descriptor set이다 (5-C5).
     rhi::DescriptorSet objectRecordSet{};
+
+    /// @brief set 5 IBL 환경 샘플러 묶음이다 (5-D1).
+    rhi::DescriptorSet iblSet{};
 };
 
 /**
@@ -188,7 +191,7 @@ public:
      */
     ScenePass(const rhi::Device& device, const ScenePassDesc& desc, const rhi::DescriptorSetLayout& materialLayout,
               const rhi::DescriptorSetLayout& shadowParamsLayout, const rhi::DescriptorSetLayout& postProcessLayout,
-              const rhi::DescriptorSetLayout& objectRecordLayout);
+              const rhi::DescriptorSetLayout& objectRecordLayout, const rhi::DescriptorSetLayout& iblLayout);
 
     /**
      * @brief 파이프라인과 정점 버퍼를 해제한다.
@@ -333,9 +336,10 @@ private:
                        const ScenePassResources& resources, const rhi::DescriptorSet& frameSet, std::size_t frameSlot,
                        const rhi::DescriptorSet& materialSet) const;
 
-    void recordMultiIndirect(rhi::CommandEncoder& encoder, const rhi::RenderPassDesc& target, const FrameContext& context,
-                             const ScenePassResources& resources, const rhi::DescriptorSet& frameSet,
-                             std::size_t frameSlot, const rhi::DescriptorSet& materialSet) const;
+    void recordMultiIndirect(rhi::CommandEncoder& encoder, const rhi::RenderPassDesc& target,
+                             const FrameContext& context, const ScenePassResources& resources,
+                             const rhi::DescriptorSet& frameSet, std::size_t frameSlot,
+                             const rhi::DescriptorSet& materialSet) const;
 
     /// @brief 프레임 공통 uniform의 layout·pool·슬롯을 만든다. 생성자에서만 부른다.
     void createFrameUniforms();
@@ -387,6 +391,9 @@ private:
 
     /// @brief 마지막 record()의 통계이다. record()가 const라 mutable이다.
     mutable ScenePassStats lastStats_{};
+
+    /// @brief IBL 환경 sampler set 5 layout이다 (5-D1). 외부 소유 핸들이다.
+    rhi::DescriptorSetLayout iblLayout_{};
 };
 
 } // namespace nxt::renderer
