@@ -35,7 +35,8 @@ std::string describeRenderFeatures(const RenderFeatures& features) {
     append("control", onOff(features.cameraControl));
     append("profiler", onOff(features.profiler));
     append("multipass", onOff(features.multipass));
-    append("skybox", onOff(features.skybox));
+    append("skybox", renderer::skyboxModeName(features.skybox));
+    append("ibl", onOff(features.ibl));
     append("grid", onOff(features.grid));
     append("env", renderer::environmentPresetName(features.environmentPreset));
     append("gridScale", std::format("{:.3g}", features.gridScale));

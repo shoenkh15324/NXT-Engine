@@ -93,6 +93,12 @@ struct EnvironmentPassDesc {
     /// @brief 스카이 프래그먼트 단계 SPIR-V 워드 배열.
     std::span<const std::uint32_t> skyFragmentShader;
 
+    /// @brief cubemap 스카이 프래그먼트 단계 SPIR-V 워드 배열이다 (5-D1). 비어 있으면 절차적 하늘만 만든다.
+    std::span<const std::uint32_t> skyCubemapFragmentShader;
+
+    /// @brief cubemap 스카이 descriptor set 0 layout이다. 외부 소유 핸들이다.
+    rhi::DescriptorSetLayout skyCubemapLayout{};
+
     /// @brief 그리드 버텍스 단계 SPIR-V 워드 배열.
     std::span<const std::uint32_t> gridVertexShader;
 
@@ -140,7 +146,11 @@ public:
                             PassCallback callback) const;
 
     /// @brief 스카이 render pass를 시작해 배경을 그리고 끝낸다.
-    void recordSky(rhi::CommandEncoder& encoder, const rhi::RenderPassDesc& target, const FrameContext& context) const;
+    ///
+    /// context.environment.skybox가 Cubemap이고 skyCubemapSet과 파이프라인이
+    /// 유효하면 pre-filtered cubemap을 쓰고, 그렇지 않으면 절차적 하늘로 폴백한다.
+    void recordSky(rhi::CommandEncoder& encoder, const rhi::RenderPassDesc& target, const FrameContext& context,
+                   const rhi::DescriptorSet& skyCubemapSet) const;
 
     /// @brief 그리드 render pass를 시작해 기준면을 그리고 끝낸다.
     void recordGrid(rhi::CommandEncoder& encoder, const rhi::RenderPassDesc& target, const FrameContext& context) const;
@@ -158,6 +168,7 @@ private:
     const rhi::Device& device_;
     rhi::Format depthFormat_{rhi::Format::Undefined};
     std::map<rhi::Format, rhi::GraphicsPipeline> skyPipelines_;
+    std::map<rhi::Format, rhi::GraphicsPipeline> skyCubemapPipelines_;
     std::map<rhi::Format, rhi::GraphicsPipeline> gridPipelines_;
 
     /// @brief 그리드 uniform buffer의 descriptor layout이다.

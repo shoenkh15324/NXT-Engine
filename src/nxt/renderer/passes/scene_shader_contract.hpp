@@ -22,6 +22,18 @@ inline constexpr std::uint32_t kObjectRecordSet = 4;
 /// @brief 오브젝트 레코드 storage buffer binding 번호다 (5-C5).
 inline constexpr std::uint32_t kObjectRecordBinding = 0;
 
+/// @brief IBL 환경 계약을 받는 fragment set 번호다 (5-D1).
+inline constexpr std::uint32_t kIblSet = 5;
+
+/// @brief irradiance cubemap binding 번호다.
+inline constexpr std::uint32_t kIblIrradianceBinding = 0;
+
+/// @brief pre-filtered environment cubemap binding 번호다.
+inline constexpr std::uint32_t kIblPrefilteredBinding = 1;
+
+/// @brief BRDF LUT binding 번호다.
+inline constexpr std::uint32_t kIblBrdfLutBinding = 2;
+
 /**
  * @brief 현재 씬 셰이더가 기대하는 인터페이스를 시작 시 검증한다.
  *
@@ -65,6 +77,6 @@ std::optional<std::string> validateSceneVertexShader(std::span<const std::uint32
  */
 [[nodiscard]]
 std::optional<std::string> validateSceneFragmentShader(std::span<const std::uint32_t> words, bool bindless = true,
-                                                       bool indirect = false);
+                                                       bool indirect = false, bool ibl = false);
 
 } // namespace nxt::renderer

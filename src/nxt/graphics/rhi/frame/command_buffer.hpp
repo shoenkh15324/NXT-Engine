@@ -115,6 +115,12 @@ struct BufferImageCopy {
 
     /// @brief 복사할 픽셀 크기이다. 0이면 안 된다.
     Extent2D imageExtent;
+
+    /// @brief 복사 대상의 시작 배열 레이어이다.
+    std::uint32_t baseArrayLayer = 0;
+
+    /// @brief 복사할 배열 레이어 수이다. 1 이상이어야 한다.
+    std::uint32_t layerCount = 1;
 };
 
 /**
@@ -150,6 +156,12 @@ struct ImageBarrier {
 
     /// @brief 전이할 밉 단계 수이다. 1 이상이어야 한다.
     std::uint32_t mipLevelCount = 1;
+
+    /// @brief 전이가 시작하는 배열 레이어이다.
+    std::uint32_t baseArrayLayer = 0;
+
+    /// @brief 전이할 배열 레이어 수이다. 1 이상이어야 한다.
+    std::uint32_t layerCount = 1;
 };
 
 /**

@@ -173,6 +173,8 @@ std::string settingsJson(const Options& options, const BenchmarkReportInfo& info
     object.number("loadWorkers", "{}", options.loadWorkerCount);
     object.number("uploadBytesPerFrame", "{}", options.uploadBytesPerFrame);
     object.stringField("present", presentModeName(options.presentMode));
+    object.stringField("skybox", renderer::skyboxModeName(options.features.skybox));
+    object.stringField("ibl", options.features.ibl ? "on" : "off");
     object.stringField("instancing", options.features.instancing ? "on" : "off");
     object.stringField("multiDraw", options.features.multiDraw ? "on" : "off");
     object.stringField("bindless", options.features.bindless ? "on" : "off");

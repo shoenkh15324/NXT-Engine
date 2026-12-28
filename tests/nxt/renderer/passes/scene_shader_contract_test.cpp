@@ -14,6 +14,10 @@ using nxt::renderer::kBaseColorTextureBinding;
 using nxt::renderer::kBaseColorTextureSet;
 using nxt::renderer::kBindlessMaterialCapacity;
 using nxt::renderer::kBindlessTextureCapacity;
+using nxt::renderer::kIblBrdfLutBinding;
+using nxt::renderer::kIblIrradianceBinding;
+using nxt::renderer::kIblPrefilteredBinding;
+using nxt::renderer::kIblSet;
 using nxt::renderer::kMaterialBufferBinding;
 using nxt::renderer::kObjectRecordBinding;
 using nxt::renderer::kObjectRecordSet;
@@ -179,7 +183,7 @@ Words makeFragmentModule(std::uint32_t baseColorSet = kBaseColorTextureSet,
                          std::uint32_t baseColorBinding = kBaseColorTextureBinding,
                          std::uint32_t shadowMapBinding = kShadowMapBinding, bool includeShadowSet = true,
                          std::uint32_t materialArrayCount = kBindlessMaterialCapacity,
-                         std::uint32_t materialBufferBinding = kMaterialBufferBinding) {
+                         std::uint32_t materialBufferBinding = kMaterialBufferBinding, bool includeIbl = false) {
     Words words = makeHeader();
     // %float=1, %vec4=2, %mat4=3, %sampledImage=4, %uint=5,
     // %textureCount=6, %sampledArray=7, %sampledPtr=8, %baseColor=9,
@@ -225,10 +229,31 @@ Words makeFragmentModule(std::uint32_t baseColorSet = kBaseColorTextureSet,
         appendInstruction(words, 71, {21, 34, kShadowParamsSet});    // OpDecorate DescriptorSet
         appendInstruction(words, 71, {21, 33, shadowMapBinding});    // OpDecorate Binding
 
-        appendInstruction(words, 15, {4, 22, kMainNameWord, 0, 9, 15, 18, 21}); // OpEntryPoint fragment
-    } else {
-        appendInstruction(words, 15, {4, 22, kMainNameWord, 0, 9, 15}); // OpEntryPoint fragment
     }
+
+    Words entryPoint{4, 22, kMainNameWord, 0, 9, 15};
+    if (includeShadowSet) {
+        entryPoint.push_back(18);
+        entryPoint.push_back(21);
+    }
+    if (includeIbl) {
+        // set 5 IBL sampled images: irradiance/prefiltered cubemap + BRDF LUT.
+        appendInstruction(words, 27, {23}); // OpTypeSampledImage
+        appendInstruction(words, 32, {24, 0, 23}); // OpTypePointer UniformConstant
+        appendInstruction(words, 59, {24, 25, 0});
+        appendInstruction(words, 59, {24, 26, 0});
+        appendInstruction(words, 59, {24, 27, 0});
+        appendInstruction(words, 71, {25, 34, kIblSet});
+        appendInstruction(words, 71, {25, 33, kIblIrradianceBinding});
+        appendInstruction(words, 71, {26, 34, kIblSet});
+        appendInstruction(words, 71, {26, 33, kIblPrefilteredBinding});
+        appendInstruction(words, 71, {27, 34, kIblSet});
+        appendInstruction(words, 71, {27, 33, kIblBrdfLutBinding});
+        entryPoint.push_back(25);
+        entryPoint.push_back(26);
+        entryPoint.push_back(27);
+    }
+    appendInstruction(words, 15, entryPoint); // OpEntryPoint fragment
     return words;
 }
 
@@ -357,6 +382,15 @@ TEST_CASE("다중 간접 draw 셰이더 계약은 4바이트 push constant와 se
               .has_value());
     // per-texture fragment는 indirect 모드에서도 단일 sampler와 그림자 set만 검증한다.
     CHECK_FALSE(validateSceneFragmentShader(makePerTextureFragmentModule(), false, true).has_value());
+}
+
+TEST_CASE("IBL 프래그먼트 계약은 set 5의 세 sampled image를 요구한다 (5-D1)") {
+    CHECK(validateSceneFragmentShader(makeFragmentModule(), true, false, true).has_value());
+    CHECK_FALSE(validateSceneFragmentShader(
+                  makeFragmentModule(kBaseColorTextureSet, kBaseColorTextureBinding, kShadowMapBinding, true,
+                                     kBindlessMaterialCapacity, kMaterialBufferBinding, true),
+                  true, false, true)
+                  .has_value());
 }
 
 TEST_CASE("bindless=false 셰이더 계약은 단일 sampler와 96바이트 push constant를 검증한다 (5-A4)") {

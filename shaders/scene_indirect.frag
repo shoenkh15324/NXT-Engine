@@ -37,6 +37,11 @@ layout(set = 2, binding = 1) uniform sampler2DShadow uShadowMap;
 
 layout(set = 3, binding = 0) uniform sampler2D uPostProcessGain;
 
+// 5-D1: 환경 광원 계약이다. set 5는 IBLProbe가 소유한다.
+layout(set = 5, binding = 0) uniform samplerCube uIrradianceMap;
+layout(set = 5, binding = 1) uniform samplerCube uPrefilteredMap;
+layout(set = 5, binding = 2) uniform sampler2D uBrdfLut;
+
 const float PI = 3.14159265359;
 
 const vec2 pcfOffsets[9] = vec2[](
@@ -92,6 +97,23 @@ vec3 encodeOutputColor(vec3 color) {
     return (frame.uAmbient.w > 0.5) ? color.bgr : color;
 }
 
+vec3 evaluateIbl(vec3 worldPos, vec3 worldNormal, vec3 baseColor, float metallic, float roughness) {
+    vec3 N = normalize(worldNormal);
+    vec3 V = normalize(frame.uCameraPosition.xyz - worldPos);
+    vec3 R = reflect(-V, N);
+    float ndotv = max(dot(N, V), 0.0);
+    float maxLod = 4.0;
+
+    vec3 irradiance = texture(uIrradianceMap, N).rgb;
+    vec3 diffuse = baseColor * (1.0 - metallic) * irradiance;
+
+    vec3 f0 = mix(vec3(0.04), baseColor, metallic);
+    vec2 brdf = texture(uBrdfLut, vec2(clamp(ndotv, 0.0, 1.0), clamp(roughness, 0.0, 1.0))).rg;
+    vec3 prefiltered = textureLod(uPrefilteredMap, R, roughness * maxLod).rgb;
+    vec3 specular = prefiltered * (f0 * brdf.x + vec3(brdf.y));
+    return diffuse + specular;
+}
+
 void main() {
     const vec3 postProcessGain = texelFetch(uPostProcessGain, ivec2(0, 0), 0).rgb;
     vec3 baseColor = fragColor;
@@ -140,6 +162,7 @@ void main() {
     }
 
     radiance += baseColor * frame.uAmbient.rgb;
+    radiance += evaluateIbl(fragWorldPos, fragWorldNormal, baseColor, metallic, roughness);
 
     outColor = vec4(encodeOutputColor(radiance * postProcessGain), 1.0);
 }

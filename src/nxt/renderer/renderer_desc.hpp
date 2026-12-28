@@ -116,6 +116,9 @@ struct RendererShaderSet {
     /// @brief 스카이 프래그먼트 단계 SPIR-V 워드 배열.
     std::span<const std::uint32_t> skyFragment;
 
+    /// @brief pre-filtered cubemap 스카이 프래그먼트 SPIR-V 워드 배열이다 (5-D1).
+    std::span<const std::uint32_t> skyCubemapFragment;
+
     /// @brief 그리드 버텍스 단계 SPIR-V 워드 배열.
     std::span<const std::uint32_t> gridVertex;
 
@@ -141,10 +144,37 @@ struct RendererShadowDesc {
     bool pcfEnabled{true};
 };
 
+/// @brief IBLProbe의 환경 맵 해상도·밉·샘플 설정이다 (5-D1).
+struct RendererIblDesc {
+    /// @brief IBL 환경광을 켤지 여부이다. false면 0 데이터를 바인딩한다.
+    bool enabled{false};
+
+    /// @brief irradiance map 한 면의 해상도이다.
+    std::uint32_t irradianceSize{32};
+
+    /// @brief pre-filtered map 밉 0 한 면의 해상도이다.
+    std::uint32_t prefilterSize{128};
+
+    /// @brief pre-filtered map 밉 단계 수이다.
+    std::uint32_t prefilterMipLevels{5};
+
+    /// @brief BRDF LUT 한 변의 해상도이다.
+    std::uint32_t brdfLutSize{512};
+
+    /// @brief irradiance 적분 샘플 수이다.
+    std::uint32_t irradianceSamples{64};
+
+    /// @brief prefilter 적분 샘플 수이다.
+    std::uint32_t prefilterSamples{64};
+
+    /// @brief BRDF LUT 적분 샘플 수이다.
+    std::uint32_t brdfSamples{64};
+};
+
 /**
  * @brief 렌더러 생성 설정이다.
  *
- * 설정을 대상·기능·셰이더·그림자 단위로 묶어 Renderer 생성자 호출부와
+ * 설정을 대상·기능·셰이더·그림자·IBL 단위로 묶어 Renderer 생성자 호출부와
  * Renderer 내부가 같은 의미 단위를 공유하게 한다.
  */
 struct RendererDesc {
@@ -152,6 +182,7 @@ struct RendererDesc {
     RendererFeatureDesc features{};
     RendererShaderSet shaders{};
     RendererShadowDesc shadow{};
+    RendererIblDesc ibl{};
 };
 
 } // namespace nxt::renderer

@@ -51,8 +51,11 @@ struct RenderFeatures {
      */
     bool multipass = false;
 
-    /// @brief 절차적 하늘을 그릴지 여부이다 (4-A5). F2로 실행 중 전환한다.
-    bool skybox = true;
+    /// @brief 배경 스카이박스 방식이다 (4-A5, 5-D1). F2로 실행 중 전환한다.
+    renderer::SkyboxMode skybox = renderer::SkyboxMode::Cubemap;
+
+    /// @brief IBL 환경 광원을 재질과 배경에 반영할지 여부이다 (5-D1).
+    bool ibl = true;
 
     /// @brief 기준면 그리드를 그릴지 여부이다 (4-A5). F1로 실행 중 전환한다.
     bool grid = true;

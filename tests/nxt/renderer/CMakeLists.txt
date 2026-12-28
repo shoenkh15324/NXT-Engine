@@ -29,6 +29,7 @@ add_executable(nxt_renderer_tests
 
 target_link_libraries(nxt_renderer_tests PRIVATE
     nxt_renderer
+    nxt_assets
     doctest::doctest
 )
 

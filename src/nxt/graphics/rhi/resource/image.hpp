@@ -69,6 +69,12 @@ struct ImageDesc {
 
     /// @brief 밉 단계 수이다. 1이면 밉 생성이 없다. 1 이상이어야 한다.
     std::uint32_t mipLevels = 1;
+
+    /// @brief 배열 레이어 수이다. 큐브맵은 6이어야 한다.
+    std::uint32_t arrayLayers = 1;
+
+    /// @brief 큐브맵 이미지인지 여부이다. true면 arrayLayers는 6이어야 한다.
+    bool cubemap = false;
 };
 
 /**
@@ -139,6 +145,15 @@ struct ImageViewDesc {
     ///        Depth/Stencil이면 해당 측면만 사용한다. 깊이·스텐실 결합 형식을
     ///        샘플링용으로 쓸 때 깊이 측면만 지정해야 한다.
     ImageAspect aspect = ImageAspect::Color;
+
+    /// @brief 뷰가 시작하는 배열 레이어이다.
+    std::uint32_t baseArrayLayer = 0;
+
+    /// @brief 뷰가 포함하는 배열 레이어 수이다. 큐브맵은 6이다.
+    std::uint32_t arrayLayerCount = 1;
+
+    /// @brief 큐브맵 view인지 여부이다.
+    bool cubemap = false;
 };
 
 /**

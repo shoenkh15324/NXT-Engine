@@ -87,15 +87,33 @@ bool multiIndirectPathEnabled(const rhi::Device& device, const RendererDesc& des
            device.features().shaderDrawParameters && !desc.shaders.indirectCullCompute.empty() && shadersPresent;
 }
 
+/// @brief RendererDesc에서 IBLProbe 기술자를 만든다.
+[[nodiscard]]
+IBLProbeDesc makeIblProbeDesc(const RendererDesc& desc) noexcept {
+    return IBLProbeDesc{
+        .enabled = desc.ibl.enabled,
+        .irradianceSize = desc.ibl.irradianceSize,
+        .prefilterSize = desc.ibl.prefilterSize,
+        .prefilterMipLevels = desc.ibl.prefilterMipLevels,
+        .brdfLutSize = desc.ibl.brdfLutSize,
+        .irradianceSamples = desc.ibl.irradianceSamples,
+        .prefilterSamples = desc.ibl.prefilterSamples,
+        .brdfSamples = desc.ibl.brdfSamples,
+    };
+}
+
 /// @brief RendererDesc에서 환경 패스 기술자를 만든다.
 [[nodiscard]]
-EnvironmentPassDesc makeEnvironmentPassDesc(const RendererDesc& desc, rhi::Format offscreenColorFormat) noexcept {
+EnvironmentPassDesc makeEnvironmentPassDesc(const RendererDesc& desc, rhi::Format offscreenColorFormat,
+                                             const rhi::DescriptorSetLayout& skyCubemapLayout) noexcept {
     return EnvironmentPassDesc{
         .colorFormat = desc.target.colorFormat,
         .offscreenColorFormat = offscreenColorFormat,
         .depthFormat = desc.target.depthFormat,
         .skyVertexShader = desc.shaders.skyVertex,
         .skyFragmentShader = desc.shaders.skyFragment,
+        .skyCubemapFragmentShader = desc.shaders.skyCubemapFragment,
+        .skyCubemapLayout = skyCubemapLayout,
         .gridVertexShader = desc.shaders.gridVertex,
         .gridFragmentShader = desc.shaders.gridFragment,
     };
@@ -186,7 +204,8 @@ Renderer::Renderer(const rhi::Device& device, jobs::Scheduler& scheduler, const 
       baseColorSampler_(rhi::createSampler(device, baseColorSamplerDesc())),
       perTextureSetLayout_(desc.features.bindless ? rhi::DescriptorSetLayout{} : createPerTextureLayout(device)),
       perTexturePool_(desc.features.bindless ? rhi::DescriptorPool{} : createPerTexturePool(device)),
-      envPass_(device, makeEnvironmentPassDesc(desc, offscreenColorFormat_)),
+      iblProbe_(device, makeIblProbeDesc(desc)),
+      envPass_(device, makeEnvironmentPassDesc(desc, offscreenColorFormat_, iblProbe_.skyCubemapLayout())),
       shadowPass_(device, makeShadowPassDesc(desc)),
       computePass_(device, desc.shaders.postProcessCompute),
       instanceUploader_(device),
@@ -256,6 +275,8 @@ void Renderer::logStartupState(const RendererDesc& desc) {
     NXT_LOG_INFO(Renderer, None, "compute queue role: {} computePass={} slots={}",
                  computeQueueRoleName(computeQueue_.role()), computePass_.enabled() ? "on" : "off",
                  kComputeQueueSlots);
+    NXT_LOG_INFO(Renderer, None, "ibl: enabled={} gpuBytes={}", iblProbe_.enabled() ? "on" : "off",
+                 iblProbe_.gpuBytes());
 }
 
 void Renderer::reserveFrameResources(const RendererDesc& desc) {
@@ -269,7 +290,7 @@ void Renderer::createScenePass(const RendererDesc& desc) {
     const rhi::DescriptorSetLayout& textureLayout = bindless_ ? bindlessMaterialSet_->layout() : perTextureSetLayout_;
     pass_ = std::make_unique<ScenePass>(device_, makeScenePassDesc(desc, bindless_), textureLayout,
                                         shadowParamsLayout_, computePass_.sampledLayout(),
-                                        indirectGpuWriter_.objectRecordLayout());
+                                        indirectGpuWriter_.objectRecordLayout(), iblProbe_.sceneLayout());
 }
 
 Renderer::~Renderer() {
@@ -316,6 +337,9 @@ Renderer::~Renderer() {
     if (pass_) {
         pass_->destroy();
     }
+    envPass_.destroy();
+    // ScenePass·EnvironmentPass pipeline이 IBL set layout을 참조하므로 패스 뒤에 정리한다.
+    iblProbe_.destroy();
     // ScenePass pipeline layout이 writer의 오브젝트 레코드 layout을 참조하므로
     // 파이프라인을 해제한 뒤 writer 자원을 정리한다.
     indirectGpuWriter_.destroy();
@@ -643,7 +667,7 @@ Renderer::GraphBuildResult Renderer::buildGraph(RenderGraph& graph, const FrameC
     result.compiled.error = GraphError::UnknownResource;
     result.compiled.detail = "graph resources were not imported";
 
-    const bool skyOn = context.environment.skybox;
+    const bool skyOn = context.environment.skybox != SkyboxMode::Off;
     const bool gridOn = context.environment.grid;
 
     {
@@ -729,7 +753,10 @@ Renderer::GraphBuildResult Renderer::buildGraph(RenderGraph& graph, const FrameC
                                               target.colorLoadOp = rhi::AttachmentLoadOp::Clear;
                                               target.depthLoadOp = rhi::AttachmentLoadOp::DontCare;
                                               target.colorFinalLayout = rhi::ImageLayout::ColorAttachmentOptimal;
-                                              envPass_.recordSky(encoder, target, frameContext);
+                                              envPass_.recordSky(
+                                                  encoder, target, frameContext,
+                                                  iblProbe_.enabled() ? iblProbe_.skyCubemapSet()
+                                                                      : rhi::DescriptorSet{});
                                           });
             }
 
@@ -991,6 +1018,7 @@ ScenePassResources Renderer::makeScenePassResources(std::size_t frameSlot, const
         .multiIndexedDraw = multiIndirectReady ? indirectGpuWriter_.multiIndexedView() : IndirectGpuView{},
         .multiCountBuffer = multiIndirectReady ? indirectGpuWriter_.multiCountBuffer() : rhi::Buffer{},
         .objectRecordSet = multiIndirectReady ? indirectGpuWriter_.multiRecordSet() : rhi::DescriptorSet{},
+        .iblSet = iblProbe_.sceneSet(),
     };
 }
 

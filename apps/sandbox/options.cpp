@@ -388,7 +388,23 @@ bool parseArguments(int argc, char* argv[], Options& options) {
         {"--indirect-verify", 1, featureOnOff("--indirect-verify", &engine::RenderFeatures::indirectVerify)},
         {"--async-compute", 1, featureOnOff("--async-compute", &engine::RenderFeatures::asyncCompute)},
         {"--transfer-queue", 1, featureOnOff("--transfer-queue", &engine::RenderFeatures::transferQueue)},
-        {"--skybox", 1, featureOnOff("--skybox", &engine::RenderFeatures::skybox)},
+        {"--ibl", 1, featureOnOff("--ibl", &engine::RenderFeatures::ibl)},
+        {"--skybox", 1,
+         [](Options& options, const std::vector<std::string_view>& values) {
+             const std::string_view text = values[0];
+             if ((text == "procedural") || (text == "on")) {
+                 options.features.skybox = renderer::SkyboxMode::Procedural;
+             } else if (text == "cubemap") {
+                 options.features.skybox = renderer::SkyboxMode::Cubemap;
+             } else if (text == "off") {
+                 options.features.skybox = renderer::SkyboxMode::Off;
+             } else {
+                 std::fprintf(stderr, "invalid --skybox: %.*s (expected procedural, cubemap, or off)\n",
+                              static_cast<int>(text.size()), text.data());
+                 return false;
+             }
+             return true;
+         }},
         {"--grid", 1, featureOnOff("--grid", &engine::RenderFeatures::grid)},
         {"--env", 1,
          [](Options& options, const std::vector<std::string_view>& values) {

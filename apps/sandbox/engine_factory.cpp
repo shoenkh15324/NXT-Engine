@@ -19,6 +19,7 @@ std::optional<ShaderSet> loadEngineShaders(const std::filesystem::path& shaderDi
     shaders.perTextureIndirectFragment = app::loadSpirv(shaderDir / "scene_pertexture_indirect.frag.spv");
     shaders.skyVertex = app::loadSpirv(shaderDir / "sky.vert.spv");
     shaders.skyFragment = app::loadSpirv(shaderDir / "sky.frag.spv");
+    shaders.skyCubemapFragment = app::loadSpirv(shaderDir / "sky_cubemap.frag.spv");
     shaders.gridVertex = app::loadSpirv(shaderDir / "grid.vert.spv");
     shaders.gridFragment = app::loadSpirv(shaderDir / "grid.frag.spv");
     shaders.shadowVertex = app::loadSpirv(shaderDir / "shadow.vert.spv");
@@ -31,9 +32,9 @@ std::optional<ShaderSet> loadEngineShaders(const std::filesystem::path& shaderDi
         shaders.indirectVertex.empty() || shaders.indirectFragment.empty() || shaders.perTextureVertex.empty() ||
         shaders.perTextureFragment.empty() || shaders.perTextureInstancedVertex.empty() ||
         shaders.perTextureIndirectVertex.empty() || shaders.perTextureIndirectFragment.empty() ||
-        shaders.skyVertex.empty() || shaders.skyFragment.empty() || shaders.gridVertex.empty() ||
-        shaders.gridFragment.empty() || shaders.shadowVertex.empty() || shaders.shadowFragment.empty() ||
-        shaders.indirectCompute.empty() || shaders.postProcessCompute.empty() ||
+        shaders.skyVertex.empty() || shaders.skyFragment.empty() || shaders.skyCubemapFragment.empty() ||
+        shaders.gridVertex.empty() || shaders.gridFragment.empty() || shaders.shadowVertex.empty() ||
+        shaders.shadowFragment.empty() || shaders.indirectCompute.empty() || shaders.postProcessCompute.empty() ||
         shaders.indirectCullCompute.empty()) {
         NXT_LOG_ERROR(Engine, None, "shader load failed: {}", shaderDir.string());
         return std::nullopt;
@@ -73,6 +74,7 @@ engine::EngineDesc makeEngineDesc(Options& options, const ShaderSet& shaders) {
         .perTextureIndirectFragmentShader = shaders.perTextureIndirectFragment,
         .skyVertexShader = shaders.skyVertex,
         .skyFragmentShader = shaders.skyFragment,
+        .skyCubemapFragmentShader = shaders.skyCubemapFragment,
         .gridVertexShader = shaders.gridVertex,
         .gridFragmentShader = shaders.gridFragment,
         .shadowVertexShader = shaders.shadowVertex,

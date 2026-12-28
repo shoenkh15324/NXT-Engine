@@ -218,6 +218,9 @@ struct EngineDesc {
     /// @brief 스카이 프래그먼트 단계 SPIR-V 워드 배열이다 (4-A5).
     std::span<const std::uint32_t> skyFragmentShader;
 
+    /// @brief pre-filtered cubemap 스카이 프래그먼트 SPIR-V 워드 배열이다 (5-D1).
+    std::span<const std::uint32_t> skyCubemapFragmentShader;
+
     /// @brief 그리드 버텍스 단계 SPIR-V 워드 배열이다 (4-A5).
     std::span<const std::uint32_t> gridVertexShader;
 
@@ -754,8 +757,8 @@ private:
     ///        SceneObject::transform을 무시하고 노드 변환만 쓴다.
     bool transformEnabled_{true};
 
-    /// @brief 4-A5 환경 토글의 실행 중 상태이다. 시작값은 RenderFeatures에서 온다.
-    bool skyboxEnabled_{true};
+    /// @brief 4-A5/5-D1 환경 토글의 실행 중 상태이다. 시작값은 RenderFeatures에서 온다.
+    renderer::SkyboxMode skyboxMode_{renderer::SkyboxMode::Cubemap};
     bool gridEnabled_{true};
     renderer::EnvironmentPreset environmentPreset_{renderer::EnvironmentPreset::Dark};
     float gridScale_{1.0f};

@@ -11,6 +11,7 @@
 #include <nxt/renderer/descriptor/material_set.hpp>
 #include <nxt/renderer/frame/frame_context.hpp>
 #include <nxt/renderer/graph/transient_pool.hpp>
+#include <nxt/renderer/ibl/ibl_probe.hpp>
 #include <nxt/renderer/indirect/indirect_gpu_writer.hpp>
 #include <nxt/renderer/indirect/indirect_path.hpp>
 #include <nxt/renderer/mesh/mesh_registry.hpp>
@@ -427,6 +428,10 @@ private:
     mutable bool fallbackDepthReadable_{false};
 
     // --- 패스 ---
+
+    /// @brief IBL 환경 큐브맵·BRDF LUT와 set 5/스카이 descriptor를 소유한다 (5-D1).
+    ///        ScenePass·EnvironmentPass pipeline layout보다 오래 살아야 한다.
+    IBLProbe iblProbe_;
 
     /// @brief 메시를 그리는 패스이다. 셰이더 · 파이프라인 · 정점 버퍼를 소유한다.
     ///        그림자 layout이 만들어진 뒤 생성하므로 생성자 본문에서 할당한다.

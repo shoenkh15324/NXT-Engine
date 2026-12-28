@@ -518,7 +518,7 @@ std::optional<std::string> validateSceneVertexShader(std::span<const std::uint32
 }
 
 std::optional<std::string> validateSceneFragmentShader(std::span<const std::uint32_t> words, bool bindless,
-                                                       bool indirect) {
+                                                       bool indirect, bool ibl) {
     ModuleInfo module{};
     if (const std::optional<std::string> error = parseModule(words, module)) {
         return error;
@@ -532,6 +532,9 @@ std::optional<std::string> validateSceneFragmentShader(std::span<const std::uint
     bool foundMaterialBuffer = false;
     bool foundShadowParams = false;
     bool foundShadowMap = false;
+    bool foundIblIrradiance = false;
+    bool foundIblPrefiltered = false;
+    bool foundIblBrdfLut = false;
 
     for (const auto& [id, variable] : module.variables) {
         const bool isUniformConstant = (variable.storageClass == kStorageUniformConstant);
@@ -556,8 +559,8 @@ std::optional<std::string> validateSceneFragmentShader(std::span<const std::uint
             if ((setIt->second == kBaseColorTextureSet) && (bindingIt->second == kBaseColorTextureBinding)) {
                 if (bindless) {
                     if (!type->isArray || (type->arrayLength != kBindlessTextureCapacity)) {
-                        return "base color sampled image at set " + std::to_string(kBaseColorTextureSet) +
-                               " binding " + std::to_string(kBaseColorTextureBinding) + " must be array of " +
+                        return "base color sampled image at set " + std::to_string(kBaseColorTextureSet) + " binding " +
+                               std::to_string(kBaseColorTextureBinding) + " must be array of " +
                                std::to_string(kBindlessTextureCapacity);
                     }
                 } else if (type->isArray) {
@@ -567,11 +570,24 @@ std::optional<std::string> validateSceneFragmentShader(std::span<const std::uint
                 foundBaseColor = true;
             } else if ((setIt->second == kShadowParamsSet) && (bindingIt->second == kShadowMapBinding)) {
                 foundShadowMap = true;
-            } else if ((setIt->second == kPostProcessOutputSet) &&
-                       (bindingIt->second == kPostProcessOutputBinding)) {
+            } else if ((setIt->second == kPostProcessOutputSet) && (bindingIt->second == kPostProcessOutputBinding)) {
                 if (type->isArray) {
                     return "post-process gain sampled image at set " + std::to_string(kPostProcessOutputSet) +
                            " binding " + std::to_string(kPostProcessOutputBinding) + " must not be an array";
+                }
+            } else if ((setIt->second == kIblSet) &&
+                       ((bindingIt->second == kIblIrradianceBinding) || (bindingIt->second == kIblPrefilteredBinding) ||
+                        (bindingIt->second == kIblBrdfLutBinding))) {
+                if (type->isArray) {
+                    return "IBL sampled image at set " + std::to_string(kIblSet) + " binding " +
+                           std::to_string(bindingIt->second) + " must not be an array";
+                }
+                if (bindingIt->second == kIblIrradianceBinding) {
+                    foundIblIrradiance = true;
+                } else if (bindingIt->second == kIblPrefilteredBinding) {
+                    foundIblPrefiltered = true;
+                } else {
+                    foundIblBrdfLut = true;
                 }
             } else {
                 return "unexpected sampled image at set " + std::to_string(setIt->second) + " binding " +
@@ -618,6 +634,11 @@ std::optional<std::string> validateSceneFragmentShader(std::span<const std::uint
     if (!foundShadowMap) {
         return "shadow map sampler (set " + std::to_string(kShadowParamsSet) + ", binding " +
                std::to_string(kShadowMapBinding) + ") not found";
+    }
+    if (ibl) {
+        if (!foundIblIrradiance || !foundIblPrefiltered || !foundIblBrdfLut) {
+            return "IBL sampled images (set " + std::to_string(kIblSet) + ", bindings 0/1/2) not found";
+        }
     }
 
     return std::nullopt;

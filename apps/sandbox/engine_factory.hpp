@@ -24,6 +24,7 @@ struct ShaderSet {
     std::vector<std::uint32_t> perTextureIndirectFragment;
     std::vector<std::uint32_t> skyVertex;
     std::vector<std::uint32_t> skyFragment;
+    std::vector<std::uint32_t> skyCubemapFragment;
     std::vector<std::uint32_t> gridVertex;
     std::vector<std::uint32_t> gridFragment;
     std::vector<std::uint32_t> shadowVertex;

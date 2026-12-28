@@ -32,7 +32,8 @@ TEST_CASE("sandbox options default to the latest product features (3-D0-1)") {
     CHECK_FALSE(options.features.cameraControl);
     CHECK(options.features.profiler);
     CHECK(options.features.multipass);
-    CHECK(options.features.skybox);
+    CHECK(options.features.skybox == nxt::renderer::SkyboxMode::Cubemap);
+    CHECK(options.features.ibl);
     CHECK(options.features.grid);
     CHECK(options.features.gridScale == doctest::Approx(1.0f));
     CHECK(options.features.lighting);
@@ -59,11 +60,51 @@ TEST_CASE("sandbox feature switches share one definition (3-D0-1)") {
     CHECK_FALSE(options.features.transformEnabled);
     CHECK_FALSE(options.features.depthEnabled);
     CHECK(options.features.multipass);
-    CHECK_FALSE(options.features.skybox);
+    CHECK(options.features.skybox == nxt::renderer::SkyboxMode::Off);
     CHECK_FALSE(options.features.grid);
     CHECK(options.features.environmentPreset == nxt::renderer::EnvironmentPreset::Scientific);
     CHECK(options.features.gridScale == doctest::Approx(10.0f));
     CHECK(options.transformSpecified);
+}
+
+TEST_CASE("sandbox skybox modes and ibl switch are parsed (5-D1)") {
+    std::vector<std::string> storage;
+    {
+        nxt::sandbox::Options options;
+        REQUIRE(parse(storage, {"sandbox", "--skybox", "procedural"}, options));
+        CHECK(options.features.skybox == nxt::renderer::SkyboxMode::Procedural);
+    }
+    {
+        nxt::sandbox::Options options;
+        REQUIRE(parse(storage, {"sandbox", "--skybox", "cubemap"}, options));
+        CHECK(options.features.skybox == nxt::renderer::SkyboxMode::Cubemap);
+    }
+    {
+        nxt::sandbox::Options options;
+        REQUIRE(parse(storage, {"sandbox", "--skybox", "off"}, options));
+        CHECK(options.features.skybox == nxt::renderer::SkyboxMode::Off);
+    }
+    {
+        // 기존 스크립트 호환: on은 절차적 하늘이다.
+        nxt::sandbox::Options options;
+        REQUIRE(parse(storage, {"sandbox", "--skybox", "on"}, options));
+        CHECK(options.features.skybox == nxt::renderer::SkyboxMode::Procedural);
+    }
+    {
+        nxt::sandbox::Options options;
+        REQUIRE(parse(storage, {"sandbox", "--ibl", "off"}, options));
+        CHECK_FALSE(options.features.ibl);
+    }
+    {
+        nxt::sandbox::Options options;
+        REQUIRE(parse(storage, {"sandbox", "--ibl", "on"}, options));
+        CHECK(options.features.ibl);
+    }
+    {
+        nxt::sandbox::Options options;
+        CHECK_FALSE(parse(storage, {"sandbox", "--skybox", "maybe"}, options));
+        CHECK_FALSE(parse(storage, {"sandbox", "--ibl", "maybe"}, options));
+    }
 }
 
 TEST_CASE("sandbox lighting switch is parsed (4-B3)") {

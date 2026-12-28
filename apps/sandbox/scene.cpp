@@ -52,8 +52,8 @@ struct DemoPlacement {
 
 /// @brief 기본 실행에서 쓰는 3D 데모 씬이다.
 ///
-/// 경로는 content/ 기준이다. 금속 구·나무 상자·라디오·아보카도를 배치해
-/// 재질의 metallic·roughness 차이와 조명 방향을 눈으로 확인할 수 있게 한다.
+/// 경로는 content/ 기준이다. 거울에 가까운 금속 구·나무 상자·라디오·아보카도를 배치해
+/// 재질의 metallic·roughness 차이와 IBL 환경 반사를 눈으로 확인할 수 있게 한다.
 constexpr DemoPlacement kDemoPlacements[] = {
     {"wood crate",
      "mesh/wood_cube.gltf",
@@ -65,12 +65,12 @@ constexpr DemoPlacement kDemoPlacements[] = {
      0.72f},
     {"metal sphere",
      "mesh/metal_sphere.gltf",
-     "texture/metal_plate.gltf",
+     nullptr,
      {-0.75f, 0.55f, -0.15f},
      {0.0f, 0.5f, 0.0f},
+     1.15f,
      1.0f,
-     1.0f,
-     0.22f},
+     0.04f},
     {"boombox",
      "mesh/boombox.gltf",
      "texture/boombox.gltf",

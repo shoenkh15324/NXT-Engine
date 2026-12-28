@@ -14,6 +14,18 @@ const char* environmentPresetName(EnvironmentPreset preset) noexcept {
     return "dark";
 }
 
+const char* skyboxModeName(SkyboxMode mode) noexcept {
+    switch (mode) {
+        case SkyboxMode::Procedural:
+            return "procedural";
+        case SkyboxMode::Cubemap:
+            return "cubemap";
+        case SkyboxMode::Off:
+            return "off";
+    }
+    return "procedural";
+}
+
 rhi::RenderPassDesc makeRenderPassDesc(const FrameContext& context, rhi::ClearColor clearColor) noexcept {
     return rhi::RenderPassDesc{
         .color = context.color,
