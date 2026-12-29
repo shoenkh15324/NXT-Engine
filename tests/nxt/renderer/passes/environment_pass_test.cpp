@@ -1,5 +1,6 @@
 #include <doctest/doctest.h>
 #include <nxt/assets/ibl/ibl_probe_data.hpp>
+#include <nxt/renderer/ibl/ibl_probe.hpp>
 #include <nxt/renderer/passes/environment_pass.hpp>
 #include <string_view>
 
@@ -71,4 +72,17 @@ TEST_CASE("IBL 데이터 기본 해상도와 생성 결과가 고정 계약을 �
         CHECK(value <= 1.0f);
     }
     CHECK(data.cpuBytes() > 0u);
+}
+
+TEST_CASE("IBL pre-filtered 밉 수에서 시점 의존 반사 LOD 상한을 파생한다.") {
+    // 기본 5밉(128~8)은 LOD 0~4를 쓴다. 셰이더의 roughness * maxLod 상한이 4.0이다.
+    const nxt::assets::ibl::IblProbeSettings settings{};
+    CHECK(nxt::renderer::iblMaxPrefilterLod(settings.prefilterMipLevels) == doctest::Approx(4.0f));
+
+    CHECK(nxt::renderer::iblMaxPrefilterLod(5u) == doctest::Approx(4.0f));
+    CHECK(nxt::renderer::iblMaxPrefilterLod(3u) == doctest::Approx(2.0f));
+    CHECK(nxt::renderer::iblMaxPrefilterLod(2u) == doctest::Approx(1.0f));
+    // --ibl off의 1밉 zero cubemap과 0밉 클램프는 LOD 0만 쓴다.
+    CHECK(nxt::renderer::iblMaxPrefilterLod(1u) == doctest::Approx(0.0f));
+    CHECK(nxt::renderer::iblMaxPrefilterLod(0u) == doctest::Approx(0.0f));
 }

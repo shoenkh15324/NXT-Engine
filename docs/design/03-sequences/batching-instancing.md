@@ -218,7 +218,7 @@ WSLg의 dzn 드라이버에서 렌더 루프 중 처음 인스턴스 버퍼를 �
    - 찾지 못하면 단위 삼각형 파이프라인으로 폴백합니다.
 2. 메시가 있으면 `InstancedIndexedMesh`, 없으면 `InstancedUnitTriangle` 파이프라인을 고릅니다.
 3. 파이프라인이 바뀌면 set pipeline을 기록하고 bind 캐시를 초기화합니다.
-4. set 0(frame uniform)과 set 2(shadow)를 파이프라인당 한 번 bind합니다.
+4. set 0(frame uniform)과 set 2(shadow), set 3(post-process gain), set 5(IBL)를 파이프라인당 한 번 bind합니다.
 5. 정점 버퍼 binding 0에 메시 버퍼 또는 ScenePass의 단위 삼각형 버퍼를 묶습니다.
 6. 인스턴스 버퍼 binding 1에 `resources.instanceUpload.buffer`를 한 번 묶습니다.
 7. 배치의 texture descriptor set이 이전과 다르면 set 1을 bind합니다.
@@ -323,4 +323,4 @@ per-object 경로와 같고, 깊이 on/off 모두 출력이 유지됩니다. Sce
 | [`src/nxt/renderer/passes/scene_pass.cpp`](../../../src/nxt/renderer/passes/scene_pass.cpp) | 인스턴스 경로 선택, binding 1, `firstInstance` draw |
 | [`src/nxt/renderer/renderer.cpp`](../../../src/nxt/renderer/renderer.cpp) | 프레임별 upload/clear, 인스턴스 통계 수집 |
 | [`src/nxt/engine/engine.cpp`](../../../src/nxt/engine/engine.cpp) | `features.instancing`일 때 `buildBatches()` 호출과 `FrameContext` 연결 |
-| [`shaders/scene_instanced.vert`](../../../shaders/scene_instanced.vert) | per-instance 행렬 네 열과 색 입력 |
+| [`shaders/scene/scene_instanced.vert`](../../../shaders/scene/scene_instanced.vert) | per-instance 행렬 네 열과 색 입력 |

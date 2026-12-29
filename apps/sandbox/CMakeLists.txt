@@ -25,26 +25,26 @@ target_link_libraries(sandbox PRIVATE
 # nxt_add_shader는 CMAKE_CURRENT_SOURCE_DIR 기준으로 소스를 찾으므로,
 # 이 디렉터리에서 루트 shaders/까지의 상대 경로를 넘긴다.
 nxt_add_shaders(NXT_SCENE_SPV
-    ../../shaders/scene.vert
-    ../../shaders/scene_instanced.vert
-    ../../shaders/scene.frag
-    ../../shaders/scene_indirect.vert
-    ../../shaders/scene_indirect.frag
-    ../../shaders/scene_pertexture.vert
-    ../../shaders/scene_pertexture_instanced.vert
-    ../../shaders/scene_pertexture.frag
-    ../../shaders/scene_pertexture_indirect.vert
-    ../../shaders/scene_pertexture_indirect.frag
-    ../../shaders/sky.vert
-    ../../shaders/sky.frag
-    ../../shaders/sky_cubemap.frag
-    ../../shaders/grid.vert
-    ../../shaders/grid.frag
-    ../../shaders/shadow.vert
-    ../../shaders/shadow.frag
-    ../../shaders/indirect_compact.comp
-    ../../shaders/postprocess_gain.comp
-    ../../shaders/indirect_cull.comp
+    ../../shaders/scene/scene.vert
+    ../../shaders/scene/scene_instanced.vert
+    ../../shaders/scene/scene.frag
+    ../../shaders/scene/scene_indirect.vert
+    ../../shaders/scene/scene_indirect.frag
+    ../../shaders/scene/pertexture/scene_pertexture.vert
+    ../../shaders/scene/pertexture/scene_pertexture_instanced.vert
+    ../../shaders/scene/pertexture/scene_pertexture.frag
+    ../../shaders/scene/pertexture/scene_pertexture_indirect.vert
+    ../../shaders/scene/pertexture/scene_pertexture_indirect.frag
+    ../../shaders/environment/sky.vert
+    ../../shaders/environment/sky.frag
+    ../../shaders/environment/sky_cubemap.frag
+    ../../shaders/environment/grid.vert
+    ../../shaders/environment/grid.frag
+    ../../shaders/shadow/shadow.vert
+    ../../shaders/shadow/shadow.frag
+    ../../shaders/compute/indirect_compact.comp
+    ../../shaders/compute/postprocess_gain.comp
+    ../../shaders/compute/indirect_cull.comp
 )
 
 # 생성된 .spv를 타깃 소스로 등록한다.

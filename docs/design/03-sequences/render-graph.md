@@ -106,7 +106,7 @@ transient 자원은 `TransientPool`에서 꺼낸 할당의 이미지와 뷰를 �
 | 패스 | 선언 조건 | 읽기 | 쓰기 | 주요 의존성 |
 |---|---|---|---|---|
 | `shadow` | `ShadowPass`가 valid | 없음 | `shadowMap` — `DepthWrite` | 그림자 맵을 쓰는 첫 생산자입니다. |
-| `sky` | `skybox` on | 없음 | `sceneTarget` — `ColorAttachment` | ScenePass보다 먼저 선언되어 하늘을 먼저 칠합니다. |
+| `sky` | `skybox != Off` (`procedural`/`cubemap`) | 없음 | `sceneTarget` — `ColorAttachment` | ScenePass보다 먼저 선언되어 하늘을 먼저 칠합니다. |
 | `scene` | 항상 | `shadowMap` — `Sampled` (그림자 켜짐일 때) | `sceneTarget` — `ColorAttachment`, `depth` — `DepthWrite` | 그림자 맵 생산자 뒤, 깊이 소비자(grid) 앞입니다. |
 | `grid` | `grid` on | `depth` — `DepthRead` | `sceneTarget` — `ColorAttachment` | ScenePass가 쓴 깊이를 읽으므로 ScenePass 뒤입니다. |
 | `copy` | `useOffscreen` on | `sceneTarget` — `TransferSrc` | `color` — `TransferDst` | offscreen 색 생산자(scene/grid) 뒤이며 최종 복사입니다. |
@@ -131,7 +131,7 @@ copy는 scene/grid가 쓴 offscreen 색을 읽으므로 마지막에 실행됩�
 
 ### 3.2 sky가 꺼졌을 때와 그림자가 꺼졌을 때
 
-- `skybox`가 꺼지면 `sky` 패스를 선언하지 않고, ScenePass의 색 부착물 `colorLoadOp`를 `Clear`로 바꿉니다.
+- `skybox`가 `Off`이면 `sky` 패스를 선언하지 않고, ScenePass의 색 부착물 `colorLoadOp`를 `Clear`로 바꿉니다. `procedural`과 `cubemap`은 둘 다 같은 `sky` 패스를 쓰며 `EnvironmentPass::recordSky()`가 배경 방식만 고릅니다.
 - `shadow`가 꺼지면 `ShadowPass` 자체가 만들어지지 않으므로 `shadowMap` import와 `shadow` 선언을 건너뜁니다. ScenePass도 그림자 읽기를 선언하지 않습니다.
 - `grid`가 꺼지면 `grid` 패스를 선언하지 않고, ScenePass의 깊이 저장 여부(`storeDepth`)가 false가 됩니다.
 - `multipass`가 꺼지면 transient `sceneColor`와 `copy` 패스를 만들지 않고 swapchain 색에 직접 그립니다.

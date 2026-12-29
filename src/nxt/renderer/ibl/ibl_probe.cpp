@@ -240,6 +240,7 @@ IBLProbe::IBLProbe(const rhi::Device& device, const IBLProbeDesc& desc) : device
                      static_cast<std::uint64_t>(brdfData.pixels.size())) *
                     static_cast<std::uint64_t>(sizeof(float));
     }
+    maxPrefilterLod_ = iblMaxPrefilterLod(prefilterData.mipLevels);
 
     const UploadedImage irradiance = uploadCubemap(device_, irradianceData);
     const UploadedImage prefiltered = uploadCubemap(device_, prefilterData);

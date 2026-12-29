@@ -29,7 +29,7 @@ inline constexpr std::uint32_t kFrameUniformBinding = 0;
 inline constexpr std::size_t kFrameUniformSlots = 16;
 
 /**
- * @brief 한 프레임의 카메라·조명을 담는 uniform block이다 (4-B2, 240바이트).
+ * @brief 한 프레임의 카메라·조명을 담는 uniform block이다 (4-B2, 256바이트).
  *
  * scene.vert의 `layout(set = 0, binding = 0) uniform FrameUniforms`와 같은
  * std140 배치여야 한다. mat4 세 개가 offset 0/64/128(16바이트 정렬 64바이트)을
@@ -55,7 +55,7 @@ struct alignas(16) FrameUniforms {
     /// @brief rgb는 선형 광원 색, w는 ambient 세기이다.
     math::Vec4 lightColor{};
 
-    /// @brief xyz는 월드 공간 카메라 위치, w는 예약이다.
+    /// @brief xyz는 월드 공간 카메라 위치, w는 IBL pre-filtered 최대 LOD이다 (ScenePass가 record 시 덮어씀).
     math::Vec4 cameraPosition{};
 
     /// @brief rgb는 선형 ambient 조도, w는 offscreen R/B 스왑 플래그.
@@ -82,7 +82,8 @@ struct FrameContext;
  * @brief 이번 프레임의 카메라 값으로 uniform 내용을 만든다 (4-B2).
  *
  * viewProjection을 한 번만 곱해 두고, 카메라 위치는 inverse(view)의 원점 변환으로
- * 구한다. 조명과 ambient는 FrameContext 값을 그대로 옮긴다.
+ * 구한다. 조명과 ambient는 FrameContext 값을 그대로 옮긴다. cameraPosition.w는
+ * 여기서 0으로 두고 ScenePass가 프레임 기록 시 IBL 최대 LOD로 덮어쓴다 (5-D2).
  *
  * @param[in] context 이번 프레임의 뷰·투영 행렬.
  * @return 채운 프레임 공통 uniform.

@@ -119,6 +119,9 @@ Phase 4에서 추가된 자원의 해제 순서는 다음과 같습니다.
 | transient `sceneColor` 캐시 | `TransientPool` | Renderer 소멸 시 `destroyAll()` |
 | 인스턴스 슬롯 16개 버퍼 | `InstanceUploader` | Renderer 소멸 시 `destroy()` |
 | ScenePass 파이프라인 최대 8개·단위 삼각형 버퍼·frame uniform 16슬롯 | `ScenePass` | Renderer 소멸 시 `pass_->destroy()` |
+| IBL irradiance·pre-filtered cubemap·BRDF LUT, sampler, set 5·스카이 set 0 layout/set | `IBLProbe` | Renderer 소멸 시 ScenePass·EnvironmentPass 파이프라인을 해제한 뒤 `iblProbe_.destroy()` |
+
+5-D1의 IBL 자원은 `ScenePass`·`EnvironmentPass`의 pipeline layout이 set layout을 참조하므로 패스 파이프라인을 먼저 해제한 뒤 `IBLProbe::destroy()`로 정리합니다. 큐브맵·BRDF LUT·descriptor set은 생성 시 한 번만 만들고 프레임 중에는 재생성하지 않습니다.
 
 Phase 4 유지보수 게이트에서 300프레임 수명 stress와 scene 전환·종료 반복 뒤 위 자원 수·바이트가 기대 상태로 돌아오는지 검증했습니다.
 자세한 결과는 [phase4-maintenance.md](../../benchmarks/phase4/phase4-maintenance.md)에 있습니다.
@@ -132,6 +135,7 @@ Phase 4 유지보수 게이트에서 300프레임 수명 stress와 scene 전환�
 - [`src/nxt/renderer/renderer.cpp`](../../../src/nxt/renderer/renderer.cpp) — `~Renderer()`
 - [`src/nxt/renderer/passes/shadow_pass.cpp`](../../../src/nxt/renderer/passes/shadow_pass.cpp) — `destroy()`
 - [`src/nxt/renderer/passes/environment_pass.cpp`](../../../src/nxt/renderer/passes/environment_pass.cpp) — `destroy()`
+- [`src/nxt/renderer/ibl/ibl_probe.cpp`](../../../src/nxt/renderer/ibl/ibl_probe.cpp) — `destroy()` (패스 파이프라인 해제 뒤)
 - [`src/nxt/renderer/passes/scene_pass.cpp`](../../../src/nxt/renderer/passes/scene_pass.cpp) — `destroy()`
 - [`src/nxt/renderer/upload/instance_upload.cpp`](../../../src/nxt/renderer/upload/instance_upload.cpp) — `destroy()`
 - [`src/nxt/renderer/graph/transient_pool.cpp`](../../../src/nxt/renderer/graph/transient_pool.cpp) — `destroyAll()`

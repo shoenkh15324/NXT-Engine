@@ -7,6 +7,16 @@ namespace nxt::renderer {
 
 namespace rhi = ::nxt::graphics::rhi;
 
+/* @brief pre-filtered cubemap의 밉 단계 수에서 셰이더가 쓸 최대 LOD를 계산한다.
+ *
+ * textureLod의 LOD 범위는 0부터 (mipLevels - 1)까지다. 밉이 1개 이하면 LOD 0만
+ * 존재하므로 0을 돌려준다. 0밉 입력은 1밉 zero cubemap과 같게 0으로 클램프한다.
+ */
+[[nodiscard]]
+constexpr float iblMaxPrefilterLod(std::uint32_t mipLevels) noexcept {
+    return (mipLevels > 1u) ? static_cast<float>(mipLevels - 1u) : 0.0f;
+}
+
 /// @brief IBLProbe가 만드는 텍스처 해상도·샘플 설정이다.
 struct IBLProbeDesc {
     /// @brief IBL 기여를 켤지 여부이다. false면 0 데이터를 바인딩한다.
@@ -80,6 +90,12 @@ public:
         return enabled_;
     }
 
+    /// @brief pre-filtered cubemap의 실제 최대 LOD이다.
+    [[nodiscard]]
+    float maxPrefilterLod() const noexcept {
+        return maxPrefilterLod_;
+    }
+
     [[nodiscard]]
     std::uint64_t gpuBytes() const noexcept {
         return gpuBytes_;
@@ -89,6 +105,7 @@ private:
     const rhi::Device& device_;
     bool enabled_{false};
     std::uint64_t gpuBytes_{0};
+    float maxPrefilterLod_{0.0f};
 
     rhi::DescriptorSetLayout sceneLayout_{};
     rhi::DescriptorSetLayout skyLayout_{};

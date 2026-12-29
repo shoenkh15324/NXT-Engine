@@ -113,7 +113,7 @@ ctest --preset gcc -R '^core::'
 ### 4. 샌드박스 실행
 
 인자 없이 실행하면 Phase 4 기본 데모 씬이 열립니다.
-기본 데모는 콘텐츠 오브젝트 8개와 바닥면으로 구성되고, `multipass`, `shadow`, `lighting`, `instancing`, `skybox`, `grid`가 기본으로 켜져 있습니다.
+기본 데모는 콘텐츠 오브젝트 8개와 바닥면으로 구성되고, `multipass`, `shadow`, `lighting`, `instancing`, `ibl`, `skybox`(cubemap), `grid`가 기본으로 켜져 있습니다.
 
 ```bash
 # 기본 3D 데모 씬 실행 (8개 콘텐츠 오브젝트 + 바닥면)
@@ -199,7 +199,8 @@ Options:
   --view 2d|3d          정사영(2d) / 원근(3d) 투영 (기본: 3d)
   --upload-bytes N      프레임당 GPU 업로드 예산 바이트, 0 = 기본 16MiB
   --multipass on|off    transient offscreen 경유 다중 패스 (기본: on, 4-A4; dzn은 issues/0002 참고)
-  --skybox on|off       절차적 하늘 표시 (기본: on, 4-A5)
+  --skybox MODE         배경 하늘: procedural | cubemap | off (기본: cubemap, 5-D1)
+  --ibl on|off          정적 환경 맵 기반 IBL (기본: on, 5-D1)
   --grid on|off         기준면 그리드 표시 (기본: on, 4-A5)
   --env PRESET          환경 프리셋 dark|neutral|scientific (기본: dark, 4-A5)
   --grid-scale X        그리드 minor 칸 크기, 미터 (기본: 1, 4-A5)
@@ -318,7 +319,8 @@ Debug 빌드는 검증 레이어를 자동으로 켭니다.
 > `WASD`로 이동하고 `Space`로 상승, `Shift`로 하강합니다.
 > `C`로 커서를 캡처/해제하고, `Esc`로 즉시 해제합니다.
 > 캡처 중이 아닐 때는 마우스 회전이 적용되지 않습니다.
-> 환경 단축키는 카메라 입력과 분리돼 있습니다 (4-A5): `F1` 그리드 토글, `F2` 스카이박스 토글,
+> 환경 단축키는 카메라 입력과 분리돼 있습니다 (4-A5): `F1` 그리드 토글, `F2` skybox 모드 순환
+> (IBL on이면 procedural→cubemap→off, off이면 procedural↔off),
 > `F3` 프리셋 순환(dark→neutral→scientific), `Home` 전체 프레이밍, `R` 시작 자세와 속도 배율 1.0 복귀.
 
 ### 출력 이해하기
@@ -611,6 +613,10 @@ NXT-Engine/
 │   ├── roadmap/            # 단계별 계획
 │   └── issues/             # 플랫폼 우회 방법
 ├── shaders/                # GLSL 소스
+│   ├── scene/              # 씬 셰이더 + pertexture/ 변형
+│   ├── environment/        # sky·cubemap sky·grid
+│   ├── shadow/             # 깊이 전용 그림자 패스
+│   └── compute/            # 간접 compact/cull·후처리 gain
 ├── src/nxt/
 │   ├── core/               # 진단, 메모리, 잡, 시간
 │   ├── math/               # 선형 대수, 기하

@@ -237,7 +237,7 @@ graphics/backends/vulkan        bindless descriptor · indirect · transfer/comp
   (GPU culling 자체는 후보로 남긴다.)
 - **작업 내용:** `IndirectGpuWriter`(`indirect_gpu_writer.*`)가 프레임 슬롯별
   `IndirectSource`(visible·kind·count·first·vertexOffset)를 준비하고,
-  `shaders/indirect_compact.comp` compute 셰이더가 이를 비인덱스·인덱스 draw 인수로
+  `shaders/compute/indirect_compact.comp` compute 셰이더가 이를 비인덱스·인덱스 draw 인수로
   순서 보존 compaction한다. RHI에 compute shader/pipeline, storage buffer descriptor와
   갱신, compute dispatch, `CommandEncoder` compute API를 추가하고 Vulkan compute pipeline·
   storage buffer·`ComputeShader -> DrawIndirect` 배리어를 구현했다. 셰이더는 sandbox 로딩과
@@ -440,14 +440,14 @@ graphics/backends/vulkan        bindless descriptor · indirect · transfer/comp
 
 **순서**: 5-D1 → 5-D2 → 5-D3 → 5-D4 → 5-D5 → 5-D6
 
-### 5-D1 — 환경 광원 계약
+### 5-D1 — 환경 광원 계약 (완료)
 
 - **목표:** IBL 큐브맵·BRDF LUT의 생명주기와 샘플링 방식을 고정한다.
 - **작업 내용:** `IBLProbe`(또는 동등한 추상화)를 두고, irradiance map·pre-filtered map·BRDF LUT를 만든다.
   해상도·밉 수·샘플 수를 정한다.
 - **완료 조건:** 환경 맵이 재질의 base color/reflection과 배경 스카이박스에 반영되고, 검증 오류가 0이다.
 
-### 5-D2 — 시점 의존 IBL 반사
+### 5-D2 — 시점 의존 IBL 반사 (완료)
 
 - **목표:** 카메라가 WASD·마우스로 움직일 때 금속 재질의 환경 반사가 현재 시점을 따라 즉시 갱신되게 한다.
 - **작업 내용:** ScenePass가 매 프레임 갱신하는 world-space camera position·표면 world position·normal로
@@ -461,10 +461,16 @@ graphics/backends/vulkan        bindless descriptor · indirect · transfer/comp
 
 ### 5-D3 — IBL 패스
 
-- **목표:** irradiance·pre-filtered·BRDF 패스를 패스 그래프에 추가한다.
+- **목표:** irradiance·pre-filtered·BRDF 패스를 패스 그래프에 추가하고, 시작 시 CPU IBL 생성·동기 업로드 병목을 제거한다.
 - **작업 내용:** 그래프에 IBL 패스를 넣고, main 패스에서 sampled로 읽는다.
   transient/persistent 배치를 정하고, 그래프 배리어로 순서를 보장한다.
+  `IBLProbe` 생성 시 `generateIblProbeData()`의 CPU 적분과 이미지별 `submit + waitFence` 동기 업로드를 제거하고,
+  GPU IBL 패스가 irradiance·pre-filtered·BRDF LUT를 생성해 persistent 자원에 1회 기록하도록 옮긴다.
+  절차적 환경 큐브맵의 태양 성분은 제거하고, 금속 표면의 태양 하이라이트는 방향광 GGX 스페큘러만 담당한다.
+  환경 맵은 하늘·지면의 확산·반사 환경광만 제공한다.
 - **완료 조건:** IBL on/off 출력이 구분되고, 패스 순서·배리어가 검증 레이어에서 오류 없이 통과한다.
+  시작 로그의 `sampler created` 뒤 CPU IBL 생성·동기 업로드로 인한 수 초 정지가 사라지고,
+  금속 구의 태양 하이라이트는 방향광 GGX 스페큘러 하나만 보인다.
 
 ### 5-D4 — 후처리 패스
 

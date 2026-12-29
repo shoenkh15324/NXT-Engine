@@ -30,11 +30,12 @@ Vulkan 타입과 호출은 Renderer가 아니라 `graphics` 계층의 Vulkan 백
 | **렌더 그래프 구성** | shadow·sky·scene·grid·copy 패스를 선언하고, 패스 순서·배리어·transient 자원 수명을 그래프에 맡깁니다. |
 | **씬 그리기** | `ScenePass`가 재질·조명·그림자를 적용해 메시와 단위 삼각형을 그립니다. |
 | **그림자 패스** | `ShadowPass`가 방향광 시점에서 그림자 맵을 만듭니다. |
-| **환경 패스** | `EnvironmentPass`가 절차적 하늘과 기준면 그리드를 그립니다. |
+| **환경 패스** | `EnvironmentPass`가 절차적 하늘·cubemap 스카이박스와 기준면 그리드를 그립니다. |
+| **IBL 환경 조명** | `IBLProbe`가 정적 irradiance·pre-filtered cubemap·BRDF LUT를 생성 시 한 번 업로드하고 set 5와 cubemap sky용 set 0을 소유합니다 (5-D1). |
 | **offscreen 복사** | `multipass`가 켜져 있으면 transient offscreen 색을 swapchain 이미지로 복사합니다. |
 | **메시 GPU 등록·해제** | `MeshRegistry`와 핸들로 GPU 메시 버퍼의 수명을 관리합니다. |
 | **텍스처 GPU 등록·해제** | `TextureRegistry`와 핸들로 GPU 텍스처 image·view를 관리하고 bindless 텍스처 인덱스를 반환합니다. |
-| **Sampler·descriptor 소유** | base color sampler, texture descriptor layout·pool, 그림자 descriptor layout·pool을 소유합니다. |
+| **Sampler·descriptor 소유** | base color·IBL sampler, texture descriptor layout·pool, 그림자 descriptor layout·pool, IBL descriptor layout·pool을 소유합니다. |
 | **통계 제공** | draw 수, 배치 수, descriptor 갱신 수, pipeline 수, transient·그림자·인스턴스 메모리, GPU 시간을 로그와 벤치마크 리포트로 넘깁니다. |
 
 ---
@@ -69,7 +70,8 @@ flowchart TD
 | 토글 | 영향 |
 |---|---|
 | `--shadow on|off` | `off`면 `ShadowPass`를 선언하지 않고, 씬 셰이더는 그림자 샘플링을 건너뜁니다. |
-| `--skybox on|off` | `off`면 sky 패스를 선언하지 않고, 씬 패스가 색을 Clear합니다. |
+| `--skybox procedural\|cubemap\|off` | 배경 하늘 방식을 고릅니다. 기본은 `cubemap`이며 `off`면 sky 패스를 선언하지 않고 씬 패스가 색을 Clear합니다. `--ibl off`로 cubemap을 쓸 수 없으면 `procedural`로 폴백합니다. |
+| `--ibl on\|off` | 정적 환경 맵 기반 IBL을 켭니다. 기본은 `on`이고 `off`면 zero cubemap·zero BRDF LUT·최대 LOD 0을 바인딩해 IBL 기여를 없앱니다 (5-D1). |
 | `--grid on|off` | `off`면 grid 패스를 선언하지 않습니다. |
 | `--multipass on|off` | `off`면 swapchain 이미지에 직접 그리고 `CopyPass`를 쓰지 않습니다. |
 | `--lighting on|off` | `off`면 직접광 색을 0으로 만들어 ambient만 남깁니다. |
@@ -94,7 +96,8 @@ flowchart TD
 | `RenderGraph` | `graph/render_graph.hpp`, `graph/render_graph.cpp` | 패스 읽기·쓰기 선언, 의존성 컴파일, 배리어 계획, transient 수명 계산을 합니다. |
 | `TransientPool` | `graph/transient_pool.hpp`, `graph/transient_pool.cpp` | 형식·크기·용도가 같은 transient 이미지를 재사용합니다. |
 | `ScenePass` | `passes/scene_pass.hpp`, `passes/scene_pass.cpp` | 메시·단위 삼각형을 간접·다중·인스턴스·일반 경로로 그립니다. |
-| `EnvironmentPass` | `passes/environment_pass.hpp`, `passes/environment_pass.cpp` | 절차적 하늘과 그리드를 그립니다. |
+| `EnvironmentPass` | `passes/environment_pass.hpp`, `passes/environment_pass.cpp` | 절차적 하늘·cubemap 스카이박스와 그리드를 그립니다. |
+| `IBLProbe` | `ibl/ibl_probe.hpp`, `ibl/ibl_probe.cpp` | 정적 irradiance·pre-filtered cubemap·BRDF LUT 업로드와 set 5·스카이 set 0을 소유합니다 (5-D1). |
 | `ShadowPass` | `passes/shadow_pass.hpp`, `passes/shadow_pass.cpp` | 빛 시점의 깊이 전용 그림자 맵을 만듭니다. |
 | `CopyPass` | `passes/copy_pass.hpp`, `passes/copy_pass.cpp` | offscreen 색 이미지를 swapchain 이미지로 복사합니다. |
 | `BatchList` | `scene/batch_list.hpp`, `scene/batch_list.cpp` | visible 목록을 배치로 묶고 연속된 `InstanceData` 배열을 만듭니다. |
@@ -161,14 +164,17 @@ Phase 4 기준으로 `ScenePass`는 두 가지 그리기 경로를 가집니다.
 
 ### 5.1 descriptor set 구성
 
-이 엔진의 씬 셰이더는 descriptor set을 세 층으로 씁니다.
+이 엔진의 씬 셰이더는 descriptor set을 여섯 층으로 씁니다.
 
 | set | binding | 내용 |
 |---|---|---|
-| set 0 | binding 0 | 프레임 공통 uniform. view, projection, viewProjection, 방향광, ambient, 카메라 위치, offscreen R/B 스왑 플래그 |
-| set 1 | binding 0 | `sampler2D baseColorTextures[64]` bindless 텍스처 배열 |
-| set 1 | binding 1 | `MaterialBuffer { MaterialData materials[64]; }` 재질 스칼라 배열 |
+| set 0 | binding 0 | 프레임 공통 uniform. view, projection, viewProjection, 방향광, ambient, 카메라 위치(`.w`는 IBL 최대 LOD), offscreen R/B 스왑 플래그 |
+| set 1 | binding 0 | `sampler2D baseColorTextures[64]` bindless 텍스처 배열 (per-texture 모드에서는 단일 `sampler2D baseColorTexture`) |
+| set 1 | binding 1 | `MaterialBuffer { MaterialData materials[64]; }` 재질 스칼라 배열 (bindless 모드만) |
 | set 2 | binding 0, 1 | 그림자 파라미터 uniform과 그림자 맵 비교 샘플러 |
+| set 3 | binding 0 | compute 패스가 만든 후처리 gain `sampler2D` (5-C3) |
+| set 4 | binding 0 | 다중 간접 draw 오브젝트 레코드 storage buffer (5-C5, 다중 간접 경로에서만 bind) |
+| set 5 | binding 0, 1, 2 | IBL `samplerCube` irradiance, `samplerCube` pre-filtered environment, `sampler2D` BRDF LUT (5-D1) |
 
 set 0과 set 1은 `kFrameUniformSlots`개 슬롯을 두고 프레임 레인마다 하나씩 씁니다.
 set 1의 텍스처 배열은 생성 시 모든 슬롯을 fallback으로 채우고, 텍스처 업로드·해제 때 해당 슬롯을 갱신합니다.
@@ -176,12 +182,15 @@ set 1의 텍스처 배열은 생성 시 모든 슬롯을 fallback으로 채우�
 재질 슬롯은 레인 로컬이라 64개 재질과 여러 in-flight 프레임이 겹쳐도 힙을 재할당하지 않습니다.
 텍스처가 없거나 아직 로딩 중이면 fallback 텍스처 인덱스와 `useTexture = 0`을 사용해 샘플링을 건너뜁니다.
 set 2는 그림자 맵이 꺼져 있어도 1x1 깊이 fallback을 묶어 파이프라인 layout이 항상 같도록 합니다.
+set 3·5는 파이프라인을 바꿀 때 한 번 bind하고, set 4는 다중 간접 draw 구간에서만 bind합니다.
+set 5의 세 이미지·descriptor는 `IBLProbe`가 Renderer 생성 시 한 번 만들며 프레임 중에는 다시 기록하지 않습니다.
 
 `--bindless off`에서는 같은 set 1이 `sampler2D baseColorTextures[64]` 대신 단일
 `sampler2D baseColorTexture`를 받습니다. `TextureUploader`가 텍스처마다 descriptor set 하나를
 발급해 view·sampler를 기록하고, `TextureRegistry`가 해제 때 pool에 반환합니다. 텍스처가 없는
 오브젝트는 1x1 흰색 fallback 텍스처의 set을 bind합니다. 이때 ScenePass는 `descriptorBinds`로
-frame·shadow·set 1 bind를 모두 세어 bindless on/off를 같은 지표로 비교합니다.
+장면 패스가 기록한 모든 descriptor set bind(frame·shadow·후처리·IBL·재질·오브젝트 레코드)를
+합산해 bindless on/off를 같은 지표로 비교합니다.
 
 ### 5.2 push constant
 
@@ -213,8 +222,10 @@ off는 push constant에서 읽습니다.
 - frame uniform 블록 크기와 set/binding이 맞는지
 - bindless on 프래그먼트는 base color sampler 배열(64)과 재질 uniform 배열을, off는 단일 sampler2D와 재질 uniform 배열 부재를 지키는지
 - 그림자 uniform·sampler의 set/binding과 크기가 맞는지
+- 다중 간접 셰이더는 set 4 binding 0 오브젝트 레코드 storage buffer가 있는지
+- IBL 계약이 켜진 셰이더는 set 5 binding 0/1/2의 irradiance·pre-filtered cubemap과 BRDF LUT sampled image가 각각 비배열인지
 
-bindless off용 셰이더는 `shaders/scene_pertexture.vert`,
+bindless off용 셰이더는 `shaders/scene/pertexture/scene_pertexture.vert`,
 `scene_pertexture_instanced.vert`, `scene_pertexture.frag`이며, 샌드박스가 같은 빌드에 함께
 컴파일·배포합니다.
 
@@ -275,7 +286,7 @@ bind·재질·push constant 캐시를 공유해 일반 경로와 같은 상태 �
 - `instances`: 제출한 인스턴스 수입니다 (5-A3).
 - `materialBinds`: set 1(bindless 배열 또는 per-texture set)을 bind한 횟수
 - `frameSetBinds`: set 0을 bind한 횟수
-- `descriptorBinds`: frame·shadow·set 1을 모두 합친 `bindDescriptorSet` 횟수 (5-A4)
+- `descriptorBinds`: ScenePass가 기록한 모든 `bindDescriptorSet` 횟수(frame·shadow·후처리·IBL·재질, 다중 간접은 오브젝트 레코드 포함) (5-A4)
 - `pipelineCreations`: 기록 중 만든 파이프라인 수. 0이어야 합니다.
 - `indirectDraws`: `drawIndirect`/`drawIndexedIndirect`로 제출한 draw 수입니다 (5-B2).
 
@@ -372,10 +383,10 @@ stride로 오브젝트 순서에 맞는 인수를 읽습니다. 간접 기록 �
 
 ## 6. EnvironmentPass
 
-`EnvironmentPass`는 두 파이프라인을 소유합니다.
-sky의 역투영·구름·헤이즈 계산과 grid의 교점·깊이 테스트·LOD·프리셋은 [passes/environment-pass.md](../03-sequences/passes/environment-pass.md)에서 자세히 다룹니다.
+`EnvironmentPass`는 하늘(procedural·cubemap)과 grid 파이프라인을 소유합니다.
+sky의 역투영·구름·헤이즈·cubemap 샘플링과 grid의 교점·깊이 테스트·LOD·프리셋은 [passes/environment-pass.md](../03-sequences/passes/environment-pass.md)에서 자세히 다룹니다.
 
-- **Sky**: 화면 전체를 덮는 삼각형을 그리고, inverse view-projection으로 화면 방향을 월드 방향으로 되돌려 하늘 그라디언트를 칠합니다. 깊이 테스트와 깊이 쓰기를 끄고, 씬보다 먼저 Clear 상태에 그립니다.
+- **Sky**: 화면 전체를 덮는 삼각형을 그리고, inverse view-projection으로 화면 방향을 월드 방향으로 되돌려 절차적 하늘 그라디언트를 칠하거나 pre-filtered environment cubemap을 샘플링합니다 (`--skybox procedural|cubemap|off`, 기본 `cubemap`). 깊이 테스트와 깊이 쓰기를 끄고, 씬보다 먼저 Clear 상태에 그립니다.
 - **Grid**: 카메라 광선과 XZ 평면의 교점을 셰이더에서 계산해 그리드를 그립니다. minor/major 선, 거리 페이드, X/Z 축 색, 원점 표시를 지원합니다.
 
 환경 프리셋은 `dark`, `neutral`, `scientific` 세 가지입니다.
@@ -386,7 +397,7 @@ sky의 역투영·구름·헤이즈 계산과 grid의 교점·깊이 테스트·
 그리드 파이프라인은 깊이 테스트를 `LessOrEqual`로 켜고 깊이 쓰기는 끄며, 알파 블렌딩을 켭니다.
 그래서 씬 오브젝트 뒤에 있는 그리드는 오브젝트에 가려지고, 바닥 위의 그리드는 바닥에 덮이지 않습니다.
 
-실행 중에는 `F1`로 그리드, `F2`로 하늘, `F3`으로 프리셋을 바꿉니다.
+실행 중에는 `F1`로 그리드, `F2`로 skybox 모드(procedural·cubemap·off), `F3`으로 프리셋을 바꿉니다.
 `Home`은 장면 전체가 보이게 카메라를 맞추고, `R`은 시작 카메라 자세와 속도 배율 1.0으로 되돌립니다.
 이 단축키들은 `CameraController`가 아니라 `Engine::handleEnvironmentKeys`가 처리합니다.
 
@@ -427,15 +438,21 @@ draw마다 넘기며, bindless on에서는 set 1 재질 uniform 배열에 채웁
 
 ### 8.2 조명 계산
 
-`scene.frag`는 Lambert 확산과 GGX 거친 표면 반사를 계산합니다.
+`scene.frag`(및 indirect·per-texture 변형)는 Lambert 확산, GGX 거친 표면 반사, IBL 환경광을 계산합니다.
 
 1. base color를 fragColor와 base color 텍스처에서 만듭니다.
 2. `metallic`과 `roughness`로 F0, diffuse, specular를 계산합니다.
 3. Lambert 확산과 GGX specular에 방향광 색과 그림자 계수를 곱합니다.
 4. ambient를 더합니다.
+5. IBL로 확산 환경광과 시점 의존 반사를 더합니다 (5-D1, 5-D2).
+   - `N = normalize(worldNormal)`, `V = normalize(cameraPosition.xyz - worldPos)`, `R = reflect(-V, N)`.
+   - irradiance cubemap으로 `baseColor * (1 - metallic) * irradiance`를 구합니다.
+   - pre-filtered cubemap을 `roughness * max(frame.uCameraPosition.w, 0.0)` LOD로 샘플링하고 BRDF LUT와 F0를 곱합니다.
+   - camera position은 `FrameUniforms::cameraPosition.xyz`, `cameraPosition.w`는 pre-filtered cubemap 최대 LOD이며 `ScenePass::record()`가 `ScenePassResources::iblMaxLod`로 채웁니다.
+   - `--ibl off`는 zero cubemap·zero BRDF LUT·최대 LOD 0이라 IBL 기여가 0입니다. `--skybox procedural`은 배경만 바꾸고 재질의 IBL 반사는 유지합니다.
 
 Clip 공간 회귀 경로는 조명 계산 없이 base color를 그대로 출력합니다.
-현재는 방향광 하나와 상수 ambient만 있고, IBL·점광·스폿광·CSM·tone mapping은 아직 없습니다.
+점광·스폿광·CSM·tone mapping·동적 환경 맵은 아직 없습니다.
 
 재질 1개/8개와 조명 on/off 비교는 [phase4-b4.md](../../benchmarks/phase4/phase4-b4.md)에 있습니다.
 
@@ -638,7 +655,7 @@ Renderer와 Engine은 매 프레임과 벤치마크 끝에 다음 값을 남깁�
 | `batches` | 배치 수입니다. 인스턴싱이 켜져 있으면 `draws == batches`여야 합니다. |
 | `instancesPerDraw` | 배치당 인스턴스 수의 중앙값입니다. |
 | `materialBinds` | base color descriptor set을 bind한 횟수입니다. |
-| `descriptorBinds` | frame·shadow·set 1을 포함해 씬 패스가 descriptor set을 bind한 총 횟수입니다 (5-A4). |
+| `descriptorBinds` | frame·shadow·후처리·IBL·재질과 다중 간접 오브젝트 레코드 등 씬 패스가 descriptor set을 bind한 총 횟수입니다 (5-A4). |
 | `descriptorUpdates` | 프레임 공통 uniform 슬롯과 업로드한 텍스처 descriptor를 기록한 누적 수입니다. 프레임 중에는 늘어나지 않아야 합니다. |
 | `pipelines` / `pipelineCreates` | 살아 있는 씬 파이프라인 수와 기록 중 생성한 수입니다. 생성 수는 0이어야 합니다. |
 | `shadowResolution` / `shadowMemoryBytes` | 그림자 맵 해상도와 메모리입니다. |
@@ -668,6 +685,7 @@ Renderer와 Engine은 매 프레임과 벤치마크 끝에 다음 값을 남깁�
 | `src/nxt/renderer/upload/instance_upload.hpp` / `instance_upload.cpp` | 인스턴스 슬롯 업로더 |
 | `src/nxt/renderer/indirect/indirect_buffer.hpp` / `indirect_buffer.cpp` | 간접 draw 인수 슬롯 계약과 GPU 업로더 (5-B1, 5-B2) |
 | `src/nxt/renderer/indirect/indirect_path.hpp` / `indirect_path.cpp` | 간접 경로 버퍼·업로더·제출 뷰·통계 소유 (5-B2) |
+| `src/nxt/renderer/ibl/ibl_probe.hpp` / `ibl_probe.cpp` | 정적 IBL 큐브맵·BRDF LUT 업로드와 set 5·스카이 set 0 소유 (5-D1) |
 | `src/nxt/renderer/graph/render_graph.hpp` / `render_graph.cpp` | 패스 선언, 컴파일, 배리어, 수명 계산 |
 | `src/nxt/renderer/graph/transient_pool.hpp` / `transient_pool.cpp` | transient 이미지 풀 |
 | `src/nxt/renderer/passes/scene_pass.hpp` / `scene_pass.cpp` | 씬 패스, 재질·인스턴스 draw, 셰이더 계약 연결 |
@@ -684,12 +702,13 @@ Renderer와 Engine은 매 프레임과 벤치마크 끝에 다음 값을 남깁�
 | `src/nxt/renderer/descriptor/bindless_heap.hpp` / `bindless_heap.cpp` | bindless 인덱스 풀과 결정적 할당 계약 (5-A1) |
 | `src/nxt/renderer/descriptor/material_set.hpp` / `material_set.cpp` | set 1 텍스처·재질 descriptor 배열과 재질 UBO (5-A2) |
 | `src/nxt/renderer/camera/` | Camera, CameraController, projection |
-| `shaders/scene.vert` / `scene.frag` | bindless 씬 셰이더 |
-| `shaders/scene_pertexture.vert` / `scene_pertexture_instanced.vert` / `scene_pertexture.frag` | per-texture 대체 씬 셰이더 (5-A4) |
-| `shaders/scene_instanced.vert` | 인스턴스 씬 버텍스 셰이더 |
-| `shaders/shadow.vert` / `shadow.frag` | 그림자 패스 셰이더 |
-| `shaders/sky.vert` / `sky.frag` | 절차적 하늘 셰이더 |
-| `shaders/grid.vert` / `grid.frag` | 그리드 셰이더 |
+| `shaders/scene/scene.vert` / `scene.frag` | bindless 씬 셰이더 |
+| `shaders/scene/pertexture/scene_pertexture.vert` / `scene_pertexture_instanced.vert` / `scene_pertexture.frag` | per-texture 대체 씬 셰이더 (5-A4) |
+| `shaders/scene/scene_instanced.vert` | 인스턴스 씬 버텍스 셰이더 |
+| `shaders/shadow/shadow.vert` / `shadow.frag` | 그림자 패스 셰이더 |
+| `shaders/environment/sky.vert` / `sky.frag` | 절차적 하늘 셰이더 |
+| `shaders/environment/sky_cubemap.frag` | pre-filtered cubemap 스카이박스 셰이더 (5-D1) |
+| `shaders/environment/grid.vert` / `grid.frag` | 그리드 셰이더 |
 
 ---
 
@@ -700,7 +719,7 @@ Renderer와 Engine은 매 프레임과 벤치마크 끝에 다음 값을 남깁�
 - 간접 경로는 5-B2에서 `IndirectDrawPath`와 `ScenePass` 간접 기록으로 연결했습니다.
   오브젝트마다 push constant가 달라 `drawCount = 1` 간접 draw를 제출하며, 기본값은 `off`입니다.
   per-object 대비 비용 비교와 최종 기본값은 5-B4에서 측정합니다.
-- 방향광 하나와 상수 ambient만 있고, IBL·점광·스폿광·CSM·후처리는 아직 없습니다.
+- 방향광 하나·상수 ambient·정적 환경 맵 IBL을 씁니다. 동적 환경 맵, 점광, 스폿광, CSM, bloom·tone mapping은 아직 없습니다.
 - 그림자 패스는 아직 오브젝트마다 draw를 기록하므로, 10만 캐스터에서는 그림자 패스가 병목으로 남습니다.
 - WSLg dzn에서는 immediate present가 FIFO로 폴백되고, offscreen RGBA 우회와 인스턴스 슬롯 사전 할당이 필요합니다.
 - 전체 문제 목록과 부채는 [phase4-maintenance.md](../../benchmarks/phase4/phase4-maintenance.md)에 있습니다.
@@ -718,7 +737,7 @@ Renderer와 Engine은 매 프레임과 벤치마크 끝에 다음 값을 남깁�
 
 ## 5-C3 compute 패스
 
-`ComputePass`가 1x1 RGBA32F post-process gain 이미지를 프레임 슬롯별로 만들고 `shaders/postprocess_gain.comp`을 실행한다. `AsyncComputeQueue`가 compute command buffer·fence·timestamp·완료 세마포어를 관리하며, 그래픽스 main 패스(`ScenePass` set 3)가 gain 이미지를 소비한다. `--async-compute on`이면 전용 compute 큐, off/미지원이면 그래픽스 큐로 제출한다. 로그/JSON에는 `computeCpu`, `compute`, `queueWait`, `computeQueueActive`, `computeDispatches`가 기록된다.
+`ComputePass`가 1x1 RGBA32F post-process gain 이미지를 프레임 슬롯별로 만들고 `shaders/compute/postprocess_gain.comp`을 실행한다. `AsyncComputeQueue`가 compute command buffer·fence·timestamp·완료 세마포어를 관리하며, 그래픽스 main 패스(`ScenePass` set 3)가 gain 이미지를 소비한다. `--async-compute on`이면 전용 compute 큐, off/미지원이면 그래픽스 큐로 제출한다. 로그/JSON에는 `computeCpu`, `compute`, `queueWait`, `computeQueueActive`, `computeDispatches`가 기록된다.
 
 ## 5-C4 GPU 컬링·비동기 간접 인수
 
@@ -731,3 +750,11 @@ Renderer와 Engine은 매 프레임과 벤치마크 끝에 다음 값을 남깁�
 ## 5-C6 측정·기본값
 
 5-C6 측정 결과는 `docs/benchmarks/phase5/phase5-c6.md`에 기록한다. `indirect`, `gpuCull`, `multiIndirect`, `asyncCompute`, `transferQueue`, `indirectVerify`는 모두 기본 off(opt-in)로 유지한다. GPU cull/multi 슬롯은 4개 레인 기준 36버퍼·190,840,896B(182.0MiB)이며, 5-C5 GPU 컬링 부채 해소 workgroup 병렬화 후 100k compute는 2.53ms(gpu cull multi)·10.08ms(gpu cull 단독)로 내려왔다. 다만 182.0MiB 슬롯 메모리와 저부하 비용 때문에 기본값은 opt-in을 유지하고, 5-C6에서 확인한 5-C5 GPU 컬링 부채는 해소됐다.
+
+## 5-D1·5-D2 IBL 환경 조명과 시점 의존 반사
+
+`IBLProbe`는 Renderer 생성 시 `assets::ibl::generateIblProbeData()`가 만든 정적 환경 데이터에서 irradiance cubemap(32², 1밉), pre-filtered cubemap(128², 5밉), BRDF LUT(512²)를 한 번 업로드한다. 이어서 `ScenePass`용 `sceneSet`(set 5 binding 0/1/2: irradiance·pre-filtered·BRDF LUT)과 cubemap skybox용 `skySet`(set 0 binding 0: pre-filtered cubemap)을 만든다. 이 이미지·샘플러·descriptor set은 프레임 중에 다시 만들지 않는다. `--ibl on|off` 기본값은 `on`이며, `off`면 1밉 zero cubemap·zero BRDF LUT와 `maxPrefilterLod = 0`을 바인딩해 IBL 기여를 0으로 만든다.
+
+`ScenePass`는 매 프레임 `FrameUniforms::cameraPosition.xyz`에 월드 카메라 위치를, `.w`에 `IBLProbe::maxPrefilterLod()`(기본 5밉 → 4.0, `--ibl off` → 0.0)를 기록한다. 프래그먼트 셰이더는 표면의 월드 위치·노멀과 이 카메라 위치로 `V`와 `R = reflect(-V, N)`를 계산해 irradiance diffuse, pre-filtered specular(roughness × `cameraPosition.w`), BRDF LUT를 샘플링한다. 정적 큐브맵은 다시 굽지 않으므로 카메라가 움직일 때 반사 방향과 하이라이트가 매 프레임 갱신된다.
+
+`EnvironmentPass`의 sky는 `SkyboxMode::Procedural`(절차적 하늘), `Cubemap`(pre-filtered cubemap), `Off`(sky 패스 미선언) 중 하나를 그린다. 시작값은 `--skybox procedural|cubemap|off`(기본 `cubemap`)이고 `F2`로 바꾼다. `--skybox procedural`은 배경 하늘 경로만 바꾸며 재질의 set 5 IBL 반사는 그대로 유지한다. 상세 절차는 [scene-pass.md](../03-sequences/passes/scene-pass.md) §8.2와 [environment-pass.md](../03-sequences/passes/environment-pass.md) §2에 있다.

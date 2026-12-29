@@ -144,10 +144,10 @@ World 공간 오브젝트는 카메라 프러스텀과 경계 상자를 비교�
 
 ### 5.1 하늘 패스
 
-`skybox`가 켜져 있으면 씬보다 먼저 sky 패스를 실행합니다.
+`skybox` 모드가 `Off`가 아니면 씬보다 먼저 sky 패스를 실행합니다.
 
 - 색 부착물은 `Clear`로 시작하고, 깊이는 `DontCare`입니다.
-- fullscreen triangle을 그리고, inverse view-projection으로 화면 방향을 월드 방향으로 되돌려 하늘 그라디언트를 칠합니다.
+- fullscreen triangle을 그리고, inverse view-projection으로 화면 방향을 월드 방향으로 되돌려 하늘 그라디언트를 칠하거나 pre-filtered environment cubemap을 샘플링합니다 (`--skybox procedural|cubemap|off`).
 - 깊이 테스트와 깊이 쓰기는 끕니다.
 
 ### 5.2 씬 패스
@@ -155,6 +155,7 @@ World 공간 오브젝트는 카메라 프러스텀과 경계 상자를 비교�
 `ScenePass`는 하늘이 그린 색을 `Load`로 이어받고, 깊이를 쓰면서 오브젝트를 그립니다.
 색 부착물의 최종 layout은 grid나 multipass 여부에 따라 정해집니다.
 `storeDepth`는 grid가 켜져 있을 때만 true입니다.
+재질 셰이더는 set 5의 IBL 환경 샘플러와 `FrameUniforms::cameraPosition`으로 정적 환경 맵의 확산광·시점 의존 반사를 계산합니다 (`--ibl on|off`).
 
 ### 5.3 그리드 패스
 
@@ -180,7 +181,7 @@ sky의 역투영·구름·헤이즈, grid의 교점·깊이·LOD·페이드·프
 - 메시가 있으면 indexed 파이프라인, 없으면 단위 삼각형 파이프라인을 고릅니다.
 - 오브젝트의 모델 행렬·색·metallic·roughness·공간을 push constant로 넘깁니다.
 - base color 텍스처가 있으면 set 1에 bind하고, 없으면 fallback 흰색 텍스처를 bind하며 `useTexture=0`으로 보냅니다.
-- 그림자 set 2는 파이프라인을 바꿀 때 한 번 bind합니다.
+- set 0·2·3·5(프레임 공통·그림자·후처리 gain·IBL 환경)는 파이프라인을 바꿀 때 한 번 bind합니다.
 - 인덱스 메시는 `drawIndexed`, 비인덱스 메시는 `draw`, 메시 없는 오브젝트는 `draw(3)`을 기록합니다.
 
 ### 6.2 인스턴스 경로
@@ -195,7 +196,7 @@ sky의 역투영·구름·헤이즈, grid의 교점·깊이·LOD·페이드·프
 
 인스턴스 경로의 셰이더 입력은 location 3~6에 변환 행렬의 네 열, location 7에 색이 연결됩니다.
 이 입력은 `scene_instanced.vert`가 받고, 프래그먼트 계산은 일반 경로와 같은 `scene.frag`를 공유합니다.
-set 0/1/2 배치, 96바이트 push constant, 파이프라인 캐시, SPIR-V 계약 검증, 조명·그림자 셰이더 계산은 [passes/scene-pass.md](passes/scene-pass.md)에서 더 깊게 다룹니다.
+set 0~3·5 배치(다중 간접은 set 4 포함), 80/96바이트 push constant, 파이프라인 캐시, SPIR-V 계약 검증, IBL·조명·그림자 셰이더 계산은 [passes/scene-pass.md](passes/scene-pass.md)에서 더 깊게 다룹니다.
 
 ---
 
@@ -224,10 +225,16 @@ dzn 드라이버에서는 `B8G8R8A8_SRGB` 일반 이미지를 offscreen 색 부�
   location 1 → inTexCoord (vec2)
   location 2 → inNormal (vec3)
 
-set 0 binding 0 → FrameUniforms (view, projection, viewProjection, 조명, ambient, 카메라 위치)
-set 1 binding 0 → baseColorTexture (sampler2D)
+set 0 binding 0 → FrameUniforms (view, projection, viewProjection, 조명, ambient, 카메라 위치와 IBL 최대 LOD)
+set 1 binding 0 → baseColorTextures[64] (bindless) 또는 baseColorTexture (per-texture, sampler2D)
+set 1 binding 1 → MaterialBuffer (bindless 재질 스칼라 배열)
 set 2 binding 0 → ShadowParams (빛 행렬, 텍셀 크기, bias, PCF 설정)
 set 2 binding 1 → uShadowMap (sampler2DShadow)
+set 3 binding 0 → uPostProcessGain (sampler2D, compute 패스 출력)
+set 4 binding 0 → 오브젝트 레코드 storage buffer (다중 간접 셰이더 전용)
+set 5 binding 0 → uIrradianceMap (samplerCube)
+set 5 binding 1 → uPrefilteredMap (samplerCube)
+set 5 binding 2 → uBrdfLut (sampler2D)
 
 push constant
   transform → 월드 모델 행렬 또는 Clip 변환
@@ -248,7 +255,7 @@ push constant
   location 3..6 → 변환 행렬의 네 vec4 열
   location 7    → 인스턴스 색 vec4
 
-set 0 / set 1 / set 2 / push constant params는 일반 경로와 같다.
+set 0 / set 1 / set 2 / set 3 / set 5 / push constant params는 일반 경로와 같다.
 transform과 color는 인스턴스 속성에서 오므로 push constant에서는 사용하지 않는다.
 ```
 
@@ -257,7 +264,8 @@ transform과 color는 인스턴스 속성에서 오므로 push constant에서는
 `scene.frag`는 프래그먼트 입력으로 받은 base color, UV, 노멀, 뷰 공간 위치, 월드 위치, 월드 노멀을 사용합니다.
 
 - Clip 공간 경로(`fragClipSpace > 0.5`)는 조명 없이 base color를 그대로 출력합니다.
-- 일반 경로는 base color에 texture를 곱하고 Lambert 확산 + GGX specular + ambient를 계산합니다.
+- 일반 경로는 base color에 texture를 곱하고 Lambert 확산 + GGX specular + ambient + IBL 환경광을 계산합니다.
+  IBL은 set 5의 irradiance·pre-filtered cubemap·BRDF LUT와 `FrameUniforms::cameraPosition`(xyz는 월드 카메라 위치, w는 pre-filtered 최대 LOD)으로 시점 의존 반사를 구합니다.
 - 그림자 패스가 켜져 있으면 월드 위치와 월드 노멀로 그림자 맵을 샘플링합니다.
 - offscreen 형식으로 그리는 중이면 출력 R/B를 맞바꿉니다.
 
@@ -281,4 +289,4 @@ transform과 color는 인스턴스 속성에서 오므로 push constant에서는
 
 이 값들은 프레임 로그와 `--report-json` 벤치마크 리포트에 그대로 들어가고, [phase4-baseline.md](../../benchmarks/phase4/phase4-baseline.md)와 [phase4-maintenance.md](../../benchmarks/phase4/phase4-maintenance.md)의 측정 근거가 됩니다.
 
-핵심 코드는 [`src/nxt/renderer/renderer.cpp`](../../../src/nxt/renderer/renderer.cpp), [`src/nxt/renderer/passes/scene_pass.cpp`](../../../src/nxt/renderer/passes/scene_pass.cpp), [`src/nxt/renderer/passes/shadow_pass.cpp`](../../../src/nxt/renderer/passes/shadow_pass.cpp), [`src/nxt/renderer/passes/environment_pass.cpp`](../../../src/nxt/renderer/passes/environment_pass.cpp), [`src/nxt/renderer/graph/render_graph.cpp`](../../../src/nxt/renderer/graph/render_graph.cpp), [`src/nxt/renderer/scene/batch_list.cpp`](../../../src/nxt/renderer/scene/batch_list.cpp), [`src/nxt/renderer/upload/instance_upload.cpp`](../../../src/nxt/renderer/upload/instance_upload.cpp), [`shaders/scene.frag`](../../../shaders/scene.frag)에 있습니다.
+핵심 코드는 [`src/nxt/renderer/renderer.cpp`](../../../src/nxt/renderer/renderer.cpp), [`src/nxt/renderer/passes/scene_pass.cpp`](../../../src/nxt/renderer/passes/scene_pass.cpp), [`src/nxt/renderer/passes/shadow_pass.cpp`](../../../src/nxt/renderer/passes/shadow_pass.cpp), [`src/nxt/renderer/passes/environment_pass.cpp`](../../../src/nxt/renderer/passes/environment_pass.cpp), [`src/nxt/renderer/graph/render_graph.cpp`](../../../src/nxt/renderer/graph/render_graph.cpp), [`src/nxt/renderer/scene/batch_list.cpp`](../../../src/nxt/renderer/scene/batch_list.cpp), [`src/nxt/renderer/upload/instance_upload.cpp`](../../../src/nxt/renderer/upload/instance_upload.cpp), [`shaders/scene/scene.frag`](../../../shaders/scene/scene.frag)에 있습니다.

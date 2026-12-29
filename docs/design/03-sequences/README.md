@@ -26,9 +26,9 @@
 
 | 문서 | 설명 |
 |---|---|
-| [passes/scene-pass.md](passes/scene-pass.md) | ScenePass — set 0/1/2, 96바이트 push constant, 파이프라인 캐시 8개, SPIR-V 계약 검증, 일반·인스턴스 경로, 조명·그림자 셰이더 계산 |
+| [passes/scene-pass.md](passes/scene-pass.md) | ScenePass — set 0~3·5(다중 간접 set 4 포함), push constant, 파이프라인 캐시, SPIR-V 계약 검증, 일반·인스턴스·간접 경로, IBL·조명·그림자 셰이더 계산 |
 | [passes/shadow-pass.md](passes/shadow-pass.md) | ShadowPass — 캐스터 AABB와 방향광 직교 행렬·텍셀 스냅, 그림자 맵 view 두 개, bias·normal offset·3×3 PCF, DepthWrite→Sampled 배리어 |
-| [passes/environment-pass.md](passes/environment-pass.md) | EnvironmentPass — sky의 역투영 방향·구름·헤이즈, grid의 `Y=+0.02` 교점·깊이 테스트·LOD·페이드, 프리셋과 환경 키 |
+| [passes/environment-pass.md](passes/environment-pass.md) | EnvironmentPass — procedural sky와 pre-filtered cubemap 스카이박스의 역투영 방향, grid의 `Y=+0.02` 교점·깊이 테스트·LOD·페이드, 프리셋과 환경 키 |
 | [passes/copy-pass.md](passes/copy-pass.md) | 멀티패스와 CopyPass — offscreen 조건, dzn BGRA 회피 형식, R/B 채널 스왑, `TransferSrc`/`TransferDst`/`Present` 배리어, transient 재사용 |
 
 ## 추천 읽기 순서

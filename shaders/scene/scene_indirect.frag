@@ -24,14 +24,16 @@ layout(set = 0, binding = 0) uniform FrameUniforms {
     vec4 uLightColor;
     vec4 uCameraPosition;
     vec4 uAmbient;
-} frame;
+}
+frame;
 
 layout(set = 2, binding = 0) uniform ShadowParams {
     mat4 uLightViewProjection;
     vec4 uShadowTexelSize;
     vec4 uBiasParams;
     vec4 uPcfParams;
-} shadow;
+}
+shadow;
 
 layout(set = 2, binding = 1) uniform sampler2DShadow uShadowMap;
 
@@ -44,11 +46,8 @@ layout(set = 5, binding = 2) uniform sampler2D uBrdfLut;
 
 const float PI = 3.14159265359;
 
-const vec2 pcfOffsets[9] = vec2[](
-    vec2(-1.0, -1.0), vec2(0.0, -1.0), vec2(1.0, -1.0),
-    vec2(-1.0,  0.0), vec2(0.0,  0.0), vec2(1.0,  0.0),
-    vec2(-1.0,  1.0), vec2(0.0,  1.0), vec2(1.0,  1.0)
-);
+const vec2 pcfOffsets[9] = vec2[](vec2(-1.0, -1.0), vec2(0.0, -1.0), vec2(1.0, -1.0), vec2(-1.0, 0.0), vec2(0.0, 0.0),
+                                  vec2(1.0, 0.0), vec2(-1.0, 1.0), vec2(0.0, 1.0), vec2(1.0, 1.0));
 
 float sampleShadow(vec3 worldPos, vec3 worldNormal) {
     vec3 sampleWorldPos = worldPos + normalize(worldNormal) * shadow.uBiasParams.w;
@@ -102,7 +101,7 @@ vec3 evaluateIbl(vec3 worldPos, vec3 worldNormal, vec3 baseColor, float metallic
     vec3 V = normalize(frame.uCameraPosition.xyz - worldPos);
     vec3 R = reflect(-V, N);
     float ndotv = max(dot(N, V), 0.0);
-    float maxLod = 4.0;
+    float maxLod = max(frame.uCameraPosition.w, 0.0); // ScenePass가 넘긴 IBL 최대 LOD
 
     vec3 irradiance = texture(uIrradianceMap, N).rgb;
     vec3 diffuse = baseColor * (1.0 - metallic) * irradiance;
