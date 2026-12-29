@@ -195,7 +195,7 @@ Phase 4는 이 문제를 네 갈래로 해결했습니다.
 | transient 자원 | 한 프레임 안에서만 필요한 임시 자원입니다. 멀티패스의 중간 색상 이미지가 여기에 해당합니다. |
 | 배리어 (barrier) | GPU가 이미지의 용도를 바꾸기 전에 "이전 작업이 끝난 뒤 다음 작업을 시작하라"고 순서를 맞추는 명령입니다. |
 | 파이프라인 (pipeline) | 셰이더, 정점 배치, 깊이 테스트, 블렌딩 같은 그리기 상태를 하나로 묶은 규칙입니다. |
-| descriptor set | 셰이더가 텍스처나 uniform buffer를 찾을 수 있도록 묶어 둔 주소록입니다. 이 엔진은 set 0을 프레임 공통 값, set 1을 base color 텍스처, set 2를 그림자 값으로 씁니다. |
+| descriptor set | 셰이더가 텍스처나 uniform buffer를 찾을 수 있도록 묶어 둔 주소록입니다. 이 엔진은 set 0을 프레임 공통 값, set 1을 base color 텍스처·재질, set 2를 그림자 값, set 3을 후처리 gain, set 4를 다중 간접 오브젝트 레코드, set 5를 IBL 환경 샘플러로 씁니다. |
 | push constant | draw 직전에 셰이더로 바로 보내는 작은 값 묶음입니다. 오브젝트 변환·색·metallic·roughness를 보낼 때 씁니다. |
 | 재질 (material) | 표면이 빛을 어떻게 반사하는지 나타내는 값입니다. base color, base color 텍스처, metallic, roughness가 있습니다. |
 | BRDF | 표면에 빛이 들어왔을 때 어느 방향으로 얼마나 반사되는지 계산하는 함수입니다. 현재는 Lambert 확산 + GGX 거친 표면 반사를 씁니다. |
@@ -239,7 +239,7 @@ flowchart TD
 모든 패스가 항상 실행되는 것은 아닙니다.
 
 - `shadow`가 꺼져 있으면 `ShadowPass`를 선언하지 않습니다.
-- `skybox`가 꺼져 있으면 sky 패스를 선언하지 않습니다.
+- `skybox` 모드가 `Off`이면 sky 패스를 선언하지 않습니다 (`procedural`·`cubemap`은 같은 sky 패스를 씁니다).
 - `grid`가 꺼져 있으면 grid 패스를 선언하지 않습니다.
 - `multipass`가 꺼져 있으면 offscreen 대신 swapchain 이미지에 바로 그리고 `CopyPass`를 쓰지 않습니다.
 
@@ -273,11 +273,12 @@ Phase 4 이전에는 "지금 어떤 패스를 어떤 순서로 그릴지"를 `Re
 
 `EnvironmentPass`는 두 가지 일을 합니다.
 
-- **Sky**: 화면 전체를 덮는 삼각형을 그리고, 각 픽셀의 방향을 역투영 행렬로 되돌려 하늘 그라디언트 색을 칠합니다.
+- **Sky**: 화면 전체를 덮는 삼각형을 그리고, 각 픽셀의 방향을 역투영 행렬로 되돌려 절차적 하늘 그라디언트를 칠하거나 pre-filtered environment cubemap을 샘플링합니다 (`--skybox procedural|cubemap|off`, 기본 `cubemap`).
 - **Grid**: 카메라 광선과 바닥면의 교점을 셰이더에서 계산해 minor/major 선, X/Z 축 색, 원점 표시, 거리 페이드를 그립니다.
 
 하늘과 그리드는 `dark`, `neutral`, `scientific` 세 가지 프리셋을 가집니다.
-실행 중에는 `F1`로 그리드, `F2`로 하늘, `F3`로 프리셋을 바꿀 수 있고, `Home`은 장면 전체가 보이게 카메라를 맞추고, `R`은 시작 카메라 자세와 속도 배율로 되돌립니다.
+실행 중에는 `F1`로 그리드, `F2`로 skybox 모드, `F3`로 프리셋을 바꿀 수 있고, `Home`은 장면 전체가 보이게 카메라를 맞추고, `R`은 시작 카메라 자세와 속도 배율로 되돌립니다.
+`--ibl on|off`(기본 `on`)로 정적 환경 맵 기반 IBL을 끄면 cubemap 스카이박스는 절차적 하늘로 폴백하고 재질의 IBL 기여는 0이 됩니다.
 
 기본 데모에는 바닥면이 하나 있습니다.
 바닥면은 `Y=0`에 있고, 그리드 평면은 바닥면보다 살짝 위인 `Y=+0.02`에 있어서 그리드 선이 바닥에 묻히지 않고 화면에 보입니다.
@@ -306,9 +307,11 @@ Phase 4의 재질은 다음 값을 가집니다.
 - Lambert 확산: 표면이 빛을 받는 각도에 따라 밝아지고, metallic이 1에 가까우면 확산 반사가 줄어듭니다.
 - GGX: roughness가 작을수록 반사광이 좁고 날카롭게 보이고, roughness가 클수록 넓고 부드럽게 퍼집니다.
 - ambient: 모든 표면에 더해지는 최소한의 주변광입니다.
+- IBL: 고정 환경 큐브맵의 irradiance로 확산 환경광을, pre-filtered cubemap과 BRDF LUT로 시점 의존 반사를 계산합니다 (5-D1, 5-D2). 표면·카메라 월드 위치와 노멀에서 `V`와 `R = reflect(-V, N)`를 매 프레임 계산하므로 카메라는 움직일 때 금속 반사가 정적 큐브맵을 다시 굽지 않고 따라갑니다.
 
-현재는 방향광 하나만 있고, IBL(환경 맵 기반 조명), 점광, 스팟광, tone mapping은 아직 없습니다.
-`--lighting off`를 주면 직접광 색을 0으로 만들어 ambient만 남깁니다.
+현재는 방향광 하나, 상수 ambient, 정적 환경 맵 IBL이 있고 점광·스폿광·CSM·tone mapping·동적 환경 맵은 아직 없습니다.
+`--lighting off`를 주면 직접광 색을 0으로 만들어 ambient와 IBL만 남깁니다.
+`--ibl off`는 IBL 기여를 0으로 만들고, `--skybox procedural`은 배경만 절차적 하늘로 두고 재질의 IBL 반사는 유지합니다.
 
 재질 1개와 8개, 조명 on/off 비교는 [phase4-b4.md](../../benchmarks/phase4/phase4-b4.md)에 있고, descriptor set·push constant·파이프라인 캐시는 [scene-pass.md](../03-sequences/passes/scene-pass.md)에 정리되어 있습니다.
 
@@ -428,8 +431,8 @@ WSLg dzn 드라이버에서는 `B8G8R8A8_SRGB` 일반 이미지를 offscreen 색
 | 5 | [render_graph.hpp](../../../src/nxt/renderer/graph/render_graph.hpp) | 패스 선언과 컴파일 규칙을 봅니다. |
 | 6 | [shadow_pass.cpp](../../../src/nxt/renderer/passes/shadow_pass.cpp) | 그림자 패스가 깊이를 어떻게 기록하는지 봅니다. |
 | 7 | [environment_pass.cpp](../../../src/nxt/renderer/passes/environment_pass.cpp) | 하늘과 그리드 패스를 봅니다. |
-| 8 | [shaders/scene.frag](../../../shaders/scene.frag) | Lambert + GGX와 그림자 샘플링을 봅니다. |
-| 9 | [shaders/scene_instanced.vert](../../../shaders/scene_instanced.vert) | 인스턴스 속성이 정점 셰이더에 어떻게 들어오는지 봅니다. |
+| 8 | [shaders/scene/scene.frag](../../../shaders/scene/scene.frag) | Lambert + GGX와 그림자 샘플링을 봅니다. |
+| 9 | [shaders/scene/scene_instanced.vert](../../../shaders/scene/scene_instanced.vert) | 인스턴스 속성이 정점 셰이더에 어떻게 들어오는지 봅니다. |
 | 10 | [engine.cpp](../../../src/nxt/engine/engine.cpp) | 프레임마다 컬링, 배치, FrameContext가 어떻게 이어지는지 봅니다. |
 
 ---
@@ -468,7 +471,7 @@ WSLg dzn 드라이버에서는 `B8G8R8A8_SRGB` 일반 이미지를 offscreen 색
 
 ## 8. 현재 한계
 
-- 조명은 방향광 하나와 상수 ambient만 있습니다. IBL, 점광, 스폿광, CSM은 아직 없습니다.
+- 조명은 방향광 하나, 상수 ambient, 정적 환경 맵 IBL을 씁니다. 동적 환경 맵·점광·스폿광·CSM은 아직 없습니다.
 - 후처리(bloom, tonemap, FXAA, TAA)와 HDR 출력은 아직 없습니다.
 - 그림자 패스는 아직 오브젝트마다 draw를 기록합니다. 본 패스는 인스턴싱으로 줄였지만, 10만 캐스터 그림자에서는 그림자 패스가 주요 병목으로 남아 있습니다.
 - 인스턴스 업로드 memcpy 비용은 별도로 분리해 계측하지 않고 `batch` 구간과 업로드 바이트로 관찰합니다.
@@ -500,6 +503,7 @@ WSLg dzn 드라이버에서는 `B8G8R8A8_SRGB` 일반 이미지를 offscreen 색
 | 엔진 진입점 | `apps/sandbox/main.cpp` |
 | 엔진 핵심 | `src/nxt/engine/engine.cpp`, `engine.hpp` |
 | 렌더러 | `src/nxt/renderer/renderer.cpp`, `renderer.hpp` |
+| IBL 환경 맵·descriptor | `src/nxt/renderer/ibl/` |
 | 텍스처 업로드·registry | `src/nxt/renderer/texture/` |
 | 잡 시스템 | `src/nxt/core/jobs/` |
 | 애셋 로딩 | `src/nxt/assets/` |

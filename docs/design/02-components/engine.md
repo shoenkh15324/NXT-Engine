@@ -177,8 +177,8 @@ flowchart TD
 1. 카메라가 켜져 있으면 현재 화면 크기로 aspect를 갱신하고 view·projection·프러스텀을 계산합니다.
 2. `Renderer::cull(world, frustum, cullingEnabled, drawList)`로 이번 프레임에 보일 `SceneProxy`만 `DrawList`에 담습니다.
 3. `features.instancing`이 켜져 있으면 `buildBatches(drawList.objects(), batchList)`로 배치 목록을 만듭니다.
-4. 방향광 방향·색·ambient와 카메라 월드 위치를 계산합니다.
-5. 환경 설정(하늘·그리드·프리셋·그리드 크기), `DrawList`, `BatchList`, 조명 값을 `FrameContext`에 담아 `Renderer::record`에 넘깁니다.
+4. 방향광 방향·색·ambient와 카메라 월드 위치를 계산합니다. 카메라 월드 위치는 매 프레임 `FrameContext::cameraPosition`으로 넘어가 IBL 시점 의존 반사에도 쓰입니다 (5-D2).
+5. 환경 설정(skybox 모드·그리드·프리셋·그리드 크기), `DrawList`, `BatchList`, 조명 값을 `FrameContext`에 담아 `Renderer::record`에 넘깁니다.
 
 `Renderer::record`는 이 `FrameContext`를 보고 인스턴스 업로드 여부, 그림자 행렬, 렌더 그래프 패스 구성을 결정합니다.
 `--instancing off`이면 `batchList`를 null로 넘겨 일반 per-object 경로를 사용합니다.
@@ -233,3 +233,7 @@ FrameLoop는 그래픽스 command buffer 기록 뒤 `Renderer::flushCompute()`�
 ## 5-C6 GPU 구동 측정 지원
 
 `ResourceSnapshot`과 stress frame-lifetime 검증이 `indirectBufferCount/Bytes/AllocationCount`를 함께 비교하도록 확장해 300프레임 동안 GPU cull·multi 슬롯과 인스턴스·transient·descriptor·pipeline 상태가 늘지 않는지 확인한다. 벤치마크 리포트의 `indirectBuffers/Bytes/Allocations`에는 CPU 간접 업로더와 GPU cull·multi writer 슬롯이 합산된다. 5-C6 측정 결과와 기본값·게이트 C 판정은 `docs/benchmarks/phase5/phase5-c6.md`에 기록했고, 5-C5 GPU 컬링 부채 해소에서 100k GPU 컬링 compute·메모리 부채를 해결해 슬롯 36버퍼·190,840,896B(182.0MiB), 100k compute 2.53ms로 갱신했다. `recordCompute`가 cull 3단계 dispatch 수를 반환하므로 `computeDispatches`에도 반영된다.
+
+## 5-D1·5-D2 IBL 옵션과 시점 의존 반사
+
+`RenderFeatures::ibl`(기본 on)과 `RenderFeatures::skybox`(기본 `SkyboxMode::Cubemap`)를 `--ibl on|off`, `--skybox procedural|cubemap|off`로 정한다. `--ibl off`이면 `RendererIblDesc::enabled=false`로 전달되어 zero cubemap·zero BRDF LUT·최대 LOD 0이 바인딩되고, cubemap skybox 요청은 경고 후 `procedural`로 폴백한다. `F2`는 IBL on이면 `procedural → cubemap → off`를 순환하고, off이면 `procedural ↔ off`를 토글하며 `environment: skybox=...` 로그를 남긴다. Engine은 매 프레임 카메라 월드 위치를 `FrameContext::cameraPosition`으로 넘기고, `Renderer`/`ScenePass`가 정적 IBL 자원을 재생성하지 않은 채 `FrameUniforms::cameraPosition`과 view 행렬만 갱신해 반사를 시점에 맞춘다.

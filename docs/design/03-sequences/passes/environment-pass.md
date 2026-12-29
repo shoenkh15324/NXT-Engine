@@ -1,6 +1,6 @@
 # EnvironmentPass 상세 (Sky·Grid)
 
-`EnvironmentPass`는 절차적 하늘(`sky`)과 기준면 그리드(`grid`)를 그리는 두 패스를 함께 소유합니다.
+`EnvironmentPass`는 하늘(`sky`: 절차적 하늘 또는 pre-filtered cubemap 스카이박스)과 기준면 그리드(`grid`)를 그리는 두 패스를 함께 소유합니다.
 두 패스는 같은 클래스에 있지만 그래프에서는 별도 노드로 선언되고, 계산 방식·깊이 상태·블렌딩·자원 전달 방식이 서로 다릅니다.
 
 그래프 연결은 [../render-graph.md](../render-graph.md), 환경 단축키 입력은 [../camera-and-input.md](../camera-and-input.md)를 보세요.
@@ -11,7 +11,8 @@
 
 `EnvironmentPass`는 다음을 소유합니다.
 
-- 색 형식별 sky 파이프라인 맵 (`skyPipelines_`)
+- 색 형식별 procedural sky 파이프라인 맵 (`skyPipelines_`)
+- 색 형식별 cubemap sky 파이프라인 맵 (`skyCubemapPipelines_`, cubemap 셰이더·layout이 있을 때만 생성)
 - 색 형식별 grid 파이프라인 맵 (`gridPipelines_`)
 - grid용 uniform buffer·descriptor set 16슬롯 (`kGridUniformSlots = 16`)
 
@@ -28,7 +29,7 @@
 | 깊이 테스트 | 꺼짐 | 켜짐, compare op `LessOrEqual` |
 | 깊이 쓰기 | 꺼짐 | 꺼짐 |
 | 블렌딩 | 꺼짐 | 켜짐 (alpha blend) |
-| 데이터 전달 | push constant 128바이트 | set 0 uniform buffer 208바이트 (16슬롯) |
+| 데이터 전달 | push constant 128바이트 (cubemap 모드는 set 0 `samplerCube` 추가) | set 0 uniform buffer 208바이트 (16슬롯) |
 | 그래프 읽기 | 없음 | `depth` — `DepthRead` |
 | 그래프 쓰기 | `sceneTarget` — `ColorAttachment` | `sceneTarget` — `ColorAttachment` |
 
@@ -65,7 +66,8 @@ sky는 push constant `SkyPushConstants` 128바이트를 fragment stage로 보냅
 | `cameraPos` | 16 | xyz는 월드 카메라 위치, w는 offscreen R/B 스왑 플래그 |
 
 파이프라인 `pushConstantRange`는 fragment stage, offset 0, 크기 128바이트입니다.
-descriptor set은 사용하지 않습니다.
+절차적 하늘 파이프라인은 descriptor set을 사용하지 않습니다.
+cubemap 하늘 파이프라인은 set 0 binding 0에 pre-filtered environment cubemap `samplerCube`를 둡니다 (5-D1).
 
 ### 2.3 방향 복원과 색 계산
 
@@ -92,6 +94,20 @@ vec3 dir = normalize((farPoint.xyz / farPoint.w) - (nearPoint.xyz / nearPoint.w)
 
 출력은 `cameraPos.w > 0.5`일 때 `col.bgr`, 아니면 `col`입니다.
 이 플래그는 offscreen RGBA에 그릴 때 채널 순서를 맞추기 위한 것입니다.
+
+### 2.4 cubemap 스카이박스
+
+`sky_cubemap.frag`는 `sky.vert`가 만든 fullscreen 삼각형과 같은 `SkyPushConstants`를 씁니다.
+방향 복원도 procedural sky와 같은 역투영 공식을 쓰고, `textureLod(uEnvironmentMap, dir, 0.0).rgb`로
+pre-filtered environment cubemap을 샘플링합니다. 출력은 procedural sky와 마찬가지로
+`cameraPos.w > 0.5`일 때 `bgr`로 스왑합니다.
+
+cubemap 파이프라인은 `skyCubemapFragmentShader`와 `skyCubemapLayout`이 모두 유효할 때만 생성됩니다.
+`recordSky()`는 `FrameContext::environment.skybox == SkyboxMode::Cubemap`, 전달된 `skyCubemapSet`이
+유효하고 해당 색 형식의 cubemap 파이프라인이 있을 때만 cubemap 경로를 쓰며, 아니면 절차적 하늘로
+폴백합니다. cubemap 이미지·LUT·descriptor set은 `IBLProbe`가 Renderer 생성 시 한 번 만들고
+프레임 중에는 재생성하지 않습니다. `--ibl off`이면 cubemap set이 유효하지 않아 절차적 하늘로
+폴백하고, 재질의 IBL 기여도 0이 됩니다.
 
 ---
 
@@ -214,7 +230,7 @@ major 칸은 항상 minor의 10배입니다.
 실행 중에는 Engine이 입력을 받아 다음을 바꿉니다.
 
 - `F1`: grid on/off
-- `F2`: skybox on/off
+- `F2`: `features.ibl`이 켜져 있으면 skybox 모드 `procedural → cubemap → off` 순환, 꺼져 있으면 `procedural ↔ off` 토글
 - `F3`: 프리셋 순환 (`Dark → Neutral → Scientific → Dark`)
 - `Home`: 카메라를 기본 구도로 이동
 - `R`: 카메라와 속도 배율 초기화
@@ -245,10 +261,10 @@ shadow → sky → scene → grid → copy
 
 ## 6. 한계
 
-- 하늘은 절차적 그라디언트·간단한 태양 산란·구름 노이즈만 있고 HDR 큐브맵이나 IBL 환경광은 없습니다.
+- 하늘은 절차적 그라디언트·태양 산란·구름 노이즈와 pre-filtered environment cubemap 스카이박스를 지원합니다. 촬영형 HDR 파노라마 환경 맵과 동적 환경 캡처는 아직 없습니다.
 - grid는 `Y = +0.02` 평면 하나만 그립니다. 지면 높이가 바뀌거나 바닥이 기울어지면 별도 처리가 필요합니다.
 - grid는 depth를 쓰지 않으므로 반투명 오브젝트와의 정렬은 아직 다루지 않습니다.
-- 환경광/안개는 상수 ambient 외에 없습니다.
+- 환경광은 상수 ambient와 정적 환경 맵 IBL이 있습니다. 동적 환경 맵과 안개는 아직 없습니다.
 
 ---
 
@@ -258,7 +274,9 @@ shadow → sky → scene → grid → copy
 |---|---|
 | [`src/nxt/renderer/passes/environment_pass.hpp`](../../../../src/nxt/renderer/passes/environment_pass.hpp) | 환경 색상표, push constant·uniform 배치, 공개 API |
 | [`src/nxt/renderer/passes/environment_pass.cpp`](../../../../src/nxt/renderer/passes/environment_pass.cpp) | sky·grid 파이프라인 생성, 선언, 렌더 기록 |
-| [`shaders/sky.vert`](../../../../shaders/sky.vert), [`shaders/sky.frag`](../../../../shaders/sky.frag) | fullscreen 삼각형, 역투영 방향, 하늘·구름 계산 |
-| [`shaders/grid.vert`](../../../../shaders/grid.vert), [`shaders/grid.frag`](../../../../shaders/grid.frag) | 광선-평면 교점, 선·축·원점·페이드 계산 |
+| [`shaders/environment/sky.vert`](../../../../shaders/environment/sky.vert), [`shaders/environment/sky.frag`](../../../../shaders/environment/sky.frag) | fullscreen 삼각형, 역투영 방향, 하늘·구름 계산 |
+| [`shaders/environment/sky_cubemap.frag`](../../../../shaders/environment/sky_cubemap.frag) | pre-filtered environment cubemap 스카이박스 샘플링 (5-D1) |
+| [`shaders/environment/grid.vert`](../../../../shaders/environment/grid.vert), [`shaders/environment/grid.frag`](../../../../shaders/environment/grid.frag) | 광선-평면 교점, 선·축·원점·페이드 계산 |
+| [`src/nxt/renderer/ibl/ibl_probe.hpp`](../../../../src/nxt/renderer/ibl/ibl_probe.hpp), [`ibl_probe.cpp`](../../../../src/nxt/renderer/ibl/ibl_probe.cpp) | IBL 큐브맵·BRDF LUT 업로드와 cubemap 스카이 descriptor set 소유 (5-D1) |
 | [`src/nxt/renderer/renderer.cpp`](../../../../src/nxt/renderer/renderer.cpp) | sky/grid 패스 선언, 부착물 Load/Clear·최종 layout 선택 |
 | [`src/nxt/engine/engine.cpp`](../../../../src/nxt/engine/engine.cpp) | F1/F2/F3/Home/R 입력과 `EnvironmentSettings` 갱신 |

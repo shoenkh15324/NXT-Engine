@@ -65,7 +65,7 @@ layout은 주소록의 양식(몇 번에 무엇을 넣을지)이고, set은 양�
 
 Vulkan 백엔드는 `VulkanDevice`에 pipeline별 `VkPipelineLayout`을 기억해 두고 `bindDescriptorSet()`에서 해당 layout으로 `vkCmdBindDescriptorSets`를 호출합니다.
 
-현재 ScenePass는 set 0에 프레임 공통 uniform, set 1에 base color 텍스처, set 2에 그림자 파라미터와 그림자 맵을 둡니다.
+현재 ScenePass는 set 0에 프레임 공통 uniform, set 1에 base color 텍스처·재질, set 2에 그림자 파라미터와 그림자 맵, set 3에 후처리 gain, set 4에 다중 간접 오브젝트 레코드, set 5에 IBL 환경 샘플러(irradiance·pre-filtered cubemap, BRDF LUT)를 둡니다.
 set별 수명과 실제 bind 순서는 [passes/scene-pass.md](../03-sequences/passes/scene-pass.md), 텍스처 업로드 시 set 기록은 [async-asset-loading.md](../03-sequences/async-asset-loading.md)를 보세요.
 
 ---
@@ -175,7 +175,8 @@ draw 인수 전용 용도입니다. `BufferDesc::memoryProperty`의 기본값은
 | `src/nxt/graphics/rhi/rhi.hpp` | RHI 인터페이스 선언 |
 | `src/nxt/graphics/rhi/common/enums.hpp` | `BufferUsage::Indirect`·`ImageUsage`·기타 enum |
 | `src/nxt/graphics/rhi/resource/buffer.hpp` | 버퍼 기술과 memory property 계약 |
-| `src/nxt/graphics/rhi/frame/command_buffer.hpp` | `CommandEncoder` draw·간접 draw·복사 계약 |
+| `src/nxt/graphics/rhi/resource/image.hpp` | 이미지·이미지 뷰 기술과 배열 레이어·cubemap 계약 (5-D1) |
+| `src/nxt/graphics/rhi/frame/command_buffer.hpp` | `CommandEncoder` draw·간접 draw·복사·배리어 계약 |
 | `src/nxt/graphics/rhi/resource/sampler.hpp` | Sampler 생성·해제 |
 | `src/nxt/graphics/rhi/resource/descriptor.hpp` | descriptor set layout·pool·set |
 | `src/nxt/graphics/rhi/core/device_features.hpp` | DeviceFeatures 기능·한계·큐 판정 (5-A0) |
@@ -291,3 +292,12 @@ RHI `CommandEncoder`에 `drawIndirectCount`/`drawIndexedIndirectCount`를 추가
 ## 5-C5 DrawIndex와 다중 간접 제출
 
 Vulkan 1.1 `shaderDrawParameters` feature를 조회·활성화해 `gl_DrawIDARB`(SPIR-V `DrawIndex`)를 사용하는 scene 셰이더를 지원한다. RHI `PipelineStage::VertexShader`를 추가해 compute가 작성한 오브젝트 레코드 storage buffer를 버텍스 셰이더 읽기 단계로 배리어한다. 구간별 `drawIndirectCount`/`drawIndexedIndirectCount`와 `drawCount > 1` 간접 제출로 다중 draw를 한 명령에 묶는다.
+
+## 5-D1 cubemap과 배열 레이어
+
+정적 IBL cubemap과 스카이박스를 위해 RHI 이미지·복사·배리어가 배열 레이어와 cubemap을 지원한다.
+
+- `ImageDesc::arrayLayers`(기본 1)와 `ImageDesc::cubemap`(기본 false)을 추가했다. Vulkan `createImage()`는 `arrayLayers`를 그대로 쓰고, `cubemap=true`이면 `VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT`를 켠다. cubemap은 `arrayLayers == 6`이고 extent가 정사각형이어야 하며 아니면 assert로 거부한다.
+- `ImageViewDesc::baseArrayLayer`·`arrayLayerCount`(기본 0·1)와 `cubemap`을 추가했다. cubemap view는 `arrayLayerCount == 6`이어야 하고 `VkImageViewType::eCube`를 쓰며, subresource range에 시작 레이어와 레이어 수를 반영한다.
+- `BufferImageCopy`와 `ImageBarrier`에 `baseArrayLayer`·`layerCount`(기본 0·1)를 추가했다. Vulkan 백엔드의 buffer↔image copy와 image barrier가 이 레이어 범위를 그대로 쓰고 `layerCount > 0`을 assert로 검사한다. 그래서 `IBLProbe`는 큐브맵 6면과 밉 체인을 레이어별로 업로드하고 한 번에 transition할 수 있다.
+- sampler는 기존 `createSampler()`와 `updateCombinedImageSampler()`를 그대로 써서 `samplerCube`/`sampler2D` binding을 채운다. `IBLProbe`는 Linear/ClampToEdge sampler 두 개(cubemap용 mipmap Linear, BRDF LUT용 Nearest)를 쓰며, set과 binding 배치는 [scene-pass.md](../03-sequences/passes/scene-pass.md)와 [environment-pass.md](../03-sequences/passes/environment-pass.md)에 있다.

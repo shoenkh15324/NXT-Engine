@@ -38,6 +38,7 @@ flowchart LR
 | **GltfError** | 오류 분류 (파일 없음, 손상 JSON, 미지원 등) | `src/nxt/assets/gltf/gltf_contract.hpp` |
 | **CpuImage** | 디코딩된 CPU 이미지 데이터 (RGBA8 픽셀) | `src/nxt/assets/types/cpu_image.hpp` |
 | **TextureError** | 텍스처 디코딩·참조 오류 분류 | `src/nxt/assets/texture/texture_contract.hpp` |
+| **generateIblProbeData** | 정적 환경 큐브맵·irradiance map·pre-filtered 밉 체인·BRDF LUT CPU 데이터를 절차적으로 생성 (5-D1) | `src/nxt/assets/ibl/ibl_probe_data.hpp/.cpp` |
 
 ---
 
@@ -179,3 +180,4 @@ glTF 파일을 읽고 CpuMesh로 변환합니다.
 | `src/nxt/assets/texture/texture_contract.hpp` | TextureError, 크기·색 공간·sampler 계약 |
 | `src/nxt/assets/types/cpu_mesh.hpp` | CpuMesh 선언 |
 | `src/nxt/assets/types/cpu_image.hpp` | CpuImage 선언 |
+| `src/nxt/assets/ibl/ibl_probe_data.hpp/.cpp` | irradiance·pre-filtered cubemap·BRDF LUT CPU 데이터 생성자 (5-D1, GPU 업로드는 `src/nxt/renderer/ibl/ibl_probe.*`가 담당) |

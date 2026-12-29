@@ -8,7 +8,7 @@ Sandbox의 셰이더 로딩부터 Engine 서브시스템 조립, Renderer 패스
 
 ```mermaid
 flowchart TD
-    A["main()"] --> A1["SPIR-V 9개 읽기<br/>scene, scene_instanced, sky, grid, shadow"]
+    A["main()"] --> A1["SPIR-V 20개 읽기<br/>scene 변형 10, sky·cubemap·grid·shadow 7, compute 3"]
     A --> B["Engine::create()"]
     B --> B1["Window 생성"]
     B --> B2["Engine 생성자"]
@@ -17,7 +17,7 @@ flowchart TD
     B2 --> B2c["프레임 Scheduler start"]
     B2 --> B2d["multipass 지원 확인"]
     B2 --> B2e["Renderer 생성"]
-    B2e --> B2e1["texture descriptor layout·pool·sampler<br/>EnvironmentPass·ShadowPass·TransientPool·InstanceUploader"]
+    B2e --> B2e1["texture descriptor layout·pool·sampler<br/>IBLProbe(set 5·스카이 set 0)<br/>EnvironmentPass·ShadowPass·TransientPool·InstanceUploader"]
     B2e --> B2e2["1x1 흰색 fallback, set 2 shadow descriptor<br/>instance slot 16개 예약, ScenePass 생성"]
     B2 --> B2f["AssetLoader 생성·start, 첫 씬 세대 설정"]
     B2 --> B2g["카메라 초기화, FrameLoop 생성·콜백 등록"]
@@ -51,7 +51,7 @@ sequenceDiagram
     participant FrameRunner as FrameLoop
     participant Jobs as Scheduler
 
-    Main->>Main: loadEngineShaders() — 9개 SPIR-V
+    Main->>Main: loadEngineShaders() — 20개 SPIR-V
     Main->>Engine: Engine::create(desc)
     Engine->>Window: createWindow()
     Engine->>Engine: Engine(desc, window)
@@ -62,13 +62,14 @@ sequenceDiagram
     Engine->>Engine: swapchain.supportsTransferDst() 확인
     Engine->>Renderer: Renderer(device, scheduler, RendererDesc)
     Renderer->>RHI: texture set layout, pool(256), sampler
-    Renderer->>Passes: envPass_ 생성 — sky/grid 파이프라인(형식별), grid uniform 16슬롯
+    Renderer->>Renderer: IBLProbe 생성 — irradiance/prefiltered/BRDF LUT 업로드, set 5·스카이 set 0 layout/set
+    Renderer->>Passes: envPass_ 생성 — procedural/cubemap sky·grid 파이프라인(형식별), grid uniform 16슬롯
     Renderer->>Passes: shadowPass_ 생성 — 켜져 있으면 map/view 2개/sampler/깊이 파이프라인
     Renderer->>Renderer: TransientPool 생성 팩토리, MeshUploader, TextureUploader
     Renderer->>Renderer: createWhiteTexture() — 1x1 흰색 fallback
     Renderer->>Renderer: createShadowDescriptors() — set 2 layout/pool/16슬롯, fallback depth
     Renderer->>Renderer: instancing이면 instanceUploader.reserveAll(16)
-    Renderer->>Passes: ScenePass 생성 — 셰이더 계약 검증, 프레임 uniform 16슬롯, 파이프라인 캐시, 단위 삼각형
+    Renderer->>Passes: ScenePass 생성 — 셰이더 계약 검증(set 5 포함), set 0~5 layout 연결, 프레임 uniform 16슬롯, 파이프라인 캐시, 단위 삼각형
     Engine->>Assets: AssetLoader 생성 (AssetManager, AsyncAssetLoader, MaterialRegistry)
     Engine->>Assets: start() — 로딩 전용 worker 시작
     Engine->>Assets: setSceneGeneration(sceneGeneration_)
@@ -85,15 +86,15 @@ sequenceDiagram
 
 ## 3. 셰이더 로딩
 
-Sandbox의 `loadEngineShaders()`는 다음 9개 SPIR-V를 읽습니다.
+Sandbox의 `loadEngineShaders()`는 다음 20개 SPIR-V를 읽습니다.
 
 | 셰이더 | 사용처 |
 |---|---|
-| `scene.vert.spv`, `scene.frag.spv` | ScenePass 일반 경로·공통 프래그먼트 |
-| `scene_instanced.vert.spv` | ScenePass 인스턴스 경로 |
-| `sky.vert.spv`, `sky.frag.spv` | EnvironmentPass sky |
+| `scene.vert.spv`, `scene.frag.spv`, `scene_instanced.vert.spv`, `scene_indirect.*.spv`, `scene_pertexture.*.spv` (10개) | ScenePass 일반·인스턴스·간접·per-texture 경로 |
+| `sky.vert.spv`, `sky.frag.spv`, `sky_cubemap.frag.spv` | EnvironmentPass procedural sky와 cubemap 스카이박스 |
 | `grid.vert.spv`, `grid.frag.spv` | EnvironmentPass grid |
 | `shadow.vert.spv`, `shadow.frag.spv` | ShadowPass 깊이 전용 |
+| `indirect_compact.comp.spv`, `indirect_cull.comp.spv`, `postprocess_gain.comp.spv` | 간접 인수 compute·GPU 컬링·후처리 gain compute |
 
 하나라도 비어 있으면 Engine을 만들기 전에 오류를 로그로 남기고 종료합니다.
 셰이더 SPIR-V 배열은 `Engine::create()`가 끝날 때까지만 유효하면 됩니다.
@@ -112,20 +113,25 @@ Renderer 생성자는 멤버 초기화 목록에서 먼저 RHI 자원 일부와 
    - base color 텍스처용 set layout
    - descriptor pool (`maxSets = 256`, `combinedImageSamplers = 256`)
    - 공유 `baseColorSampler` (Linear/Linear/Linear, Repeat)
-2. **EnvironmentPass**
-   - swapchain 색 형식과 offscreen 회피 형식에 대한 sky·grid 파이프라인 생성
+2. **IBLProbe** (5-D1)
+   - `desc.ibl` 설정으로 irradiance map·pre-filtered cubemap·BRDF LUT를 생성·업로드 (해제된 IBL이면 zero 데이터)
+   - `ScenePass`용 set 5 layout/set(sceneLayout/sceneSet)과 cubemap skybox용 set 0 layout/set(skyCubemapLayout/skyCubemapSet) 생성
+   - 큐브맵·LUT·descriptor는 생성 시 1회만 만들고 프레임 중 재생성하지 않음
+3. **EnvironmentPass**
+   - swapchain 색 형식과 offscreen 회피 형식에 대한 procedural sky·cubemap sky·grid 파이프라인 생성
+   - cubemap sky 파이프라인은 `iblProbe_.skyCubemapLayout()`을 받아 만듦
    - grid uniform buffer·descriptor set 16슬롯 생성과 매핑
-3. **ShadowPass**
+4. **ShadowPass**
    - `shadowEnabled`가 켜져 있으면 그림자 맵 image, 부착물 view, 샘플링 view, 비교 샘플러, 깊이 전용 파이프라인 생성
    - 꺼져 있으면 자원을 만들지 않고 비활성 상태로 둠
-4. **offscreen 형식·플래그**
+5. **offscreen 형식·플래그**
    - `offscreenColorFormatFor(desc.colorFormat)`
    - `offscreen_ = desc.offscreenEnabled`
-5. **TransientPool**
+6. **TransientPool**
    - 실제 이미지 생성·파괴를 Renderer의 RHI 호출로 주입하는 팩토리와 함께 생성
-6. **InstanceUploader**
+7. **InstanceUploader**
    - 아직 슬롯 버퍼는 만들지 않고 디바이스 참조만 보관
-7. **MeshUploader·TextureUploader**
+8. **MeshUploader·TextureUploader**
    - 각각 업로드 예산과 texture descriptor layout·pool·sampler를 받아 생성
 
 ### 4.2 생성자 본문
@@ -140,9 +146,10 @@ Renderer 생성자는 멤버 초기화 목록에서 먼저 RHI 자원 일부와 
 3. `desc.instancingEnabled`가 켜져 있으면 `instanceUploader_.reserveAll(kInstanceUploadInitialCapacity = 16)`으로 16개 슬롯 버퍼를 미리 할당합니다.
    — 렌더 루프 중 첫 할당이 dzn 장치 손실을 일으키는 문제를 피하기 위해서입니다.
 4. `ScenePass`를 생성합니다.
-   - 정점·프래그먼트·인스턴스 셰이더의 SPIR-V 계약을 검증합니다.
+   - 정점·프래그먼트·인스턴스·간접 셰이더의 SPIR-V 계약을 검증합니다 (set 5 IBL 샘플러 계약 포함).
    - frame uniform set layout·pool·16슬롯을 만듭니다.
-   - swapchain/offscreen 색 형식별로 단위 삼각형·메시·인스턴스 파이프라인을 미리 만듭니다(최대 8개).
+   - 그림자 set 2, 후처리 gain set 3, 다중 간접 오브젝트 레코드 set 4, IBL set 5 layout을 pipeline layout에 연결합니다.
+   - swapchain/offscreen 색 형식별로 단위 삼각형·메시·인스턴스·간접 파이프라인을 미리 만듭니다.
    - 공유 단위 삼각형 정점 버퍼를 만듭니다.
 
 이 시점에는 아직 프레임을 그리지 않았고, 이후 `ScenePass::record()`에서 파이프라인을 새로 만들지 않는 상태가 됩니다.
@@ -207,7 +214,7 @@ Engine 생성자는 마지막에 카메라와 입력 상태를 준비합니다.
 
 - swapchain extent로 카메라 aspect를 맞춥니다.
 - `cachedView_`, `cachedProjection_`, `cachedFrustum_`을 계산해 둡니다 (`--camera off` 경로용).
-- 환경 상태(`skyboxEnabled_`, `gridEnabled_`, `environmentPreset_`, `gridScale_`)를 기능 설정에서 복사합니다.
+- 환경 상태(`skyboxMode_`, `gridEnabled_`, `environmentPreset_`, `gridScale_`)를 기능 설정에서 복사합니다. `--ibl off`인데 `cubemap` skybox가 요청되면 경고를 남기고 `procedural`로 폴백합니다.
 - `features.cameraControl && features.cameraEnabled`이면 `CameraController`를 만듭니다.
   - 이동 속도와 회전 감도는 CLI 옵션을 따릅니다.
   - 팬 감도는 기본 상수입니다.
@@ -227,9 +234,10 @@ Engine 생성자는 마지막에 카메라와 입력 상태를 준비합니다.
 | **DeviceFeatures** | 선택 기능 비트·descriptor 한계·큐 패밀리 판정과 폴백 키 (5-A0) |
 | **Swapchain** | 표시 이미지 관리. 요청 present mode를 지원하지 않으면 FIFO로 폴백하고 경고를 남김 |
 | **FrameLoop** | 깊이 이미지, 프레임 레인별 command buffer·encoder·fence·semaphore·timestamp pool 관리 |
-| **Renderer** | 렌더 그래프 패스·descriptor·sampler·그림자 자원·transient 풀·인스턴스 슬롯·GPU registry 소유 |
-| **ScenePass** | 셰이더 계약 검증, 프레임 uniform 슬롯, 파이프라인 캐시, 단위 삼각형 버퍼 소유 |
-| **EnvironmentPass** | 형식별 sky/grid 파이프라인과 grid uniform 16슬롯 소유 |
+| **Renderer** | 렌더 그래프 패스·descriptor·sampler·그림자 자원·IBL 환경 맵·transient 풀·인스턴스 슬롯·GPU registry 소유 |
+| **IBLProbe** | 정적 irradiance·pre-filtered cubemap·BRDF LUT 업로드와 set 5·cubemap sky용 set 0 descriptor 소유 |
+| **ScenePass** | 셰이더 계약 검증(IBL set 5 포함), 프레임 uniform 슬롯, 파이프라인 캐시, 단위 삼각형 버퍼 소유 |
+| **EnvironmentPass** | 형식별 procedural/cubemap sky·grid 파이프라인과 grid uniform 16슬롯 소유 |
 | **ShadowPass** | 그림자 맵·두 view·비교 샘플러·깊이 파이프라인 소유 |
 | **AssetLoader** | `AssetManager`·`MaterialRegistry`·`AsyncAssetLoader`를 묶어 요청·업로드·게시 담당 |
 

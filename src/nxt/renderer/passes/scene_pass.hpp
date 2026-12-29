@@ -125,6 +125,9 @@ struct ScenePassResources {
 
     /// @brief set 5 IBL 환경 샘플러 묶음이다 (5-D1).
     rhi::DescriptorSet iblSet{};
+
+    /// @brief pre-filtered cubemap의 최대 LOD이다. 셰이더 roughness LOD 상한으로 쓴다.
+    float iblMaxLod{0.0f};
 };
 
 /**

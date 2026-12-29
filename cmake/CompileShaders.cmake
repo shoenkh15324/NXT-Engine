@@ -3,7 +3,7 @@
 # GLSL을 SPIR-V로 컴파일한다. 컴파일러는 find_package(Vulkan)이 준다.
 #
 # 사용법:
-#   nxt_add_shader(VAR_NAME shaders/scene.vert)
+#   nxt_add_shader(VAR_NAME shaders/scene/scene.vert)
 #   target_sources(... PRIVATE ${VAR_NAME})
 #
 # 출력은 ${CMAKE_CURRENT_BINARY_DIR} 아래에 .spv로 생성된다.
@@ -39,7 +39,7 @@ function(nxt_add_shader out_var source)
 endfunction()
 
 # 여러 셰이더를 한 번에 등록한다.
-#   nxt_add_shaders(VAR_NAME shaders/a.vert shaders/b.frag)
+#   nxt_add_shaders(VAR_NAME shaders/scene/a.vert shaders/environment/b.frag)
 function(nxt_add_shaders out_var)
     set(outputs "")
     foreach(shader IN LISTS ARGN)

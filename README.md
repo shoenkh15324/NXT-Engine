@@ -162,16 +162,18 @@ flowchart TB
 
 ### Environment
 
-- **Procedural sky** — fullscreen sky pass reconstructed from inverse view-projection; no HDR/IBL yet
+- **Skybox modes** — procedural sky gradient or pre-filtered environment cubemap, or off (`--skybox procedural|cubemap|off`, default cubemap)
+- **IBL** — static procedural environment probe with irradiance map, pre-filtered cubemap mip chain, and BRDF LUT (`--ibl on|off`, default on); material reflections update with the camera without rebaking the cubemap
 - **Infinite grid** — shader-drawn ground grid with minor/major lines, distance fade, X/Z axis colors, origin marker, and Y=+0.02 layering above the demo floor
 - **Presets** — `dark`, `neutral`, and `scientific` sky/grid color schemes
-- **Runtime controls** — `F1` grid, `F2` skybox, `F3` preset cycle, `Home` scene framing, `R` reset camera and speed
+- **Runtime controls** — `F1` grid, `F2` skybox mode, `F3` preset cycle, `Home` scene framing, `R` reset camera and speed
 
 ### Materials and Lighting
 
 - **Material data** — base color factor, base color texture, metallic, and roughness carried per `SceneProxy`
 - **Directional lighting** — one directional light with Lambert diffuse, GGX specular, and constant ambient; `--lighting on|off`
-- **Descriptor layout** — set 0 frame uniforms, set 1 base color texture, set 2 shadow parameters and shadow map; material scalars use push constants so pipeline count does not grow with material count
+- **Image-based lighting** — irradiance diffuse and roughness-filtered specular with BRDF LUT using per-frame world-space camera position and surface normal; `--ibl on|off`
+- **Descriptor layout** — set 0 frame uniforms, set 1 base color texture/material array (or per-texture set), set 2 shadow parameters and shadow map, set 3 post-process gain, set 4 multi-indirect object records, set 5 IBL environment samplers; material data is carried by the set 1 material array or push constants so pipeline count does not grow with material count
 - **Measurements** — [Phase 4-B4](docs/benchmarks/phase4/phase4-b4.md)
 
 ### Shadows
@@ -321,7 +323,8 @@ Options:
   --view 2d|3d          Orthographic (2d) / perspective (3d) projection (default: 3d)
   --upload-bytes N      Per-frame GPU upload budget, 0 = default 16 MiB
   --multipass on|off    Transient offscreen multipass path (default: on, 4-A4; dzn uses issues/0002 workaround)
-  --skybox on|off       Procedural sky (default: on, 4-A5)
+  --skybox MODE         Skybox: procedural | cubemap | off (default: cubemap, 5-D1)
+  --ibl on|off          Static environment-map IBL (default: on, 5-D1)
   --grid on|off         Reference grid (default: on, 4-A5)
   --env PRESET          dark | neutral | scientific (default: dark, 4-A5)
   --grid-scale X        Grid minor cell size in meters (default: 1, 4-A5)
@@ -355,7 +358,7 @@ Options:
 | Right-click + wheel | Adjust speed multiplier (0.1x–10x)                          |
 | Left click         | Select object                                                |
 | `F1`               | Toggle reference grid                                        |
-| `F2`               | Toggle procedural sky                                        |
+| `F2`               | Cycle skybox mode (procedural / cubemap / off with IBL on)   |
 | `F3`               | Cycle environment preset (dark → neutral → scientific)       |
 | `Home`             | Frame the whole scene                                        |
 | `R`                | Reset camera pose and speed multiplier to 1.0                |
@@ -426,7 +429,11 @@ NXT-Engine/
 │   ├── design/               # Architecture sequences
 │   ├── roadmap/              # Phase 0-8 planning and status
 │   └── issues/               # Platform-specific workarounds
-├── shaders/                  # GLSL → SPIR-V (scene, scene_instanced, sky, grid, shadow)
+├── shaders/                  # GLSL → SPIR-V
+│   ├── scene/                # bindless scene + pertexture/ variants
+│   ├── environment/          # sky, cubemap sky, grid
+│   ├── shadow/               # depth-only shadow pass
+│   └── compute/              # indirect compact/cull, post-process gain
 ├── src/
 │   └── nxt/
 │       ├── core/             # Diagnostics, memory, jobs, time, event

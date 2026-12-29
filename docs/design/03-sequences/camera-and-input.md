@@ -87,7 +87,7 @@ Wayland는 `keyboardLeave`에서, Win32는 `GetForegroundWindow() != hwnd`일 �
 | 키 | 동작 | 로그 |
 |---|---|---|
 | `F1` | grid on/off 토글 | `environment: grid=on/off` |
-| `F2` | skybox on/off 토글 | `environment: skybox=on/off` |
+| `F2` | IBL on이면 skybox 모드 `procedural → cubemap → off` 순환, IBL off이면 `procedural ↔ off` 토글 | `environment: skybox=procedural/cubemap/off` |
 | `F3` | 환경 프리셋 순환 `Dark → Neutral → Scientific → Dark` | `environment: env=...` |
 | `Home` | 카메라를 `eye=(0,3,10)`, `target=(0,0,0)`, `up=(0,1,0)`로 이동 | `camera framed (Home)` |
 | `R` | 첫 프레임에 저장한 시작 카메라 자세로 복원하고 속도 배율을 1.0으로 초기화 | `camera reset (R): speed=1.0x` |
@@ -96,7 +96,8 @@ Wayland는 `keyboardLeave`에서, Win32는 `GetForegroundWindow() != hwnd`일 �
 그래서 `--camera-eye` 등 CLI로 정한 시작 자세도 `R`의 복원 대상이 됩니다.
 `Home`은 CLI 시작 자세와 무관하게 고정된 기본 구도로 이동합니다.
 
-환경 상태는 `skyboxEnabled_`, `gridEnabled_`, `environmentPreset_`, `gridScale_`에 저장되고, 매 프레임 `FrameContext::environment`로 Renderer에 전달됩니다.
+환경 상태는 `skyboxMode_`, `gridEnabled_`, `environmentPreset_`, `gridScale_`에 저장되고, 매 프레임 `FrameContext::environment`로 Renderer에 전달됩니다.
+`skyboxMode_`의 시작값은 `--skybox procedural|cubemap|off`(기본 `cubemap`)이고, `--ibl off`이면 cubemap 요청은 경고와 함께 `procedural`로 폴백합니다.
 `gridScale`은 실행 중 바꾸지 않고 `--grid-scale` 시작값만 씁니다.
 
 ### 3.2 캡처·선택
@@ -212,6 +213,7 @@ if (cameraEnabled_) {
 계산한 `view`와 `projection`은 `FrameContext`에 들어가 `FrameUniforms` set 0으로 ScenePass에 전달됩니다.
 frustum은 `Renderer::cull()`의 World 공간 오브젝트 컬링에 쓰입니다.
 `cameraPosition`은 `inverse(view)`의 원점 변환으로 구해 `FrameUniforms`에 넣고, sky·grid 셰이더도 같은 역변환으로 카메라 위치를 얻습니다.
+5-D2부터 이 월드 공간 카메라 위치가 프래그먼트 셰이더의 시점 벡터 `V = normalize(cameraPosition - worldPos)`에 쓰여, 카메라를 WASD·마우스로 움직일 때 금속 재질의 IBL 반사 방향과 하이라이트가 같은 프레임에 갱신됩니다. 정적 IBL 큐브맵·BRDF LUT·descriptor set은 다시 만들지 않고 `FrameUniforms::cameraPosition`과 view 행렬만 매 프레임 갱신됩니다.
 
 벤치마크에서는 키보드 대신 `--camera-motion none|move|rotate|zoom`으로 측정 프레임마다 `Camera::move/rotate/zoom`을 직접 호출합니다.
 이 경로는 `apps/sandbox/camera_setup.cpp`에 있으며 입력 처리와 분리되어 있습니다.

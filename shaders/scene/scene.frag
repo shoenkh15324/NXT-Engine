@@ -1,7 +1,18 @@
 #version 450
 
-// 5-A4: bindless를 끄면 텍스처 하나짜리 per-texture descriptor set을 쓴다.
-layout(set = 1, binding = 0) uniform sampler2D baseColorTexture;
+// set 1, binding 0은 base color 텍스처 배열이다 (5-A2, material_set.hpp와 같다).
+layout(set = 1, binding = 0) uniform sampler2D baseColorTextures[64];
+
+// set 1, binding 1은 재질 스칼라 배열이다.
+struct MaterialData {
+    vec4 baseColorFactor;
+    vec4 params; // x=metallic, y=roughness, z=useTexture
+};
+
+layout(set = 1, binding = 1) uniform MaterialBuffer {
+    MaterialData materials[64];
+}
+materialBuffer;
 
 layout(location = 0) in vec3 fragColor;
 layout(location = 1) in vec2 fragTexCoord;
@@ -23,22 +34,24 @@ layout(set = 0, binding = 0) uniform FrameUniforms {
     vec4 uLightColor;
     vec4 uCameraPosition;
     vec4 uAmbient;
-} frame;
+}
+frame;
 
-// push constant에서 color와 metallic·roughness를 받는다 (5-A4).
+// push constant는 오브젝트 변환과 descriptor 배열 인덱스만 담는다 (5-A2).
 layout(push_constant) uniform ObjectPushConstants {
     mat4 uTransform;
-    vec4 color;
-    vec4 params; // x=useTexture, y=metallic, z=roughness, w=space
-} object;
+    uvec4 indices; // x=textureIndex, y=materialIndex, z=space, w=unused
+}
+object;
 
 // set 2는 그림자 샘플링 파라미터와 비교 샘플러이다 (4-C2, shadow_params.hpp와 같은 배치).
 layout(set = 2, binding = 0) uniform ShadowParams {
     mat4 uLightViewProjection;
-    vec4 uShadowTexelSize;     // xy: 그림자 맵 UV 기준 텍셀 크기(1/해상도)
-    vec4 uBiasParams;          // x=constant, y=slope, z=clamp, w=normal offset 스케일
-    vec4 uPcfParams;           // x=PCF 활성(0/1), y=샘플 수(9), z=그림자 활성(0/1)
-} shadow;
+    vec4 uShadowTexelSize; // xy: 그림자 맵 UV 기준 텍셀 크기(1/해상도)
+    vec4 uBiasParams;      // x=constant, y=slope, z=clamp, w=normal offset 스케일
+    vec4 uPcfParams;       // x=PCF 활성(0/1), y=샘플 수(9), z=그림자 활성(0/1)
+}
+shadow;
 
 // 비교 샘플링용 그림자 맵이다. 뷰는 깊이 측면만 포함한다.
 layout(set = 2, binding = 1) uniform sampler2DShadow uShadowMap;
@@ -54,11 +67,8 @@ layout(set = 5, binding = 2) uniform sampler2D uBrdfLut;
 const float PI = 3.14159265359;
 
 // 3×3 PCF 커널 오프셋이다.
-const vec2 pcfOffsets[9] = vec2[](
-    vec2(-1.0, -1.0), vec2(0.0, -1.0), vec2(1.0, -1.0),
-    vec2(-1.0,  0.0), vec2(0.0,  0.0), vec2(1.0,  0.0),
-    vec2(-1.0,  1.0), vec2(0.0,  1.0), vec2(1.0,  1.0)
-);
+const vec2 pcfOffsets[9] = vec2[](vec2(-1.0, -1.0), vec2(0.0, -1.0), vec2(1.0, -1.0), vec2(-1.0, 0.0), vec2(0.0, 0.0),
+                                  vec2(1.0, 0.0), vec2(-1.0, 1.0), vec2(0.0, 1.0), vec2(1.0, 1.0));
 
 // 비교 샘플러로 그림자 가시도를 구한다.
 // slope-scaled depth bias는 shadow.vert 파이프라인의 래스터라이저 상태가 적용하고,
@@ -121,7 +131,8 @@ vec3 evaluateIbl(vec3 worldPos, vec3 worldNormal, vec3 baseColor, float metallic
     vec3 V = normalize(frame.uCameraPosition.xyz - worldPos);
     vec3 R = reflect(-V, N);
     float ndotv = max(dot(N, V), 0.0);
-    float maxLod = 4.0;
+    // 5-D2: ScenePass가 실제 pre-filtered map 5밉 (128 ~ 8)의 최대 LOD
+    float maxLod = max(frame.uCameraPosition.w, 0.0);
 
     vec3 irradiance = texture(uIrradianceMap, N).rgb;
     vec3 diffuse = baseColor * (1.0 - metallic) * irradiance;
@@ -135,11 +146,12 @@ vec3 evaluateIbl(vec3 worldPos, vec3 worldNormal, vec3 baseColor, float metallic
 
 void main() {
     const vec3 postProcessGain = texelFetch(uPostProcessGain, ivec2(0, 0), 0).rgb;
-    // Base color 구성: push constant의 color와 per-texture sampler를 곱한다.
-    vec3 baseColor = fragColor;
-    if (fragUseTexture > 0.5) {
+    // Base color 구성: 재질 배열의 factor와 bindless 텍스처를 곱한다.
+    MaterialData material = materialBuffer.materials[int(object.indices.y)];
+    vec3 baseColor = fragColor * material.baseColorFactor.rgb;
+    if (material.params.z > 0.5) {
         // sRGB image를 읽으므로 Vulkan이 자동으로 선형화한다. UV는 뒤집지 않는다.
-        baseColor *= texture(baseColorTexture, fragTexCoord).rgb;
+        baseColor *= texture(baseColorTextures[int(object.indices.x)], fragTexCoord).rgb;
     }
 
     // Clip 공간 회귀 경로(10만 삼각형)는 조명 이전의 단색 출력을 유지한다 (4-B3).
@@ -149,8 +161,8 @@ void main() {
     }
 
     // 재질 파라미터
-    float metallic = object.params.y;
-    float roughness = max(object.params.z, 0.04); // 최소 roughness clamp
+    float metallic = material.params.x;
+    float roughness = max(material.params.y, 0.04); // 최소 roughness clamp
 
     // F0 계산 (dielectric: 0.04, metallic: baseColor)
     vec3 f0 = mix(vec3(0.04), baseColor, metallic);

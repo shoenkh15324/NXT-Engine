@@ -87,7 +87,7 @@ SPIR-V를 직접 읽어 확인하고, 맞지 않으면 파이프라인을 만들
 
 ### Descriptor Set (디스크립터 셋)
 셰이더가 텍스처나 uniform buffer를 찾을 수 있도록 binding 번호로 묶어 둔 주소록입니다.
-현재 씬 셰이더는 set 0을 프레임 공통 uniform, set 1을 base color 텍스처, set 2를 그림자 파라미터와 그림자 맵으로 씁니다.
+현재 씬 셰이더는 set 0을 프레임 공통 uniform, set 1을 base color 텍스처·재질, set 2를 그림자 파라미터와 그림자 맵, set 3을 후처리 gain, set 4를 다중 간접 오브젝트 레코드, set 5를 IBL 환경 샘플러로 씁니다.
 
 ### Descriptor Set Layout (디스크립터 셋 레이아웃)
 descriptor set의 binding 번호, type, shader stage를 정한 양식입니다.
@@ -124,6 +124,10 @@ metallic이 1에 가까우면 확산 반사가 줄어듭니다.
 ### GGX
 거친 표면의 반사광을 계산하는 모델입니다.
 roughness가 작으면 반사광이 좁고 날카롭고, 크면 넓고 부드럽게 퍼집니다.
+
+### IBL (Image-Based Lighting)
+정적 환경 큐브맵의 irradiance로 확산 환경광을, pre-filtered cubemap과 BRDF LUT로 시점 의존 반사를 계산하는 조명입니다.
+카메라가 움직여도 큐브맵을 다시 굽지 않고 매 프레임 시점 벡터로 반사 방향을 계산합니다.
 
 ### Shadow Map (그림자 맵)
 빛 위치에서 장면을 한 번 그려서 각 픽셀의 가장 가까운 깊이를 저장한 이미지입니다.

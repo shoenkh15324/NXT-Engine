@@ -105,7 +105,7 @@ IBLProbeDesc makeIblProbeDesc(const RendererDesc& desc) noexcept {
 /// @brief RendererDesc에서 환경 패스 기술자를 만든다.
 [[nodiscard]]
 EnvironmentPassDesc makeEnvironmentPassDesc(const RendererDesc& desc, rhi::Format offscreenColorFormat,
-                                             const rhi::DescriptorSetLayout& skyCubemapLayout) noexcept {
+                                            const rhi::DescriptorSetLayout& skyCubemapLayout) noexcept {
     return EnvironmentPassDesc{
         .colorFormat = desc.target.colorFormat,
         .offscreenColorFormat = offscreenColorFormat,
@@ -142,8 +142,7 @@ ScenePassDesc makeScenePassDesc(const RendererDesc& desc, bool bindless) noexcep
         .vertexShader = bindless ? desc.shaders.sceneVertex : desc.shaders.perTextureVertex,
         .fragmentShader = bindless ? desc.shaders.sceneFragment : desc.shaders.perTextureFragment,
         .instancedVertexShader = bindless ? desc.shaders.sceneInstancedVertex : desc.shaders.perTextureInstancedVertex,
-        .indirectVertexShader =
-            bindless ? desc.shaders.sceneIndirectVertex : desc.shaders.perTextureIndirectVertex,
+        .indirectVertexShader = bindless ? desc.shaders.sceneIndirectVertex : desc.shaders.perTextureIndirectVertex,
         .indirectFragmentShader =
             bindless ? desc.shaders.sceneIndirectFragment : desc.shaders.perTextureIndirectFragment,
         .bindless = bindless,
@@ -197,9 +196,8 @@ Renderer::Renderer(const rhi::Device& device, jobs::Scheduler& scheduler, const 
       offscreen_(desc.target.offscreenEnabled),
       indirectPath_(device, indirectPathEnabled(device, desc)),
       indirectGpuWriter_(device, indirectPathEnabled(device, desc), gpuCullPathEnabled(device, desc),
-                         multiIndirectPathEnabled(device, desc, desc.features.bindless),
-                         desc.features.indirectVerify, desc.shaders.indirectCompute,
-                         desc.shaders.indirectCullCompute),
+                         multiIndirectPathEnabled(device, desc, desc.features.bindless), desc.features.indirectVerify,
+                         desc.shaders.indirectCompute, desc.shaders.indirectCullCompute),
       bindlessHeap_(desc.features.bindless ? makeBindlessArrayHeapDesc() : BindlessHeapDesc{}),
       baseColorSampler_(rhi::createSampler(device, baseColorSamplerDesc())),
       perTextureSetLayout_(desc.features.bindless ? rhi::DescriptorSetLayout{} : createPerTextureLayout(device)),
@@ -258,25 +256,22 @@ void Renderer::logStartupState(const RendererDesc& desc) {
         NXT_LOG_WARN(Renderer, None,
                      "gpu cull requested but drawIndirectCount/cull shader unsupported; falling back to CPU path");
     }
-    NXT_LOG_INFO(Renderer, None, "gpu cull: requested={} active={} verify={}",
-                 desc.features.gpuCull ? "on" : "off", indirectGpuWriter_.gpuCull() ? "on" : "off",
-                 desc.features.indirectVerify ? "on" : "off");
+    NXT_LOG_INFO(Renderer, None, "gpu cull: requested={} active={} verify={}", desc.features.gpuCull ? "on" : "off",
+                 indirectGpuWriter_.gpuCull() ? "on" : "off", desc.features.indirectVerify ? "on" : "off");
     if (desc.features.multiIndirect && !multiIndirectPathEnabled(device_, desc, desc.features.bindless)) {
         NXT_LOG_WARN(Renderer, None,
                      "multi indirect requested but drawIndirectCount/shaderDrawParameters/shaders are unavailable; "
                      "falling back to 5-B path");
     }
-    NXT_LOG_INFO(Renderer, None, "multi indirect: requested={} active={}",
-                 desc.features.multiIndirect ? "on" : "off",
+    NXT_LOG_INFO(Renderer, None, "multi indirect: requested={} active={}", desc.features.multiIndirect ? "on" : "off",
                  indirectGpuWriter_.multiIndirect() ? "on" : "off");
 
     NXT_LOG_INFO(Renderer, None, "upload queue role: {} slots={}", uploadQueueRoleName(uploadQueue_.role()),
                  kUploadQueueSlots);
     NXT_LOG_INFO(Renderer, None, "compute queue role: {} computePass={} slots={}",
-                 computeQueueRoleName(computeQueue_.role()), computePass_.enabled() ? "on" : "off",
-                 kComputeQueueSlots);
-    NXT_LOG_INFO(Renderer, None, "ibl: enabled={} gpuBytes={}", iblProbe_.enabled() ? "on" : "off",
-                 iblProbe_.gpuBytes());
+                 computeQueueRoleName(computeQueue_.role()), computePass_.enabled() ? "on" : "off", kComputeQueueSlots);
+    NXT_LOG_INFO(Renderer, None, "ibl: enabled={} gpuBytes={} maxLod={:.1f}", iblProbe_.enabled() ? "on" : "off",
+                 iblProbe_.gpuBytes(), iblProbe_.maxPrefilterLod());
 }
 
 void Renderer::reserveFrameResources(const RendererDesc& desc) {
@@ -288,9 +283,9 @@ void Renderer::reserveFrameResources(const RendererDesc& desc) {
 
 void Renderer::createScenePass(const RendererDesc& desc) {
     const rhi::DescriptorSetLayout& textureLayout = bindless_ ? bindlessMaterialSet_->layout() : perTextureSetLayout_;
-    pass_ = std::make_unique<ScenePass>(device_, makeScenePassDesc(desc, bindless_), textureLayout,
-                                        shadowParamsLayout_, computePass_.sampledLayout(),
-                                        indirectGpuWriter_.objectRecordLayout(), iblProbe_.sceneLayout());
+    pass_ = std::make_unique<ScenePass>(device_, makeScenePassDesc(desc, bindless_), textureLayout, shadowParamsLayout_,
+                                        computePass_.sampledLayout(), indirectGpuWriter_.objectRecordLayout(),
+                                        iblProbe_.sceneLayout());
 }
 
 Renderer::~Renderer() {
@@ -507,7 +502,7 @@ std::uint32_t Renderer::record(rhi::CommandEncoder& encoder, const FrameContext&
     const std::uint32_t fallbackTextureIndex =
         bindless_ ? bindlessMaterialSet_->fallbackTextureIndex() : kInvalidBindlessIndex;
     indirectGpuWriter_.prepare(context, world, meshes_, textures_, bindless_, fallbackTextureIndex,
-                                indirectPath_.drawBuffer(), indirectPath_.indexedDrawBuffer());
+                               indirectPath_.drawBuffer(), indirectPath_.indexedDrawBuffer());
     indirectGpuWriter_.recordBarrier(encoder);
 
     // offscreen 경로는 카피 대상 이미지가 있을 때만 성립한다. 없으면 직접 그리는
@@ -679,9 +674,9 @@ Renderer::GraphBuildResult Renderer::buildGraph(RenderGraph& graph, const FrameC
         // 그리드는 씬 깊이를 검사해 덮는다.
         std::optional<ResourceRef> computeOutput;
         if (computePass_.enabled()) {
-            computeOutput = graph.importResource("computeOutput", computePass_.outputView(context.frameIndex),
-                                                 computePass_.outputFormat(), ResourceUsage::Sampled,
-                                                 ResourceUsage::Sampled);
+            computeOutput =
+                graph.importResource("computeOutput", computePass_.outputView(context.frameIndex),
+                                     computePass_.outputFormat(), ResourceUsage::Sampled, ResourceUsage::Sampled);
             if (computeOutput.has_value()) {
                 result.computeOutputResource = *computeOutput;
                 (void)computePass_.declare(
@@ -753,32 +748,30 @@ Renderer::GraphBuildResult Renderer::buildGraph(RenderGraph& graph, const FrameC
                                               target.colorLoadOp = rhi::AttachmentLoadOp::Clear;
                                               target.depthLoadOp = rhi::AttachmentLoadOp::DontCare;
                                               target.colorFinalLayout = rhi::ImageLayout::ColorAttachmentOptimal;
-                                              envPass_.recordSky(
-                                                  encoder, target, frameContext,
-                                                  iblProbe_.enabled() ? iblProbe_.skyCubemapSet()
-                                                                      : rhi::DescriptorSet{});
+                                              envPass_.recordSky(encoder, target, frameContext,
+                                                                 iblProbe_.enabled() ? iblProbe_.skyCubemapSet()
+                                                                                     : rhi::DescriptorSet{});
                                           });
             }
 
             const rhi::ImageLayout sceneFinalLayout =
                 (gridOn || useOffscreen) ? rhi::ImageLayout::ColorAttachmentOptimal : rhi::ImageLayout::PresentSrc;
-            (void)pass_->declare(graph, sceneTarget, *depth, shadowMap, computeOutput,
-                                 [this, sceneTarget, sceneTargetFormat, skyOn, gridOn, sceneFinalLayout,
-                                  clearColor](rhi::CommandEncoder& encoder, const FrameContext& frameContext,
-                                              const PassResources& resources) {
-                                     rhi::RenderPassDesc target = makeRenderPassDesc(frameContext, clearColor);
-                                     target.color = resources.view(sceneTarget);
-                                     target.colorFormat = sceneTargetFormat;
-                                     if (skyOn) {
-                                         target.colorLoadOp = rhi::AttachmentLoadOp::Load;
-                                     }
-                                     target.colorFinalLayout = sceneFinalLayout;
-                                     target.storeDepth = gridOn;
-                                     const std::size_t frameSlot =
-                                         static_cast<std::size_t>(frameContext.frameIndex) % kFrameUniformSlots;
-                                     pass_->record(encoder, target, frameContext,
-                                                   makeScenePassResources(frameSlot, frameContext));
-                                 });
+            (void)pass_->declare(
+                graph, sceneTarget, *depth, shadowMap, computeOutput,
+                [this, sceneTarget, sceneTargetFormat, skyOn, gridOn, sceneFinalLayout, clearColor](
+                    rhi::CommandEncoder& encoder, const FrameContext& frameContext, const PassResources& resources) {
+                    rhi::RenderPassDesc target = makeRenderPassDesc(frameContext, clearColor);
+                    target.color = resources.view(sceneTarget);
+                    target.colorFormat = sceneTargetFormat;
+                    if (skyOn) {
+                        target.colorLoadOp = rhi::AttachmentLoadOp::Load;
+                    }
+                    target.colorFinalLayout = sceneFinalLayout;
+                    target.storeDepth = gridOn;
+                    const std::size_t frameSlot =
+                        static_cast<std::size_t>(frameContext.frameIndex) % kFrameUniformSlots;
+                    pass_->record(encoder, target, frameContext, makeScenePassResources(frameSlot, frameContext));
+                });
 
             if (gridOn) {
                 (void)envPass_.declareGrid(
@@ -989,8 +982,7 @@ ScenePassResources Renderer::makeScenePassResources(std::size_t frameSlot, const
         fallbackSet = fallback->descriptorSet;
     }
     const bool multiIndirectReady = indirectGpuWriter_.multiIndirect() && indirectGpuWriter_.ready();
-    const bool gpuCullReady =
-        !multiIndirectReady && indirectGpuWriter_.gpuCull() && indirectGpuWriter_.ready();
+    const bool gpuCullReady = !multiIndirectReady && indirectGpuWriter_.gpuCull() && indirectGpuWriter_.ready();
     const bool gpuPathActive = indirectGpuWriter_.gpuCull() || indirectGpuWriter_.multiIndirect();
     const bool indirectWriterReady = !gpuPathActive && indirectGpuWriter_.ready();
     return ScenePassResources{
@@ -1003,22 +995,23 @@ ScenePassResources Renderer::makeScenePassResources(std::size_t frameSlot, const
         .indirectReady = gpuPathActive ? false : (indirectWriterReady || indirectPath_.ready()),
         .indirectDraw = indirectWriterReady ? indirectGpuWriter_.drawView()
                                             : (gpuPathActive ? IndirectGpuView{} : indirectPath_.drawView()),
-        .indirectIndexedDraw =
-            indirectWriterReady ? indirectGpuWriter_.indexedDrawView()
-                                : (gpuPathActive ? IndirectGpuView{} : indirectPath_.indexedDrawView()),
+        .indirectIndexedDraw = indirectWriterReady
+                                   ? indirectGpuWriter_.indexedDrawView()
+                                   : (gpuPathActive ? IndirectGpuView{} : indirectPath_.indexedDrawView()),
         .postProcessSet = computePass_.sampledSet(static_cast<std::uint32_t>(frameSlot)),
         .gpuCullReady = gpuCullReady,
         .gpuCullObjects = gpuCullReady ? context.worldObjects : std::span<const SceneProxy>{},
         .sourcePlainDraw = gpuCullReady ? indirectGpuWriter_.sourcePlainView() : IndirectGpuView{},
         .sourceIndexedDraw = gpuCullReady ? indirectGpuWriter_.sourceIndexedView() : IndirectGpuView{},
         .multiIndirectReady = multiIndirectReady,
-        .multiSegments = multiIndirectReady ? indirectGpuWriter_.multiSegments()
-                                            : std::span<const IndirectMultiDrawSegment>{},
+        .multiSegments =
+            multiIndirectReady ? indirectGpuWriter_.multiSegments() : std::span<const IndirectMultiDrawSegment>{},
         .multiPlainDraw = multiIndirectReady ? indirectGpuWriter_.multiPlainView() : IndirectGpuView{},
         .multiIndexedDraw = multiIndirectReady ? indirectGpuWriter_.multiIndexedView() : IndirectGpuView{},
         .multiCountBuffer = multiIndirectReady ? indirectGpuWriter_.multiCountBuffer() : rhi::Buffer{},
         .objectRecordSet = multiIndirectReady ? indirectGpuWriter_.multiRecordSet() : rhi::DescriptorSet{},
         .iblSet = iblProbe_.sceneSet(),
+        .iblMaxLod = iblProbe_.maxPrefilterLod(),
     };
 }
 

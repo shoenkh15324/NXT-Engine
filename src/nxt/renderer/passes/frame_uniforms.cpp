@@ -18,7 +18,7 @@ FrameUniforms makeFrameUniforms(const FrameContext& context) noexcept {
     // lightColor: rgb는 선형 광원 색, w는 예약(1.0)
     uniforms.lightColor = {context.lightColor.x, context.lightColor.y, context.lightColor.z, 1.0f};
 
-    // cameraPosition: xyz는 월드 공간 카메라 위치, w는 예약
+    // cameraPosition: xyz는 월드 공간 카메라 위치, w는 예약(0) — ScenePass가 IBL 최대 LOD로 덮어쓴다.
     uniforms.cameraPosition = {context.cameraPosition.x, context.cameraPosition.y, context.cameraPosition.z, 0.0f};
 
     // 4-B3: ambient 복사 (w는 렌더 대상에 따라 ScenePass가 스왑 플래그로 덮어쓴다)
