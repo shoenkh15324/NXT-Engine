@@ -46,17 +46,14 @@ void main() {
     vec3 below = mix(sky.horizon.rgb, sky.ground.rgb, clamp(-h * 4.0, 0.0, 1.0));
     vec3 col = h >= 0.0 ? above : below;
 
-    // 태양 주변의 은은한 산란 빛이다. 위치가 바뀌어도 방향만으로 정해진다.
-    const vec3 sunDir = normalize(vec3(-0.45, 0.5, -0.75));
-    const float sunAmt = max(dot(dir, sunDir), 0.0);
-    const vec3 sunTint = mix(vec3(1.0), sky.horizon.rgb, 0.35);
-    col += sunTint * (pow(sunAmt, 350.0) * 1.2 + pow(sunAmt, 8.0) * 0.18);
+    // 5-D3: 태양 디스크·산란광은 더하지 않는다. 태양 하이라이트는 씬 조명의
+    // 방향광 GGX 스페큘러만 담당하고 환경은 하늘·지면 환경광만 제공한다.
 
     // 절차적 구름: 방향을 평면에 투영해 만든 노이즈 패턴이다.
     if (h > 0.0) {
         vec2 cuv = dir.xz / max(h, 0.03) * 1.4;
         float cov = smoothstep(0.55, 0.78, fbm(cuv));
-        vec3 cloudCol = mix(sky.horizon.rgb, vec3(1.0), 0.45) * (0.8 + 0.35 * pow(sunAmt, 2.0));
+        vec3 cloudCol = mix(sky.horizon.rgb, vec3(1.0), 0.45) * 0.95;
         float cloudFade = smoothstep(0.02, 0.3, h);
         col = mix(col, cloudCol, cov * 0.45 * cloudFade);
     }

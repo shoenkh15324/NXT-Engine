@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <doctest/doctest.h>
 #include <nxt/assets/ibl/ibl_probe_data.hpp>
 #include <nxt/renderer/ibl/ibl_probe.hpp>
@@ -72,6 +73,14 @@ TEST_CASE("IBL 데이터 기본 해상도와 생성 결과가 고정 계약을 �
         CHECK(value <= 1.0f);
     }
     CHECK(data.cpuBytes() > 0u);
+
+    // 5-D3: 절차적 환경 큐브맵에는 태양 성분이 없다. 하늘·지면 색만으로 1.0을 넘지 않는다.
+    // 태양 스파이크(pow 256 * 4.0)가 돌아오면 이 검사가 실패한다.
+    float maxEnvironment = 0.0f;
+    for (const float value : data.environment.pixels) {
+        maxEnvironment = std::max(maxEnvironment, value);
+    }
+    CHECK(maxEnvironment <= 1.0f);
 }
 
 TEST_CASE("IBL pre-filtered 밉 수에서 시점 의존 반사 LOD 상한을 파생한다.") {

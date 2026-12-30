@@ -10,6 +10,7 @@
 #include <nxt/math/vec4.hpp>
 #include <nxt/renderer/frame/frame_context.hpp>
 #include <nxt/renderer/graph/render_graph.hpp>
+#include <optional>
 #include <span>
 
 namespace nxt::renderer {
@@ -131,11 +132,14 @@ public:
     void destroy() noexcept;
 
     /**
-     * @brief 스카이 패스를 그래프 노드로 선언한다. 색 부착물만 쓰기로 선언한다.
+     * @brief 스카이 패스를 그래프 노드로 선언한다. 색 부착물을 쓰기로 선언하고,
+     *        cubemap 스카이일 때 pre-filtered 환경 큐브맵을 sampled 읽기로 선언한다 (5-D3).
+     * @param environmentSampled pre-filtered 큐브맵 참조이다. 없으면 읽기를 선언하지 않는다.
      * @return 선언된 패스 인덱스이다.
      */
     [[nodiscard]]
-    std::size_t declareSky(RenderGraph& graph, ResourceRef colorAttachment, PassCallback callback) const;
+    std::size_t declareSky(RenderGraph& graph, ResourceRef colorAttachment,
+                           std::optional<ResourceRef> environmentSampled, PassCallback callback) const;
 
     /**
      * @brief 그리드 패스를 그래프 노드로 선언한다. 깊이는 읽기로 선언한다.

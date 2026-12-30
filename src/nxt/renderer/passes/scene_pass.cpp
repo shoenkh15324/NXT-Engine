@@ -1145,7 +1145,7 @@ void ScenePass::record(rhi::CommandEncoder& encoder, const rhi::RenderPassDesc& 
 
 std::size_t ScenePass::declare(RenderGraph& graph, ResourceRef colorAttachment, ResourceRef depthAttachment,
                                std::optional<ResourceRef> shadowMap, std::optional<ResourceRef> postProcessOutput,
-                               PassCallback callback) const {
+                               std::optional<SceneIblReads> iblReads, PassCallback callback) const {
     std::vector<ResourceAccess> reads;
     if (shadowMap.has_value()) {
         reads.push_back(ResourceAccess{
@@ -1156,6 +1156,22 @@ std::size_t ScenePass::declare(RenderGraph& graph, ResourceRef colorAttachment, 
     if (postProcessOutput.has_value()) {
         reads.push_back(ResourceAccess{
             .resource = *postProcessOutput,
+            .usage = ResourceUsage::Sampled,
+        });
+    }
+    // 5-D3: main 패스가 IBL 세 이미지를 sampled로 읽는다. GPU IBL 생산 패스가
+    // 이번 프레임에 기록되든 이전 프레임에 기록됐든 읽기 선언으로 순서·배리어를 보장받는다.
+    if (iblReads.has_value() && iblReads->valid()) {
+        reads.push_back(ResourceAccess{
+            .resource = iblReads->irradiance,
+            .usage = ResourceUsage::Sampled,
+        });
+        reads.push_back(ResourceAccess{
+            .resource = iblReads->prefiltered,
+            .usage = ResourceUsage::Sampled,
+        });
+        reads.push_back(ResourceAccess{
+            .resource = iblReads->brdfLut,
             .usage = ResourceUsage::Sampled,
         });
     }

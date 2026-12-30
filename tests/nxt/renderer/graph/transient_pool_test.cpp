@@ -66,3 +66,15 @@ TEST_CASE("usage 합집합과 바이트 추정치") {
     // 4x4, 밉 3개 = (16 + 4 + 1) texel * 12 = 252바이트.
     CHECK(estimateTransientBytes(rhi::Format::R32G32B32Sfloat, {.width = 4, .height = 4}, 3) == 252);
 }
+
+TEST_CASE("레이어 수는 바이트 추정과 풀 키에 반영된다 (5-D3)") {
+    // 6레이어 큐브맵은 같은 면 해상도 2D 이미지 6장 분이다.
+    CHECK(estimateTransientBytes(rhi::Format::R32G32B32Sfloat, {.width = 2, .height = 2}, 1, 6) ==
+          estimateTransientBytes(rhi::Format::R32G32B32Sfloat, {.width = 2, .height = 2}, 1) * 6);
+
+    const TransientPoolKey twoD = makeKey();
+    TransientPoolKey cube = makeKey();
+    cube.arrayLayers = 6;
+    CHECK_FALSE(twoD == cube);
+    CHECK(twoD < cube);
+}

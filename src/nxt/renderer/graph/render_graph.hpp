@@ -21,8 +21,9 @@ namespace rhi = ::nxt::graphics::rhi;
  * (ColorAttachment, DepthWrite, StorageWrite, TransferDst)으로 나뉜다.
  * 패스 선언에서 읽기 목록에 쓰기 usage를 넣거나 반대면 컴파일이 거부한다.
  *
- * `Present`는 패스가 하는 접근이 아니라 가져온 자원이 프레임 시작·끝에 놓이는
- * 상태이다. present 대기 layout을 뜻하며 패스의 읽기·쓰기 목록에는 쓸 수 없다.
+ * `Present`와 `Undefined`는 패스가 하는 접근이 아니라 가져온 자원이 프레임
+ * 시작·끝에 놓이는 상태이다. `Present`는 present 대기 layout, `Undefined`는 아직
+ * 한 번도 기록하지 않은 이미지를 뜻하며 둘 다 패스의 읽기·쓰기 목록에는 쓸 수 없다.
  */
 enum class ResourceUsage : std::uint8_t {
     ColorAttachment,
@@ -35,6 +36,8 @@ enum class ResourceUsage : std::uint8_t {
     StorageWrite,
     /// @brief 프레임 밖 소유자에게 제시 가능한 상태로 돌려준다. 패스 접근이 아니다.
     Present,
+    /// @brief 아직 기록하지 않은 가져온 자원의 프레임 시작 상태이다 (5-D3). 패스 접근이 아니다.
+    Undefined,
 };
 
 /// @brief usage가 읽기 쪽인지 반환한다.
@@ -67,6 +70,8 @@ struct ResourceDesc {
     rhi::Format format{rhi::Format::Undefined};
     rhi::Extent2D extent{};
     std::uint32_t mipLevels{1};
+    /// @brief 배열 레이어 수이다. 큐브맵은 6이다 (5-D3).
+    std::uint32_t arrayLayers{1};
 };
 
 /// @brief 패스가 자원에 접근하는 방식 하나이다.
@@ -201,14 +206,18 @@ public:
      * @param[in] name         자원 이름. 비어 있으면 거부한다.
      * @param[in] view         가져올 이미지 뷰. 4-A1에서는 유효성을 검사하지 않는다.
      * @param[in] format       이미지 형식. Undefined면 거부한다.
-     * @param[in] initialUsage 프레임 시작 시점의 상태이다. Present면 제시 대기 layout에서 시작한다.
+     * @param[in] initialUsage 프레임 시작 시점의 상태이다. Present면 제시 대기 layout,
+     *                         Undefined면 아직 기록하지 않은 이미지에서 시작한다 (5-D3).
      * @param[in] finalUsage   모든 패스 뒤에 돌려줄 상태이다. 없으면 마무리 전이를 만들지 않는다.
-     * @return 등록된 참조. 이름이 비었거나 중복이거나 형식이 없으면 std::nullopt이다.
+     * @param[in] mipLevels   배리어가 덮을 밉 단계 수이다. 0이면 거부한다 (5-D3).
+     * @param[in] arrayLayers 배리어가 덮을 배열 레이어 수이다. 큐브맵은 6이다. 0이면 거부한다 (5-D3).
+     * @return 등록된 참조. 이름이 비었거나 중복이거나 형식이 없거나 밉·레이어 수가 0이면 std::nullopt이다.
      */
     [[nodiscard]]
     std::optional<ResourceRef> importResource(std::string name, rhi::ImageView view, rhi::Format format,
                                               ResourceUsage initialUsage = ResourceUsage::ColorAttachment,
-                                              std::optional<ResourceUsage> finalUsage = std::nullopt);
+                                              std::optional<ResourceUsage> finalUsage = std::nullopt,
+                                              std::uint32_t mipLevels = 1, std::uint32_t arrayLayers = 1);
 
     /**
      * @brief 그래프가 만들 transient 자원을 선언한다.

@@ -8,7 +8,7 @@ Sandbox의 셰이더 로딩부터 Engine 서브시스템 조립, Renderer 패스
 
 ```mermaid
 flowchart TD
-    A["main()"] --> A1["SPIR-V 20개 읽기<br/>scene 변형 10, sky·cubemap·grid·shadow 7, compute 3"]
+    A["main()"] --> A1["SPIR-V 23개 읽기<br/>scene 변형 10, sky·cubemap·grid·shadow 7, compute 6"]
     A --> B["Engine::create()"]
     B --> B1["Window 생성"]
     B --> B2["Engine 생성자"]
@@ -51,7 +51,7 @@ sequenceDiagram
     participant FrameRunner as FrameLoop
     participant Jobs as Scheduler
 
-    Main->>Main: loadEngineShaders() — 20개 SPIR-V
+    Main->>Main: loadEngineShaders() — 23개 SPIR-V
     Main->>Engine: Engine::create(desc)
     Engine->>Window: createWindow()
     Engine->>Engine: Engine(desc, window)
@@ -62,7 +62,7 @@ sequenceDiagram
     Engine->>Engine: swapchain.supportsTransferDst() 확인
     Engine->>Renderer: Renderer(device, scheduler, RendererDesc)
     Renderer->>RHI: texture set layout, pool(256), sampler
-    Renderer->>Renderer: IBLProbe 생성 — irradiance/prefiltered/BRDF LUT 업로드, set 5·스카이 set 0 layout/set
+    Renderer->>Renderer: IBLProbe 생성 — persistent IBL 이미지·set 5·스카이 set 0·GPU IBL 파이프라인(데이터는 첫 프레임 그래프가 기록)
     Renderer->>Passes: envPass_ 생성 — procedural/cubemap sky·grid 파이프라인(형식별), grid uniform 16슬롯
     Renderer->>Passes: shadowPass_ 생성 — 켜져 있으면 map/view 2개/sampler/깊이 파이프라인
     Renderer->>Renderer: TransientPool 생성 팩토리, MeshUploader, TextureUploader
@@ -86,7 +86,7 @@ sequenceDiagram
 
 ## 3. 셰이더 로딩
 
-Sandbox의 `loadEngineShaders()`는 다음 20개 SPIR-V를 읽습니다.
+Sandbox의 `loadEngineShaders()`는 다음 23개 SPIR-V를 읽습니다.
 
 | 셰이더 | 사용처 |
 |---|---|
@@ -95,6 +95,7 @@ Sandbox의 `loadEngineShaders()`는 다음 20개 SPIR-V를 읽습니다.
 | `grid.vert.spv`, `grid.frag.spv` | EnvironmentPass grid |
 | `shadow.vert.spv`, `shadow.frag.spv` | ShadowPass 깊이 전용 |
 | `indirect_compact.comp.spv`, `indirect_cull.comp.spv`, `postprocess_gain.comp.spv` | 간접 인수 compute·GPU 컬링·후처리 gain compute |
+| `ibl_irradiance.comp.spv`, `ibl_prefilter.comp.spv`, `ibl_brdf.comp.spv` | GPU IBL 패스의 irradiance·pre-filtered·BRDF LUT 적분 (5-D3) |
 
 하나라도 비어 있으면 Engine을 만들기 전에 오류를 로그로 남기고 종료합니다.
 셰이더 SPIR-V 배열은 `Engine::create()`가 끝날 때까지만 유효하면 됩니다.
@@ -113,9 +114,9 @@ Renderer 생성자는 멤버 초기화 목록에서 먼저 RHI 자원 일부와 
    - base color 텍스처용 set layout
    - descriptor pool (`maxSets = 256`, `combinedImageSamplers = 256`)
    - 공유 `baseColorSampler` (Linear/Linear/Linear, Repeat)
-2. **IBLProbe** (5-D1)
-   - `desc.ibl` 설정으로 irradiance map·pre-filtered cubemap·BRDF LUT를 생성·업로드 (해제된 IBL이면 zero 데이터)
-   - `ScenePass`용 set 5 layout/set(sceneLayout/sceneSet)과 cubemap skybox용 set 0 layout/set(skyCubemapLayout/skyCubemapSet) 생성
+2. **IBLProbe** (5-D1, 5-D3)
+   - `desc.ibl` 설정으로 persistent 큐브맵·LUT 이미지·뷰, set 5/sky set 0 layout·set, 세 compute 파이프라인 생성 (해제된 IBL이면 1x1 zero 자원)
+   - 픽셀 데이터 생성·업로드는 하지 않는다 — 첫 프레임 그래프의 GPU IBL 패스가 1회 기록하므로 `sampler created` 뒤 수 초 정지가 없다
    - 큐브맵·LUT·descriptor는 생성 시 1회만 만들고 프레임 중 재생성하지 않음
 3. **EnvironmentPass**
    - swapchain 색 형식과 offscreen 회피 형식에 대한 procedural sky·cubemap sky·grid 파이프라인 생성
@@ -235,7 +236,7 @@ Engine 생성자는 마지막에 카메라와 입력 상태를 준비합니다.
 | **Swapchain** | 표시 이미지 관리. 요청 present mode를 지원하지 않으면 FIFO로 폴백하고 경고를 남김 |
 | **FrameLoop** | 깊이 이미지, 프레임 레인별 command buffer·encoder·fence·semaphore·timestamp pool 관리 |
 | **Renderer** | 렌더 그래프 패스·descriptor·sampler·그림자 자원·IBL 환경 맵·transient 풀·인스턴스 슬롯·GPU registry 소유 |
-| **IBLProbe** | 정적 irradiance·pre-filtered cubemap·BRDF LUT 업로드와 set 5·cubemap sky용 set 0 descriptor 소유 |
+| **IBLProbe** | persistent IBL 큐브맵·BRDF LUT 자원, set 5·cubemap sky set 0 descriptor, GPU IBL 생성 파이프라인 소유 |
 | **ScenePass** | 셰이더 계약 검증(IBL set 5 포함), 프레임 uniform 슬롯, 파이프라인 캐시, 단위 삼각형 버퍼 소유 |
 | **EnvironmentPass** | 형식별 procedural/cubemap sky·grid 파이프라인과 grid uniform 16슬롯 소유 |
 | **ShadowPass** | 그림자 맵·두 view·비교 샘플러·깊이 파이프라인 소유 |

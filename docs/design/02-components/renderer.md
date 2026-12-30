@@ -31,7 +31,7 @@ Vulkan 타입과 호출은 Renderer가 아니라 `graphics` 계층의 Vulkan 백
 | **씬 그리기** | `ScenePass`가 재질·조명·그림자를 적용해 메시와 단위 삼각형을 그립니다. |
 | **그림자 패스** | `ShadowPass`가 방향광 시점에서 그림자 맵을 만듭니다. |
 | **환경 패스** | `EnvironmentPass`가 절차적 하늘·cubemap 스카이박스와 기준면 그리드를 그립니다. |
-| **IBL 환경 조명** | `IBLProbe`가 정적 irradiance·pre-filtered cubemap·BRDF LUT를 생성 시 한 번 업로드하고 set 5와 cubemap sky용 set 0을 소유합니다 (5-D1). |
+| **IBL 환경 조명** | `IBLProbe`가 persistent IBL 큐브맵·BRDF LUT 자원과 set 5·cubemap sky set 0 descriptor, GPU IBL 생성 파이프라인을 소유합니다. 픽셀 데이터는 첫 프레임 그래프의 GPU IBL 패스가 1회 기록합니다 (5-D1, 5-D3). |
 | **offscreen 복사** | `multipass`가 켜져 있으면 transient offscreen 색을 swapchain 이미지로 복사합니다. |
 | **메시 GPU 등록·해제** | `MeshRegistry`와 핸들로 GPU 메시 버퍼의 수명을 관리합니다. |
 | **텍스처 GPU 등록·해제** | `TextureRegistry`와 핸들로 GPU 텍스처 image·view를 관리하고 bindless 텍스처 인덱스를 반환합니다. |
@@ -97,7 +97,7 @@ flowchart TD
 | `TransientPool` | `graph/transient_pool.hpp`, `graph/transient_pool.cpp` | 형식·크기·용도가 같은 transient 이미지를 재사용합니다. |
 | `ScenePass` | `passes/scene_pass.hpp`, `passes/scene_pass.cpp` | 메시·단위 삼각형을 간접·다중·인스턴스·일반 경로로 그립니다. |
 | `EnvironmentPass` | `passes/environment_pass.hpp`, `passes/environment_pass.cpp` | 절차적 하늘·cubemap 스카이박스와 그리드를 그립니다. |
-| `IBLProbe` | `ibl/ibl_probe.hpp`, `ibl/ibl_probe.cpp` | 정적 irradiance·pre-filtered cubemap·BRDF LUT 업로드와 set 5·스카이 set 0을 소유합니다 (5-D1). |
+| `IBLProbe` | `ibl/ibl_probe.hpp`, `ibl/ibl_probe.cpp` | persistent IBL 큐브맵·BRDF LUT 자원, set 5·스카이 set 0, GPU IBL 생성 파이프라인을 소유합니다 (5-D1, 5-D3). |
 | `ShadowPass` | `passes/shadow_pass.hpp`, `passes/shadow_pass.cpp` | 빛 시점의 깊이 전용 그림자 맵을 만듭니다. |
 | `CopyPass` | `passes/copy_pass.hpp`, `passes/copy_pass.cpp` | offscreen 색 이미지를 swapchain 이미지로 복사합니다. |
 | `BatchList` | `scene/batch_list.hpp`, `scene/batch_list.cpp` | visible 목록을 배치로 묶고 연속된 `InstanceData` 배열을 만듭니다. |
@@ -183,7 +183,7 @@ set 1의 텍스처 배열은 생성 시 모든 슬롯을 fallback으로 채우�
 텍스처가 없거나 아직 로딩 중이면 fallback 텍스처 인덱스와 `useTexture = 0`을 사용해 샘플링을 건너뜁니다.
 set 2는 그림자 맵이 꺼져 있어도 1x1 깊이 fallback을 묶어 파이프라인 layout이 항상 같도록 합니다.
 set 3·5는 파이프라인을 바꿀 때 한 번 bind하고, set 4는 다중 간접 draw 구간에서만 bind합니다.
-set 5의 세 이미지·descriptor는 `IBLProbe`가 Renderer 생성 시 한 번 만들며 프레임 중에는 다시 기록하지 않습니다.
+set 5의 세 이미지·descriptor는 `IBLProbe`가 Renderer 생성 시 한 번 만들며 descriptor는 프레임 중에 다시 기록하지 않습니다. 픽셀 데이터는 첫 프레임 GPU IBL 패스가 1회 기록합니다 (5-D3).
 
 `--bindless off`에서는 같은 set 1이 `sampler2D baseColorTextures[64]` 대신 단일
 `sampler2D baseColorTexture`를 받습니다. `TextureUploader`가 텍스처마다 descriptor set 하나를
@@ -685,7 +685,7 @@ Renderer와 Engine은 매 프레임과 벤치마크 끝에 다음 값을 남깁�
 | `src/nxt/renderer/upload/instance_upload.hpp` / `instance_upload.cpp` | 인스턴스 슬롯 업로더 |
 | `src/nxt/renderer/indirect/indirect_buffer.hpp` / `indirect_buffer.cpp` | 간접 draw 인수 슬롯 계약과 GPU 업로더 (5-B1, 5-B2) |
 | `src/nxt/renderer/indirect/indirect_path.hpp` / `indirect_path.cpp` | 간접 경로 버퍼·업로더·제출 뷰·통계 소유 (5-B2) |
-| `src/nxt/renderer/ibl/ibl_probe.hpp` / `ibl_probe.cpp` | 정적 IBL 큐브맵·BRDF LUT 업로드와 set 5·스카이 set 0 소유 (5-D1) |
+| `src/nxt/renderer/ibl/ibl_probe.hpp` / `ibl_probe.cpp` | persistent IBL 큐브맵·BRDF LUT 자원, set 5·스카이 set 0, GPU IBL 생성 파이프라인 소유 (5-D1, 5-D3) |
 | `src/nxt/renderer/graph/render_graph.hpp` / `render_graph.cpp` | 패스 선언, 컴파일, 배리어, 수명 계산 |
 | `src/nxt/renderer/graph/transient_pool.hpp` / `transient_pool.cpp` | transient 이미지 풀 |
 | `src/nxt/renderer/passes/scene_pass.hpp` / `scene_pass.cpp` | 씬 패스, 재질·인스턴스 draw, 셰이더 계약 연결 |
@@ -753,8 +753,8 @@ Renderer와 Engine은 매 프레임과 벤치마크 끝에 다음 값을 남깁�
 
 ## 5-D1·5-D2 IBL 환경 조명과 시점 의존 반사
 
-`IBLProbe`는 Renderer 생성 시 `assets::ibl::generateIblProbeData()`가 만든 정적 환경 데이터에서 irradiance cubemap(32², 1밉), pre-filtered cubemap(128², 5밉), BRDF LUT(512²)를 한 번 업로드한다. 이어서 `ScenePass`용 `sceneSet`(set 5 binding 0/1/2: irradiance·pre-filtered·BRDF LUT)과 cubemap skybox용 `skySet`(set 0 binding 0: pre-filtered cubemap)을 만든다. 이 이미지·샘플러·descriptor set은 프레임 중에 다시 만들지 않는다. `--ibl on|off` 기본값은 `on`이며, `off`면 1밉 zero cubemap·zero BRDF LUT와 `maxPrefilterLod = 0`을 바인딩해 IBL 기여를 0으로 만든다.
+`IBLProbe`는 Renderer 생성 시 persistent 이미지(irradiance cubemap 32²·1밉, pre-filtered cubemap 128²·5밉, BRDF LUT 512², 모두 `Storage | Sampled` RGBA32F)와 set 5 `sceneSet`, cubemap skybox용 `skySet`, 세 compute 파이프라인만 만든다. 픽셀 데이터의 CPU 적분과 `submit + waitFence` 동기 업로드는 5-D3에서 제거했다. 대신 첫 프레임 그래프가 `iblIrradiance`·`iblPrefilter`·`iblBrdf` 패스를 `Undefined → StorageWrite → Sampled` 배리어와 함께 기록해 persistent 자원에 1회 쓰고, 이후 프레임은 `Sampled`로 가져와 생성 패스 없이 읽는다. `--ibl off`는 같은 경로로 1x1 zero cubemap·zero BRDF LUT에 0을 기록하고 `maxPrefilterLod = 0`을 바인딩해 IBL 기여를 0으로 만든다. 절차적 환경 큐브맵의 태양 성분은 제거됐고, 금속 표면의 태양 하이라이트는 방향광 GGX 스페큘러만 담당한다.
 
-`ScenePass`는 매 프레임 `FrameUniforms::cameraPosition.xyz`에 월드 카메라 위치를, `.w`에 `IBLProbe::maxPrefilterLod()`(기본 5밉 → 4.0, `--ibl off` → 0.0)를 기록한다. 프래그먼트 셰이더는 표면의 월드 위치·노멀과 이 카메라 위치로 `V`와 `R = reflect(-V, N)`를 계산해 irradiance diffuse, pre-filtered specular(roughness × `cameraPosition.w`), BRDF LUT를 샘플링한다. 정적 큐브맵은 다시 굽지 않으므로 카메라가 움직일 때 반사 방향과 하이라이트가 매 프레임 갱신된다.
+`ScenePass`는 매 프레임 `FrameUniforms::cameraPosition.xyz`에 월드 카메라 위치를, `.w`에 `IBLProbe::maxPrefilterLod()`(기본 5밉 → 4.0, `--ibl off` → 0.0)를 기록한다. 프래그먼트 셰이더는 표면의 월드 위치·노멀과 이 카메라 위치로 `V`와 `R = reflect(-V, N)`를 계산해 irradiance diffuse, pre-filtered specular(roughness × `cameraPosition.w`), BRDF LUT를 샘플링한다. 첫 프레임에 한 번 구운 큐브맵은 다시 굽지 않으므로 카메라가 움직일 때 반사 방향과 하이라이트가 매 프레임 갱신된다.
 
 `EnvironmentPass`의 sky는 `SkyboxMode::Procedural`(절차적 하늘), `Cubemap`(pre-filtered cubemap), `Off`(sky 패스 미선언) 중 하나를 그린다. 시작값은 `--skybox procedural|cubemap|off`(기본 `cubemap`)이고 `F2`로 바꾼다. `--skybox procedural`은 배경 하늘 경로만 바꾸며 재질의 set 5 IBL 반사는 그대로 유지한다. 상세 절차는 [scene-pass.md](../03-sequences/passes/scene-pass.md) §8.2와 [environment-pass.md](../03-sequences/passes/environment-pass.md) §2에 있다.

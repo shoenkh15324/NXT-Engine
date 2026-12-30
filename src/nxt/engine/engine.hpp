@@ -242,6 +242,15 @@ struct EngineDesc {
     /// @brief GPU 컬링·간접 인수 compute 셰이더 SPIR-V 워드 배열이다 (5-C4).
     std::span<const std::uint32_t> indirectCullComputeShader;
 
+    /// @brief IBL irradiance 큐브맵 적분 compute 셰이더 SPIR-V이다 (5-D3).
+    std::span<const std::uint32_t> iblIrradianceComputeShader;
+
+    /// @brief IBL pre-filtered 큐브맵 적분 compute 셰이더 SPIR-V이다 (5-D3).
+    std::span<const std::uint32_t> iblPrefilterComputeShader;
+
+    /// @brief IBL BRDF LUT 적분 compute 셰이더 SPIR-V이다 (5-D3).
+    std::span<const std::uint32_t> iblBrdfComputeShader;
+
     /// @brief 컬링 잡을 실행할 worker 수이다. 0이면 hardware_concurrency()를 쓴다.
     std::size_t workerCount = 0;
 

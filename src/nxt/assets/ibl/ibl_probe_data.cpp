@@ -102,27 +102,22 @@ Vec3 hammersley(std::uint32_t index, std::uint32_t count) noexcept {
     return {static_cast<float>(index) / static_cast<float>(count), radicalInverseVdC(index), 0.0f};
 }
 
-/// @brief 절차적 환경 복사휘도이다. 대기·지면·태양을 포함한다.
+/// @brief 절차적 환경 복사휘도이다. 하늘·지면의 확산·반사 환경광만 담당한다.
+///
+/// 태양 성분은 5-D3에서 제거했다. 금속 표면의 태양 하이라이트는 방향광 GGX
+/// 스페큘러가 담당하고, GPU IBL 패스(shaders/ibl/*.comp)가 같은 수식을 쓴다.
 [[nodiscard]]
 Vec3 environmentRadiance(Vec3 dir) noexcept {
     const float h = dir.y;
     const Vec3 zenith{0.10f, 0.22f, 0.48f};
     const Vec3 horizon{0.72f, 0.80f, 0.92f};
     const Vec3 ground{0.20f, 0.16f, 0.12f};
-    Vec3 color{};
     if (h >= 0.0f) {
         const float t = std::pow(clamp01(h), 0.55f);
-        color = horizon * (1.0f - t) + zenith * t;
-    } else {
-        const float t = clamp01(-h * 3.0f);
-        color = horizon * (1.0f - t) + ground * t;
+        return horizon * (1.0f - t) + zenith * t;
     }
-    const Vec3 sunDir = math::normalized({-0.45f, 0.50f, -0.75f});
-    const float sunAmount = std::max(math::dot(dir, sunDir), 0.0f);
-    const Vec3 sunColor{1.35f, 1.20f, 0.95f};
-    color = color + sunColor * (std::pow(sunAmount, 256.0f) * 4.0f);
-    color = color + sunColor * (std::pow(sunAmount, 8.0f) * 0.12f);
-    return color;
+    const float t = clamp01(-h * 3.0f);
+    return horizon * (1.0f - t) + ground * t;
 }
 
 [[nodiscard]]

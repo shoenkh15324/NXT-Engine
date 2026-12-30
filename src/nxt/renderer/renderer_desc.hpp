@@ -80,6 +80,15 @@ struct RendererShaderSet {
     /// @brief GPU 컬링·간접 인수 compute 셰이더 SPIR-V 워드 배열이다 (5-C4).
     std::span<const std::uint32_t> indirectCullCompute;
 
+    /// @brief IBL irradiance 큐브맵 적분 compute 셰이더 SPIR-V 워드 배열이다 (5-D3).
+    std::span<const std::uint32_t> iblIrradianceCompute;
+
+    /// @brief IBL pre-filtered 큐브맵 적분 compute 셰이더 SPIR-V 워드 배열이다 (5-D3).
+    std::span<const std::uint32_t> iblPrefilterCompute;
+
+    /// @brief IBL BRDF LUT 적분 compute 셰이더 SPIR-V 워드 배열이다 (5-D3).
+    std::span<const std::uint32_t> iblBrdfCompute;
+
     /// @brief 씬 패스 버텍스 단계 SPIR-V 워드 배열.
     std::span<const std::uint32_t> sceneVertex;
 

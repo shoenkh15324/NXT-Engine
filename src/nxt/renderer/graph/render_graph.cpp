@@ -34,6 +34,8 @@ const char* usageName(ResourceUsage usage) noexcept {
             return "StorageWrite";
         case ResourceUsage::Present:
             return "Present";
+        case ResourceUsage::Undefined:
+            return "Undefined";
     }
     return "Unknown";
 }
@@ -52,6 +54,8 @@ bool isReadUsage(ResourceUsage usage) noexcept {
         case ResourceUsage::DepthWrite:
         case ResourceUsage::StorageWrite:
         case ResourceUsage::TransferDst:
+        case ResourceUsage::Undefined:
+            // 초기화되지 않은 상태는 읽기가 아니다. 첫 접근이 항상 배리어를 받게 한다 (5-D3).
             return false;
     }
     return false;
@@ -59,14 +63,18 @@ bool isReadUsage(ResourceUsage usage) noexcept {
 
 std::optional<ResourceRef> RenderGraph::importResource(std::string name, rhi::ImageView view, rhi::Format format,
                                                        ResourceUsage initialUsage,
-                                                       std::optional<ResourceUsage> finalUsage) {
-    if (name.empty() || (format == rhi::Format::Undefined) || hasResourceName(name)) {
+                                                       std::optional<ResourceUsage> finalUsage,
+                                                       std::uint32_t mipLevels, std::uint32_t arrayLayers) {
+    if (name.empty() || (format == rhi::Format::Undefined) || (mipLevels == 0) || (arrayLayers == 0) ||
+        hasResourceName(name)) {
         return std::nullopt;
     }
 
     ResourceRecord record{};
-    record.desc.name = name;
+    record.desc.name = std::move(name);
     record.desc.format = format;
+    record.desc.mipLevels = mipLevels;
+    record.desc.arrayLayers = arrayLayers;
     record.imported = true;
     record.view = view;
     record.initialUsage = initialUsage;
@@ -77,7 +85,8 @@ std::optional<ResourceRef> RenderGraph::importResource(std::string name, rhi::Im
 
 std::optional<ResourceRef> RenderGraph::createResource(ResourceDesc desc) {
     if (desc.name.empty() || (desc.format == rhi::Format::Undefined) || (desc.extent.width == 0) ||
-        (desc.extent.height == 0) || (desc.mipLevels == 0) || hasResourceName(desc.name)) {
+        (desc.extent.height == 0) || (desc.mipLevels == 0) || (desc.arrayLayers == 0) ||
+        hasResourceName(desc.name)) {
         return std::nullopt;
     }
 
@@ -141,6 +150,11 @@ std::optional<CompileResult> RenderGraph::validateAccesses(std::vector<std::vect
                             "pass '" + pass.name + "' reads resource '" + resources_[access.resource.index].desc.name +
                                 "' as Present, which is a frame state and not a pass access");
             }
+            if (access.usage == ResourceUsage::Undefined) {
+                return fail(GraphError::InvalidUsage,
+                            "pass '" + pass.name + "' reads resource '" + resources_[access.resource.index].desc.name +
+                                "' as Undefined, which is a frame state and not a pass access");
+            }
             if (!isReadUsage(access.usage)) {
                 return fail(GraphError::InvalidUsage, "pass '" + pass.name + "' reads resource '" +
                                                           resources_[access.resource.index].desc.name +
@@ -158,6 +172,11 @@ std::optional<CompileResult> RenderGraph::validateAccesses(std::vector<std::vect
                 return fail(GraphError::InvalidUsage,
                             "pass '" + pass.name + "' writes resource '" + resources_[access.resource.index].desc.name +
                                 "' as Present, which is a frame state and not a pass access");
+            }
+            if (access.usage == ResourceUsage::Undefined) {
+                return fail(GraphError::InvalidUsage,
+                            "pass '" + pass.name + "' writes resource '" + resources_[access.resource.index].desc.name +
+                                "' as Undefined, which is a frame state and not a pass access");
             }
             if (isReadUsage(access.usage)) {
                 return fail(GraphError::InvalidUsage, "pass '" + pass.name + "' writes resource '" +
@@ -438,6 +457,7 @@ void RenderGraph::execute(rhi::CommandEncoder& graphicsEncoder, rhi::CommandEnco
             .extent = record.desc.extent,
             .mipLevels = record.desc.mipLevels,
             .usage = imageUsageFlagsFor(usages),
+            .arrayLayers = record.desc.arrayLayers,
         };
         acquired[lifetime.resource.index] = &pool.acquire(key);
     }
@@ -473,7 +493,7 @@ void RenderGraph::execute(rhi::CommandEncoder& graphicsEncoder, rhi::CommandEnco
         const rhi::Image image = resolveImageFor(step.resource);
         NXT_ASSERT_MSG(image.valid(), "배리어를 걸 이미지를 찾지 못했다.");
         if (image.valid()) {
-            recordImageBarrier(target, image, step, record.desc.mipLevels, computeQueue);
+            recordImageBarrier(target, image, step, record.desc.mipLevels, record.desc.arrayLayers, computeQueue);
         }
     };
 
