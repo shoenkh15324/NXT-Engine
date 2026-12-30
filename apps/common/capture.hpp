@@ -3,7 +3,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <nxt/engine/engine.hpp>
-#include <nxt/engine/frame_loop.hpp>
+#include <nxt/engine/frame/frame_loop.hpp>
 #include <span>
 
 namespace nxt::app {

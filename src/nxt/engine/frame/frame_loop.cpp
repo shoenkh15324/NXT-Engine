@@ -3,7 +3,7 @@
 #include <memory>
 #include <nxt/core/diagnostics/assert.hpp>
 #include <nxt/core/diagnostics/log.hpp>
-#include <nxt/engine/frame_loop.hpp>
+#include <nxt/engine/frame/frame_loop.hpp>
 #include <nxt/renderer/frame/frame_context.hpp>
 #include <optional>
 #include <span>

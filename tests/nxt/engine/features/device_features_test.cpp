@@ -1,6 +1,6 @@
 #include <cstdint>
 #include <doctest/doctest.h>
-#include <nxt/engine/device_features.hpp>
+#include <nxt/engine/features/device_features.hpp>
 #include <string>
 
 TEST_CASE("DeviceFeatures defaults are unsupported with explicit fallback keys (5-A0)") {

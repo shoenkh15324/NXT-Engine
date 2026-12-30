@@ -3,7 +3,7 @@
 #include <cstdint>
 #include <format>
 #include <fstream>
-#include <nxt/engine/device_features.hpp>
+#include <nxt/engine/features/device_features.hpp>
 #include <string>
 #include <string_view>
 

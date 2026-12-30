@@ -8,7 +8,7 @@
 #include <nxt/core/diagnostics/log.hpp>
 #include <nxt/core/diagnostics/profiler.hpp>
 #include <nxt/core/time/timer.hpp>
-#include <nxt/engine/benchmark_log.hpp>
+#include <nxt/engine/benchmark/benchmark_log.hpp>
 #include <nxt/engine/engine.hpp>
 #include <nxt/engine/scene/scene_proxy_bridge.hpp>
 #include <nxt/math/aabb.hpp>

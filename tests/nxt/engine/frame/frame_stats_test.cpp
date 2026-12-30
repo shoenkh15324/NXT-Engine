@@ -1,6 +1,6 @@
 #include <cstdint>
 #include <doctest/doctest.h>
-#include <nxt/engine/frame_stats.hpp>
+#include <nxt/engine/frame/frame_stats.hpp>
 #include <string_view>
 
 namespace {

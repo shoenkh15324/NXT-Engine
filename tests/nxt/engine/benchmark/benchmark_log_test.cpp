@@ -1,5 +1,5 @@
 #include <doctest/doctest.h>
-#include <nxt/engine/benchmark_log.hpp>
+#include <nxt/engine/benchmark/benchmark_log.hpp>
 #include <nxt/engine/engine.hpp>
 
 TEST_CASE("benchmark log formatter preserves timing tokens (5-C2)") {
