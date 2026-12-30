@@ -2,7 +2,7 @@
 
 초보자가 설계 문서와 코드를 읽을 때 만나는 주요 용어를 모았습니다.
 모르는 단어가 나오면 여기서 먼저 찾아보세요.
-설명은 Phase 4가 끝난 현재 구현을 기준으로 합니다.
+설명은 Phase 5까지 반영한 현재 구현을 기준으로 합니다.
 
 ---
 
@@ -128,6 +128,21 @@ roughness가 작으면 반사광이 좁고 날카롭고, 크면 넓고 부드럽
 ### IBL (Image-Based Lighting)
 정적 환경 큐브맵의 irradiance로 확산 환경광을, pre-filtered cubemap과 BRDF LUT로 시점 의존 반사를 계산하는 조명입니다.
 카메라가 움직여도 큐브맵을 다시 굽지 않고 매 프레임 시점 벡터로 반사 방향을 계산합니다.
+이미지와 descriptor는 `IBLProbe`가 소유하며, 첫 프레임 그래프의 GPU compute 패스가 한 번 생성합니다 (5-D1~D3).
+
+### Bindless / Material Set (5-A)
+bindless 경로는 텍스처·재질을 고정 크기 descriptor 배열에 두고 인덱스로 접근하는 방식입니다.
+`BindlessHeap`은 인덱스를 결정적으로 할당·해제하고, `BindlessMaterialSet`은 set 1의 texture/material 배열과 프레임 레인별 재질 UBO를 소유합니다.
+장치가 `descriptorIndexing`을 지원하지 않거나 `--bindless off`이면 per-texture descriptor set 경로로 내려갑니다.
+
+### 간접 드로우 / GPU 컬링 / 다중 간접 (5-B~C)
+간접 드로우는 draw 인수를 버퍼에 담아 `drawIndirect`/`drawIndexedIndirect`로 제출하는 방식입니다.
+`--gpu-cull`은 compute 셰이더가 프러스텀 컬링과 compaction을 수행해 간접 인수를 GPU에서 작성하고, `--multi-indirect`는 같은 상태의 오브젝트를 구간으로 묶어 `drawIndirectCount`로 제출합니다.
+`--indirect-verify`는 GPU 결과를 CPU 경로와 동기 비교하는 검증 모드이며, 기본값은 모두 `off`입니다.
+
+### HDR 후처리 (5-D4)
+`PostProcessPass`가 transient `hdrScene`에서 bright 영역을 추출·blur하고 ACES tonemap으로 swapchain에 출력하는 경로입니다.
+후처리 off이면 기존 LDR offscreen + `CopyPass` 또는 직접 그리기 경로를 사용합니다.
 
 ### Shadow Map (그림자 맵)
 빛 위치에서 장면을 한 번 그려서 각 픽셀의 가장 가까운 깊이를 저장한 이미지입니다.
@@ -299,13 +314,17 @@ acquire한 이미지가 사용 가능해지면 렌더 제출을 시작하고, �
 ### Command Buffer / CommandEncoder
 Command Buffer는 GPU 명령을 기록하는 버퍼이고, CommandEncoder는 엔진이 명령을 기록할 때 거치는 RHI 창구입니다.
 
+### Queue / QueueRole (5-C1)
+RHI는 그래픽스·compute·transfer 큐를 `QueueRole`로 구분합니다.
+전용 queue family가 있으면 compute·transfer 제출을 분리하고, 없으면 그래픽스 큐로 폴백합니다.
+
 ### Validation Layer (검증 레이어)
 Vulkan 사용이 올바른지 확인하는 디버깅 도구입니다.
 잘못된 API 호출, 잘못된 layout, 자원 누수 등을 로그로 알려줍니다.
 
 ### Device Lost / OOM
 GPU 장치가 제거되거나 메모리 할당이 실패한 상태입니다.
-현재 Phase 4 정책은 fail-fast이고, 프레임 제출·업로드를 중단한 뒤 프로세스를 종료하는 것입니다.
+현재 정책은 fail-fast이고, 프레임 제출·업로드를 중단한 뒤 프로세스를 종료하는 것입니다.
 정상 종료 순서와 자원 정리 규칙은 [rhi.md](02-components/rhi.md) §7에 있습니다.
 
 ---
@@ -333,4 +352,4 @@ Phase 4 부채는 [phase4-maintenance.md](../benchmarks/phase4/phase4-maintenanc
 
 ### 기준선 (Baseline)
 같은 조건에서 다시 측정해 비교하기 위한 성능·메모리 기준값입니다.
-Phase 4 기준선은 [phase4-baseline.md](../benchmarks/phase4/phase4-baseline.md)에 있습니다.
+Phase 4 기준선은 [phase4-baseline.md](../benchmarks/phase4/phase4-baseline.md)에 있고, Phase 5 측정은 [phase5-d5.md](../benchmarks/phase5/phase5-d5.md)·[phase5-d6.md](../benchmarks/phase5/phase5-d6.md)에 있습니다.

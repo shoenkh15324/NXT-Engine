@@ -1,6 +1,6 @@
 # 프레임 성능 표본 시퀀스
 
-프레임 성능을 어떻게 측정하고 요약하는지, Phase 4의 그래프·그림자·인스턴스 지표가 어디서 나오는지 설명합니다.
+프레임 성능을 어떻게 측정하고 요약하는지, Phase 4·5의 그래프·그림자·인스턴스·간접·IBL·후처리·compute 지표가 어디서 나오는지 설명합니다.
 
 ---
 
@@ -154,7 +154,7 @@ Phase 4 측정 결과는 [phase4-baseline.md](../../benchmarks/phase4/phase4-bas
 ## 5. 핵심 코드
 
 - [`src/nxt/core/diagnostics/profiler.cpp`](../../../src/nxt/core/diagnostics/profiler.cpp)
-- [`src/nxt/engine/frame_stats.cpp`](../../../src/nxt/engine/frame_stats.cpp)
-- [`src/nxt/engine/frame_loop.cpp`](../../../src/nxt/engine/frame_loop.cpp)
-- [`src/nxt/engine/engine_benchmark.cpp`](../../../src/nxt/engine/engine_benchmark.cpp)
+- [`src/nxt/engine/frame/frame_stats.cpp`](../../../src/nxt/engine/frame/frame_stats.cpp)
+- [`src/nxt/engine/frame/frame_loop.cpp`](../../../src/nxt/engine/frame/frame_loop.cpp)
+- [`src/nxt/engine/benchmark/engine_benchmark.cpp`](../../../src/nxt/engine/benchmark/engine_benchmark.cpp)
 - [`apps/sandbox/benchmark_report.cpp`](../../../apps/sandbox/benchmark_report.cpp)

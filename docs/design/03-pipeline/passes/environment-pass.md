@@ -279,5 +279,5 @@ shadow → sky → scene → grid → copy
 | [`shaders/ibl/ibl_irradiance.comp`](../../../../shaders/ibl/ibl_irradiance.comp), [`ibl_prefilter.comp`](../../../../shaders/ibl/ibl_prefilter.comp), [`ibl_brdf.comp`](../../../../shaders/ibl/ibl_brdf.comp) | GPU IBL 패스: irradiance·pre-filtered·BRDF LUT 적분 (5-D3) |
 | [`shaders/environment/grid.vert`](../../../../shaders/environment/grid.vert), [`shaders/environment/grid.frag`](../../../../shaders/environment/grid.frag) | 광선-평면 교점, 선·축·원점·페이드 계산 |
 | [`src/nxt/renderer/ibl/ibl_probe.hpp`](../../../../src/nxt/renderer/ibl/ibl_probe.hpp), [`ibl_probe.cpp`](../../../../src/nxt/renderer/ibl/ibl_probe.cpp) | persistent IBL 큐브맵·BRDF LUT 자원, cubemap 스카이 descriptor set, GPU IBL 생성 파이프라인 소유 (5-D1, 5-D3) |
-| [`src/nxt/renderer/renderer.cpp`](../../../../src/nxt/renderer/renderer.cpp) | sky/grid 패스 선언, 부착물 Load/Clear·최종 layout 선택 |
-| [`src/nxt/engine/engine.cpp`](../../../../src/nxt/engine/engine.cpp) | F1/F2/F3/Home/R 입력과 `EnvironmentSettings` 갱신 |
+| [`src/nxt/renderer/graph/renderer_graph.cpp`](../../../../src/nxt/renderer/graph/renderer_graph.cpp) | sky/grid 패스 선언, 부착물 Load/Clear·최종 layout 선택 |
+| [`src/nxt/engine/engine_input.cpp`](../../../../src/nxt/engine/engine_input.cpp) | F1/F2/F3/Home/R 입력과 `EnvironmentSettings` 갱신 |

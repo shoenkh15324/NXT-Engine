@@ -1,0 +1,117 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 500" width="1200" height="500" role="img" aria-labelledby="graphTitle graphDesc">
+  <title id="graphTitle">NXT-Engine frame graph and rendering pipeline</title>
+  <desc id="graphDesc">Pass sequence from compute and GPU IBL generation through shadow, sky, scene, grid, and post-processing, plus the compile and execute stages of the frame graph.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M1 1L9 5L1 9" fill="none" stroke="#3B5B7C" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+    <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
+      <path d="M40 0H0V40" fill="none" stroke="#15263C" stroke-width="1" opacity="0.42"/>
+    </pattern>
+  </defs>
+  <style>
+    .sans { font-family: 'Segoe UI', 'Helvetica Neue', Arial, sans-serif; }
+    .mono { font-family: 'Cascadia Code', 'SFMono-Regular', Consolas, 'Liberation Mono', monospace; }
+  </style>
+
+  <rect x="1" y="1" width="1198" height="498" rx="24" fill="#08111F" stroke="#1E334C" stroke-width="2"/>
+  <rect x="2" y="2" width="1196" height="496" rx="23" fill="url(#grid)"/>
+
+  <text x="56" y="58" class="mono" font-size="11" letter-spacing="2.2" fill="#38BDF8">RENDERING PIPELINE</text>
+  <text x="56" y="94" class="sans" font-size="30" font-weight="700" fill="#F8FAFC">Frame graph at a glance</text>
+  <text x="56" y="121" class="sans" font-size="13.5" fill="#94A3B8">Passes declare resource usage first; RenderGraph compiles deterministic order, barriers, and transient lifetimes.</text>
+
+  <!-- pass sequence -->
+  <text x="56" y="163" class="mono" font-size="10" letter-spacing="1.8" fill="#5284B8">DECLARED PASS ORDER</text>
+
+  <g class="mono" font-size="10.5" fill="#E2E8F0" text-anchor="middle">
+    <rect x="56" y="180" width="108" height="56" rx="10" fill="#0D1B2E" stroke="#2A5A82"/>
+    <text x="110" y="204">compute</text>
+    <text x="110" y="220" font-size="9" fill="#7DD3FC">post FX gain</text>
+
+    <path d="M164 208H186" stroke="#3B5B7C" stroke-width="1.5" marker-end="url(#arrow)"/>
+
+    <rect x="190" y="180" width="190" height="56" rx="10" fill="#0D1B2E" stroke="#2A5A82"/>
+    <text x="285" y="204">GPU IBL generation</text>
+    <text x="285" y="220" font-size="9" fill="#7DD3FC">irradiance · prefilter · BRDF</text>
+
+    <path d="M380 208H402" stroke="#3B5B7C" stroke-width="1.5" marker-end="url(#arrow)"/>
+
+    <rect x="406" y="180" width="94" height="56" rx="10" fill="#0D1B2E" stroke="#244666"/>
+    <text x="453" y="204">shadow</text>
+    <text x="453" y="220" font-size="9" fill="#7DD3FC">opt-in</text>
+
+    <path d="M500 208H522" stroke="#3B5B7C" stroke-width="1.5" marker-end="url(#arrow)"/>
+
+    <rect x="526" y="180" width="82" height="56" rx="10" fill="#0D1B2E" stroke="#244666"/>
+    <text x="567" y="204">sky</text>
+    <text x="567" y="220" font-size="9" fill="#7DD3FC">skybox</text>
+
+    <path d="M608 208H630" stroke="#3B5B7C" stroke-width="1.5" marker-end="url(#arrow)"/>
+
+    <rect x="634" y="180" width="94" height="56" rx="10" fill="#0D1B2E" stroke="#2A5A82"/>
+    <text x="681" y="204">scene</text>
+    <text x="681" y="220" font-size="9" fill="#7DD3FC">draw paths</text>
+
+    <path d="M728 208H750" stroke="#3B5B7C" stroke-width="1.5" marker-end="url(#arrow)"/>
+
+    <rect x="754" y="180" width="76" height="56" rx="10" fill="#0D1B2E" stroke="#244666"/>
+    <text x="792" y="204">grid</text>
+    <text x="792" y="220" font-size="9" fill="#7DD3FC">opt-in</text>
+
+    <path d="M830 208H852" stroke="#3B5B7C" stroke-width="1.5" marker-end="url(#arrow)"/>
+
+    <rect x="856" y="180" width="288" height="56" rx="10" fill="#0D1B2E" stroke="#2A5A82"/>
+    <text x="1000" y="204">post FX chain</text>
+    <text x="1000" y="220" font-size="9" fill="#7DD3FC">bloomExtract → bloomBlurH → bloomBlurV → tonemap</text>
+  </g>
+
+  <!-- compile / execute pipeline -->
+  <text x="56" y="286" class="mono" font-size="10" letter-spacing="1.8" fill="#5284B8">COMPILE &amp; EXECUTE</text>
+  <g class="mono" font-size="10.5" fill="#D5E2F0" text-anchor="middle">
+    <rect x="56" y="302" width="158" height="52" rx="10" fill="#0C1829" stroke="#244666"/>
+    <text x="135" y="326">import / create</text>
+    <text x="135" y="341" font-size="9" fill="#8FA8C0">persistent + transient</text>
+
+    <path d="M214 328H234" stroke="#3B5B7C" stroke-width="1.5" marker-end="url(#arrow)"/>
+
+    <rect x="238" y="302" width="138" height="52" rx="10" fill="#0C1829" stroke="#244666"/>
+    <text x="307" y="326">validate</text>
+    <text x="307" y="341" font-size="9" fill="#8FA8C0">cycles · producers</text>
+
+    <path d="M376 328H396" stroke="#3B5B7C" stroke-width="1.5" marker-end="url(#arrow)"/>
+
+    <rect x="400" y="302" width="168" height="52" rx="10" fill="#0C1829" stroke="#244666"/>
+    <text x="484" y="326">topological order</text>
+    <text x="484" y="341" font-size="9" fill="#8FA8C0">stable declaration order</text>
+
+    <path d="M568 328H588" stroke="#3B5B7C" stroke-width="1.5" marker-end="url(#arrow)"/>
+
+    <rect x="592" y="302" width="186" height="52" rx="10" fill="#0C1829" stroke="#244666"/>
+    <text x="685" y="326">barriers + lifetimes</text>
+    <text x="685" y="341" font-size="9" fill="#8FA8C0">usage-derived transitions</text>
+
+    <path d="M778 328H798" stroke="#3B5B7C" stroke-width="1.5" marker-end="url(#arrow)"/>
+
+    <rect x="802" y="302" width="130" height="52" rx="10" fill="#0C1829" stroke="#244666"/>
+    <text x="867" y="326">execute</text>
+    <text x="867" y="341" font-size="9" fill="#8FA8C0">record callbacks</text>
+
+    <path d="M932 328H952" stroke="#3B5B7C" stroke-width="1.5" marker-end="url(#arrow)"/>
+
+    <rect x="956" y="302" width="188" height="52" rx="10" fill="#0C1829" stroke="#244666"/>
+    <text x="1050" y="326">stats + capture</text>
+    <text x="1050" y="341" font-size="9" fill="#8FA8C0">passes · barriers · bytes</text>
+  </g>
+
+  <!-- fallback / resources -->
+  <rect x="56" y="390" width="538" height="72" rx="12" fill="#0B1728" stroke="#1F3A58"/>
+  <text x="76" y="414" class="mono" font-size="10" letter-spacing="1.5" fill="#7DD3FC">TRANSIENT RESOURCES</text>
+  <text x="76" y="435" class="mono" font-size="11" fill="#A9BACD">hdrScene · bloom half-res targets · sceneColor · depth</text>
+  <text x="76" y="451" class="sans" font-size="11" fill="#7F97B0">cached by format, extent, mip count, and usage</text>
+
+  <rect x="614" y="390" width="530" height="72" rx="12" fill="#0B1728" stroke="#1F3A58"/>
+  <text x="634" y="414" class="mono" font-size="10" letter-spacing="1.5" fill="#7DD3FC">OPTIONAL PATHS</text>
+  <text x="634" y="435" class="mono" font-size="11" fill="#A9BACD">postprocess off → LDR offscreen + CopyPass</text>
+  <text x="634" y="451" class="sans" font-size="11" fill="#7F97B0">compile failure → direct ScenePass fallback · GPU-driven paths opt-in</text>
+</svg>

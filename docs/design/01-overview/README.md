@@ -8,4 +8,4 @@
 
 | 문서 | 설명 |
 |---|---|
-| [architecture.md](architecture.md) | 전체 아키텍처, 레이어, 데이터·스레드 흐름, Phase 4 렌더링 아키텍처 |
+| [architecture.md](architecture.md) | 전체 아키텍처, 레이어, 데이터·스레드 흐름, Phase 4·5 렌더링 아키텍처 |

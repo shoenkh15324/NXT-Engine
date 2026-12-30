@@ -4,6 +4,7 @@
 
 파일이 어떤 형식으로 변환되는지는 [04-data-flow/mesh-loading.md](../04-data-flow/mesh-loading.md)와 [04-data-flow/texture-loading.md](../04-data-flow/texture-loading.md)에서 다룹니다.
 이 문서는 "언제, 어느 스레드가, 어떤 수명으로 처리하는가"에 집중합니다.
+비동기 업로드가 bindless 텍스처 인덱스·간접 버퍼와 어떻게 연계되는지는 [../02-components/bindless-indirect.md](../02-components/bindless-indirect.md) §3.3, §4를 참고하세요.
 
 ---
 

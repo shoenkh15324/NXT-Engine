@@ -132,4 +132,4 @@ swapchain created: images=4 extent=1280x720 format=B8G8R8A8Srgb present=Fifo
 그래서 WSL 환경에서 60fps 근처로 맞춰지는 것은 엔진의 하드코딩된 제한이 아니라 FIFO(VSync) 폴백 때문입니다.
 벤치마크에서는 `cpu record`, `gpu frame`, `p50/p95`를 보고, `fps`는 참고값으로 봅니다.
 
-핵심 코드: [`src/nxt/engine/frame_loop.cpp`](../../../src/nxt/engine/frame_loop.cpp), [`src/nxt/graphics/backends/vulkan/frame/vulkan_command_buffer.cpp`](../../../src/nxt/graphics/backends/vulkan/frame/vulkan_command_buffer.cpp), [`src/nxt/graphics/backends/vulkan/frame/vulkan_swapchain.cpp`](../../../src/nxt/graphics/backends/vulkan/frame/vulkan_swapchain.cpp), [`apps/sandbox/options.cpp`](../../../apps/sandbox/options.cpp).
+핵심 코드: [`src/nxt/engine/frame/frame_loop.cpp`](../../../src/nxt/engine/frame/frame_loop.cpp), [`src/nxt/graphics/backends/vulkan/frame/vulkan_command_buffer.cpp`](../../../src/nxt/graphics/backends/vulkan/frame/vulkan_command_buffer.cpp), [`src/nxt/graphics/backends/vulkan/frame/vulkan_swapchain.cpp`](../../../src/nxt/graphics/backends/vulkan/frame/vulkan_swapchain.cpp), [`apps/sandbox/options.cpp`](../../../apps/sandbox/options.cpp).

@@ -1,7 +1,7 @@
 # 컬링과 그리기 시퀀스
 
 이 문서는 한 프레임에서 월드의 오브젝트가 어떻게 걸러지고, 배치되고, 여러 렌더 패스를 거쳐 화면에 그려지는지 설명합니다.
-Phase 4가 끝난 현재 구현을 기준으로 하며, 용어가 낯설면 [용어 사전](../00-glossary.md)과 [NXT Engine 아키텍처](../01-overview/architecture.md)를 먼저 보세요.
+Phase 5까지 반영한 현재 구현을 기준으로 하며, 용어가 낯설면 [용어 사전](../00-glossary.md)과 [NXT Engine 아키텍처](../01-overview/architecture.md)를 먼저 보세요.
 
 이 문서는 전체 흐름을 잇는 허브 역할을 합니다.
 각 주제의 내부 동작은 아래 상세 문서에서 깊게 다룹니다.
@@ -33,37 +33,38 @@ sequenceDiagram
     participant SP as ScenePass
     participant EP as EnvironmentPass
     participant SHP as ShadowPass
-    participant CP as CopyPass
-    participant ENC as CommandEncoder
-    participant W as World
-    participant REG as Mesh/Texture Registry
 
     FL->>EF: recordFrame(encoder, FrameTarget)
-    EF->>EF: 카메라 view/projection/frustum 계산
+    EF->EF: 카메라 view/projection/frustum 계산
     EF->>R: cull(world, frustum, cullingEnabled, drawList)
     R-->>EF: DrawList
+    
     opt features.instancing
         EF->>BL: buildBatches(drawList, batchList)
     end
-    EF->>EF: 방향광 방향·색·ambient 계산, FrameContext 구성
+    
+    EF->EF: 방향광·FrameContext 구성
     EF->>R: record(encoder, FrameContext, world)
     R->>IU: batchList가 있으면 인스턴스 배열 upload 또는 clearFrame
-    R->>R: shadow 행렬과 그림자 파라미터 계산
-    R->>G: shadow·sky·scene·grid·copy 패스 선언과 자원 import/create
+    R->>R: shadow 행렬·그림자 파라미터, compute/IBL/간접 경로 준비
+    R->>G: compute·IBL 생성·shadow·sky·scene·grid·후처리/copy 패스 선언
     R->>G: compile()
     G-->>R: 패스 순서, 배리어 계획, transient 수명
+    
     alt 컴파일 성공
         R->>G: execute(encoder, context, compiled, transientPool)
+        G->>G: compute 패스와 첫 프레임 GPU IBL 생성 패스 기록
         G->>SHP: shadow 패스가 켜져 있으면 그림자 맵 기록
-        G->>EP: sky가 켜져 있으면 하늘 Clear
-        G->>SP: ScenePass 기록 - 일반 경로 또는 인스턴스 경로
+        G->>EP: sky가 켜져 있으면 하늘 Clear 또는 cubemap 기록
+        G->>SP: ScenePass 기록 - 경로 우선순위에 따라 GPU cull/multi indirect/indirect/multidraw/instanced/per-object
         G->>EP: grid가 켜져 있으면 기준면 기록
-        G->>CP: multipass이면 offscreen 색을 swapchain으로 복사
+        G->>G: 후처리 on이면 bloom extract/blur/tonemap, off이면 multipass CopyPass
         G-->>R: 그래프 실행 완료
     else 컴파일 실패
         R->>R: 오류 로그
         R->>SP: ScenePass 직접 기록 fallback
     end
+    
     R->>R: GraphStats 갱신
     R-->>EF: 이번 프레임 씬 draw 수
     EF-->>FL: draw 수
@@ -172,7 +173,19 @@ sky의 역투영·구름·헤이즈, grid의 교점·깊이·LOD·페이드·프
 
 ---
 
-## 6. ScenePass의 두 가지 경로
+## 6. ScenePass의 그리기 경로
+
+`ScenePass`는 다음 우선순위로 경로를 선택합니다.
+자세한 선택 조건과 descriptor·셰이더 계산은 [passes/scene-pass.md](passes/scene-pass.md)에 있습니다.
+
+1. GPU 작성 다중 간접 구간이 준비되면 `recordMultiIndirect` (5-C5)
+2. GPU 컬링 결과가 준비되면 `recordGpuCull` (5-C4)
+3. CPU 간접 인수가 준비되면 간접 `recordPerObject` (5-B2)
+4. `multiDraw`가 켜져 있으면 `recordMultiDraw` (5-A3)
+5. 인스턴스 배치·업로드가 유효하면 `recordInstanced` (4-D3)
+6. 그 외에는 일반 `recordPerObject`로 폴백
+
+GPU 컬링·다중 간접·간접·다중 드로우 경로는 모두 기본값 `off`인 opt-in이며, 장치 기능이나 준비 상태가 맞지 않으면 다음 경로로 내려갑니다.
 
 ### 6.1 일반 경로
 
@@ -200,7 +213,9 @@ set 0~3·5 배치(다중 간접은 set 4 포함), 80/96바이트 push constant, 
 
 ---
 
-## 7. offscreen 복사
+## 7. offscreen 복사와 HDR 후처리
+
+`--postprocess on`(기본 on)이면 HDR `hdrScene`과 bloom/tonemap 패스를 사용하고, 후처리 off이면 아래 `multipass`/`CopyPass` 경로를 사용합니다.
 
 `multipass`가 켜져 있고 swapchain이 전송 대상을 지원하면 `Renderer`는 swapchain 색 이미지에 바로 그리지 않고 transient offscreen 이미지에 먼저 그립니다.
 
@@ -293,4 +308,4 @@ transform과 color는 인스턴스 속성에서 오므로 push constant에서는
 
 이 값들은 프레임 로그와 `--report-json` 벤치마크 리포트에 그대로 들어가고, [phase4-baseline.md](../../benchmarks/phase4/phase4-baseline.md)와 [phase4-maintenance.md](../../benchmarks/phase4/phase4-maintenance.md)의 측정 근거가 됩니다.
 
-핵심 코드는 [`src/nxt/renderer/renderer.cpp`](../../../src/nxt/renderer/renderer.cpp), [`src/nxt/renderer/passes/scene_pass.cpp`](../../../src/nxt/renderer/passes/scene_pass.cpp), [`src/nxt/renderer/passes/shadow_pass.cpp`](../../../src/nxt/renderer/passes/shadow_pass.cpp), [`src/nxt/renderer/passes/environment_pass.cpp`](../../../src/nxt/renderer/passes/environment_pass.cpp), [`src/nxt/renderer/graph/render_graph.cpp`](../../../src/nxt/renderer/graph/render_graph.cpp), [`src/nxt/renderer/scene/batch_list.cpp`](../../../src/nxt/renderer/scene/batch_list.cpp), [`src/nxt/renderer/upload/instance_upload.cpp`](../../../src/nxt/renderer/upload/instance_upload.cpp), [`shaders/scene/scene.frag`](../../../shaders/scene/scene.frag)에 있습니다.
+핵심 코드는 [`src/nxt/renderer/graph/renderer_graph.cpp`](../../../src/nxt/renderer/graph/renderer_graph.cpp), [`src/nxt/renderer/renderer.cpp`](../../../src/nxt/renderer/renderer.cpp), [`src/nxt/renderer/passes/scene_pass.cpp`](../../../src/nxt/renderer/passes/scene_pass.cpp), [`src/nxt/renderer/passes/scene_pass_record.cpp`](../../../src/nxt/renderer/passes/scene_pass_record.cpp), [`src/nxt/renderer/passes/shadow_pass.cpp`](../../../src/nxt/renderer/passes/shadow_pass.cpp), [`src/nxt/renderer/passes/environment_pass.cpp`](../../../src/nxt/renderer/passes/environment_pass.cpp), [`src/nxt/renderer/graph/render_graph.cpp`](../../../src/nxt/renderer/graph/render_graph.cpp), [`src/nxt/renderer/scene/batch_list.cpp`](../../../src/nxt/renderer/scene/batch_list.cpp), [`src/nxt/renderer/upload/instance_upload.cpp`](../../../src/nxt/renderer/upload/instance_upload.cpp), [`shaders/scene/scene.frag`](../../../shaders/scene/scene.frag)에 있습니다.

@@ -300,8 +300,8 @@ per-object 경로와 같고, 깊이 on/off 모두 출력이 유지됩니다. Sce
 ## 6. 현재 한계
 
 - **그림자 패스는 인스턴싱을 쓰지 않음**: `ShadowPass`는 아직 `World`를 직접 돌며 캐스터마다 draw를 하나씩 기록합니다. 그래서 10만 캐스터 장면에서는 ScenePass draw 수는 줄어도 shadow draw 수는 줄지 않습니다.
-- **indirect draw/GPU driven 없음**: CPU가 배치 목록과 인스턴스 데이터를 만들고 업로드합니다. `drawIndexedIndirect`, GPU culling, meshlet은 Phase 5 이후 범위입니다.
-- **bindless descriptor 없음**: 재질마다 texture descriptor set이 하나씩 필요하고, 배치가 바뀔 때 set 1 bind가 발생할 수 있습니다.
+- **간접·GPU 컬링 경로와의 관계**: Phase 5에서 간접 드로우(5-B), GPU 컬링(5-C4), 다중 간접(5-C5) 경로가 추가됐습니다. 이 경로들은 인스턴스 경로보다 우선하며 모두 기본값 `off`인 opt-in이라, 켜져 있지 않으면 배치 인스턴싱이 기본 드로우 경로로 동작합니다. 아키텍처는 [../02-components/bindless-indirect.md](../02-components/bindless-indirect.md)에 정리되어 있습니다.
+- **bindless on/off와 set 1 bind**: bindless on(기본)이면 set 1의 고정 크기 texture/material 배열을 파이프라인당 한 번 bind하므로 배치가 바뀌어도 재질 bind가 늘지 않습니다 (5-A). `--bindless off`이면 텍스처별 descriptor set을 배치가 바뀔 때마다 bind합니다.
 - **투명 오브젝트 정렬 없음**: 배치로 묶는 과정은 visible 순서를 보존하지만, 배치별로 묶이면서 draw 순서는 visible 순서와 달라질 수 있습니다. 현재는 모두 불투명 깊이 테스트 경로라 결과가 같지만, 투명 렌더링을 추가하면 배치 순서와 정렬 규칙을 다시 정해야 합니다.
 - **인스턴스 capacity 증가 시 재할당**: 슬롯 capacity가 부족하면 그 슬롯 버퍼를 해제·재할당합니다. 워밍업 중 최대 인스턴스 수에 도달하면 이후에는 할당이 늘지 않습니다.
 
@@ -320,7 +320,7 @@ per-object 경로와 같고, 깊이 on/off 모두 출력이 유지됩니다. Sce
 |---|---|
 | [`src/nxt/renderer/scene/batch_list.hpp`](../../../src/nxt/renderer/scene/batch_list.hpp), [`batch_list.cpp`](../../../src/nxt/renderer/scene/batch_list.cpp) | `BatchKey`, `InstanceData`, `Batch`, 두 번 훑기 배칭 |
 | [`src/nxt/renderer/upload/instance_upload.hpp`](../../../src/nxt/renderer/upload/instance_upload.hpp), [`instance_upload.cpp`](../../../src/nxt/renderer/upload/instance_upload.cpp) | 16슬롯 ring, capacity 계획, 매핑 복사, `reserveAll` |
-| [`src/nxt/renderer/passes/scene_pass.cpp`](../../../src/nxt/renderer/passes/scene_pass.cpp) | 인스턴스 경로 선택, binding 1, `firstInstance` draw |
-| [`src/nxt/renderer/renderer.cpp`](../../../src/nxt/renderer/renderer.cpp) | 프레임별 upload/clear, 인스턴스 통계 수집 |
+| [`src/nxt/renderer/passes/scene_pass_record.cpp`](../../../src/nxt/renderer/passes/scene_pass_record.cpp) | 인스턴스 경로 선택, binding 1, `firstInstance` draw |
+| [`src/nxt/renderer/graph/renderer_graph.cpp`](../../../src/nxt/renderer/graph/renderer_graph.cpp) | 프레임별 upload/clear, 인스턴스 통계 수집 |
 | [`src/nxt/engine/engine.cpp`](../../../src/nxt/engine/engine.cpp) | `features.instancing`일 때 `buildBatches()` 호출과 `FrameContext` 연결 |
 | [`shaders/scene/scene_instanced.vert`](../../../shaders/scene/scene_instanced.vert) | per-instance 행렬 네 열과 색 입력 |

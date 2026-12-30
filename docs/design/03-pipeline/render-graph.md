@@ -1,9 +1,10 @@
 # 렌더 그래프 적용 상세
 
-이 문서는 NXT Engine의 Phase 4 렌더러가 `RenderGraph`를 실제로 어떻게 사용하는지 설명합니다.
+이 문서는 NXT Engine의 현재 렌더러가 `RenderGraph`를 실제로 어떻게 사용하는지 설명합니다.
 패스 하나하나의 내부 동작은 [passes/](passes/) 아래 문서에서 따로 다루고, 여기서는 "패스를 선언하고 검증하고 실행하는 틀"에 집중합니다.
 
 전체 렌더링 흐름은 [rendering.md](rendering.md)를 먼저 보면 이해하기 쉽습니다.
+바인드리스/간접 드로우 아키텍처가 그래프에서 어떻게 배리어·transient 수명과 연계되는지는 [../02-components/bindless-indirect.md](../02-components/bindless-indirect.md) §2를 참고하세요.
 
 ---
 
@@ -101,12 +102,13 @@ transient 자원은 `TransientPool`에서 꺼낸 할당의 이미지와 뷰를 �
 
 ---
 
-## 3. Phase 4 패스 선언
+## 3. 패스 선언
 
 `Renderer::buildGraph()`는 기능 토글에 따라 다음 패스를 선언합니다.
 
 | 패스 | 선언 조건 | 읽기 | 쓰기 | 주요 의존성 |
 |---|---|---|---|---|
+| `compute` | `ComputePass` 활성 | 없음 | `computeOutput` — `StorageWrite` | 그래픽스 또는 compute encoder에 기록되며 ScenePass가 set 3으로 gain을 소비합니다 (5-C3). |
 | `iblIrradiance`/`iblPrefilter`/`iblBrdf` | IBL 자원 미생성(첫 프레임) | 없음 | 각 IBL 자원 — `StorageWrite` | 그래픽스 encoder에 render pass 밖 dispatch로 기록되며 sky·scene 소비자보다 앞입니다 (5-D3). |
 | `bloomExtract`/`bloomBlurH`/`bloomBlurV`/`tonemap` | 후처리 on (`PostProcessPass`) | `hdrScene`/bloom 이전 패스 — `Sampled` | 중간 HDR·bloom 자원 또는 후처리 최종 swapchain 색 — `ColorAttachment` | 후처리 on이면 `copy` 대신 tonemap이 swapchain 색 부착물에 `PresentSrc`로 씁니다 (5-D4). |
 | `shadow` | `ShadowPass`가 valid | 없음 | `shadowMap` — `DepthWrite` | 그림자 맵을 쓰는 첫 생산자입니다. |
@@ -139,6 +141,8 @@ copy는 scene/grid가 쓴 offscreen 색을 읽으므로 마지막에 실행됩�
 - `shadow`가 꺼지면 `ShadowPass` 자체가 만들어지지 않으므로 `shadowMap` import와 `shadow` 선언을 건너뜁니다. ScenePass도 그림자 읽기를 선언하지 않습니다.
 - `grid`가 꺼지면 `grid` 패스를 선언하지 않고, ScenePass의 깊이 저장 여부(`storeDepth`)가 false가 됩니다.
 - `multipass`가 꺼지면 transient `sceneColor`와 `copy` 패스를 만들지 않고 swapchain 색에 직접 그립니다.
+- `postprocess`가 켜지면 `copy` 대신 `bloomExtract`/`bloomBlurH`/`bloomBlurV`/`tonemap` 패스를 선언하고, HDR `hdrScene`을 transient로 만듭니다.
+- `compute` 패스는 `ComputePass`가 활성일 때만 선언되며, GPU 컬링·다중 간접 writer의 compute dispatch는 `IndirectGpuWriter`가 별도 encoder에 기록합니다 (5-C4~C6).
 
 ---
 
@@ -305,7 +309,13 @@ flowchart TD
 
 ---
 
-## 8. 핵심 코드
+## 8. compute 도메인과 배리어 (5-C3)
+
+`PassDesc::domain`이 `Compute`인 패스는 `RenderGraph::execute(encoder, computeEncoder, ...)`에서 compute encoder에 기록된다. compute 자원의 `StorageRead`/`StorageWrite` 배리어는 `ComputeShader` stage를 사용하며, compute 전용 큐에서는 지원하지 않는 그래픽스 stage를 compute 호환 stage로 보정한다. `computeOutput`은 `StorageWrite -> Sampled` 배리어로 ScenePass가 소비한다.
+
+---
+
+## 9. 핵심 코드
 
 | 파일 | 역할 |
 |---|---|
@@ -313,10 +323,7 @@ flowchart TD
 | [`src/nxt/renderer/graph/render_graph.cpp`](../../../src/nxt/renderer/graph/render_graph.cpp) | 검증, 위상 정렬, 수명, 배리어 계획, 실행 |
 | [`src/nxt/renderer/graph/transient_pool.hpp`](../../../src/nxt/renderer/graph/transient_pool.hpp) | 풀 키, 할당 구조, 공개 API |
 | [`src/nxt/renderer/graph/transient_pool.cpp`](../../../src/nxt/renderer/graph/transient_pool.cpp) | 이미지 용도 변환, 배리어 기록, 풀 acquire/release |
-| [`src/nxt/renderer/renderer.cpp`](../../../src/nxt/renderer/renderer.cpp) | `buildGraph()`, 자원 import, 패스 선언, `record()` 폴백·통계 |
+| [`src/nxt/renderer/graph/renderer_graph.cpp`](../../../src/nxt/renderer/graph/renderer_graph.cpp) | `buildGraph()`, 자원 import, 패스 선언, `record()` 폴백·통계 |
+| [`src/nxt/renderer/renderer.cpp`](../../../src/nxt/renderer/renderer.cpp) | Renderer 수명·자원·컬링·패스 리소스 생성 |
 
 관련 문서: [rendering.md](rendering.md), [passes/scene-pass.md](passes/scene-pass.md), [passes/shadow-pass.md](passes/shadow-pass.md), [passes/environment-pass.md](passes/environment-pass.md), [passes/copy-pass.md](passes/copy-pass.md).
-
-## 5-C3 compute 도메인과 배리어
-
-`PassDesc::domain`이 `Compute`인 패스는 `RenderGraph::execute(encoder, computeEncoder, ...)`에서 compute encoder에 기록된다. compute 자원의 `StorageRead`/`StorageWrite` 배리어는 `ComputeShader` stage를 사용하며, compute 전용 큐에서는 지원하지 않는 그래픽스 stage를 compute 호환 stage로 보정한다. `computeOutput`은 `StorageWrite -> Sampled` 배리어로 ScenePass가 소비한다.

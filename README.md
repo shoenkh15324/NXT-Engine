@@ -1,454 +1,300 @@
-# NXT Engine
+<p align="center">
+  <img src="docs/assets/readme/banner.svg" alt="NXT-Engine — a modern C++20 / Vulkan 1.3 rendering engine" width="100%">
+</p>
 
-> A modern, data-oriented rendering engine built for learning and experimentation.
+<p align="center">
+  <img src="docs/assets/readme/hero.webp" alt="NXT-Engine sandbox demo scene with textured materials, sky, grid, shadows, and HDR post-processing" width="100%">
+</p>
 
-[![C++20](https://img.shields.io/badge/C%2B%2B-20-blue.svg)](https://en.cppreference.com/w/cpp/20)
-[![CMake](https://img.shields.io/badge/CMake-3.25+-green.svg)](https://cmake.org/)
-[![Vulkan](https://img.shields.io/badge/Vulkan-1.3-red.svg)](https://www.vulkan.org/)
-[![License](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
-[![Platform](https://img.shields.io/badge/Platform-Linux%20%7C%20Windows-lightgrey.svg)]()
+<p align="center"><sub>NXT-Engine sandbox demo — bindless materials, directional shadows, GPU IBL, and HDR bloom/ACES tonemapping. Captured at 1280×720 from the real render path.</sub></p>
 
----
-
-## Table of Contents
-
-- [Overview](#overview)
-- [Architecture](#architecture)
-  - [Core Subsystems](#core-subsystems)
-- [Features](#features)
-  - [3D Scene & Assets](#3d-scene--assets)
-  - [Render Graph](#render-graph)
-  - [Environment](#environment)
-  - [App Common Library](#app-common-library)
-  - [Job System](#job-system)
-  - [Parallel Culling](#parallel-culling)
-  - [Concurrency Verification](#concurrency-verification)
-- [Building](#building)
-  - [Requirements](#requirements)
-  - [Quick Start (Linux / WSL2)](#quick-start-linux--wsl2)
-  - [ThreadSanitizer (WSL2 / Linux)](#threadsanitizer-wsl2--linux)
-  - [Windows (MSVC)](#windows-msvc)
-  - [Build Presets](#build-presets)
-- [Sandbox Options](#sandbox-options)
-  - [Example: Baseline Measurement](#example-baseline-measurement)
-- [Documentation](#documentation)
-- [Project Structure](#project-structure)
-- [Testing](#testing)
-  - [Test Labels](#test-labels)
-  - [Continuous Integration](#continuous-integration)
-- [Benchmarks](#benchmarks)
-- [Contributing](#contributing)
-- [License](#license)
-- [Status](#status)
+<p align="center">
+  <a href="#overview">Overview</a> ·
+  <a href="#features">Features</a> ·
+  <a href="#architecture">Architecture</a> ·
+  <a href="#performance">Performance</a> ·
+  <a href="#build-and-run">Build &amp; Run</a> ·
+  <a href="#project-structure">Project Structure</a> ·
+  <a href="#roadmap">Roadmap</a> ·
+  <a href="#documentation">Documentation</a>
+</p>
 
 ---
 
 ## Overview
 
-NXT Engine is a **CPU-first** rendering engine written in modern C++20. It focuses on:
+**NXT-Engine** is a from-scratch C++20 / Vulkan 1.3 rendering engine built for learning and serious systems work. It is not a thin layer over a framework: the repository owns its job scheduler, RHI abstraction, glTF/texture pipeline, render graph, renderer passes, engine loop, and benchmark harness.
 
-- **Explicit concurrency** — Thread pool, job system, and parallel algorithms built from scratch
-- **Data-oriented design** — Cache-friendly layouts, minimal allocations, predictable memory patterns
-- **Vulkan 1.3** — Low-level graphics with validation layers, synchronization primitives
-- **Instrumentation** — Frame profiling (p50/p95), structured logging, deterministic testing
+The project is shaped by four principles:
 
-The engine is developed in phases. Phases 0–2 are complete: Vulkan foundation, CPU runtime and job system, glTF scene loading, textures, and asynchronous scene lifetime. Phase 3 completed its 3D camera, projection, transform, depth, culling, and Free Fly controls. Phase 4 is complete: render graph and multipass, procedural sky/grid environment, materials and lighting, shadows, batching and instancing, baseline measurements, and the maintenance gate are all documented in the Phase 4 guide and benchmark reports.
+- **Explicit concurrency** — an owner-thread job scheduler, per-worker SPSC queues, a job counter, and deterministic fake-thread tests for the CPU runtime.
+- **Data-oriented foundations** — cache-friendly structures, persistent mapped upload slots, deterministic descriptor indices, and explicit ownership/lifetime contracts.
+- **Architecture before tricks** — a declarative frame graph, a backend-independent RHI boundary, and opt-in GPU-driven paths with well-defined fallbacks.
+- **Measured changes** — every major rendering path is compared in reproducible benchmarks with CPU/GPU timings, resource snapshots, and frame-capture verification.
 
----
+Phases 0–5 are complete. The engine currently ships a runnable sandbox demo, a bindless material path, directional shadows, procedural/cubemap sky, GPU-generated IBL, HDR bloom/ACES post-processing, instanced rendering, and opt-in CPU indirect / GPU-culling / multi-indirect paths. The working tree validates with **620 default tests** and **61 stress tests**.
 
-## Architecture
-
-```mermaid
-flowchart TB
-    subgraph Engine["Engine"]
-        direction TB
-
-        subgraph Init["Initialization"]
-            Window["Window\n(Win32/Wayland)"]
-            Instance["Instance\n(Vulkan entry)"]
-            Surface["Surface\n(window ↔ GPU)"]
-            Device["Device\n(logical GPU)"]
-            Swapchain["Swapchain\n(present images)"]
-        end
-
-        subgraph JobSystem["Scheduler (Job System)"]
-            direction LR
-            Scheduler["Scheduler\n(round-robin · waitIdle · parallelFor)"]
-
-            subgraph Workers["Worker Pool"]
-                direction TB
-                W0["Worker 0\nSPSC Queue (64)"]
-                W1["Worker 1\nSPSC Queue (64)"]
-                W2["Worker 2\nSPSC Queue (64)"]
-                WN["Worker N\nSPSC Queue (64)"]
-            end
-
-            JobCounter["JobCounter\n(atomic + mutex/condvar)"]
-        end
-
-        subgraph Runtime["Per-Frame Runtime"]
-            direction TB
-            Renderer["Renderer\nCull · RenderGraph · Record"]
-            FrameLoop["FrameLoop\nacquire → record → submit → present"]
-        end
-
-        StdThreadSource["StdThreadSource\n(std::thread factory)"]
-        ThreadSource["ThreadSource\n(abstraction)"]
-    end
-
-    %% Initialization flow
-    Window --> Instance
-    Instance --> Surface
-    Surface --> Device
-    Device --> Swapchain
-
-    %% Job system setup
-    StdThreadSource --> ThreadSource
-    ThreadSource --> Scheduler
-    Scheduler --> Workers
-    Scheduler --> JobCounter
-
-    %% Per-frame connections
-    Scheduler -.->|"submit / waitIdle"| Renderer
-    Scheduler -.->|"submit / waitIdle"| FrameLoop
-    Renderer -->|"Cull()\nparallelFor"| Scheduler
-    Renderer -->|"DrawList"| FrameLoop
-    FrameLoop -->|"acquire/present"| Swapchain
-
-    %% Styling
-    classDef init fill:#e3f2fd,stroke:#1565c0,stroke-width:2px
-    classDef job fill:#fff3e0,stroke:#ef6c00,stroke-width:2px
-    classDef runtime fill:#e8f5e9,stroke:#2e7d32,stroke-width:2px
-    classDef worker fill:#fff8e1,stroke:#f9a825,stroke-width:1px
-
-    class Window,Instance,Surface,Device,Swapchain init
-    class Scheduler,JobCounter,ThreadSource,StdThreadSource job
-    class Renderer,FrameLoop runtime
-    class W0,W1,W2,WN worker
-```
-
-### Core Subsystems
-
-| Module           | Purpose                                  | Key Types                                                    |
-| ---------------- | ---------------------------------------- | ------------------------------------------------------------ |
-| `nxt_core`       | Diagnostics, memory, concurrency, time   | `LogManager`, `Arena`, `Scheduler`, `Profiler`               |
-| `nxt_math`       | Linear algebra, geometry, culling        | `Vec3`, `Mat4`, `Frustum`, `AABB`                            |
-| `nxt_platform`   | Window and input abstraction (Win32/Wayland) | `Window`, `EventLoop`, `InputDevice`                    |
-| `nxt_graphics`   | RHI + Vulkan backend                     | `Device`, `Swapchain`, `CommandEncoder`                      |
-| `nxt_renderer`   | Scene rendering, graph, passes, camera   | `Renderer`, `RenderGraph`, `TransientPool`, `ScenePass`, `EnvironmentPass`, `ShadowPass`, `BatchList`, `InstanceUploader` |
-| `nxt_engine`     | Composition, frame orchestration         | `Engine`, `FrameLoop`, `EngineDesc`, `RenderFeatures`        |
-| `nxt_assets`     | glTF loading, textures, async resources  | `AssetManager`, `GltfLoader`, `AsyncAssetLoader`             |
-| `nxt_app_common` | Shared application utilities             | CLI parser, logging, shader loader, texture/frame capture    |
+> NXT-Engine is an educational, systems-first engine—not a production game engine. Implemented features and planned work are kept separate below.
 
 ---
 
 ## Features
 
-### 3D Scene & Assets
+### Rendering pipeline and frame graph
 
-- **glTF loading** — mesh and texture loading with contract validation and `baseColorFactor` fallback
-- **Async asset pipeline** — frame-budgeted GPU uploads, placeholder handles, and delayed resource destruction
-- **3D camera** — free-fly controls with WASD, Space/Shift vertical movement, right/middle-drag look and pan, wheel dolly, click picking, and speed/sensitivity options
-- **Projection and depth** — perspective/orthographic projection, world transforms, depth buffer, and frustum culling
-- **Default demo** — eight content objects plus a large receiver-only floor, with multipass, lighting, shadows, sky/grid, and instancing enabled by default
+- **Declarative `RenderGraph`** — passes declare reads, writes, usages, and callbacks; `compile()` validates cycles, missing producers, and duplicate writes, then produces deterministic order, barriers, and transient lifetimes.
+- **Frame-local `TransientPool`** — reuses HDR scene, bloom, offscreen color, and depth-like temporary images by format/extent/mip/usage, with no per-frame image creation after warmup.
+- **Pass set** — `ComputePass`, GPU IBL generation, `ShadowPass`, `EnvironmentPass` (sky + grid), `ScenePass`, `PostProcessPass`, and `CopyPass`.
+- **Fallback discipline** — a graph compile failure falls back to direct `ScenePass` recording; device/feature limitations select CPU or per-object paths instead of failing silently.
 
-### Render Graph
+### GPU-driven rendering
 
-- **Declarative passes** — explicit reads/writes, usages, and callbacks with deterministic topological compilation
-- **Validation** — cycles, missing producers, and duplicate writes are rejected as explicit errors
-- **Transient resources** — frame-local pool with lifetime-based reuse and usage-derived layout barriers
-- **Multipass proof** — scene rendered to a transient offscreen image, then copied to the swapchain (`--multipass on`)
-- **Graph stats** — pass count, barrier count, transient bytes, and compiled pass order in frame logs
+- **Bindless materials** — `BindlessHeap` provides deterministic LIFO descriptor allocation, while `BindlessMaterialSet` holds fixed 64-entry texture/material arrays and per-frame-lane material UBOs. A per-texture descriptor-set path remains available for comparison.
+- **Indirect rendering** — CPU-built `DrawIndirect`/`DrawIndexedIndirect` arguments with 16 frame slots and separate non-indexed/indexed buffers.
+- **GPU culling** — `indirect_cull.comp` performs frustum culling and order-preserving compaction on the GPU with 64-lane workgroups and multi-stage scan/compaction.
+- **Multi-indirect rendering** — stable segment grouping, `IndirectObjectRecord` storage, `drawIndirectCount`/`drawIndexedIndirectCount`, and 32,768-source compute chunks.
+- **Opt-in by design** — `--indirect`, `--gpu-cull`, `--multi-indirect`, `--async-compute`, `--transfer-queue`, and `--indirect-verify` are explicit switches; unsupported devices fall back to CPU/graphics-queue paths. GPU-driven paths are **not** the default.
 
-### Environment
+### Lighting, shadows, environment, and post-processing
 
-- **Skybox modes** — procedural sky gradient or pre-filtered environment cubemap, or off (`--skybox procedural|cubemap|off`, default cubemap)
-- **IBL** — static procedural environment probe with irradiance map, pre-filtered cubemap mip chain, and BRDF LUT (`--ibl on|off`, default on); material reflections update with the camera without rebaking the cubemap
-- **Infinite grid** — shader-drawn ground grid with minor/major lines, distance fade, X/Z axis colors, origin marker, and Y=+0.02 layering above the demo floor
-- **Presets** — `dark`, `neutral`, and `scientific` sky/grid color schemes
-- **Runtime controls** — `F1` grid, `F2` skybox mode, `F3` preset cycle, `Home` scene framing, `R` reset camera and speed
+- **Materials and lighting** — base-color factor/texture, metallic, and roughness with a directional light, Lambert diffuse, GGX specular, and constant ambient.
+- **Directional shadow map** — 1024/2048/4096 depth-only maps, slope-scaled bias, normal offset, caster filtering, and 3×3 PCF comparison sampling.
+- **Sky and grid** — procedural sky or pre-filtered environment cubemap, plus a shader-drawn grid with presets and runtime controls.
+- **GPU IBL** — persistent irradiance cubemap, pre-filtered cubemap mip chain, and BRDF LUT generated once on the GPU in the first frame graph; camera-dependent reflections update every frame.
+- **HDR post-processing** — half-resolution bloom extraction, separable Gaussian blur, ACES tonemap, exposure control, and linear→sRGB output through the swapchain attachment.
+- **Not implemented** — point/spot lights, CSM, dynamic environment capture, normal maps, transparency/OIT, FXAA/TAA, and volumetric rendering remain future work.
 
-### Materials and Lighting
+<p align="center">
+  <img src="docs/assets/readme/shadow-fixture.webp" alt="NXT-Engine shadow fixture scene showing directional shadow map bias and 3x3 PCF" width="100%">
+</p>
 
-- **Material data** — base color factor, base color texture, metallic, and roughness carried per `SceneProxy`
-- **Directional lighting** — one directional light with Lambert diffuse, GGX specular, and constant ambient; `--lighting on|off`
-- **Image-based lighting** — irradiance diffuse and roughness-filtered specular with BRDF LUT using per-frame world-space camera position and surface normal; `--ibl on|off`
-- **Descriptor layout** — set 0 frame uniforms, set 1 base color texture/material array (or per-texture set), set 2 shadow parameters and shadow map, set 3 post-process gain, set 4 multi-indirect object records, set 5 IBL environment samplers; material data is carried by the set 1 material array or push constants so pipeline count does not grow with material count
-- **Measurements** — [Phase 4-B4](docs/benchmarks/phase4/phase4-b4.md)
+<p align="center"><sub>Shadow fixture — procedural boxes and plane rendered with the directional shadow pass, bias, normal offset, and 3×3 PCF.</sub></p>
 
-### Shadows
+### Instancing and batching
 
-- **Directional shadow map** — depth-only `ShadowPass` with 2048² `D32_SFLOAT_S8_UINT` shadow map by default
-- **Bias and filtering** — slope-scaled depth bias, normal offset, and 3×3 PCF comparison sampling; `--shadow on|off`, `--shadow-size`, `--shadow-pcf`
-- **Caster control** — `SceneProxy::castsShadow` excludes receiver-only objects such as the floor
-- **Measurements** — [Phase 4-C4](docs/benchmarks/phase4/phase4-c4.md)
+- **`BatchList`** groups visible objects by mesh, material, pipeline state, and space while preserving world order.
+- **`InstanceUploader`** keeps 16 persistent mapped frame-lane buffers and uploads 80-byte `InstanceData` records without per-frame allocation.
+- **One batch, one draw** — per-instance vertex attributes on binding 1 drive the instanced pipeline; failed uploads fall back to per-object drawing.
 
-### Instancing and Batching
+<p align="center">
+  <img src="docs/assets/readme/instancing.webp" alt="NXT-Engine instanced scene with 512 colored cubes rendered in a grid" width="100%">
+</p>
 
-- **Batch contract** — `BatchList` groups visible objects by mesh, material, pipeline state, and space while preserving world order
-- **Instance upload** — `InstanceUploader` keeps persistent mapped slot buffers per frame lane and uploads 80-byte `InstanceData` records without per-frame allocation
-- **Instanced draw path** — per-instance vertex attributes on binding 1 drive `scene_instanced.vert`; one batch is one draw
-- **Default and fallback** — instancing is enabled by default; `--instancing off` keeps the per-object comparison path and failed uploads fall back to per-object drawing
-- **Measurements and handoff** — [Phase 4 baseline](docs/benchmarks/phase4/phase4-baseline.md), [Phase 4 maintenance](docs/benchmarks/phase4/phase4-maintenance.md)
+<p align="center"><sub>Instanced scene — 512 objects rendered through the batch-based instancing path.</sub></p>
 
-### App Common Library
+### Runtime, assets, and diagnostics
 
-- **`nxt_app_common`** — logging, shader loader, capture, and CLI parser shared by applications
-- **CMake helper** — reusable shader compilation/copy rules for new apps
-- **Sandbox layout** — entry point split into app runner, camera setup, engine factory, and options
-
-### Job System
-
-- **SPSC queue** — Lock-free, cache-line padded, fixed capacity
-- **Worker threads** — Dedicated queue per worker, `atomic::wait` signaling
-- **Scheduler** — Round-robin submission, single `JobCounter` per batch, owner-thread enforcement
-- **parallelFor** — Range splitting (`workers × 4` chunks), remainder distribution, order-preserving merge
-
-### Parallel Culling
-
-- World split into contiguous chunks (`min(objects, workers × 4)`)
-- Each worker writes to cache-line-aligned `DrawListChunk` (64-byte aligned)
-- Chunks merged in submission order → draw order = world order
-- Slot reuse across frames — no reallocation after first frame
-
-### Concurrency Verification
-
-- **Deterministic tests** — `FakeThreadSource`, no threads, exact scheduling
-- **100-round stress** — Real threads, variable workloads, FIFO order, capacity sweeps
-- **ThreadSanitizer** — `gcc-tsan` preset, 0 data races in `nxt::` code
-- **Test labels** — `default` (fast, no setarch) vs `stress,tsan` (requires `setarch -R`)
+- **Asset pipeline** — glTF container/validate/resolve/URI stages, contract-checked CPU meshes and images, async loading with a dedicated worker scheduler, frame-budgeted GPU uploads, and deferred destruction.
+- **Queue model** — RHI roles for graphics, compute, and transfer; dedicated queue families are used when available and fall back to the graphics queue otherwise.
+- **CPU job system** — `Scheduler` → `WorkerPool` → `Worker` → `JobCounter`, with `ThreadSource` abstraction, deterministic fake-thread tests, and TSan-friendly stress coverage.
+- **Measurement** — `FrameStats` reports p50/p95 CPU/GPU times, segment timing (`record`, `cull`, `batch`, `graph`, `submit`), GPU timestamps, resource snapshots, JSON benchmark reports, and deterministic PPM frame captures.
+- **Sanitizer presets** — `gcc-asan` (ASan/UBSan) and `gcc-tsan` (ThreadSanitizer) are part of the CMake preset matrix.
 
 ---
 
-## Building
+## Architecture
+
+<p align="center">
+  <img src="docs/assets/readme/architecture.svg" alt="NXT-Engine architecture diagram showing layered modules and renderer subsystems" width="100%">
+</p>
+
+| Module | Responsibility | Representative types |
+|---|---|---|
+| `nxt_core` | Diagnostics, memory, concurrency, events, jobs, time | `Scheduler`, `JobCounter`, `Profiler`, `EventQueue` |
+| `nxt_math` | Linear algebra, transforms, bounds, frustums | `Vec3`, `Vec4`, `Mat4`, `Aabb`, `Frustum` |
+| `nxt_platform` | Window/input/filesystem abstraction with Wayland and Win32 backends | `Window`, `InputState`, `filesystem` |
+| `nxt_graphics` | Backend-independent RHI plus Vulkan 1.3 implementation | `Device`, `Swapchain`, `CommandEncoder`, `DescriptorSet` |
+| `nxt_renderer` | Scene data, frame graph, passes, resources, GPU-driven paths | `Renderer`, `RenderGraph`, `TransientPool`, `ScenePass`, `IndirectGpuWriter` |
+| `nxt_engine` | Subsystem composition, frame loop, scene bridge, feature flags | `Engine`, `FrameLoop`, `AssetLoader`, `RenderFeatures` |
+| `nxt_assets` | glTF loading, image decoding, CPU contracts, async asset manager | `AssetManager`, `AsyncAssetLoader`, `CpuMesh`, `CpuImage` |
+| `nxt_app_common` | Shared application utilities | CLI parser, logging, shader loader, capture |
+
+**Dependency rule:** higher layers depend on lower layers, and backend details stay behind the RHI. Renderer, engine, and sandbox code does not include Vulkan types directly.
+
+### Frame graph
+
+<p align="center">
+  <img src="docs/assets/readme/frame-graph.svg" alt="NXT-Engine frame graph pass order and compile/execute pipeline" width="100%">
+</p>
+
+The default sandbox pass order is:
+
+```text
+compute → iblIrradiance → iblPrefilter → iblBrdf → shadow → sky → scene → grid
+        → bloomExtract → bloomBlurH → bloomBlurV → tonemap
+```
+
+- IBL generation runs only on the first frame; later frames sample the persistent cubemaps.
+- `--postprocess off` replaces the bloom/tonemap chain with the LDR offscreen + `CopyPass` path (or direct swapchain rendering).
+- `shadow`, `sky`, and `grid` are conditionally declared from `FrameContext`/environment settings.
+- GPU culling and multi-indirect compute work uses a separate compute encoder and writes frame-slot indirect buffers before `ScenePass` consumes them.
+
+---
+
+## Performance
+
+All figures below are from the repository's benchmark reports. Absolute timings are environment-specific; do not compare numbers across different GPUs, drivers, builds, or scene configurations.
+
+**Benchmark environment**
+
+| Item | Value |
+|---|---|
+| Host / GPU | WSL2 + WSLg, Microsoft Direct3D12 (NVIDIA GeForce RTX 4060), dzn Vulkan 1.2.363 |
+| Build | GCC C++20, RelWithDebInfo (`build/gcc-bench`, tests off) |
+| Resolution | 1280×720 |
+| Present | `--present immediate` requested; dzn falls back to FIFO |
+| Warmup / frames | 30 / 60 (performance tables) |
+
+### Default demo (Phase 5-D6, same build and environment)
+
+| Metric | Value |
+|---|---:|
+| CPU p50 / p95 | 1.962 / 2.329 ms |
+| GPU p50 / p95 | 0.451 / 0.461 ms |
+| Scene draws / graph passes | 9 / 9 |
+| Pipeline creations | 0 |
+| IBL / post-process memory | 6.09 MiB / 24.61 MiB |
+| 300-frame lifetime stress | `baselineRestored=true` |
+
+IBL generation is a one-time first-frame cost (about 0.45 ms / 6.09 MiB default); later frames only sample it. HDR post-processing adds about 0.135 ms of GPU time per frame and 24.61 MiB of transient memory. Both remain enabled by default in the demo (Phase 5-D5).
+
+### GPU-driven 100k object sweep (Phase 5-C6)
+
+Conditions: `--scene objects --objects 100000 --bindless off --instancing off --multidraw off --shadow off`, 30 warmup / 60 measured frames, same WSLg/dzn environment.
+
+| Path | Draws | CPU record p50 | CPU frame p50 | GPU frame p50 | Compute p50 |
+|---|---:|---:|---:|---:|---:|
+| Per-object (`--indirect off`) | 65,025 | 23.854 ms | 25.017 ms | 0.891 ms | 0.004 ms |
+| CPU-cull multi-indirect (`--indirect on --multi-indirect on --async-compute on`) | 2 | 9.178 ms | 11.033 ms | 1.440 ms | 1.996 ms |
+| GPU-cull + multi-indirect (`--indirect on --gpu-cull on --multi-indirect on --async-compute on`) | 4 | 12.684 ms | 14.891 ms | 1.505 ms | 2.531 ms |
+
+The GPU-driven paths reduce CPU record cost substantially at 100k objects, but the multi-indirect / GPU-cull slot buffers require about **182 MiB** for this configuration and add low-load overhead. They therefore remain opt-in with a default of `off`.
+
+**Reproduction:**
+
+```bash
+cmake --preset gcc-bench
+cmake --build --preset gcc-bench
+
+./build/gcc-bench/apps/sandbox/sandbox --benchmark --scene demo \
+  --present immediate --warmup 30 --frames 60 --report-json demo.json
+
+./build/gcc-bench/apps/sandbox/sandbox --benchmark --scene objects --objects 100000 \
+  --shadow off --bindless off --instancing off --multidraw off \
+  --indirect on --gpu-cull on --multi-indirect on --async-compute on \
+  --present immediate --warmup 30 --frames 60 --report-json objects.json
+```
+
+Methodology and full result tables: [Phase 5-C6](docs/benchmarks/phase5/phase5-c6.md), [Phase 5-D5](docs/benchmarks/phase5/phase5-d5.md), [Phase 5-D6](docs/benchmarks/phase5/phase5-d6.md), and [Phase 4 baseline](docs/benchmarks/phase4/phase4-baseline.md).
+
+---
+
+## Build and Run
 
 ### Requirements
 
-- CMake 3.25+
-- C++20 compiler (GCC 13+, Clang 16+, MSVC 19.40+)
-- Vulkan SDK 1.3+
-- Wayland protocols / libdecor (Linux)
-- Python 3 (shader compilation)
+- CMake **3.25+**, Ninja **1.11+**, Python **3.8+**
+- C++20 compiler: GCC **13+**, Clang **16+**, or MSVC **19.40+**
+- Vulkan SDK **1.3+** (Vulkan loader, validation layers optional, `glslangValidator`)
+- Linux/WSL2: Wayland client/protocols, `libxkbcommon`, `libdecor`
+- Windows: Vulkan SDK and MSVC toolchain
 
-### Quick Start (Linux / WSL2)
+### Linux / WSL2 (GCC)
 
 ```bash
-# Configure (Debug + tests)
 cmake --preset gcc
-
-# Build
 cmake --build --preset gcc-debug
 
-# Run tests
+# Fast functional tests
+ctest --preset gcc -L default
+
+# Full test set, including stress-labeled tests
 ctest --preset gcc
 
-# Run sandbox (100k objects, culling on, 4 workers)
-./build/gcc/apps/sandbox/sandbox --objects 100000 --culling on --workers 4 --log-level info
-```
-
-### ThreadSanitizer (WSL2 / Linux)
-
-```bash
-# Configure TSan build
-cmake --preset gcc-tsan
-cmake --build --preset gcc-tsan
-
-# Run with ASLR disabled (required on WSL2)
-./tools/linux/tsan_test_runner.sh ctest --preset gcc-tsan
-
-# Or manually
-setarch "$(uname -m)" -R ctest --preset gcc-tsan
+# Run the default 3D demo
+./build/gcc/apps/sandbox/sandbox --log-level info
 ```
 
 ### Windows (MSVC)
 
 ```powershell
-# Configure
 cmake --preset msvc
 cmake --build --preset msvc-debug
+ctest --preset msvc -L default
 
-# Run tests
-ctest --preset msvc
-
-# Benchmark build (RelWithDebInfo)
+# Benchmark build
 cmake --preset msvc-bench
 cmake --build --preset msvc-bench
 ```
 
-### Build Presets
-
-| Preset        | Config         | Tests | Sanitizer | Purpose             |
-| ------------- | -------------- | ----- | --------- | ------------------- |
-| `gcc`         | Debug          | ✅    | ❌        | Development         |
-| `gcc-release` | RelWithDebInfo | ✅    | ❌        | Performance testing |
-| `gcc-asan`    | Debug          | ✅    | ✅        | ASan/UBSan memory and UB detection |
-| `gcc-tsan`    | Debug          | ✅    | ✅        | Data race detection |
-| `gcc-bench`   | RelWithDebInfo | ❌    | ❌        | Benchmarks          |
-| `msvc`        | Debug          | ✅    | ❌        | Windows dev         |
-| `msvc-bench`  | RelWithDebInfo | ❌    | ❌        | Windows benchmarks  |
-
----
-
-## Sandbox Options
+### Sandbox examples
 
 ```bash
-./sandbox [options]
+# Default demo: 8 content objects + floor, shadows, IBL, HDR post FX, instancing
+./build/gcc/apps/sandbox/sandbox --log-level info
 
-Options:
-  --objects N           Clip-space unit-triangle object count (default: 100000, --scene objects)
-  --instances N         Instances placed by --scene instances (default: 100000, 4-D2)
-  --materials N         Default demo material count (default demo: 4, 4-B4)
-  --culling on|off      Enable frustum culling (default: on)
-  --workers N           Frame worker threads (0 = auto, default: 0)
-  --load-workers N      Loading worker threads (default: 1)
-  --present MODE        fifo | mailbox | immediate (default: fifo; WSLg dzn falls back to fifo)
-  --log-level LEVEL     trace | debug | info | warn | error | fatal
-  --profiler on|off     Enable CPU scope profiling (default: on)
-  --benchmark           Fixed frames, one report, auto exit
-  --frames N            Benchmark frames to measure (default: 600)
-  --warmup N            Frames to discard before measuring (default: 60)
-  --content DIR         Content root for glTF and image paths (default: content)
-  --mesh PATH           glTF scene to render (repeatable)
-  --texture PATH        Base color glTF texture paired with --mesh by index
-  --scene KIND          demo | mesh | objects | shadow-fixture | instances
-  --camera-eye X Y Z    Absolute camera position
-  --camera-target X Y Z Camera look-at point (default 0 0 0)
-  --camera-up X Y Z     Camera up vector (default 0 1 0)
-  --camera-speed X      Movement speed in world units/second (default: 3)
-  --camera-sensitivity X Mouse look sensitivity in radians/pixel (default: 0.003)
-  --camera-motion KIND  Benchmark camera motion: none | move | rotate | zoom
-  --fov X               Vertical field of view in degrees (default: 60)
-  --near X              Near plane (default: 0.1)
-  --far X               Far plane (default: 100)
-  --view 2d|3d          Orthographic (2d) / perspective (3d) projection (default: 3d)
-  --upload-bytes N      Per-frame GPU upload budget, 0 = default 16 MiB
-  --multipass on|off    Transient offscreen multipass path (default: on, 4-A4; dzn uses issues/0002 workaround)
-  --skybox MODE         Skybox: procedural | cubemap | off (default: cubemap, 5-D1)
-  --ibl on|off          Static environment-map IBL (default: on, 5-D1)
-  --grid on|off         Reference grid (default: on, 4-A5)
-  --env PRESET          dark | neutral | scientific (default: dark, 4-A5)
-  --grid-scale X        Grid minor cell size in meters (default: 1, 4-A5)
-  --lighting on|off     Directional lighting and GGX shading (default: on, 4-B3)
-  --shadow on|off       Directional shadow depth pass (default: on; auto off for --objects clip world, 4-C1)
-  --shadow-size N       Shadow map size: 1024 | 2048 | 4096 (default: 2048, 4-C1)
-  --shadow-pcf on|off   3x3 PCF filtering (default: on, 4-C2)
-  --instancing on|off   Batch-based instanced draw path (default: on, 4-D3)
-  --report-json PATH    Full benchmark report JSON (requires --benchmark)
-  --capture-frame N     Presented frame number to capture
-  --capture PATH        PPM output path for the captured frame
-  --capture-json PATH   Capture metadata JSON output path
-  --frame-hash          Print only the captured frame hash
-  --stress              Run transition, shutdown, and 300-frame lifetime stress
-  --transitions N       Transition stress count (default: 100, requires --stress)
+# Shadow fixture
+./build/gcc/apps/sandbox/sandbox --scene shadow-fixture --log-level info
+
+# 100,000-object clip-space culling benchmark
+./build/gcc/apps/sandbox/sandbox --benchmark --scene objects --objects 100000 \
+  --culling on --workers 4 --present immediate --warmup 30 --frames 60
+
+# Deterministic frame capture
+./build/gcc/apps/sandbox/sandbox --benchmark --present immediate \
+  --scene demo --warmup 15 --frames 15 --capture-frame 25 \
+  --capture capture.ppm --capture-json capture.json
 ```
 
-`--frames` and `--warmup` require `--benchmark`.
+`--report-json` works with `--benchmark`; `--capture` writes a PPM frame and can be compared with `tools/compare_frames.py`. The full sandbox option list, runtime controls, and test details live in [docs/GETTING_STARTED.md](docs/GETTING_STARTED.md).
 
-### Runtime Controls
-
-| Input              | Action                                                       |
-| ------------------ | ------------------------------------------------------------ |
-| `C` / `Esc`        | Capture / release cursor (capture-mode look; Esc releases immediately) |
-| `WASD`             | Move camera                                                  |
-| `Space`            | Move camera up                                               |
-| `Shift`            | Move camera down                                             |
-| Right-click drag   | Free-fly look                                                |
-| Middle-click drag  | Pan                                                          |
-| Wheel              | Dolly                                                        |
-| Right-click + wheel | Adjust speed multiplier (0.1x–10x)                          |
-| Left click         | Select object                                                |
-| `F1`               | Toggle reference grid                                        |
-| `F2`               | Cycle skybox mode (procedural / cubemap / off with IBL on)   |
-| `F3`               | Cycle environment preset (dark → neutral → scientific)       |
-| `Home`             | Frame the whole scene                                        |
-| `R`                | Reset camera pose and speed multiplier to 1.0                |
-
-### Example: Baseline Measurement
+### Sanitizers and testing
 
 ```bash
-# Culling OFF
-./sandbox --objects 100000 --culling off --present immediate --log-level info
+# ASan + UBSan
+cmake --preset gcc-asan
+cmake --build --preset gcc-asan
+ctest --preset gcc-asan -L default
 
-# Culling ON (4 workers)
-./sandbox --objects 100000 --culling on --workers 4 --present immediate --log-level info
-
-# Benchmark mode: fixed frames, one report, auto exit
-./sandbox --benchmark --objects 100000 --frames 1200 --warmup 120 --present immediate
+# ThreadSanitizer
+cmake --preset gcc-tsan
+cmake --build --preset gcc-tsan
+./tools/linux/tsan_test_runner.sh ctest --preset gcc-tsan -L stress
 ```
 
-Output includes per-frame `cpu p50/p95`, `gpu p50/p95`, `fence p50/p95`, `draws`, and segment breakdown (`record`, `cull`, `submit`).
-In `--benchmark` mode the per-second summaries are replaced by one `benchmark:` report at exit.
+Each doctest `TEST_CASE` is registered as an individual CTest case named `<suite>::<module>::<test case>`. The suite currently has **620 default tests** and **61 stress tests** covering jobs, events, renderer contracts, queues, graph/transient pools, upload/indirect contracts, engine scene lifetimes, and sanitizer gates.
 
----
-
-## Documentation
-
-| Document                                                          | Description                                                      |
-| ----------------------------------------------------------------- | ---------------------------------------------------------------- |
-| [Roadmap Index](docs/roadmap/README.md)                          | Execution tracks, maintenance gates, external library policy      |
-| [Design: Sequences](docs/design/03-sequences/README.md)           | Engine initialization, frame loop, culling, job system, shutdown |
-| [Roadmap Phase 1](docs/roadmap/phase1.md)                         | 100k triangles, CPU runtime, gates A/B                           |
-| [Roadmap Phase 2](docs/roadmap/phase2.md)                         | glTF loading, textures, scene lifetime, gates A/B/C              |
-| [Roadmap Phase 3](docs/roadmap/phase3.md)                         | 3D camera, projection, transforms, depth, culling; 3-E window UX |
-| [Roadmap Phase 4](docs/roadmap/phase4.md)                         | Complete Phase 4 render graph, multipass, environment, materials/lighting, shadows, instancing, baseline, and maintenance |
-| [Architecture Overview](docs/design/01-overview/architecture.md)  | Layer structure, threading, data flow, and Phase 4 rendering architecture |
-| [Roadmap Phase 5](docs/roadmap/phase5.md)                         | Bindless, indirect/GPU-driven, async compute, IBL, post-processing |
-| [Roadmap Phase 6](docs/roadmap/phase6.md)                         | Scientific visualization foundation: compute, volumetric, data, exploration |
-| [Roadmap Phase 7](docs/roadmap/phase7.md)                         | Interaction UX, simulation core, Bullet physics                  |
-| [Roadmap Phase 8](docs/roadmap/phase8.md)                         | Domain expansion: astronomy, advanced volumes, FITS/HDF5/DICOM   |
-| [Benchmark: Phase 1 Baseline](docs/benchmarks/phase1/phase1-baseline.md) | 100k objects, culling on/off, immediate/FIFO                     |
-| [Benchmark: Phase 3-C4](docs/benchmarks/phase3/phase3-c4.md)             | Transform, depth, and culling toggle measurements                |
-| [Benchmark: Phase 4-B4](docs/benchmarks/phase4/phase4-b4.md)             | Material count 1/8 and lighting on/off cost table                 |
-| [Benchmark: Phase 4-C4](docs/benchmarks/phase4/phase4-c4.md)             | Shadow quality, resolution, PCF, and bias measurements            |
-| [Benchmark: Phase 4 Baseline](docs/benchmarks/phase4/phase4-baseline.md) | 100k objects per-object vs instanced, toggles, Phase 5 handoff       |
-| [Benchmark: Phase 4 Maintenance](docs/benchmarks/phase4/phase4-maintenance.md) | Sanitizers, 300-frame stress, regression, debt, device-loss policy |
-| [Benchmark: Phase 5-A4](docs/benchmarks/phase5/phase5-a4.md)             | Bindless on/off and material count 1/8/64 cost table             |
-| [Benchmark: Phase 5-B4](docs/benchmarks/phase5/phase5-b4.md)             | Indirect draw sweep, CPU submit/record trade-off, default decision |
-| [Benchmark: Phase 5-C6](docs/benchmarks/phase5/phase5-c6.md)             | Async compute, GPU culling, multi indirect sweep, defaults, Gate C, 5-C5 workgroup cull debt |
-| [Benchmark: Concurrency](docs/benchmarks/phase1/phase1-concurrency.md)   | 100-round stress, TSan results, invariants                       |
-| [Benchmark: Frame Capture](docs/benchmarks/phase3/frame-capture.md)      | Deterministic frame hashes and capture comparison baseline       |
-| [Getting Started](docs/GETTING_STARTED.md)                        | Setup, build, sandbox usage, testing, contribution guidelines    |
-| [Known Issues](docs/issues/0002-dzn-b8g8r8a8srgb-offscreen-device-lost.md) | dzn offscreen device-lost issue and llvmpipe workaround |
-| [Coding Rules](docs/CODING_RULES.md)                              | Naming, formatting, API, concurrency conventions                 |
+GitHub Actions runs Linux GCC and Windows MSVC default tests plus changed-line format checks on pull requests; ASan/UBSan, TSan, and coverage jobs run on schedule or manual dispatch (`.github/workflows/ci.yml`).
 
 ---
 
 ## Project Structure
 
-```
+```text
 NXT-Engine/
-├── .github/
-│   └── workflows/            # GitHub Actions CI (pull requests to main)
 ├── apps/
-│   ├── common/               # nxt_app_common: logging, capture, shader loader, CLI
-│   └── sandbox/              # Demo application
-├── cmake/                    # CompileShaders and reusable CMake helpers
-├── content/                  # App content (default demo meshes and textures)
+│   ├── common/              # CLI, logging, shader loader, capture helpers
+│   └── sandbox/             # demo, benchmark, stress, and capture application
+├── content/                 # demo meshes and textures
 ├── docs/
-│   ├── benchmarks/           # Performance baselines, concurrency results
-│   ├── design/               # Architecture sequences
-│   ├── roadmap/              # Phase 0-8 planning and status
-│   └── issues/               # Platform-specific workarounds
-├── shaders/                  # GLSL → SPIR-V
-│   ├── scene/                # bindless scene + pertexture/ variants
-│   ├── environment/          # sky, cubemap sky, grid
-│   ├── shadow/               # depth-only shadow pass
-│   └── compute/              # indirect compact/cull, post-process gain
-├── src/
-│   └── nxt/
-│       ├── core/             # Diagnostics, memory, jobs, time, event
-│       ├── math/             # Linear algebra, geometry
-│       ├── platform/         # Window/input abstraction + OS backends
-│       ├── graphics/         # RHI + Vulkan backend
-│       ├── renderer/         # Scene, culling, render graph, passes, camera
-│       ├── engine/           # Composition, frame loop, scene, asset loading
-│       └── assets/           # glTF loading, images, textures, async loading
+│   ├── assets/readme/       # README captures and SVG diagrams
+│   ├── benchmarks/          # measured baseline and Phase 5 reports
+│   ├── design/              # architecture, component, sequence, and data-flow docs
+│   ├── issues/              # platform/driver workarounds
+│   └── roadmap/             # phase plans and gates
+├── shaders/                 # GLSL → SPIR-V (scene, env, shadow, compute, ibl, postprocess)
+├── src/nxt/
+│   ├── core/                # diagnostics, memory, events, jobs, concurrency, time
+│   ├── math/                # vectors, matrices, transforms, bounds, frustum
+│   ├── platform/            # window/input/filesystem + Wayland/Win32 backends
+│   ├── graphics/            # RHI (rhi/) + Vulkan 1.3 backend (backends/vulkan/)
+│   ├── renderer/            # frame graph, passes, indirect/GPU-driven, IBL, post FX
+│   ├── engine/              # engine, frame loop, features, benchmark, scene
+│   └── assets/              # glTF, image decode, texture/material contracts, async loading
 ├── tests/
-│   ├── nxt/                  # Unit + stress tests (doctest), mirrors src/nxt
-│   └── fixtures/             # glTF and texture test data (tests and stress runs)
-├── tools/
-│   ├── linux/                # tsan_test_runner.sh
-│   └── win32/                # measure-baseline.ps1
+│   ├── nxt/                 # unit + stress tests mirroring src/nxt
+│   └── fixtures/            # glTF and texture fixtures
+├── tools/                   # frame comparison, fixtures, TSan runner, benchmark scripts
 ├── CMakeLists.txt
 ├── CMakePresets.json
 └── README.md
@@ -456,150 +302,50 @@ NXT-Engine/
 
 ---
 
-## Testing
+## Roadmap
 
-```bash
-# Default tests only (fast, no setarch)
-ctest --preset gcc -L default
+| Phase | Status | Focus |
+|---|---|---|
+| 0 | **Complete** | Vulkan foundation, platform abstraction, RHI, frame loop |
+| 1 | **Complete** | CPU job system, SPSC/MPSC queues, parallel culling, concurrency verification |
+| 2 | **Complete** | glTF/assets, textures, async loading, scene lifetime |
+| 3 | Core complete; UX follow-up open | 3D camera, projection, transforms, depth, culling, Free Fly input |
+| 4 | **Complete** | Render graph, multipass, environment, materials/lighting, shadows, instancing |
+| 5 | **Complete** | Bindless, indirect/GPU-driven paths, queue roles, GPU IBL, HDR post-processing, sanitizer/lifetime gate |
+| 6 | **Next / planned** | Scientific visualization foundation: compute dataflow, volumetric rendering, scientific data |
+| 7 | Planned | Interaction UX, deterministic simulation core, Bullet physics integration |
+| 8 | Planned | Astronomy, advanced volumes, FITS/HDF5/DICOM domain expansion |
 
-# Stress tests (requires setarch -R on WSL2 for TSan)
-./tools/linux/tsan_test_runner.sh ctest --preset gcc-tsan -L stress
+**Current limits:** FXAA/TAA, point/spot lights, CSM, dynamic environment capture, normal maps, transparency/OIT, and device-lost/OOM recovery are not implemented. Shadow rendering still records per-object draws. GPU-driven and async paths are opt-in; the engine follows a fail-fast policy for unrecoverable GPU errors.
 
-# All tests
-ctest --preset gcc
-
-# List every doctest TEST_CASE registered with CTest
-ctest --preset gcc -N
-
-# Run one test case by name
-ctest --preset gcc -R '^core::event_queue::EventQueue는 capacity를 보존'
-
-# Run every test case of one module (source file)
-ctest --preset gcc -R '^core::mpsc_queue::'
-
-# Run every test case of one suite
-ctest --preset gcc -R '^core::'
-```
-
-Each doctest `TEST_CASE` is registered as its own CTest test, named
-`<suite>::<module>::<test case>`, so a failure does not require running the
-rest of the suite.
-
-### Test Labels
-
-| Label     | Targets                                                                   | Description                                       |
-| --------- | ------------------------------------------------------------------------- | ------------------------------------------------- |
-| `default` | default test cases of every suite                                         | Fast functional tests                             |
-| `stress`  | stress test cases of `nxt_core_stress_tests`, `nxt_renderer_stress_tests`, `nxt_engine_stress_tests` | 100-round concurrency, resource lifetime, ThreadSanitizer compatible |
-
-### Continuous Integration
-
-GitHub Actions (`.github/workflows/ci.yml`) runs only on pull requests targeting `main`.
-After a PR is merged, CI does not run again on the resulting `main` push.
-
-| Job           | What it checks                                          |
-| ------------- | ------------------------------------------------------- |
-| `linux`       | GCC Debug build and `default` tests                     |
-| `linux-asan`  | ASan/UBSan build and `default` tests                    |
-| `linux-tsan`  | ThreadSanitizer build and `default` tests               |
-| `windows`     | MSVC Debug build and `default` tests                    |
-| `format`      | clang-format check on C++ files changed in the PR       |
-| `coverage`    | Build, tests, and coverage XML report (non-blocking)    |
+Detailed gates and deliverables: [docs/roadmap/README.md](docs/roadmap/README.md) and [docs/benchmarks/phase5/phase5-d6.md](docs/benchmarks/phase5/phase5-d6.md).
 
 ---
 
-## Benchmarks
+## Documentation
 
-Benchmark figures depend heavily on the GPU backend, driver, and content size, so absolute times should only be compared within the same environment. All runs use the sandbox `--benchmark` mode at 1280x720.
-
-### Hardware GPU (Windows / MSVC, RTX 4060)
-
-AMD Ryzen 7 9800X3D, NVIDIA RTX 4060, Windows 11, MSVC RelWithDebInfo, Immediate present, 100,000 objects (clip-space regression scene).
-
-| Config      | Draws   | CPU p50 | GPU p50 | FPS   | Throughput |
-| ----------- | ------- | ------- | ------- | ----- | ---------- |
-| Culling OFF | 100,000 | 4.162 ms | 1.040 ms | 231.6 | 23.2M obj/s |
-| Culling ON  | 65,025  | 2.763 ms | 0.674 ms | 337.0 | 33.7M obj/s |
-
-Culling reduces draw submissions by 35% and both CPU and GPU frame time; the workload remains CPU-bound on hashing, culling, and submission.
-
-### Software Vulkan (Linux / WSLg, llvmpipe)
-
-GCC RelWithDebInfo, llvmpipe (LLVM 20.1.2), 1280x720.
-
-| Scene               | Draws | CPU p50 | GPU p50 | Peak CPU / GPU |
-| ------------------- | ----- | ------- | ------- | -------------- |
-| 3D fixture scene    | 2     | 0.221 ms | 1.644 ms | 208 B / 316 B |
-| 100k clip-space     | 65,025 | 6.676 ms | 32.748 ms | 0 B / 4 B    |
-
-The small 3D scene is dominated by fixed CPU submission cost on llvmpipe. The 100k-object scene exceeds the frame budget on the software rasterizer; hardware GPU numbers above are the reference for that mode.
-
-### Loading, Scene Switching, and Reproducibility
-
-- **Asset loading** — loading a small 3D fixture scene changes CPU p50 by at most 0.2 ms; larger content makes upload bytes scale linearly with mesh count (136 B for 1 mesh, 544 B for 4 meshes).
-- **Scene switching** — a scene switch raises CPU p95 from 2.29 ms to 2.64 ms while peak CPU/GPU resource usage returns to the same baseline with no accumulation.
-- **Deterministic frames** — the current default capture hash is `f98c72d6fd4fcf94`; repeated runs, culling on/off, and multipass on/off produce identical pixels, with validation errors at 0.
-
-> Methodology and raw measurements: [100k object baseline](docs/benchmarks/phase1/phase1-baseline.md), [loading and scene-switch baseline](docs/benchmarks/phase2/phase2-baseline.md), [3D scene baseline](docs/benchmarks/phase3/phase3-baseline.md), and [frame capture](docs/benchmarks/phase3/frame-capture.md).
+| Document | What it covers |
+|---|---|
+| [Code Map](docs/design/01-code-map.md) | Fast source, test, and verification lookup by module |
+| [Architecture Overview](docs/design/01-overview/architecture.md) | Layers, threading, frame flow, rendering architecture |
+| [Renderer Design](docs/design/02-components/renderer.md) | Renderer, frame graph, passes, GPU-driven paths, post FX |
+| [ScenePass Deep Dive](docs/design/03-pipeline/passes/scene-pass.md) | Descriptor sets, draw-path priority, shader contracts, IBL |
+| [Getting Started](docs/GETTING_STARTED.md) | Full setup, sandbox options, tests, presets, troubleshooting |
+| [Phase 5-C6](docs/benchmarks/phase5/phase5-c6.md) | GPU culling, multi-indirect, async compute measurements |
+| [Phase 5-D6](docs/benchmarks/phase5/phase5-d6.md) | Phase 5 maintenance gate, sanitizers, lifetime stress, debt register |
+| [README Assets](docs/assets/readme/README.md) | Capture commands and provenance for the visual assets in this README |
+| [Coding Rules](docs/CODING_RULES.md) | Naming, ownership, API, concurrency, and diagnostics conventions |
 
 ---
 
 ## Contributing
 
-We welcome contributions! This is a learning-focused engine — clarity and correctness over velocity.
+Contributions are welcome. This is a learning-focused engine: clarity, correctness, measurable behavior, and clear ownership matter more than velocity. New rendering paths should include tests or benchmarks, document their fallback behavior, and update the relevant design and benchmark docs.
 
-**See [GETTING_STARTED.md](docs/GETTING_STARTED.md) for complete setup, testing, and contribution guidelines.**
-
-### Quick Reference
-
-| Topic                          | Location                                                                                 |
-| ------------------------------ | ---------------------------------------------------------------------------------------- |
-| Prerequisites & Install        | [GETTING_STARTED.md#prerequisites](docs/GETTING_STARTED.md#prerequisites)                     |
-| IDE Setup (VS Code, CLion, VS) | [GETTING_STARTED.md#ide-setup](docs/GETTING_STARTED.md#ide-setup)                             |
-| Build & Test Commands          | [GETTING_STARTED.md#quick-start](docs/GETTING_STARTED.md#quick-start)                         |
-| Code Style & Conventions       | [GETTING_STARTED.md#code-style](docs/GETTING_STARTED.md#code-style)                           |
-| Commit / PR Guidelines         | [GETTING_STARTED.md#commit-style](docs/GETTING_STARTED.md#commit-style)                       |
-| Architecture Guidelines        | [GETTING_STARTED.md#architecture-guidelines](docs/GETTING_STARTED.md#architecture-guidelines) |
-| Debugging Common Issues        | [GETTING_STARTED.md#common-issues](docs/GETTING_STARTED.md#common-issues)                     |
+See [docs/GETTING_STARTED.md](docs/GETTING_STARTED.md) for setup and contribution guidance and [docs/CODING_RULES.md](docs/CODING_RULES.md) for conventions.
 
 ---
 
 ## License
 
 MIT License — see [LICENSE](LICENSE) for details.
-
----
-
-## Status
-
-**Phase 0: Complete** ✅
-Triangle rendering, window, Vulkan instance/device/swapchain, frame loop.
-
-**Phase 1: Complete** ✅
-CPU runtime, parallel culling, concurrency verification all passing.
-
-**Phase 2: Complete** ✅
-glTF loading, texture and mesh registry, scene lifetime, asynchronous asset loading.
-
-**Phase 3: In progress** 🚧
-3D camera, perspective projection, world transforms, depth buffer, and frustum culling
-are complete through 3-D. 3-E1 free-fly camera controls are implemented; 3-E2 regression and documentation work remains.
-
-**Phase 4: Complete** ✅
-Render graph and transient pool, multipass proof, procedural sky/grid environment, materials and lighting, directional shadows, batching and instancing, baseline measurements, and the maintenance gate are complete. See the [Architecture Overview](docs/design/01-overview/architecture.md), [baseline](docs/benchmarks/phase4/phase4-baseline.md), and [maintenance](docs/benchmarks/phase4/phase4-maintenance.md) documents.
-
-**Phase 5: Planning** 📋
-Bindless, indirect/GPU-driven, async compute, IBL, post-processing.
-
-**Phase 6: Planning** 📋
-Scientific visualization foundation: compute pipeline, volumetric rendering, data pipeline, exploration.
-
-**Phase 7: Planning** 📋
-Interaction UX, deterministic simulation core, Bullet physics integration.
-
-**Phase 8: Planning** 📋
-Domain expansion: astronomy simulation, advanced volumes, FITS/HDF5/DICOM.
-
----
-
-_Built for learning. Not a production engine._

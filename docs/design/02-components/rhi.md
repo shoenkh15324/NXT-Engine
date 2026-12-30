@@ -66,7 +66,7 @@ layout은 주소록의 양식(몇 번에 무엇을 넣을지)이고, set은 양�
 Vulkan 백엔드는 `VulkanDevice`에 pipeline별 `VkPipelineLayout`을 기억해 두고 `bindDescriptorSet()`에서 해당 layout으로 `vkCmdBindDescriptorSets`를 호출합니다.
 
 현재 ScenePass는 set 0에 프레임 공통 uniform, set 1에 base color 텍스처·재질, set 2에 그림자 파라미터와 그림자 맵, set 3에 후처리 gain, set 4에 다중 간접 오브젝트 레코드, set 5에 IBL 환경 샘플러(irradiance·pre-filtered cubemap, BRDF LUT)를 둡니다.
-set별 수명과 실제 bind 순서는 [passes/scene-pass.md](../03-sequences/passes/scene-pass.md), 텍스처 업로드 시 set 기록은 [async-asset-loading.md](../03-sequences/async-asset-loading.md)를 보세요.
+set별 수명과 실제 bind 순서는 [passes/scene-pass.md](../03-pipeline/passes/scene-pass.md), 텍스처 업로드 시 set 기록은 [async-asset-loading.md](../03-pipeline/async-asset-loading.md)를 보세요.
 
 ---
 
@@ -92,7 +92,7 @@ Vulkan 백엔드의 `fillVertexInput()`은 이 목록을 `vk::VertexInputBinding
 `InstanceData`는 변환 행렬 `Mat4` 64바이트와 색 `Vec4` 16바이트, 모두 80바이트입니다.
 `scene_instanced.vert`는 이 데이터를 location 3~6(변환 행렬의 네 열)과 location 7(색)으로 받습니다.
 그래서 draw 호출에 `instanceCount`와 `firstInstance`를 넘기면, GPU가 인스턴스마다 다른 변환과 색으로 같은 메시를 그립니다.
-슬롯 업로드와 배치별 draw 기록은 [batching-instancing.md](../03-sequences/batching-instancing.md)에 있습니다.
+슬롯 업로드와 배치별 draw 기록은 [batching-instancing.md](../03-pipeline/batching-instancing.md)에 있습니다.
 
 ### 4.1 간접 드로우 (5-B2)
 
@@ -112,7 +112,7 @@ draw 인수 전용 용도입니다. `BufferDesc::memoryProperty`의 기본값은
 `stride`는 4바이트 배수이며 `drawCount`는 1 이상이어야 합니다. 이 계약을 어기면
 백엔드가 assert로 거부합니다. 간접 인수 필드 배치와 슬롯 계약은 Renderer 설계의
 [§5.8 간접 버퍼 계약과 업로드](renderer.md)와
-[ScenePass 상세](../03-sequences/passes/scene-pass.md)에 있습니다.
+[ScenePass 상세](../03-pipeline/passes/scene-pass.md)에 있습니다.
 
 ---
 
@@ -149,7 +149,7 @@ draw 인수 전용 용도입니다. `BufferDesc::memoryProperty`의 기본값은
 
 ### 7.2 런타임 장치 손실·OOM
 
-- Phase 4에서는 `VK_ERROR_DEVICE_LOST`·`VK_ERROR_OUT_OF_*`를 복구하지 않는다.
+- 현재는 `VK_ERROR_DEVICE_LOST`·`VK_ERROR_OUT_OF_*`를 복구하지 않는다.
   새 프레임 제출·업로드·캡처 요청을 중단하고 오류를 로그로 남긴 뒤 프로세스를 종료한다.
 - device를 재생성하거나 GPU 자원을 재업로드하지 않는다. device lost 상태에서는
   `waitIdle()`·fence 대기 같은 GPU 호출이 실패할 수 있으므로 정상 종료용 GPU 호출에 의존하지 않는다.
@@ -181,11 +181,12 @@ draw 인수 전용 용도입니다. `BufferDesc::memoryProperty`의 기본값은
 | `src/nxt/graphics/rhi/resource/descriptor.hpp` | descriptor set layout·pool·set |
 | `src/nxt/graphics/rhi/core/device_features.hpp` | DeviceFeatures 기능·한계·큐 판정 (5-A0) |
 | `src/nxt/graphics/rhi/core/device.hpp` | QueueRole·QueueInfo·역할별 Device 큐 계약 (5-C1) |
-| `src/nxt/engine/device_features.hpp` | 기능 판정 로그·리포트 문자열 (5-A0) |
+| `src/nxt/engine/features/device_features.hpp` | 기능 판정 로그·리포트 문자열 (5-A0) |
 | `apps/sandbox/feature_report.cpp` | `--feature-report` JSON 출력 (5-A0) |
 | `src/nxt/graphics/backends/vulkan/` | Vulkan 백엔드 구현 |
 | `src/nxt/graphics/backends/vulkan/core/vulkan_device.cpp` | 역할별 큐 생성·폴백·대기 (5-C1) |
 | `src/nxt/graphics/backends/vulkan/frame/vulkan_command_buffer.cpp` | `vkCmdDrawIndirect`·`vkCmdDrawIndexedIndirect` 번역 (5-B2), 역할별 제출 (5-C1) |
+| `src/nxt/graphics/backends/vulkan/frame/vulkan_render_pass.hpp` / `.cpp` | Vulkan render pass·framebuffer 캐시 키와 생성 헬퍼 (백엔드 내부) |
 
 ---
 
@@ -234,11 +235,11 @@ draw 인수 전용 용도입니다. `BufferDesc::memoryProperty`의 기본값은
 - WSLg 기본 ICD `dzn`은 비conformant Vulkan 구현으로 경고를 남긴다. 이 환경을
   포함한 모든 드라이버에서 기능 판정은 드라이버가 보고한 값을 그대로 쓴다.
 - `descriptorIndexing` 미지원으로 판정되면 bindless는 켜지 않고
-  `per-object-descriptor`로 내려간다. 지원으로 판정돼도 5-A0은 탐지만 하고
-  기존 렌더 경로를 유지한다.
+  `per-object-descriptor`로 내려간다. 지원 판정에 따라 bindless, 간접/GPU 컬링,
+  다중 간접, 비동기 compute/transfer 경로가 선택된다.
 - 전용 compute/transfer family가 없거나 `timestamp`가 없으면 각각
   `graphics-queue`, `cpu-timer` 폴백을 사용한다.
-- Phase 4의 dzn 제약은 유지된다: `present=immediate`는 `fifo`로 폴백하고,
+- 알려진 dzn 제약은 현재도 유지된다: `present=immediate`는 `fifo`로 폴백하고,
   `B8G8R8A8_SRGB` offscreen 문제는 [issues/0002](../../issues/0002-dzn-b8g8r8a8srgb-offscreen-device-lost.md)와
   offscreen 형식 회피로 처리한다.
 - 실제 판정값은 `./build/gcc/apps/sandbox/sandbox --feature-report <path>` 또는
@@ -304,4 +305,4 @@ Vulkan 1.1 `shaderDrawParameters` feature를 조회·활성화해 `gl_DrawIDARB`
 - `ImageDesc::arrayLayers`(기본 1)와 `ImageDesc::cubemap`(기본 false)을 추가했다. Vulkan `createImage()`는 `arrayLayers`를 그대로 쓰고, `cubemap=true`이면 `VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT`를 켠다. cubemap은 `arrayLayers == 6`이고 extent가 정사각형이어야 하며 아니면 assert로 거부한다.
 - `ImageViewDesc::baseArrayLayer`·`arrayLayerCount`(기본 0·1)와 `cubemap`을 추가했다. cubemap view는 `arrayLayerCount == 6`이어야 하고 `VkImageViewType::eCube`를 쓰며, subresource range에 시작 레이어와 레이어 수를 반영한다.
 - `BufferImageCopy`와 `ImageBarrier`에 `baseArrayLayer`·`layerCount`(기본 0·1)를 추가했다. Vulkan 백엔드의 buffer↔image copy와 image barrier가 이 레이어 범위를 그대로 쓰고 `layerCount > 0`을 assert로 검사한다. 그래서 `IBLProbe`는 큐브맵 6면 storage 뷰를 만들고(5-D3), 그래프 배리어도 큐브맵의 밉 체인·6면 전체를 한 번에 transition할 수 있다.
-- sampler는 기존 `createSampler()`와 `updateCombinedImageSampler()`를 그대로 써서 `samplerCube`/`sampler2D` binding을 채운다. `IBLProbe`는 Linear/ClampToEdge sampler 두 개(cubemap용 mipmap Linear, BRDF LUT용 Nearest)를 쓰며, set과 binding 배치는 [scene-pass.md](../03-sequences/passes/scene-pass.md)와 [environment-pass.md](../03-sequences/passes/environment-pass.md)에 있다.
+- sampler는 기존 `createSampler()`와 `updateCombinedImageSampler()`를 그대로 써서 `samplerCube`/`sampler2D` binding을 채운다. `IBLProbe`는 Linear/ClampToEdge sampler 두 개(cubemap용 mipmap Linear, BRDF LUT용 Nearest)를 쓰며, set과 binding 배치는 [scene-pass.md](../03-pipeline/passes/scene-pass.md)와 [environment-pass.md](../03-pipeline/passes/environment-pass.md)에 있다.

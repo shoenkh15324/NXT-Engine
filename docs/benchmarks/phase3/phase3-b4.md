@@ -38,7 +38,7 @@
 | 콘텐츠 | 기본 데모 씬 (`tests/fixtures`, meshes=3, textures=2, draws=3) |
 | 카메라 | eye=(0,0,4), target=(0,0,0), up=+Y, near/far·FOV는 설정별 값 |
 
-> ** 이 문서의 판정은 `cpu p50/p95`, `gpu p50/p95`, `record` 구간, `draws`, 깊이 정밀도로 한다.
+> 이 문서의 판정은 `cpu p50/p95`, `gpu p50/p95`, `record` 구간, `draws`, 깊이 정밀도로 한다.
 
 ---
 

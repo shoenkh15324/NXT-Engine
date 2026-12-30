@@ -40,7 +40,7 @@ Phase 5 인계 → 6-A → [게이트 A] → 6-B → [게이트 B] → 6-D → [
 - 과학 시각화는 Compute와 볼류메트릭을 전제로 하므로, Phase 5가 끝나지 않았다면 6-A만 먼저 만들지 않는다.
 - 6-E의 탐색·조작은 [phase7.md](phase7.md)의 7-A(입력·피킹·UI)와 7-B(시뮬레이션 시간·상태)를 재사용한다.
   7-A/B 없이 6-E를 먼저 만들지 않는다.
-- ** 고정 스텝·단위·정밀도·상태 해시 계약(7-B)이 먼저이므로 [Phase 8](phase8.md)로 넘긴다.
+- 고정 스텝·단위·정밀도·상태 해시 계약(7-B)이 먼저이므로 [Phase 8](phase8.md)로 넘긴다.
   FITS·HDF5·DICOM과 고급 볼류메트릭(동적·멀티 해상도·marching cubes)도 Phase 8이다.
 
 ---
@@ -374,7 +374,7 @@ GPU 볼륡 텍스처 · 입자 버퍼
 - [phase3.md](phase3.md) — 3D 카메라·변환·깊이 인계 조건
 - [phase2.md](phase2.md) — AssetManager · SceneProxy · GPU 핸들 인계 조건
 - [phase1.md](phase1.md) — 계측 · 기준선 · 이벤트 · 게이트 정책
-- [sequences.md](../design/03-sequences/README.md) — 현재 프레임 기록 · 제출 · 리사이즈 순서
+- [pipeline.md](../design/03-pipeline/README.md) — 현재 프레임 기록 · 제출 · 리사이즈 순서
 - [CODING_RULES.md](../CODING_RULES.md) — §9 Ownership, §10 API, §16 성능, §17 동시성, §19 구조
 - [phase1-baseline.md](../benchmarks/phase1/phase1-baseline.md) — 10만 오브젝트 기준선과 한계
 - [phase1-concurrency.md](../benchmarks/phase1/phase1-concurrency.md) — TSan · 스트레스 검증 방법

@@ -161,7 +161,14 @@ sequenceDiagram
     end
 ```
 
-Phase 4부터 `recordFrame`은 컬링 뒤에 배치 목록을 만들고, 조명·환경·배치 정보를 `FrameContext`에 담아 Renderer에 넘깁니다.
-Renderer는 `RenderGraph`로 shadow·sky·scene·grid·copy 패스를 실행하고, 인스턴스 경로가 유효하면 배치 하나를 draw 하나로 기록합니다.
+`recordFrame`은 컬링 뒤에 배치 목록을 만들고, 조명·환경·배치 정보를 `FrameContext`에 담아 Renderer에 넘깁니다.
+Renderer는 `RenderGraph`에 다음 순서로 패스를 선언하고 실행합니다.
+
+1. **ComputePass** — 후처리 gain 이미지를 compute로 생성합니다 (5-C3).
+2. **IBL 생성 패스** — irradiance·prefilter·BRDF LUT를 GPU에서 생성하며, 첫 프레임에만 선언됩니다 (5-D3).
+3. **ShadowPass / sky / ScenePass / grid** — 그림자·하늘·씬·기준면을 그립니다 (Phase 4).
+4. **PostProcessPass** — HDR bloom 추출·blur·ACES tonemap으로 swapchain에 출력합니다 (5-D4). 후처리 off이면 기존 `CopyPass`(multipass) 또는 직접 그리기 경로로 폴백합니다.
+
+ScenePass는 **다중 간접 → GPU 컬링 → 간접 → 다중 드로우 → 인스턴스 → 일반** 순서의 경로 우선순위로 드로우를 기록합니다 (5-C4~C6). 경로 선택 조건은 [passes/scene-pass.md](passes/scene-pass.md) §1에 있습니다.
 자세한 패스 순서는 [rendering.md](rendering.md)와 [NXT Engine 아키텍처](../01-overview/architecture.md)에 있습니다.
 그래프 내부는 [render-graph.md](render-graph.md), 배칭과 업로드는 [batching-instancing.md](batching-instancing.md), 패스별 동작은 [passes/](passes/), 비동기 로딩은 [async-asset-loading.md](async-asset-loading.md), 입력은 [camera-and-input.md](camera-and-input.md)에 이어집니다.

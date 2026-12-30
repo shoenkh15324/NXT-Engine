@@ -1,6 +1,6 @@
 # 리사이즈와 종료 시퀀스
 
-창 크기 변경과 엔진 종료 시 Phase 4 자원까지 어떤 순서로 해제하는지 설명합니다.
+창 크기 변경과 엔진 종료 시 Phase 4·5 자원까지 어떤 순서로 해제하는지 설명합니다.
 
 ---
 
@@ -121,17 +121,29 @@ Phase 4에서 추가된 자원의 해제 순서는 다음과 같습니다.
 | ScenePass 파이프라인 최대 8개·단위 삼각형 버퍼·frame uniform 16슬롯 | `ScenePass` | Renderer 소멸 시 `pass_->destroy()` |
 | IBL irradiance·pre-filtered cubemap·BRDF LUT, sampler, set 5·스카이 set 0 layout/set, 세 compute 파이프라인 | `IBLProbe` | Renderer 소멸 시 ScenePass·EnvironmentPass 파이프라인을 해제한 뒤 `iblProbe_.destroy()` |
 
+Phase 5에서 추가된 자원의 해제 순서는 다음과 같습니다.
+
+| 자원 | 소유자 | 해제 위치 |
+|---|---|---|
+| bindless 힙과 texture/material descriptor set | `BindlessHeap`, `BindlessMaterialSet`, `TextureUploader` | texture registry 정리 뒤 `bindlessHeap_.clear()`, 파이프라인 해제 뒤 `textureUploader_`·`bindlessMaterialSet_` reset |
+| per-texture descriptor pool·layout | `Renderer` | material set reset 뒤 pool→layout 순으로 해제 |
+| 간접 경로 CPU/GPU 버퍼 | `IndirectDrawPath` | Renderer 소멸 초반 `indirectPath_.destroy()` |
+| GPU 컬링·다중 간접 writer 슬롯과 오브젝트 레코드 layout | `IndirectGpuWriter` | ScenePass 파이프라인 해제 뒤 `indirectGpuWriter_.destroy()` |
+| 업로드 큐·비동기 compute 큐의 staging·command buffer·fence·query | `UploadQueue`, `ComputeQueue` | 파이프라인 해제 전 `uploadQueue_.destroy()`, `computeQueue_.destroy()` |
+| ComputePass·PostProcessPass 파이프라인과 descriptor | `ComputePass`, `PostProcessPass` | 해당 패스 `destroy()` |
+| transient `hdrScene`·bloom·sceneColor 캐시 | `TransientPool` | 마지막에 `transientPool_.destroyAll()` |
+
 5-D1의 IBL 자원은 `ScenePass`·`EnvironmentPass`의 pipeline layout이 set layout을 참조하므로 패스 파이프라인을 먼저 해제한 뒤 `IBLProbe::destroy()`로 정리합니다. 큐브맵·BRDF LUT·descriptor set은 생성 시 한 번만 만들고 프레임 중에는 재생성하지 않습니다. 픽셀 데이터는 첫 프레임 그래프의 GPU IBL 패스가 1회 기록합니다 (5-D3).
 
-Phase 4 유지보수 게이트에서 300프레임 수명 stress와 scene 전환·종료 반복 뒤 위 자원 수·바이트가 기대 상태로 돌아오는지 검증했습니다.
-자세한 결과는 [phase4-maintenance.md](../../benchmarks/phase4/phase4-maintenance.md)에 있습니다.
+Phase 4·5 유지보수 게이트에서 300프레임 수명 stress와 scene 전환·종료 반복 뒤 위 자원 수·바이트가 기대 상태로 돌아오는지 검증했습니다.
+자세한 결과는 [phase5-d6.md](../../benchmarks/phase5/phase5-d6.md)와 [phase4-maintenance.md](../../benchmarks/phase4/phase4-maintenance.md)에 있습니다.
 
 ---
 
 ## 3. 핵심 코드
 
 - [`src/nxt/engine/engine.cpp`](../../../src/nxt/engine/engine.cpp) — `~Engine()`
-- [`src/nxt/engine/frame_loop.cpp`](../../../src/nxt/engine/frame_loop.cpp) — `recreate()`, `~FrameLoop()`
+- [`src/nxt/engine/frame/frame_loop.cpp`](../../../src/nxt/engine/frame/frame_loop.cpp) — `recreate()`, `~FrameLoop()`
 - [`src/nxt/renderer/renderer.cpp`](../../../src/nxt/renderer/renderer.cpp) — `~Renderer()`
 - [`src/nxt/renderer/passes/shadow_pass.cpp`](../../../src/nxt/renderer/passes/shadow_pass.cpp) — `destroy()`
 - [`src/nxt/renderer/passes/environment_pass.cpp`](../../../src/nxt/renderer/passes/environment_pass.cpp) — `destroy()`

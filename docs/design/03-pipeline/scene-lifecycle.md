@@ -189,4 +189,4 @@ World 인덱스만 들고 있으므로 World 순서를 바꾸는 API가 생기�
 - [`src/nxt/engine/scene/scene_proxy_bridge.cpp`](../../../src/nxt/engine/scene/scene_proxy_bridge.cpp) — 논리 객체→`SceneProxy` 변환
 - [`src/nxt/renderer/world/world.hpp`](../../../src/nxt/renderer/world/world.hpp) — `SceneProxy` 목록
 - [`src/nxt/renderer/scene/batch_list.cpp`](../../../src/nxt/renderer/scene/batch_list.cpp) — visible 목록 배칭
-- [`src/nxt/engine/frame_loop.cpp`](../../../src/nxt/engine/frame_loop.cpp) — 지연 파괴 수집
+- [`src/nxt/engine/frame/frame_loop.cpp`](../../../src/nxt/engine/frame/frame_loop.cpp) — 지연 파괴 수집

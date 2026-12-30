@@ -9,7 +9,7 @@
 
 ## 1. 애셋 로딩이 필요한 이유
 
-glb 파일)를 읽어 화면에 그리려면 다음 과정이 필요합니다.
+glTF 파일(.gltf 또는 .glb)을 읽어 화면에 그리려면 다음 과정이 필요합니다.
 
 ```mermaid
 flowchart LR
@@ -22,7 +22,7 @@ flowchart LR
     class A,B,C,D,E step
 ```
 
-** 이것을 메인 스레드에서 하면 프레임이 멈춥니다.
+이것을 메인 스레드에서 하면 프레임이 멈춥니다.
 그래서 2-A6에서 비동기 로딩을 도입했고, 2-A7에서 오류와 종료를 검증했습니다.
 
 ---
@@ -172,8 +172,10 @@ glTF 파일을 읽고 CpuMesh로 변환합니다.
 | `src/nxt/assets/loading/asset_manager.hpp` | AssetManager 선언·구현 (헤더 전용) |
 | `src/nxt/assets/loading/async_asset_loader.hpp` | AsyncAssetLoader 선언 |
 | `src/nxt/assets/loading/async_asset_loader.cpp` | AsyncAssetLoader 구현 (메시·텍스처) |
-| `src/nxt/assets/gltf/gltf_loader.hpp` | glTF 로더 선언 |
-| `src/nxt/assets/gltf/gltf_loader.cpp` | glTF 로더 구현 |
+| `src/nxt/assets/gltf/gltf_loader.hpp` | glTF 로더 공개 API 선언 |
+| `src/nxt/assets/gltf/gltf_loader.cpp` | glTF 로딩 단계 orchestration |
+| `src/nxt/assets/gltf/gltf_loader_internal.hpp` | 분할 구현 파일끼리 공유하는 내부 단계 계약 (PRIVATE) |
+| `src/nxt/assets/gltf/gltf_container.cpp` · `gltf_validate.cpp` · `gltf_resolve.cpp` · `gltf_uri.cpp` | glTF 컨테이너 파싱, 검증, 노드·메시 해석, URI 처리 |
 | `src/nxt/assets/gltf/gltf_contract.hpp` | GltfError, 예산 상수 등 계약 |
 | `src/nxt/assets/gltf/gltf_texture.hpp/.cpp` | glTF base color 이미지 참조 해석 |
 | `src/nxt/assets/image/image_decoder.hpp/.cpp` | PNG/JPEG → RGBA8 디코딩 |
