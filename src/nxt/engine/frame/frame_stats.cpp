@@ -3,7 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <nxt/core/time/time.hpp>
-#include <nxt/engine/frame_stats.hpp>
+#include <nxt/engine/frame/frame_stats.hpp>
 
 namespace nxt::engine {
 

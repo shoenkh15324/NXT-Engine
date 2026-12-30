@@ -1,5 +1,5 @@
 #include <format>
-#include <nxt/engine/benchmark_log.hpp>
+#include <nxt/engine/benchmark/benchmark_log.hpp>
 #include <nxt/engine/engine.hpp>
 #include <string_view>
 

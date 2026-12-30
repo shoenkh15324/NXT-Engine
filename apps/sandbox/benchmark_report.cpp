@@ -4,7 +4,7 @@
 
 #include <format>
 #include <fstream>
-#include <nxt/engine/device_features.hpp>
+#include <nxt/engine/features/device_features.hpp>
 #include <nxt/renderer/shadow/shadow_params.hpp>
 #include <string>
 #include <string_view>

@@ -6,13 +6,14 @@
 
 add_library(nxt_engine STATIC
     engine.cpp
-    engine_benchmark.cpp
-    benchmark_log.cpp
-    render_features.cpp
+    engine_input.cpp
     asset_loader.cpp
-    frame_loop.cpp
-    frame_stats.cpp
-    device_features.cpp
+    benchmark/engine_benchmark.cpp
+    benchmark/benchmark_log.cpp
+    features/render_features.cpp
+    features/device_features.cpp
+    frame/frame_loop.cpp
+    frame/frame_stats.cpp
     scene/scene.cpp
     scene/scene_proxy_bridge.cpp
 )
@@ -23,13 +24,13 @@ target_sources(nxt_engine
         BASE_DIRS "${PROJECT_SOURCE_DIR}/src"
         FILES
             engine.hpp
-            benchmark_log.hpp
             asset_loader.hpp
-            frame_loop.hpp
-            frame_stats.hpp
-            render_features.hpp
             material_registry.hpp
-            device_features.hpp
+            benchmark/benchmark_log.hpp
+            features/render_features.hpp
+            features/device_features.hpp
+            frame/frame_loop.hpp
+            frame/frame_stats.hpp
             scene/material_snapshot.hpp
             scene/scene.hpp
             scene/scene_proxy_bridge.hpp

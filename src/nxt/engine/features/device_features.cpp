@@ -1,5 +1,5 @@
 #include <format>
-#include <nxt/engine/device_features.hpp>
+#include <nxt/engine/features/device_features.hpp>
 #include <string>
 
 namespace nxt::engine {

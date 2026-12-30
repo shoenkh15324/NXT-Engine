@@ -13,8 +13,8 @@
 #include <nxt/core/jobs/std_thread_source.hpp>
 #include <nxt/core/time/timer.hpp>
 #include <nxt/engine/asset_loader.hpp>
-#include <nxt/engine/frame_loop.hpp>
-#include <nxt/engine/render_features.hpp>
+#include <nxt/engine/frame/frame_loop.hpp>
+#include <nxt/engine/features/render_features.hpp>
 #include <nxt/engine/scene/light.hpp>
 #include <nxt/engine/scene/scene.hpp>
 #include <nxt/graphics/rhi/rhi.hpp>

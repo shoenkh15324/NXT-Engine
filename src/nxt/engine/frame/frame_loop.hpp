@@ -5,7 +5,7 @@
 #include <memory>
 #include <nxt/core/diagnostics/profiler.hpp>
 #include <nxt/core/time/time.hpp>
-#include <nxt/engine/frame_stats.hpp>
+#include <nxt/engine/frame/frame_stats.hpp>
 #include <nxt/graphics/rhi/rhi.hpp>
 #include <optional>
 #include <vector>
