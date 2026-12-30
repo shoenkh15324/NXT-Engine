@@ -72,6 +72,10 @@ public:
     void recordTonemap(rhi::CommandEncoder& encoder, const rhi::RenderPassDesc& target, std::uint32_t frameIndex,
                        rhi::ImageView hdrSource, rhi::ImageView bloomSource) const;
 
+    /// @brief 후처리 transient 버퍼(hdrScene + bloom 3장)의 예상 GPU 바이트 수이다 (5-D5).
+    [[nodiscard]]
+    static std::uint64_t transientMemoryBytes(rhi::Extent2D extent) noexcept;
+
     /// @brief 파이프라인·descriptor·sampler를 해제한다. device.waitIdle() 뒤에 호출한다.
     void destroy() noexcept;
 

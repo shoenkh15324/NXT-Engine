@@ -44,12 +44,16 @@ enum class SkyboxMode : std::uint8_t {
 [[nodiscard]]
 const char* skyboxModeName(SkyboxMode mode) noexcept;
 
-/// @brief 프레임 레인 timestamp query 배치이다 (4-C4).
+/// @brief 프레임 레인 timestamp query 배치이다 (4-C4, 5-D5).
 inline constexpr std::uint32_t kTimestampFrameBegin = 0;
 inline constexpr std::uint32_t kTimestampFrameEnd = 1;
 inline constexpr std::uint32_t kTimestampShadowBegin = 2;
 inline constexpr std::uint32_t kTimestampShadowEnd = 3;
-inline constexpr std::uint32_t kFrameTimestampCount = 4;
+inline constexpr std::uint32_t kTimestampIblBegin = 4;
+inline constexpr std::uint32_t kTimestampIblEnd = 5;
+inline constexpr std::uint32_t kTimestampPostProcessBegin = 6;
+inline constexpr std::uint32_t kTimestampPostProcessEnd = 7;
+inline constexpr std::uint32_t kFrameTimestampCount = 8;
 
 /**
  * @brief 이번 프레임의 기본 환경 상태이다 (4-A5).

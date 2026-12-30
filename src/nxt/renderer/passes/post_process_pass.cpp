@@ -98,6 +98,15 @@ PostProcessPass::~PostProcessPass() {
     destroy();
 }
 
+std::uint64_t PostProcessPass::transientMemoryBytes(rhi::Extent2D extent) noexcept {
+    const std::uint64_t width = extent.width;
+    const std::uint64_t height = extent.height;
+    const std::uint64_t bloomWidth = std::max<std::uint64_t>(1u, width / 2u);
+    const std::uint64_t bloomHeight = std::max<std::uint64_t>(1u, height / 2u);
+    // hdrScene(RGBA32F 1장) + bloom 추출/임시/결과(half-res RGBA32F 3장).
+    return (width * height + 3u * bloomWidth * bloomHeight) * 16u;
+}
+
 rhi::GraphicsPipeline PostProcessPass::makePipeline(const rhi::Shader& vertexShader, const rhi::Shader& fragmentShader,
                                                     rhi::Format colorFormat,
                                                     const rhi::DescriptorSetLayout& setLayout) const {

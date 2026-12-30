@@ -123,6 +123,15 @@ std::string computeGpuTimingJson(const engine::FrameSummary& summary) {
     return object.finish();
 }
 
+[[nodiscard]]
+std::string stageGpuTimingJson(double p50, double p95, bool timed) {
+    JsonObject object;
+    object.number("p50", "{:.3f}", p50);
+    object.number("p95", "{:.3f}", p95);
+    object.boolField("timed", timed);
+    return object.finish();
+}
+
 /// @brief 자산 실패가 하나라도 있는지 반환한다.
 [[nodiscard]]
 bool hasAssetFailure(const engine::BenchmarkResult& result) noexcept {
@@ -175,6 +184,12 @@ std::string settingsJson(const Options& options, const BenchmarkReportInfo& info
     object.stringField("present", presentModeName(options.presentMode));
     object.stringField("skybox", renderer::skyboxModeName(options.features.skybox));
     object.stringField("ibl", options.features.ibl ? "on" : "off");
+    object.number("iblIrradianceSize", "{}", options.features.iblIrradianceSize);
+    object.number("iblPrefilterSize", "{}", options.features.iblPrefilterSize);
+    object.number("iblPrefilterMipLevels", "{}", options.features.iblPrefilterMipLevels);
+    object.number("iblBrdfLutSize", "{}", options.features.iblBrdfLutSize);
+    object.stringField("postprocess", options.features.postprocess ? "on" : "off");
+    object.number("exposure", "{:.3f}", options.features.exposure);
     object.stringField("instancing", options.features.instancing ? "on" : "off");
     object.stringField("multiDraw", options.features.multiDraw ? "on" : "off");
     object.stringField("bindless", options.features.bindless ? "on" : "off");
@@ -248,6 +263,8 @@ std::string resultJson(const engine::BenchmarkResult& result) {
     object.number("uploadCount", "{}", graph.uploadCount);
     object.boolField("computeQueueActive", graph.computeQueueActive);
     object.number("computeDispatches", "{}", graph.computeDispatches);
+    object.number("iblMemoryBytes", "{}", graph.iblMemoryBytes);
+    object.number("postprocessMemoryBytes", "{}", graph.postprocessMemoryBytes);
     return object.finish();
 }
 
@@ -340,6 +357,10 @@ bool writeBenchmarkReportJson(const std::filesystem::path& path, const Options& 
     root.rawField("uploadGpuMs", uploadGpuTimingJson(summary));
     root.rawField("computeCpuMs", timingJson(summary.computeCpuMs, summary.computeCpuP95Ms));
     root.rawField("computeMs", computeGpuTimingJson(summary));
+    root.rawField("iblGpuMs",
+                  stageGpuTimingJson(summary.iblGpuMs, summary.iblGpuP95Ms, summary.iblTimed));
+    root.rawField("postprocessGpuMs", stageGpuTimingJson(summary.postprocessGpuMs, summary.postprocessGpuP95Ms,
+                                                        summary.postprocessTimed));
     root.rawField("segments", segmentsArrayJson(summary));
     root.rawField("assets", assetsJson(result.assetTotals));
     root.rawField("peak", peakJson(result));

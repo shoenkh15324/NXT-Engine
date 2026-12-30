@@ -479,7 +479,7 @@ graphics/backends/vulkan        bindless descriptor · indirect · transfer/comp
   bloom은 밝은 영역 추출·블러·합성으로 구현한다.
 - **완료 조건:** 후처리 on/off 출력이 구분되고, tonemap이 출력 형식 범위를 벗어나지 않으며, 검증 오류가 0이다.
 
-### 5-D5 — IBL·후처리 측정
+### 5-D5 — IBL·후처리 측정 (완료)
 
 - **목표:** IBL·후처리 on/off와 해상도를 바꿔 비용과 품질을 분리한다.
 - **작업 내용:** `--ibl on|off`, `--postprocess on|off`, 환경 맵 해상도 스윕을 잰다.
@@ -502,7 +502,7 @@ graphics/backends/vulkan        bindless descriptor · indirect · transfer/comp
 - [x] 5-C5에서 남긴 GPU culling workgroup 병렬화 부채가 해소되고 100k 재측정 결과가 문서에 있다.
 - [ ] 미지원 기능이 폴백으로 내려가고, 기능 판정이 로그·리포트·문서에서 일치한다.
 - [ ] 그래픽스/컴퓨트/transfer 큐 동기화가 검증 레이어에서 오류 없이 동작한다.
-- [ ] IBL·후처리 on/off 품질 차이와 비용 표가 문서에 있다.
+- [x] IBL·후처리 on/off 품질 차이와 비용 표가 문서에 있다.
 - [ ] 카메라 이동 시 금속 재질의 IBL 반사가 시점에 따라 갱신되고, 정적 환경 맵만으로 검증된다.
 - [ ] Debug 검증 레이어 VUID/ERROR 0, ASan/UBSan 오류 0, TSan stress 통과.
 - [ ] 300프레임 수명 stress 후 자원 수·바이트가 기준 상태로 복귀한다.

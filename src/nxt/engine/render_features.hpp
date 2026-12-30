@@ -57,6 +57,18 @@ struct RenderFeatures {
     /// @brief IBL 환경 광원을 재질과 배경에 반영할지 여부이다 (5-D1).
     bool ibl = true;
 
+    /// @brief irradiance map 한 면의 해상도이다 (5-D5 해상도 스윕용).
+    std::uint32_t iblIrradianceSize = 32;
+
+    /// @brief pre-filtered map 밉 0 한 면의 해상도이다 (5-D5 해상도 스윕용).
+    std::uint32_t iblPrefilterSize = 128;
+
+    /// @brief pre-filtered map 밉 단계 수이다 (5-D5 해상도 스윕용).
+    std::uint32_t iblPrefilterMipLevels = 5;
+
+    /// @brief BRDF LUT 한 변의 해상도이다 (5-D5 해상도 스윕용).
+    std::uint32_t iblBrdfLutSize = 512;
+
     /// @brief 기준면 그리드를 그릴지 여부이다 (4-A5). F1로 실행 중 전환한다.
     bool grid = true;
 

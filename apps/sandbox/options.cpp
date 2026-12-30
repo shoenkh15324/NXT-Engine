@@ -399,6 +399,42 @@ bool parseArguments(int argc, char* argv[], Options& options) {
              return true;
          }},
         {"--ibl", 1, featureOnOff("--ibl", &engine::RenderFeatures::ibl)},
+        {"--ibl-irradiance-size", 1,
+         [](Options& options, const std::vector<std::string_view>& values) {
+             std::uint32_t parsed = 0;
+             if (!cli::parsePositiveCount(values[0], "--ibl-irradiance-size", parsed)) {
+                 return false;
+             }
+             options.features.iblIrradianceSize = parsed;
+             return true;
+         }},
+        {"--ibl-prefilter-size", 1,
+         [](Options& options, const std::vector<std::string_view>& values) {
+             std::uint32_t parsed = 0;
+             if (!cli::parsePositiveCount(values[0], "--ibl-prefilter-size", parsed)) {
+                 return false;
+             }
+             options.features.iblPrefilterSize = parsed;
+             return true;
+         }},
+        {"--ibl-prefilter-mips", 1,
+         [](Options& options, const std::vector<std::string_view>& values) {
+             std::uint32_t parsed = 0;
+             if (!cli::parsePositiveCount(values[0], "--ibl-prefilter-mips", parsed)) {
+                 return false;
+             }
+             options.features.iblPrefilterMipLevels = parsed;
+             return true;
+         }},
+        {"--ibl-brdf-size", 1,
+         [](Options& options, const std::vector<std::string_view>& values) {
+             std::uint32_t parsed = 0;
+             if (!cli::parsePositiveCount(values[0], "--ibl-brdf-size", parsed)) {
+                 return false;
+             }
+             options.features.iblBrdfLutSize = parsed;
+             return true;
+         }},
         {"--skybox", 1,
          [](Options& options, const std::vector<std::string_view>& values) {
              const std::string_view text = values[0];

@@ -32,6 +32,10 @@ TEST_CASE("RenderFeatures defaults are the product defaults (3-D0-1)") {
     CHECK_FALSE(features.transferQueue); // 5-C1
     CHECK(features.postprocess);         // 5-D4
     CHECK(features.exposure == doctest::Approx(1.0f)); // 5-D4
+    CHECK(features.iblIrradianceSize == 32u);  // 5-D5
+    CHECK(features.iblPrefilterSize == 128u);  // 5-D5
+    CHECK(features.iblPrefilterMipLevels == 5u); // 5-D5
+    CHECK(features.iblBrdfLutSize == 512u);    // 5-D5
 }
 
 TEST_CASE("describeRenderFeatures is the single settings line (3-D0-1)") {

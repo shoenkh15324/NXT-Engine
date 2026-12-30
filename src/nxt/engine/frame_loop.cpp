@@ -416,6 +416,16 @@ void FrameLoop::completePendingSample(std::uint32_t frameIndex, const rhi::Times
             rhi::readElapsedNs(device_, timestamps, renderer::kTimestampShadowBegin, renderer::kTimestampShadowEnd);
         pending.sample.shadowGpuNs = shadowNs.value_or(0);
         pending.sample.shadowTimed = shadowNs.has_value();
+
+        const std::optional<std::uint64_t> iblNs =
+            rhi::readElapsedNs(device_, timestamps, renderer::kTimestampIblBegin, renderer::kTimestampIblEnd);
+        pending.sample.iblGpuNs = iblNs.value_or(0);
+        pending.sample.iblTimed = iblNs.has_value();
+
+        const std::optional<std::uint64_t> postprocessNs = rhi::readElapsedNs(
+            device_, timestamps, renderer::kTimestampPostProcessBegin, renderer::kTimestampPostProcessEnd);
+        pending.sample.postprocessGpuNs = postprocessNs.value_or(0);
+        pending.sample.postprocessTimed = postprocessNs.has_value();
     } else {
         // timestamp를 못 쓰는 GPU에서는 fence wait를 GPU 시간의 근사치로 쓴다.
         // (phase1.md §5.1). 로그는 이 값을 "~"로 표시한다.
