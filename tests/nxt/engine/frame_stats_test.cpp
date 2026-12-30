@@ -307,3 +307,27 @@ TEST_CASE("compute CPU/GPU 샘플을 프레임 통계에 집계한다 (5-C3)") {
     untimed.add(noCompute);
     CHECK_FALSE(untimed.summary().computeTimed);
 }
+
+TEST_CASE("IBL·후처리 GPU 표본은 timed 표본만 집계한다 (5-D5)") {
+    engine::FrameStats stats{0};
+
+    engine::FrameSample untimed = makeSample(1);
+    engine::FrameSample timed = makeSample(1);
+    timed.iblTimed = true;
+    timed.iblGpuNs = 3 * kMs;
+    timed.postprocessTimed = true;
+    timed.postprocessGpuNs = 4 * kMs;
+    stats.add(untimed);
+    stats.add(timed);
+
+    const engine::FrameSummary summary = stats.summary();
+    CHECK(summary.iblTimed);
+    CHECK(summary.iblGpuMs == doctest::Approx(3.0));
+    CHECK(summary.postprocessTimed);
+    CHECK(summary.postprocessGpuMs == doctest::Approx(4.0));
+
+    engine::FrameStats untimedOnly{0};
+    untimedOnly.add(untimed);
+    CHECK_FALSE(untimedOnly.summary().iblTimed);
+    CHECK_FALSE(untimedOnly.summary().postprocessTimed);
+}

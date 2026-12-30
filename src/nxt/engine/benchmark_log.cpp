@@ -166,6 +166,16 @@ std::string formatBenchmarkTimingLine(const FrameSummary& summary,
     } else {
         writer.token("shadowGpu n/a");
     }
+    if (summary.iblTimed) {
+        appendTiming(writer, "iblGpu", summary.iblGpuMs, summary.iblGpuP95Ms, 3);
+    } else {
+        writer.token("iblGpu n/a");
+    }
+    if (summary.postprocessTimed) {
+        appendTiming(writer, "postprocessGpu", summary.postprocessGpuMs, summary.postprocessGpuP95Ms, 3);
+    } else {
+        writer.token("postprocessGpu n/a");
+    }
     appendTiming(writer, "uploadCpu", summary.uploadCpuMs, summary.uploadCpuP95Ms, 3);
     if (summary.uploadTimed) {
         appendTiming(writer, "uploadGpu", summary.uploadGpuMs, summary.uploadGpuP95Ms, 3);
@@ -213,7 +223,9 @@ std::string formatBenchmarkMemoryLine(const BenchmarkResult& result,
         .integer("textures", result.peakTextures)
         .integer("reservedTextures", result.peakReservedTextures)
         .integer("sceneObjects", result.peakSceneObjects)
-        .integer("worldObjects", result.peakWorldObjects);
+        .integer("worldObjects", result.peakWorldObjects)
+        .integer("iblBytes", graphStats.iblMemoryBytes)
+        .integer("postprocessBytes", graphStats.postprocessMemoryBytes);
     return writer.finish();
 }
 

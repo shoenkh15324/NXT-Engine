@@ -89,10 +89,15 @@ FrameStats처럼 여러 프레임의 p50/p95를 내는 값이 아니라 **마지
 | `instanceBufferCount` | 살아 있는 인스턴스 슬롯 버퍼 수. |
 | `instanceBufferBytes` | 인스턴스 슬롯 버퍼 총 바이트. |
 | `instanceAllocationCount` | 인스턴스 슬롯 버퍼를 (재)할당한 누적 횟수. 워밍업 뒤에는 늘지 않아야 합니다. |
+| `iblGpu` | IBL 생성 패스(irradiance·pre-filtered·BRDF LUT) GPU 시간. 첫 프레임에만 작업이 있고 이후 프레임은 0 구간입니다 (5-D5). |
+| `postprocessGpu` | 후처리 패스(bloom 추출·blur·tonemap) GPU 시간 합계입니다 (5-D5). |
+| `iblBytes` | persistent IBL 자원(irradiance·pre-filtered·BRDF LUT) GPU 바이트입니다 (5-D5). |
+| `postprocessBytes` | 후처리 transient 버퍼(hdrScene·bloom 3장) 예상 GPU 바이트입니다 (5-D5). |
 
 그래프 통계는 렌더러가 직접 소유한 상태에서 오고, 일부는 Engine `logFrameSummary()`가 합쳐 로그에 출력합니다.
 프레임 요약 로그의 Phase 4 필드는 `batches`, `instancesPerDraw`, `graphPasses`, `barriers`, `transientBytes`, `materialBinds`, `descriptorUpdates`, `pipelines`, `pipelineCreates`, `instanceUploadBytes`, `instanceBuffers`, `instanceBufferBytes`, `instanceAllocations`입니다.
 Phase 5-C 이후에는 `uploadCpu/uploadGpu`, `computeCpu/compute`, `queueWait`, `computeQueueActive/computeDispatches`, `indirectDraws`, `indirectBuffers/indirectBufferBytes/indirectAllocations`(5-C6부터 GPU cull/multi writer 슬롯 포함)도 함께 기록합니다. 5-C5 GPU 컬링 부채 해소부터 GPU cull 3단계 dispatch가 `computeDispatches`에 포함되고, GPU cull/multi 슬롯은 36버퍼·190,840,896B(182.0MiB)입니다. 5-C6·5-C5 GPU 컬링 부채 해소의 전체 표와 GPU 구동 경로 한계·해소 결과는 [phase5-c6.md](../../benchmarks/phase5/phase5-c6.md)에 있습니다.
+5-D5부터 `iblGpu`, `postprocessGpu`와 `memory`의 `iblBytes`, `postprocessBytes`가 추가되며, IBL·후처리 on/off와 환경 맵 해상도 스윕 결과는 [phase5-d5.md](../../benchmarks/phase5/phase5-d5.md)에 있습니다.
 그림자 해상도·메모리는 벤치마크 결과 로그와 JSON 리포트에 들어가고, 일반 프레임 요약 로그에는 포함하지 않습니다.
 
 ---
@@ -125,7 +130,7 @@ Phase 5-C 이후에는 `uploadCpu/uploadGpu`, `computeCpu/compute`, `queueWait`,
 
 벤치마크 리포트의 `settings` 줄은 실행 조건(씬 종류, 오브젝트/인스턴스 수, 메시/재질 수, 프레임·워밍업, worker 수, 전환·카메라 동작, 기능 플래그, present mode, 빌드 형식)을 남깁니다.
 `--report-json PATH`를 주면 같은 결과를 JSON으로 저장합니다.
-JSON에는 `features`, `settings`, `camera`, `shadow`, `result`, `cpuMs`, `gpuMs`, `fenceMs`, `segments`, `assets`, `peak`가 들어가고, `shadow`에는 bias 상수·PCF 설정·해상도·메모리·`gpuP50Ms`/`gpuP95Ms`가 포함됩니다.
+JSON에는 `features`, `settings`, `camera`, `shadow`, `result`, `cpuMs`, `gpuMs`, `fenceMs`, `iblGpuMs`, `postprocessGpuMs`, `segments`, `assets`, `peak`가 들어가고, `shadow`에는 bias 상수·PCF 설정·해상도·메모리·`gpuP50Ms`/`gpuP95Ms`가 포함됩니다. `settings`에는 IBL 해상도·밉 수와 `postprocess`/`exposure` 설정이, `result`에는 `iblMemoryBytes`·`postprocessMemoryBytes`가 포함됩니다 (5-D5).
 
 ### 4.1 FIFO 폴백과 fps 해석
 

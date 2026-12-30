@@ -80,6 +80,10 @@ struct RendererGraphStats {
     bool computeQueueActive{false};
     /// @brief 이번 프레임에 제출한 compute dispatch 수 (5-C3).
     std::uint32_t computeDispatches{0};
+    /// @brief persistent IBL 자원(irradiance·prefiltered·BRDF LUT)의 GPU 바이트이다 (5-D5).
+    std::uint64_t iblMemoryBytes{0};
+    /// @brief 후처리 transient 버퍼(hdrScene·bloom)의 예상 GPU 바이트이다 (5-D5).
+    std::uint64_t postprocessMemoryBytes{0};
 };
 
 } // namespace nxt::renderer

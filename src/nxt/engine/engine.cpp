@@ -226,6 +226,10 @@ renderer::RendererDesc makeRendererDesc(const EngineDesc& desc, const RenderFeat
         .ibl =
             renderer::RendererIblDesc{
                 .enabled = features.ibl,
+                .irradianceSize = features.iblIrradianceSize,
+                .prefilterSize = features.iblPrefilterSize,
+                .prefilterMipLevels = features.iblPrefilterMipLevels,
+                .brdfLutSize = features.iblBrdfLutSize,
             },
         .postProcess =
             renderer::RendererPostProcessDesc{

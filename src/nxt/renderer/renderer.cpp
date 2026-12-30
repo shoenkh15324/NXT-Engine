@@ -616,6 +616,16 @@ std::uint32_t Renderer::record(rhi::CommandEncoder& encoder, const FrameContext&
             encoder.writeTimestamp(context.timestamps.pool, kTimestampShadowBegin);
             encoder.writeTimestamp(context.timestamps.pool, kTimestampShadowEnd);
         }
+        if (!built.iblGenerationPending && context.timestamps.pool.valid()) {
+            // 5-D5: IBL 생성은 첫 프레임에만 일어난다. 이후 프레임은 0 구간으로 남긴다.
+            encoder.writeTimestamp(context.timestamps.pool, kTimestampIblBegin);
+            encoder.writeTimestamp(context.timestamps.pool, kTimestampIblEnd);
+        }
+        if (!postProcessPass_.enabled() && context.timestamps.pool.valid()) {
+            // 5-D5: 후처리 off 프레임도 postprocess 구간 timestamp를 0으로 채워 조회 가능하게 한다.
+            encoder.writeTimestamp(context.timestamps.pool, kTimestampPostProcessBegin);
+            encoder.writeTimestamp(context.timestamps.pool, kTimestampPostProcessEnd);
+        }
 
         graph.execute(encoder, computeEncoder, context, built.compiled, transientPool_,
                       [this, &context, swapchainColor, depthResource, shadowMapResource,
@@ -657,11 +667,23 @@ std::uint32_t Renderer::record(rhi::CommandEncoder& encoder, const FrameContext&
         if (context.timestamps.pool.valid()) {
             encoder.writeTimestamp(context.timestamps.pool, kTimestampShadowBegin);
             encoder.writeTimestamp(context.timestamps.pool, kTimestampShadowEnd);
+            if (!(iblProbe_.ready() && !iblGenerated_)) {
+                encoder.writeTimestamp(context.timestamps.pool, kTimestampIblBegin);
+                encoder.writeTimestamp(context.timestamps.pool, kTimestampIblEnd);
+            }
+            encoder.writeTimestamp(context.timestamps.pool, kTimestampPostProcessBegin);
+            encoder.writeTimestamp(context.timestamps.pool, kTimestampPostProcessEnd);
         }
         // 5-D3: 그래프를 쓰지 않는 폴백에서도 IBL을 1회 생성해야 set 5 샘플링이
         // Undefined layout에서 검증 오류를 내지 않는다. 배리어까지 포함해 직접 기록한다.
         if (iblProbe_.ready() && !iblGenerated_) {
+            if (context.timestamps.pool.valid()) {
+                encoder.writeTimestamp(context.timestamps.pool, kTimestampIblBegin);
+            }
             iblProbe_.recordGenerationFromUndefined(encoder);
+            if (context.timestamps.pool.valid()) {
+                encoder.writeTimestamp(context.timestamps.pool, kTimestampIblEnd);
+            }
             iblGenerated_ = true;
         }
         const std::size_t frameSlot = static_cast<std::size_t>(context.frameIndex) % kFrameUniformSlots;
@@ -691,6 +713,9 @@ std::uint32_t Renderer::record(rhi::CommandEncoder& encoder, const FrameContext&
     stats.transientBytes = transientPool_.cachedBytes();
     stats.shadowResolution = shadowPass_.valid() ? shadowPass_.size() : 0u;
     stats.shadowMemoryBytes = shadowPass_.valid() ? shadowPass_.memoryBytes() : 0u;
+    stats.iblMemoryBytes = iblProbe_.gpuBytes();
+    stats.postprocessMemoryBytes =
+        postProcessPass_.enabled() ? PostProcessPass::transientMemoryBytes(context.extent) : 0u;
     const bool multiIndirectActive = indirectGpuWriter_.multiIndirect() && indirectGpuWriter_.ready();
     if (multiIndirectActive) {
         const std::size_t segmentCount = indirectGpuWriter_.multiSegments().size();
@@ -802,8 +827,13 @@ Renderer::GraphBuildResult Renderer::buildGraph(RenderGraph& graph, const FrameC
                                     .usage = ResourceUsage::StorageWrite,
                                 },
                             },
-                        .callback = [this](rhi::CommandEncoder& encoder, const FrameContext&,
-                                           const PassResources&) { iblProbe_.recordIrradiancePass(encoder); },
+                        .callback = [this](rhi::CommandEncoder& encoder, const FrameContext& frameContext,
+                                           const PassResources&) {
+                            if (frameContext.timestamps.pool.valid()) {
+                                encoder.writeTimestamp(frameContext.timestamps.pool, kTimestampIblBegin);
+                            }
+                            iblProbe_.recordIrradiancePass(encoder);
+                        },
                     });
                     (void)graph.addPass(PassDesc{
                         .name = "iblPrefilter",
@@ -828,8 +858,13 @@ Renderer::GraphBuildResult Renderer::buildGraph(RenderGraph& graph, const FrameC
                                     .usage = ResourceUsage::StorageWrite,
                                 },
                             },
-                        .callback = [this](rhi::CommandEncoder& encoder, const FrameContext&,
-                                           const PassResources&) { iblProbe_.recordBrdfPass(encoder); },
+                        .callback = [this](rhi::CommandEncoder& encoder, const FrameContext& frameContext,
+                                           const PassResources&) {
+                            iblProbe_.recordBrdfPass(encoder);
+                            if (frameContext.timestamps.pool.valid()) {
+                                encoder.writeTimestamp(frameContext.timestamps.pool, kTimestampIblEnd);
+                            }
+                        },
                     });
                 }
             }
@@ -980,6 +1015,9 @@ Renderer::GraphBuildResult Renderer::buildGraph(RenderGraph& graph, const FrameC
                     [this, hdrScene, bloomExtractTarget, bloomExtent, clearColor](rhi::CommandEncoder& encoder,
                                                                                   const FrameContext& frameContext,
                                                                                   const PassResources& resources) {
+                        if (frameContext.timestamps.pool.valid()) {
+                            encoder.writeTimestamp(frameContext.timestamps.pool, kTimestampPostProcessBegin);
+                        }
                         rhi::RenderPassDesc target = makeRenderPassDesc(frameContext, clearColor);
                         target.color = resources.view(bloomExtractTarget);
                         target.colorFormat = kHdrColorFormat;
@@ -1041,6 +1079,9 @@ Renderer::GraphBuildResult Renderer::buildGraph(RenderGraph& graph, const FrameC
                         target.storeDepth = false;
                         postProcessPass_.recordTonemap(encoder, target, frameContext.frameIndex,
                                                        resources.view(hdrScene), resources.view(bloomBlurTarget));
+                        if (frameContext.timestamps.pool.valid()) {
+                            encoder.writeTimestamp(frameContext.timestamps.pool, kTimestampPostProcessEnd);
+                        }
                     });
             } else if (useOffscreenTarget) {
                 (void)copyPass_.declare(graph, sceneTarget, *color,

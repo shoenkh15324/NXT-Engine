@@ -109,6 +109,20 @@ TEST_CASE("sandbox skybox modes and ibl switch are parsed (5-D1)") {
     }
 }
 
+TEST_CASE("sandbox IBL resolution sweep options are parsed (5-D5)") {
+    std::vector<std::string> storage;
+    nxt::sandbox::Options options;
+    REQUIRE(parse(storage,
+                  {"sandbox", "--ibl-irradiance-size", "16", "--ibl-prefilter-size", "64", "--ibl-prefilter-mips",
+                   "4", "--ibl-brdf-size", "256"},
+                  options));
+    CHECK(options.features.iblIrradianceSize == 16u);
+    CHECK(options.features.iblPrefilterSize == 64u);
+    CHECK(options.features.iblPrefilterMipLevels == 4u);
+    CHECK(options.features.iblBrdfLutSize == 256u);
+    CHECK_FALSE(parse(storage, {"sandbox", "--ibl-prefilter-size", "0"}, options));
+}
+
 TEST_CASE("sandbox postprocess and exposure options are parsed (5-D4)") {
     std::vector<std::string> storage;
     {

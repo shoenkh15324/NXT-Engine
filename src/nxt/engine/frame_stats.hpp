@@ -89,6 +89,18 @@ struct FrameSample {
     /// @brief 이번 표본에서 그림자 패스 timestamp를 읽었는지 여부이다 (4-C4).
     bool shadowTimed{false};
 
+    /// @brief IBL 생성 패스 GPU 시간(나노초)이다 (5-D5). iblTimed가 false면 읽지 않았다.
+    std::uint64_t iblGpuNs{0};
+
+    /// @brief 이번 표본에서 IBL 패스 timestamp를 읽었는지 여부이다 (5-D5).
+    bool iblTimed{false};
+
+    /// @brief 후처리(bloom·tonemap) 패스 GPU 시간(나노초)이다 (5-D5).
+    std::uint64_t postprocessGpuNs{0};
+
+    /// @brief 이번 표본에서 후처리 패스 timestamp를 읽었는지 여부이다 (5-D5).
+    bool postprocessTimed{false};
+
     /// @brief 이 프레임의 CPU 구간 표본이다.
     core::diag::FrameSamples segments{};
 
@@ -204,6 +216,20 @@ struct FrameSummary {
 
     /// @brief 그림자 패스 timestamp 표본을 하나 이상 읽었는지 여부이다 (4-C4).
     bool shadowTimed{false};
+
+    /// @brief IBL 생성 패스 GPU 시간 중앙값·p95(ms)이다 (5-D5).
+    double iblGpuMs{0.0};
+    double iblGpuP95Ms{0.0};
+
+    /// @brief IBL 패스 timestamp 표본을 하나 이상 읽었는지 여부이다 (5-D5).
+    bool iblTimed{false};
+
+    /// @brief 후처리(bloom·tonemap) GPU 시간 중앙값·p95(ms)이다 (5-D5).
+    double postprocessGpuMs{0.0};
+    double postprocessGpuP95Ms{0.0};
+
+    /// @brief 후처리 패스 timestamp 표본을 하나 이상 읽었는지 여부이다 (5-D5).
+    bool postprocessTimed{false};
 
     /// @brief 구간별 중앙값 · p95이다. 이름은 가장 최근 표본에서 가져온다.
     FrameSegmentSummaries segments{};
