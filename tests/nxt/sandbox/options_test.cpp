@@ -47,6 +47,8 @@ TEST_CASE("sandbox options default to the latest product features (3-D0-1)") {
     CHECK_FALSE(options.features.multiIndirect);
     CHECK_FALSE(options.features.asyncCompute);
     CHECK_FALSE(options.features.transferQueue);
+    CHECK(options.features.postprocess);
+    CHECK(options.features.exposure == doctest::Approx(1.0f));
 }
 
 TEST_CASE("sandbox feature switches share one definition (3-D0-1)") {
@@ -104,6 +106,26 @@ TEST_CASE("sandbox skybox modes and ibl switch are parsed (5-D1)") {
         nxt::sandbox::Options options;
         CHECK_FALSE(parse(storage, {"sandbox", "--skybox", "maybe"}, options));
         CHECK_FALSE(parse(storage, {"sandbox", "--ibl", "maybe"}, options));
+    }
+}
+
+TEST_CASE("sandbox postprocess and exposure options are parsed (5-D4)") {
+    std::vector<std::string> storage;
+    {
+        nxt::sandbox::Options options;
+        REQUIRE(parse(storage, {"sandbox", "--postprocess", "off", "--exposure", "1.5"}, options));
+        CHECK_FALSE(options.features.postprocess);
+        CHECK(options.features.exposure == doctest::Approx(1.5f));
+    }
+    {
+        nxt::sandbox::Options options;
+        REQUIRE(parse(storage, {"sandbox", "--postprocess", "on"}, options));
+        CHECK(options.features.postprocess);
+    }
+    {
+        nxt::sandbox::Options options;
+        CHECK_FALSE(parse(storage, {"sandbox", "--postprocess", "maybe"}, options));
+        CHECK_FALSE(parse(storage, {"sandbox", "--exposure", "-1"}, options));
     }
 }
 

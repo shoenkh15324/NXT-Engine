@@ -33,7 +33,7 @@ git show <hash> -- <핵심 파일>
 | engine | `src/nxt/engine/` (`engine.*`, `frame_loop.*`, `frame_stats.*`, `benchmark_log.*`, `render_features.*`, `material_registry.*`, `scene/*`) | `nxt_engine_tests`, `nxt_engine_stress_tests` (`tests/nxt/engine/`) | `tools/linux/verify-module.sh engine` (stress: `engine-stress`) |
 | assets | `src/nxt/assets/` (`gltf/*`, `loading/*`, `texture/*`, `image/*`, `ibl/*`, `types/*`) | `nxt_assets_tests` (`tests/nxt/assets/`) | `tools/linux/verify-module.sh assets` |
 | sandbox / app | `apps/sandbox/`, `apps/common/` | `nxt_sandbox_tests` (`tests/nxt/sandbox/`) | `tools/linux/verify-module.sh sandbox` |
-| shaders / content | `shaders/` (`scene/`, `scene/pertexture/`, `environment/`, `shadow/`, `compute/`, `ibl/`), `content/` | 관련 모듈 테스트 (`renderer`, `sandbox`) | `tools/linux/verify-module.sh renderer` 또는 `sandbox` |
+| shaders / content | `shaders/` (`scene/`, `scene/pertexture/`, `environment/`, `shadow/`, `compute/`, `ibl/`, `postprocess/`), `content/` | 관련 모듈 테스트 (`renderer`, `sandbox`) | `tools/linux/verify-module.sh renderer` 또는 `sandbox` |
 
 검증 스크립트는 `cmake --preset gcc`로 구성된 `build/gcc`가 필요하다.
 빌드 디렉터리가 없으면 `cmake --preset gcc`를 먼저 실행한다.
@@ -51,7 +51,7 @@ git show <hash> -- <핵심 파일>
 | `upload/` | `upload_queue.*`, `instance_upload.*` — 비동기 업로드 배치와 인스턴스 슬롯 링 |
 | `indirect/` | `indirect_buffer.*`, `indirect_path.*`, `indirect_gpu_writer.*` — 간접 draw 경로(5-C5 다중 간접 구간·오브젝트 레코드, 5-C6 32,768 소스 청크·슬롯 통계, 5-C5 GPU 컬링 부채 해소 64-lane workgroup 3단계 scan/compaction 포함) |
 | `ibl/` | `ibl_probe.*` — persistent IBL 큐브맵·BRDF LUT 자원, set 5/스카이 set 0 descriptor, GPU IBL 생성 패스 기록 소유 (5-D1, 5-D3) |
-| `passes/` | `scene_pass.*`, `environment_pass.*`, `shadow_pass.*`, `copy_pass.*`, `frame_uniforms.*` 등 |
+| `passes/` | `scene_pass.*`, `environment_pass.*`, `shadow_pass.*`, `copy_pass.*`, `compute_pass.*`, `post_process_pass.*`, `frame_uniforms.*` 등 |
 | `graph/` | `render_graph.*`, `transient_pool.*` |
 | `descriptor/` | `bindless_heap.*`, `material_set.*` |
 | `mesh/`, `texture/`, `shadow/`, `camera/`, `world/` | 각 도메인 자원·계약 |

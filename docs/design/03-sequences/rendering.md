@@ -213,6 +213,10 @@ set 0~3·5 배치(다중 간접은 set 4 포함), 80/96바이트 push constant, 
 dzn 드라이버에서는 `B8G8R8A8_SRGB` 일반 이미지를 offscreen 색 부착물로 쓰면 장치 손실이 생기므로, offscreen은 RGBA 형식을 쓰고 셰이더·clear 색에서 R/B를 맞바꿉니다.
 자세한 내용은 [issues/0002](../../issues/0002-dzn-b8g8r8a8srgb-offscreen-device-lost.md)와 [passes/copy-pass.md](passes/copy-pass.md)에 있습니다.
 
+### 7.1 HDR 후처리 (5-D4)
+
+`--postprocess on`(기본 on)이면 sky·scene·grid는 transient `hdrScene`(RGBA32F)에 그리고, 그래프는 `bloomExtract → bloomBlurH → bloomBlurV → tonemap` 패스를 실행합니다. `bloomExtract`는 bright 영역을 half-resolution으로 추출하고 두 blur 패스가 가우시안 블러를 적용합니다. `tonemap`은 HDR 씬과 bloom을 합성해 exposure·ACES tonemap·clamp [0,1]로 swapchain 색 부착물에 쓰며, sRGB 부착물의 하드웨어 변환으로 출력 색 공간을 한 번만 변환합니다. 후처리 off이면 기존 직접 그리기/offscreen + `CopyPass` 경로를 그대로 사용합니다. 상세 패스 구조는 [02-components/renderer.md](../02-components/renderer.md)의 5-D4 절을 참고합니다.
+
 ---
 
 ## 8. 셰이더 입력과 자원 연결

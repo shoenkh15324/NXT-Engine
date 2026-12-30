@@ -30,6 +30,10 @@ std::optional<ShaderSet> loadEngineShaders(const std::filesystem::path& shaderDi
     shaders.iblIrradianceCompute = app::loadSpirv(shaderDir / "ibl_irradiance.comp.spv");
     shaders.iblPrefilterCompute = app::loadSpirv(shaderDir / "ibl_prefilter.comp.spv");
     shaders.iblBrdfCompute = app::loadSpirv(shaderDir / "ibl_brdf.comp.spv");
+    shaders.postProcessVertex = app::loadSpirv(shaderDir / "postprocess.vert.spv");
+    shaders.bloomExtractFragment = app::loadSpirv(shaderDir / "bloom_extract.frag.spv");
+    shaders.bloomBlurFragment = app::loadSpirv(shaderDir / "bloom_blur.frag.spv");
+    shaders.tonemapFragment = app::loadSpirv(shaderDir / "tonemap.frag.spv");
 
     if (shaders.vertex.empty() || shaders.fragment.empty() || shaders.instancedVertex.empty() ||
         shaders.indirectVertex.empty() || shaders.indirectFragment.empty() || shaders.perTextureVertex.empty() ||
@@ -39,7 +43,8 @@ std::optional<ShaderSet> loadEngineShaders(const std::filesystem::path& shaderDi
         shaders.gridVertex.empty() || shaders.gridFragment.empty() || shaders.shadowVertex.empty() ||
         shaders.shadowFragment.empty() || shaders.indirectCompute.empty() || shaders.postProcessCompute.empty() ||
         shaders.indirectCullCompute.empty() || shaders.iblIrradianceCompute.empty() ||
-        shaders.iblPrefilterCompute.empty() || shaders.iblBrdfCompute.empty()) {
+        shaders.iblPrefilterCompute.empty() || shaders.iblBrdfCompute.empty() || shaders.postProcessVertex.empty() ||
+        shaders.bloomExtractFragment.empty() || shaders.bloomBlurFragment.empty() || shaders.tonemapFragment.empty()) {
         NXT_LOG_ERROR(Engine, None, "shader load failed: {}", shaderDir.string());
         return std::nullopt;
     }
@@ -89,6 +94,10 @@ engine::EngineDesc makeEngineDesc(Options& options, const ShaderSet& shaders) {
         .iblIrradianceComputeShader = shaders.iblIrradianceCompute,
         .iblPrefilterComputeShader = shaders.iblPrefilterCompute,
         .iblBrdfComputeShader = shaders.iblBrdfCompute,
+        .postProcessVertexShader = shaders.postProcessVertex,
+        .bloomExtractFragmentShader = shaders.bloomExtractFragment,
+        .bloomBlurFragmentShader = shaders.bloomBlurFragment,
+        .tonemapFragmentShader = shaders.tonemapFragment,
         .workerCount = options.workerCount,
         .contentRoot = options.contentRoot,
         .loadWorkerCount = options.loadWorkerCount,

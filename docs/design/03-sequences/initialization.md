@@ -8,7 +8,7 @@ Sandbox의 셰이더 로딩부터 Engine 서브시스템 조립, Renderer 패스
 
 ```mermaid
 flowchart TD
-    A["main()"] --> A1["SPIR-V 23개 읽기<br/>scene 변형 10, sky·cubemap·grid·shadow 7, compute 6"]
+    A["main()"] --> A1["SPIR-V 27개 읽기<br/>scene 변형 10, sky·cubemap·grid·shadow 7, compute 6, postprocess 4"]
     A --> B["Engine::create()"]
     B --> B1["Window 생성"]
     B --> B2["Engine 생성자"]
@@ -17,7 +17,7 @@ flowchart TD
     B2 --> B2c["프레임 Scheduler start"]
     B2 --> B2d["multipass 지원 확인"]
     B2 --> B2e["Renderer 생성"]
-    B2e --> B2e1["texture descriptor layout·pool·sampler<br/>IBLProbe(set 5·스카이 set 0)<br/>EnvironmentPass·ShadowPass·TransientPool·InstanceUploader"]
+    B2e --> B2e1["texture descriptor layout·pool·sampler<br/>IBLProbe(set 5·스카이 set 0)·PostProcessPass<br/>EnvironmentPass·ShadowPass·TransientPool·InstanceUploader"]
     B2e --> B2e2["1x1 흰색 fallback, set 2 shadow descriptor<br/>instance slot 16개 예약, ScenePass 생성"]
     B2 --> B2f["AssetLoader 생성·start, 첫 씬 세대 설정"]
     B2 --> B2g["카메라 초기화, FrameLoop 생성·콜백 등록"]
@@ -51,7 +51,7 @@ sequenceDiagram
     participant FrameRunner as FrameLoop
     participant Jobs as Scheduler
 
-    Main->>Main: loadEngineShaders() — 23개 SPIR-V
+    Main->>Main: loadEngineShaders() — 27개 SPIR-V
     Main->>Engine: Engine::create(desc)
     Engine->>Window: createWindow()
     Engine->>Engine: Engine(desc, window)
@@ -63,6 +63,7 @@ sequenceDiagram
     Engine->>Renderer: Renderer(device, scheduler, RendererDesc)
     Renderer->>RHI: texture set layout, pool(256), sampler
     Renderer->>Renderer: IBLProbe 생성 — persistent IBL 이미지·set 5·스카이 set 0·GPU IBL 파이프라인(데이터는 첫 프레임 그래프가 기록)
+    Renderer->>Passes: postProcessPass_ 생성 — bloom·tonemap 파이프라인 3종, sampler, frame slot descriptor
     Renderer->>Passes: envPass_ 생성 — procedural/cubemap sky·grid 파이프라인(형식별), grid uniform 16슬롯
     Renderer->>Passes: shadowPass_ 생성 — 켜져 있으면 map/view 2개/sampler/깊이 파이프라인
     Renderer->>Renderer: TransientPool 생성 팩토리, MeshUploader, TextureUploader
@@ -86,7 +87,7 @@ sequenceDiagram
 
 ## 3. 셰이더 로딩
 
-Sandbox의 `loadEngineShaders()`는 다음 23개 SPIR-V를 읽습니다.
+Sandbox의 `loadEngineShaders()`는 다음 27개 SPIR-V를 읽습니다.
 
 | 셰이더 | 사용처 |
 |---|---|
@@ -96,6 +97,7 @@ Sandbox의 `loadEngineShaders()`는 다음 23개 SPIR-V를 읽습니다.
 | `shadow.vert.spv`, `shadow.frag.spv` | ShadowPass 깊이 전용 |
 | `indirect_compact.comp.spv`, `indirect_cull.comp.spv`, `postprocess_gain.comp.spv` | 간접 인수 compute·GPU 컬링·후처리 gain compute |
 | `ibl_irradiance.comp.spv`, `ibl_prefilter.comp.spv`, `ibl_brdf.comp.spv` | GPU IBL 패스의 irradiance·pre-filtered·BRDF LUT 적분 (5-D3) |
+| `postprocess.vert.spv`, `bloom_extract.frag.spv`, `bloom_blur.frag.spv`, `tonemap.frag.spv` | HDR bloom·ACES tonemap 후처리 패스 (5-D4) |
 
 하나라도 비어 있으면 Engine을 만들기 전에 오류를 로그로 남기고 종료합니다.
 셰이더 SPIR-V 배열은 `Engine::create()`가 끝날 때까지만 유효하면 됩니다.
@@ -118,21 +120,25 @@ Renderer 생성자는 멤버 초기화 목록에서 먼저 RHI 자원 일부와 
    - `desc.ibl` 설정으로 persistent 큐브맵·LUT 이미지·뷰, set 5/sky set 0 layout·set, 세 compute 파이프라인 생성 (해제된 IBL이면 1x1 zero 자원)
    - 픽셀 데이터 생성·업로드는 하지 않는다 — 첫 프레임 그래프의 GPU IBL 패스가 1회 기록하므로 `sampler created` 뒤 수 초 정지가 없다
    - 큐브맵·LUT·descriptor는 생성 시 1회만 만들고 프레임 중 재생성하지 않음
-3. **EnvironmentPass**
-   - swapchain 색 형식과 offscreen 회피 형식에 대한 procedural sky·cubemap sky·grid 파이프라인 생성
+3. **PostProcessPass** (5-D4)
+   - 후처리 on이면 `bloomExtract`·`bloomBlur`·`tonemap` graphics 파이프라인 3종과 Linear/ClampToEdge sampler 생성
+   - frame slot별 descriptor set(단일/이중 샘플러 layout) 할당. HDR·bloom 중간 텍스처는 그래프 transient 자원으로 만듦
+   - 후처리 off이거나 셰이더가 없으면 비활성 상태로 두고 기존 출력 경로를 유지
+4. **EnvironmentPass**
+   - swapchain 색 형식과 씬 중간 색 형식(후처리 on이면 HDR, 아니면 offscreen 회피 형식)에 대한 procedural sky·cubemap sky·grid 파이프라인 생성
    - cubemap sky 파이프라인은 `iblProbe_.skyCubemapLayout()`을 받아 만듦
    - grid uniform buffer·descriptor set 16슬롯 생성과 매핑
-4. **ShadowPass**
+5. **ShadowPass**
    - `shadowEnabled`가 켜져 있으면 그림자 맵 image, 부착물 view, 샘플링 view, 비교 샘플러, 깊이 전용 파이프라인 생성
    - 꺼져 있으면 자원을 만들지 않고 비활성 상태로 둠
-5. **offscreen 형식·플래그**
-   - `offscreenColorFormatFor(desc.colorFormat)`
+6. **offscreen 형식·플래그**
+   - `sceneColorFormatFor(desc)` (후처리 on이면 HDR, 아니면 offscreen 형식)
    - `offscreen_ = desc.offscreenEnabled`
-6. **TransientPool**
+7. **TransientPool**
    - 실제 이미지 생성·파괴를 Renderer의 RHI 호출로 주입하는 팩토리와 함께 생성
-7. **InstanceUploader**
+8. **InstanceUploader**
    - 아직 슬롯 버퍼는 만들지 않고 디바이스 참조만 보관
-8. **MeshUploader·TextureUploader**
+9. **MeshUploader·TextureUploader**
    - 각각 업로드 예산과 texture descriptor layout·pool·sampler를 받아 생성
 
 ### 4.2 생성자 본문

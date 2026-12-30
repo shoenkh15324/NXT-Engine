@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstring>
@@ -134,12 +135,41 @@ ShadowPassDesc makeShadowPassDesc(const RendererDesc& desc) noexcept {
     };
 }
 
+/// @brief 후처리 설정과 셰이더가 모두 준비되어 실제 후처리 패스를 켤 수 있는지 반환한다.
+[[nodiscard]]
+bool postProcessRequested(const RendererDesc& desc) noexcept {
+    return desc.postProcess.enabled && !desc.shaders.postProcessVertex.empty() &&
+           !desc.shaders.bloomExtractFragment.empty() && !desc.shaders.bloomBlurFragment.empty() &&
+           !desc.shaders.tonemapFragment.empty();
+}
+
+/// @brief 씬 중간 색 형식을 정한다. 후처리 on이면 HDR, 아니면 기존 offscreen 형식이다.
+[[nodiscard]]
+rhi::Format sceneColorFormatFor(const RendererDesc& desc) noexcept {
+    return postProcessRequested(desc) ? kHdrColorFormat : offscreenColorFormatFor(desc.target.colorFormat);
+}
+
+/// @brief RendererDesc에서 후처리 패스 기술자를 만든다.
+[[nodiscard]]
+PostProcessPassDesc makePostProcessPassDesc(const RendererDesc& desc) noexcept {
+    return PostProcessPassDesc{
+        .enabled = postProcessRequested(desc),
+        .exposure = desc.postProcess.exposure,
+        .colorFormat = desc.target.colorFormat,
+        .depthFormat = desc.target.depthFormat,
+        .vertexShader = desc.shaders.postProcessVertex,
+        .bloomExtractFragmentShader = desc.shaders.bloomExtractFragment,
+        .bloomBlurFragmentShader = desc.shaders.bloomBlurFragment,
+        .tonemapFragmentShader = desc.shaders.tonemapFragment,
+    };
+}
+
 /// @brief bindless 모드에 맞는 ScenePass 기술자를 만든다.
 [[nodiscard]]
 ScenePassDesc makeScenePassDesc(const RendererDesc& desc, bool bindless) noexcept {
     return ScenePassDesc{
         .colorFormat = desc.target.colorFormat,
-        .offscreenColorFormat = offscreenColorFormatFor(desc.target.colorFormat),
+        .offscreenColorFormat = sceneColorFormatFor(desc),
         .depthFormat = desc.target.depthFormat,
         .depthEnabled = desc.target.depthEnabled,
         .vertexShader = bindless ? desc.shaders.sceneVertex : desc.shaders.perTextureVertex,
@@ -202,7 +232,7 @@ Renderer::Renderer(const rhi::Device& device, jobs::Scheduler& scheduler, const 
     : scheduler_(scheduler),
       device_(device),
       bindless_(desc.features.bindless),
-      offscreenColorFormat_(offscreenColorFormatFor(desc.target.colorFormat)),
+      sceneColorFormat_(sceneColorFormatFor(desc)),
       offscreen_(desc.target.offscreenEnabled),
       indirectPath_(device, indirectPathEnabled(device, desc)),
       indirectGpuWriter_(device, indirectPathEnabled(device, desc), gpuCullPathEnabled(device, desc),
@@ -213,7 +243,8 @@ Renderer::Renderer(const rhi::Device& device, jobs::Scheduler& scheduler, const 
       perTextureSetLayout_(desc.features.bindless ? rhi::DescriptorSetLayout{} : createPerTextureLayout(device)),
       perTexturePool_(desc.features.bindless ? rhi::DescriptorPool{} : createPerTexturePool(device)),
       iblProbe_(device, makeIblProbeDesc(desc)),
-      envPass_(device, makeEnvironmentPassDesc(desc, offscreenColorFormat_, iblProbe_.skyCubemapLayout())),
+      postProcessPass_(device, makePostProcessPassDesc(desc)),
+      envPass_(device, makeEnvironmentPassDesc(desc, sceneColorFormat_, iblProbe_.skyCubemapLayout())),
       shadowPass_(device, makeShadowPassDesc(desc)),
       computePass_(device, desc.shaders.postProcessCompute),
       instanceUploader_(device),
@@ -285,6 +316,12 @@ void Renderer::logStartupState(const RendererDesc& desc) {
     NXT_LOG_INFO(Renderer, None, "ibl: enabled={} ready={} gpuBytes={} maxLod={:.1f}",
                  iblProbe_.enabled() ? "on" : "off", iblProbe_.ready() ? "gpu-pass" : "off", iblProbe_.gpuBytes(),
                  iblProbe_.maxPrefilterLod());
+    if (desc.postProcess.enabled && !postProcessPass_.enabled()) {
+        NXT_LOG_WARN(Renderer, None,
+                     "postprocess requested but postprocess shaders are unavailable; postprocess disabled");
+    }
+    NXT_LOG_INFO(Renderer, None, "postprocess: enabled={} exposure={:.2f}", postProcessPass_.enabled() ? "on" : "off",
+                 postProcessPass_.exposure());
 }
 
 void Renderer::reserveFrameResources(const RendererDesc& desc) {
@@ -346,6 +383,7 @@ Renderer::~Renderer() {
         pass_->destroy();
     }
     envPass_.destroy();
+    postProcessPass_.destroy();
     // ScenePass·EnvironmentPass pipeline이 IBL set layout을 참조하므로 패스 뒤에 정리한다.
     iblProbe_.destroy();
     // ScenePass pipeline layout이 writer의 오브젝트 레코드 layout을 참조하므로
@@ -581,9 +619,8 @@ std::uint32_t Renderer::record(rhi::CommandEncoder& encoder, const FrameContext&
 
         graph.execute(encoder, computeEncoder, context, built.compiled, transientPool_,
                       [this, &context, swapchainColor, depthResource, shadowMapResource,
-                       computeOutputResource = built.computeOutputResource,
-                       iblIrradiance = built.iblIrradiance, iblPrefiltered = built.iblPrefiltered,
-                       iblBrdfLut = built.iblBrdfLut](ResourceRef ref) {
+                       computeOutputResource = built.computeOutputResource, iblIrradiance = built.iblIrradiance,
+                       iblPrefiltered = built.iblPrefiltered, iblBrdfLut = built.iblBrdfLut](ResourceRef ref) {
                           if (ref.index == swapchainColor.index) {
                               return context.colorImage;
                           }
@@ -735,9 +772,8 @@ Renderer::GraphBuildResult Renderer::buildGraph(RenderGraph& graph, const FrameC
             const ResourceUsage iblInitialUsage = generateIbl ? ResourceUsage::Undefined : ResourceUsage::Sampled;
             const std::optional<ResourceUsage> iblFinalUsage =
                 generateIbl ? std::optional<ResourceUsage>{ResourceUsage::Sampled} : std::nullopt;
-            const auto iblIrradiance =
-                graph.importResource("iblIrradiance", iblProbe_.irradianceView(), kIblFormat, iblInitialUsage,
-                                     iblFinalUsage, 1, kIblCubemapFaceCount);
+            const auto iblIrradiance = graph.importResource("iblIrradiance", iblProbe_.irradianceView(), kIblFormat,
+                                                            iblInitialUsage, iblFinalUsage, 1, kIblCubemapFaceCount);
             const auto iblPrefiltered =
                 graph.importResource("iblPrefiltered", iblProbe_.prefilteredView(), kIblFormat, iblInitialUsage,
                                      iblFinalUsage, iblProbe_.prefilterMipLevels(), kIblCubemapFaceCount);
@@ -807,30 +843,53 @@ Renderer::GraphBuildResult Renderer::buildGraph(RenderGraph& graph, const FrameC
                                              ResourceUsage::Sampled, ResourceUsage::Sampled);
         }
 
+        const bool postProcessOn = postProcessPass_.enabled();
+        const bool useOffscreenTarget = useOffscreen && !postProcessOn;
+
         std::optional<ResourceRef> color;
-        std::optional<ResourceRef> offscreen;
-        if (useOffscreen) {
+        std::optional<ResourceRef> sceneColor;
+        std::optional<ResourceRef> bloomExtract;
+        std::optional<ResourceRef> bloomBlurTemp;
+        std::optional<ResourceRef> bloomBlur;
+        const rhi::Extent2D bloomExtent{std::max(1u, context.extent.width / 2u),
+                                        std::max(1u, context.extent.height / 2u)};
+        if (useOffscreenTarget) {
             color = graph.importResource("color", context.color, context.colorFormat, ResourceUsage::Present,
                                          ResourceUsage::Present);
-            offscreen = graph.createResource(ResourceDesc{
-                .name = "sceneColor", .format = offscreenColorFormat_, .extent = context.extent, .mipLevels = 1});
+            sceneColor = graph.createResource(ResourceDesc{
+                .name = "sceneColor",
+                .format = sceneColorFormat_,
+                .extent = context.extent,
+                .mipLevels = 1,
+            });
         } else {
             color = graph.importResource("color", context.color, context.colorFormat);
+            if (postProcessOn) {
+                sceneColor = graph.createResource(ResourceDesc{
+                    .name = "hdrScene", .format = kHdrColorFormat, .extent = context.extent, .mipLevels = 1});
+                bloomExtract = graph.createResource(ResourceDesc{
+                    .name = "bloomExtract", .format = kHdrColorFormat, .extent = bloomExtent, .mipLevels = 1});
+                bloomBlurTemp = graph.createResource(ResourceDesc{
+                    .name = "bloomBlurTemp", .format = kHdrColorFormat, .extent = bloomExtent, .mipLevels = 1});
+                bloomBlur = graph.createResource(ResourceDesc{
+                    .name = "bloomBlur", .format = kHdrColorFormat, .extent = bloomExtent, .mipLevels = 1});
+            }
         }
         const auto depth = graph.importResource("depth", context.depth, context.depthFormat, ResourceUsage::DepthWrite);
 
         const bool shadowReady = !shadowPass_.valid() || shadowMap.has_value();
-        if (color.has_value() && depth.has_value() && shadowReady && (!useOffscreen || offscreen.has_value())) {
+        const bool intermediatesReady = (!useOffscreenTarget || sceneColor.has_value()) &&
+                                        (!postProcessOn || (sceneColor.has_value() && bloomExtract.has_value() &&
+                                                            bloomBlurTemp.has_value() && bloomBlur.has_value()));
+        if (color.has_value() && depth.has_value() && shadowReady && intermediatesReady) {
             result.swapchainColor = *color;
             result.depthResource = *depth;
             if (shadowMap.has_value()) {
                 result.shadowMapResource = *shadowMap;
             }
-            const ResourceRef sceneTarget = useOffscreen ? *offscreen : *color;
-            // offscreen 대상은 다른 형식일 수 있다. render pass와 파이프라인 선택이
-            // 실제 부착물 형식과 같아야 한다.
-            const rhi::Format sceneTargetFormat = useOffscreen ? offscreenColorFormat_ : context.colorFormat;
-            const bool swapColorChannels = sceneTargetFormat != context.colorFormat;
+            const ResourceRef sceneTarget = sceneColor.has_value() ? *sceneColor : *color;
+            const rhi::Format sceneTargetFormat = sceneColor.has_value() ? sceneColorFormat_ : context.colorFormat;
+            const bool swapColorChannels = needsChannelSwap(sceneTargetFormat, context.colorFormat);
             const rhi::ClearColor clearColor = swapColorChannels ? swappedClearColor(kClearColor) : kClearColor;
 
             if (shadowMap.has_value()) {
@@ -849,32 +908,30 @@ Renderer::GraphBuildResult Renderer::buildGraph(RenderGraph& graph, const FrameC
             }
 
             if (skyOn) {
-                // 5-D3: cubemap 스카이는 pre-filtered 큐브맵을 sampled로 읽는다. IBL이
-                // 준비되지 않았거나 절차적 모드면 읽기를 선언하지 않는다.
                 std::optional<ResourceRef> skyEnvironment;
                 if (iblReads.has_value() && (context.environment.skybox == SkyboxMode::Cubemap)) {
                     skyEnvironment = iblReads->prefiltered;
                 }
-                (void)envPass_.declareSky(
-                    graph, sceneTarget, skyEnvironment,
-                    [this, sceneTarget, sceneTargetFormat,
-                     clearColor](rhi::CommandEncoder& encoder, const FrameContext& frameContext,
-                                 const PassResources& resources) {
-                        rhi::RenderPassDesc target = makeRenderPassDesc(frameContext, clearColor);
-                        target.color = resources.view(sceneTarget);
-                        target.colorFormat = sceneTargetFormat;
-                        target.colorLoadOp = rhi::AttachmentLoadOp::Clear;
-                        target.depthLoadOp = rhi::AttachmentLoadOp::DontCare;
-                        target.colorFinalLayout = rhi::ImageLayout::ColorAttachmentOptimal;
-                        envPass_.recordSky(encoder, target, frameContext,
-                                           (iblProbe_.ready() && iblProbe_.enabled())
-                                               ? iblProbe_.skyCubemapSet()
-                                               : rhi::DescriptorSet{});
-                    });
+                (void)envPass_.declareSky(graph, sceneTarget, skyEnvironment,
+                                          [this, sceneTarget, sceneTargetFormat,
+                                           clearColor](rhi::CommandEncoder& encoder, const FrameContext& frameContext,
+                                                       const PassResources& resources) {
+                                              rhi::RenderPassDesc target = makeRenderPassDesc(frameContext, clearColor);
+                                              target.color = resources.view(sceneTarget);
+                                              target.colorFormat = sceneTargetFormat;
+                                              target.colorLoadOp = rhi::AttachmentLoadOp::Clear;
+                                              target.depthLoadOp = rhi::AttachmentLoadOp::DontCare;
+                                              target.colorFinalLayout = rhi::ImageLayout::ColorAttachmentOptimal;
+                                              envPass_.recordSky(encoder, target, frameContext,
+                                                                 (iblProbe_.ready() && iblProbe_.enabled())
+                                                                     ? iblProbe_.skyCubemapSet()
+                                                                     : rhi::DescriptorSet{});
+                                          });
             }
 
-            const rhi::ImageLayout sceneFinalLayout =
-                (gridOn || useOffscreen) ? rhi::ImageLayout::ColorAttachmentOptimal : rhi::ImageLayout::PresentSrc;
+            const rhi::ImageLayout sceneFinalLayout = (gridOn || useOffscreenTarget || postProcessOn)
+                                                          ? rhi::ImageLayout::ColorAttachmentOptimal
+                                                          : rhi::ImageLayout::PresentSrc;
             (void)pass_->declare(
                 graph, sceneTarget, *depth, shadowMap, computeOutput, iblReads,
                 [this, sceneTarget, sceneTargetFormat, skyOn, gridOn, sceneFinalLayout, clearColor](
@@ -893,23 +950,99 @@ Renderer::GraphBuildResult Renderer::buildGraph(RenderGraph& graph, const FrameC
                 });
 
             if (gridOn) {
-                (void)envPass_.declareGrid(
-                    graph, sceneTarget, *depth,
-                    [this, sceneTarget, sceneTargetFormat, useOffscreen, clearColor](rhi::CommandEncoder& encoder,
-                                                                                     const FrameContext& frameContext,
-                                                                                     const PassResources& resources) {
-                        rhi::RenderPassDesc target = makeRenderPassDesc(frameContext, clearColor);
-                        target.color = resources.view(sceneTarget);
-                        target.colorFormat = sceneTargetFormat;
-                        target.colorLoadOp = rhi::AttachmentLoadOp::Load;
-                        target.depthLoadOp = rhi::AttachmentLoadOp::Load;
-                        target.colorFinalLayout =
-                            useOffscreen ? rhi::ImageLayout::ColorAttachmentOptimal : rhi::ImageLayout::PresentSrc;
-                        envPass_.recordGrid(encoder, target, frameContext);
-                    });
+                const bool gridTargetConsumedLater = useOffscreenTarget || postProcessOn;
+                (void)envPass_.declareGrid(graph, sceneTarget, *depth,
+                                           [this, sceneTarget, sceneTargetFormat, gridTargetConsumedLater,
+                                            clearColor](rhi::CommandEncoder& encoder, const FrameContext& frameContext,
+                                                        const PassResources& resources) {
+                                               rhi::RenderPassDesc target =
+                                                   makeRenderPassDesc(frameContext, clearColor);
+                                               target.color = resources.view(sceneTarget);
+                                               target.colorFormat = sceneTargetFormat;
+                                               target.colorLoadOp = rhi::AttachmentLoadOp::Load;
+                                               target.depthLoadOp = rhi::AttachmentLoadOp::Load;
+                                               target.colorFinalLayout = gridTargetConsumedLater
+                                                                             ? rhi::ImageLayout::ColorAttachmentOptimal
+                                                                             : rhi::ImageLayout::PresentSrc;
+                                               envPass_.recordGrid(encoder, target, frameContext);
+                                           });
             }
 
-            if (useOffscreen) {
+            if (postProcessOn) {
+                const ResourceRef hdrScene = *sceneColor;
+                const ResourceRef bloomExtractTarget = *bloomExtract;
+                const ResourceRef bloomTempTarget = *bloomBlurTemp;
+                const ResourceRef bloomBlurTarget = *bloomBlur;
+                const ResourceRef finalColor = *color;
+
+                (void)postProcessPass_.declareBloomExtract(
+                    graph, hdrScene, bloomExtractTarget,
+                    [this, hdrScene, bloomExtractTarget, bloomExtent, clearColor](rhi::CommandEncoder& encoder,
+                                                                                  const FrameContext& frameContext,
+                                                                                  const PassResources& resources) {
+                        rhi::RenderPassDesc target = makeRenderPassDesc(frameContext, clearColor);
+                        target.color = resources.view(bloomExtractTarget);
+                        target.colorFormat = kHdrColorFormat;
+                        target.extent = bloomExtent;
+                        target.colorLoadOp = rhi::AttachmentLoadOp::Clear;
+                        target.depthLoadOp = rhi::AttachmentLoadOp::DontCare;
+                        target.colorFinalLayout = rhi::ImageLayout::ColorAttachmentOptimal;
+                        target.storeDepth = false;
+                        postProcessPass_.recordBloomExtract(encoder, target, frameContext.frameIndex,
+                                                            resources.view(hdrScene));
+                    });
+
+                (void)postProcessPass_.declareBloomBlur(
+                    graph, bloomExtractTarget, bloomTempTarget, true,
+                    [this, bloomExtractTarget, bloomTempTarget, bloomExtent,
+                     clearColor](rhi::CommandEncoder& encoder, const FrameContext& frameContext,
+                                 const PassResources& resources) {
+                        rhi::RenderPassDesc target = makeRenderPassDesc(frameContext, clearColor);
+                        target.color = resources.view(bloomTempTarget);
+                        target.colorFormat = kHdrColorFormat;
+                        target.extent = bloomExtent;
+                        target.colorLoadOp = rhi::AttachmentLoadOp::Clear;
+                        target.depthLoadOp = rhi::AttachmentLoadOp::DontCare;
+                        target.colorFinalLayout = rhi::ImageLayout::ColorAttachmentOptimal;
+                        target.storeDepth = false;
+                        postProcessPass_.recordBloomBlur(encoder, target, frameContext.frameIndex,
+                                                         resources.view(bloomExtractTarget), true);
+                    });
+
+                (void)postProcessPass_.declareBloomBlur(
+                    graph, bloomTempTarget, bloomBlurTarget, false,
+                    [this, bloomTempTarget, bloomBlurTarget, bloomExtent, clearColor](rhi::CommandEncoder& encoder,
+                                                                                      const FrameContext& frameContext,
+                                                                                      const PassResources& resources) {
+                        rhi::RenderPassDesc target = makeRenderPassDesc(frameContext, clearColor);
+                        target.color = resources.view(bloomBlurTarget);
+                        target.colorFormat = kHdrColorFormat;
+                        target.extent = bloomExtent;
+                        target.colorLoadOp = rhi::AttachmentLoadOp::Clear;
+                        target.depthLoadOp = rhi::AttachmentLoadOp::DontCare;
+                        target.colorFinalLayout = rhi::ImageLayout::ColorAttachmentOptimal;
+                        target.storeDepth = false;
+                        postProcessPass_.recordBloomBlur(encoder, target, frameContext.frameIndex,
+                                                         resources.view(bloomTempTarget), false);
+                    });
+
+                (void)postProcessPass_.declareTonemap(
+                    graph, hdrScene, bloomBlurTarget, finalColor,
+                    [this, hdrScene, bloomBlurTarget, finalColor, clearColor](rhi::CommandEncoder& encoder,
+                                                                              const FrameContext& frameContext,
+                                                                              const PassResources& resources) {
+                        rhi::RenderPassDesc target = makeRenderPassDesc(frameContext, clearColor);
+                        target.color = resources.view(finalColor);
+                        target.colorFormat = frameContext.colorFormat;
+                        target.extent = frameContext.extent;
+                        target.colorLoadOp = rhi::AttachmentLoadOp::Clear;
+                        target.depthLoadOp = rhi::AttachmentLoadOp::DontCare;
+                        target.colorFinalLayout = rhi::ImageLayout::PresentSrc;
+                        target.storeDepth = false;
+                        postProcessPass_.recordTonemap(encoder, target, frameContext.frameIndex,
+                                                       resources.view(hdrScene), resources.view(bloomBlurTarget));
+                    });
+            } else if (useOffscreenTarget) {
                 (void)copyPass_.declare(graph, sceneTarget, *color,
                                         [this, sceneTarget](rhi::CommandEncoder& encoder,
                                                             const FrameContext& frameContext,
@@ -920,9 +1053,9 @@ Renderer::GraphBuildResult Renderer::buildGraph(RenderGraph& graph, const FrameC
             }
             result.compiled = graph.compile();
         }
-        logGraphStats(graph, result.compiled, result.stats);
     }
 
+    logGraphStats(graph, result.compiled, result.stats);
     return result;
 }
 

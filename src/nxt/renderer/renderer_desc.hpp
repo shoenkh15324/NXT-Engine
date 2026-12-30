@@ -139,6 +139,18 @@ struct RendererShaderSet {
 
     /// @brief 그림자 깊이 패스 프래그먼트 셰이더 SPIR-V 워드 배열이다 (4-C1).
     std::span<const std::uint32_t> shadowFragment;
+
+    /// @brief postprocess fullscreen triangle vertex 셰이더 SPIR-V 워드 배열이다 (5-D4).
+    std::span<const std::uint32_t> postProcessVertex;
+
+    /// @brief bloom bright 추출 fragment 셰이더 SPIR-V 워드 배열이다 (5-D4).
+    std::span<const std::uint32_t> bloomExtractFragment;
+
+    /// @brief bloom separable blur fragment 셰이더 SPIR-V 워드 배열이다 (5-D4).
+    std::span<const std::uint32_t> bloomBlurFragment;
+
+    /// @brief ACES tonemap·bloom 합성 fragment 셰이더 SPIR-V 워드 배열이다 (5-D4).
+    std::span<const std::uint32_t> tonemapFragment;
 };
 
 /// @brief 방향광 그림자 맵 설정이다.
@@ -180,6 +192,15 @@ struct RendererIblDesc {
     std::uint32_t brdfSamples{64};
 };
 
+/// @brief 후처리(HDR·bloom·tonemap) 설정이다
+struct RendererPostProcessDesc {
+    /// @brief 후처리를 켤지 여부이다. false면 기존 출력 경로를 그대로 사용한다.
+    bool enabled{false};
+
+    /// @brief tonemap 앞에 곱하는 노출값이다. 1.0이 중립이다.
+    float exposure{1.0f};
+};
+
 /**
  * @brief 렌더러 생성 설정이다.
  *
@@ -192,6 +213,7 @@ struct RendererDesc {
     RendererShaderSet shaders{};
     RendererShadowDesc shadow{};
     RendererIblDesc ibl{};
+    RendererPostProcessDesc postProcess{};
 };
 
 } // namespace nxt::renderer

@@ -53,6 +53,8 @@ std::string describeRenderFeatures(const RenderFeatures& features) {
     append("multiIndirect", onOff(features.multiIndirect));
     append("asyncCompute", onOff(features.asyncCompute));
     append("transferQueue", onOff(features.transferQueue));
+    append("postprocess", onOff(features.postprocess));
+    append("exposure", std::format("{:.3g}", features.exposure));
 
     return line;
 }

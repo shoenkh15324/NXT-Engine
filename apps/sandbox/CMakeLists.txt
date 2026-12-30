@@ -48,6 +48,10 @@ nxt_add_shaders(NXT_SCENE_SPV
     ../../shaders/ibl/ibl_irradiance.comp
     ../../shaders/ibl/ibl_prefilter.comp
     ../../shaders/ibl/ibl_brdf.comp
+    ../../shaders/postprocess/postprocess.vert
+    ../../shaders/postprocess/bloom_extract.frag
+    ../../shaders/postprocess/bloom_blur.frag
+    ../../shaders/postprocess/tonemap.frag
 )
 
 # 생성된 .spv를 타깃 소스로 등록한다.

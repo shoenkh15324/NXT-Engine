@@ -34,6 +34,7 @@ add_library(nxt_renderer STATIC
     descriptor/bindless_heap.cpp
     descriptor/material_set.cpp
     ibl/ibl_probe.cpp
+    passes/post_process_pass.cpp
 )
 
 target_sources(nxt_renderer
@@ -80,6 +81,7 @@ target_sources(nxt_renderer
             descriptor/bindless_heap.hpp
             descriptor/material_set.hpp
             ibl/ibl_probe.hpp
+            passes/post_process_pass.hpp
 )
 
 target_include_directories(nxt_renderer PUBLIC "${PROJECT_SOURCE_DIR}/src")

@@ -231,13 +231,13 @@ bool validateOptions(const Options& options) {
 bool parseArguments(int argc, char* argv[], Options& options) {
     // 3-D0-1: 옵션 표가 파싱 규칙의 단일 출처이다. 각 행이 값의 개수와 변환을
     // 들고 있고, 본문은 표를 순서대로 적용하기만 한다. 조합 검사는 표 뒤에 둔다.
-    const auto featureOnOff = [](const char* name, bool engine::RenderFeatures::*field) {
+    const auto featureOnOff = [](const char* name, bool engine::RenderFeatures::* field) {
         return [name, field](Options& options, const std::vector<std::string_view>& values) {
             return cli::parseOnOff(values[0], name, options.features.*field);
         };
     };
 
-    const auto countOpt = [](const char* name, std::uint32_t Options::*field, bool Options::*specified) {
+    const auto countOpt = [](const char* name, std::uint32_t Options::* field, bool Options::* specified) {
         return [name, field, specified](Options& options, const std::vector<std::string_view>& values) {
             std::uint32_t parsed = 0;
             if (!cli::parsePositiveCount(values[0], name, parsed)) {
@@ -251,7 +251,7 @@ bool parseArguments(int argc, char* argv[], Options& options) {
         };
     };
 
-    const auto nonNegOpt = [](const char* name, std::uint32_t Options::*field, bool Options::*specified) {
+    const auto nonNegOpt = [](const char* name, std::uint32_t Options::* field, bool Options::* specified) {
         return [name, field, specified](Options& options, const std::vector<std::string_view>& values) {
             std::uint32_t parsed = 0;
             if (!cli::parseNonNegativeCount(values[0], name, parsed)) {
@@ -265,7 +265,7 @@ bool parseArguments(int argc, char* argv[], Options& options) {
         };
     };
 
-    const auto floatOpt = [](const char* name, float Options::*field, bool Options::*specified) {
+    const auto floatOpt = [](const char* name, float Options::* field, bool Options::* specified) {
         return [name, field, specified](Options& options, const std::vector<std::string_view>& values) {
             float parsed = 0.0f;
             if (!cli::parsePositiveFloat(values[0], name, parsed)) {
@@ -279,7 +279,7 @@ bool parseArguments(int argc, char* argv[], Options& options) {
         };
     };
 
-    const auto vec3Opt = [](const char* name, math::Vec3 Options::*field, bool Options::*specified) {
+    const auto vec3Opt = [](const char* name, math::Vec3 Options::* field, bool Options::* specified) {
         return [name, field, specified](Options& options, const std::vector<std::string_view>& values) {
             math::Vec3 value;
             if (!cli::parseFloat(values[0], name, value.x) || !cli::parseFloat(values[1], name, value.y) ||
@@ -292,7 +292,7 @@ bool parseArguments(int argc, char* argv[], Options& options) {
         };
     };
 
-    const auto flagOpt = [](bool Options::*field) {
+    const auto flagOpt = [](bool Options::* field) {
         return [field](Options& options, const std::vector<std::string_view>&) {
             options.*field = true;
             return true;
@@ -388,6 +388,16 @@ bool parseArguments(int argc, char* argv[], Options& options) {
         {"--indirect-verify", 1, featureOnOff("--indirect-verify", &engine::RenderFeatures::indirectVerify)},
         {"--async-compute", 1, featureOnOff("--async-compute", &engine::RenderFeatures::asyncCompute)},
         {"--transfer-queue", 1, featureOnOff("--transfer-queue", &engine::RenderFeatures::transferQueue)},
+        {"--postprocess", 1, featureOnOff("--postprocess", &engine::RenderFeatures::postprocess)},
+        {"--exposure", 1,
+         [](Options& options, const std::vector<std::string_view>& values) {
+             float parsed = 0.0f;
+             if (!cli::parsePositiveFloat(values[0], "--exposure", parsed)) {
+                 return false;
+             }
+             options.features.exposure = parsed;
+             return true;
+         }},
         {"--ibl", 1, featureOnOff("--ibl", &engine::RenderFeatures::ibl)},
         {"--skybox", 1,
          [](Options& options, const std::vector<std::string_view>& values) {

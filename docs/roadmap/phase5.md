@@ -472,7 +472,7 @@ graphics/backends/vulkan        bindless descriptor · indirect · transfer/comp
   시작 로그의 `sampler created` 뒤 CPU IBL 생성·동기 업로드로 인한 수 초 정지가 사라지고,
   금속 구의 태양 하이라이트는 방향광 GGX 스페큘러 하나만 보인다.
 
-### 5-D4 — 후처리 패스
+### 5-D4 — 후처리 패스 (완료)
 
 - **목표:** bloom·tonemap을 패스로 추가하고, present 전에 적용한다.
 - **작업 내용:** HDR render target·톤매핑·exposure를 추가한다.
