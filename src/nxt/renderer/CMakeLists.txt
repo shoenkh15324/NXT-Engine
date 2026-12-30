@@ -11,6 +11,8 @@ add_library(nxt_renderer STATIC
     indirect/indirect_buffer.cpp
     indirect/indirect_path.cpp
     indirect/indirect_gpu_writer.cpp
+    indirect/indirect_gpu_writer_prepare.cpp
+    indirect/indirect_gpu_writer_verify.cpp
     compute/compute_queue.cpp
     upload/upload_queue.cpp
     upload/instance_upload.cpp
@@ -19,22 +21,24 @@ add_library(nxt_renderer STATIC
     world/world.cpp
     passes/scene_shader_contract.cpp
     passes/scene_pass.cpp
+    passes/scene_pass_record.cpp
     passes/environment_pass.cpp
     passes/compute_pass.cpp
     passes/copy_pass.cpp
     passes/shadow_pass.cpp
     passes/frame_uniforms.cpp
+    passes/post_process_pass.cpp
     mesh/mesh_upload.cpp
     mesh/mesh_registry.cpp
     texture/texture_upload.cpp
     texture/texture_registry.cpp
     graph/render_graph.cpp
     graph/transient_pool.cpp
+    graph/renderer_graph.cpp
     shadow/shadow_matrix.cpp
     descriptor/bindless_heap.cpp
     descriptor/material_set.cpp
     ibl/ibl_probe.cpp
-    passes/post_process_pass.cpp
 )
 
 target_sources(nxt_renderer
@@ -67,11 +71,13 @@ target_sources(nxt_renderer
             texture/texture_sampler.hpp
             world/scene_proxy.hpp
             world/world.hpp
+            passes/render_pass.hpp
             passes/scene_pass.hpp
             passes/environment_pass.hpp
             passes/compute_pass.hpp
             passes/copy_pass.hpp
             passes/shadow_pass.hpp
+            passes/frame_uniforms.hpp
             passes/object_push_constants.hpp
             shadow/shadow_params.hpp
             passes/scene_shader_contract.hpp
@@ -82,6 +88,17 @@ target_sources(nxt_renderer
             descriptor/material_set.hpp
             ibl/ibl_probe.hpp
             passes/post_process_pass.hpp
+)
+
+# 같은 클래스 구현을 나눈 파일끼리만 공유하는 비공개 헤더다.
+target_sources(nxt_renderer
+    PRIVATE
+        FILE_SET internal_headers
+        TYPE HEADERS
+        BASE_DIRS "${PROJECT_SOURCE_DIR}/src"
+        FILES
+            passes/scene_pass_internal.hpp
+            indirect/indirect_gpu_writer_internal.hpp
 )
 
 target_include_directories(nxt_renderer PUBLIC "${PROJECT_SOURCE_DIR}/src")
