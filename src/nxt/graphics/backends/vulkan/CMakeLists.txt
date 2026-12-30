@@ -56,6 +56,7 @@ target_sources(nxt_graphics
             core/vulkan_instance.hpp
             core/vulkan_device.hpp
             frame/vulkan_swapchain.hpp
+            frame/vulkan_render_pass.hpp
 
     PRIVATE
         core/vulkan_instance.cpp
@@ -69,6 +70,7 @@ target_sources(nxt_graphics
         resource/vulkan_sampler.cpp
         resource/vulkan_descriptor.cpp
         frame/vulkan_swapchain.cpp
+        frame/vulkan_render_pass.cpp
         frame/vulkan_command_buffer.cpp
         frame/vulkan_fence.cpp
         frame/vulkan_query.cpp
