@@ -212,6 +212,10 @@ renderer::RendererDesc makeRendererDesc(const EngineDesc& desc, const RenderFeat
                 .gridFragment = desc.gridFragmentShader,
                 .shadowVertex = desc.shadowVertexShader,
                 .shadowFragment = desc.shadowFragmentShader,
+                .postProcessVertex = desc.postProcessVertexShader,
+                .bloomExtractFragment = desc.bloomExtractFragmentShader,
+                .bloomBlurFragment = desc.bloomBlurFragmentShader,
+                .tonemapFragment = desc.tonemapFragmentShader,
             },
         .shadow =
             renderer::RendererShadowDesc{
@@ -222,6 +226,11 @@ renderer::RendererDesc makeRendererDesc(const EngineDesc& desc, const RenderFeat
         .ibl =
             renderer::RendererIblDesc{
                 .enabled = features.ibl,
+            },
+        .postProcess =
+            renderer::RendererPostProcessDesc{
+                .enabled = features.postprocess,
+                .exposure = features.exposure,
             },
     };
 }
@@ -276,11 +285,10 @@ Engine::Engine(const EngineDesc& desc, std::unique_ptr<platform::window::Window>
     }
     if (effectiveFeatures.multiIndirect) {
         const bool indirectShadersPresent =
-            effectiveFeatures.bindless ? (!desc.indirectVertexShader.empty() && !desc.indirectFragmentShader.empty())
-                                       : (!desc.perTextureIndirectVertexShader.empty() &&
-                                          !desc.perTextureIndirectFragmentShader.empty());
-        const bool multiIndirectSupported = device_->features().drawIndirect &&
-                                            device_->features().drawIndirectCount &&
+            effectiveFeatures.bindless
+                ? (!desc.indirectVertexShader.empty() && !desc.indirectFragmentShader.empty())
+                : (!desc.perTextureIndirectVertexShader.empty() && !desc.perTextureIndirectFragmentShader.empty());
+        const bool multiIndirectSupported = device_->features().drawIndirect && device_->features().drawIndirectCount &&
                                             device_->features().shaderDrawParameters &&
                                             !desc.indirectCullComputeShader.empty() && indirectShadersPresent;
         if (device_->features().drawIndirect) {
@@ -299,6 +307,15 @@ Engine::Engine(const EngineDesc& desc, std::unique_ptr<platform::window::Window>
         NXT_LOG_WARN(Engine, None,
                      "cubemap skybox requested but IBL/skybox shader is unavailable; falling back to procedural");
         effectiveFeatures.skybox = renderer::SkyboxMode::Procedural;
+    }
+
+    const bool postProcessShadersPresent = !desc.postProcessVertexShader.empty() &&
+                                           !desc.bloomExtractFragmentShader.empty() &&
+                                           !desc.bloomBlurFragmentShader.empty() && !desc.tonemapFragmentShader.empty();
+    if (effectiveFeatures.postprocess && !postProcessShadersPresent) {
+        NXT_LOG_WARN(Engine, None,
+                     "postprocess requested but postprocess shaders are unavailable; falling back to off");
+        effectiveFeatures.postprocess = false;
     }
 
     swapchain_ = rhi::Swapchain::create(
@@ -480,35 +497,36 @@ std::uint32_t Engine::recordFrame(rhi::CommandEncoder& encoder, const FrameTarge
         lightColorFinal = math::Vec3{0.0f, 0.0f, 0.0f};
     }
 
-    return renderer_->record(encoder,
-                             renderer::FrameContext{
-                                 .color = target.color,
-                                 .colorImage = target.colorImage,
-                                 .colorFormat = target.colorFormat,
-                                 .depth = target.depth,
-                                 .depthImage = target.depthImage,
-                                 .depthFormat = target.depthFormat,
-                                 .extent = target.extent,
-                                 .frameIndex = target.frameIndex,
-                                 .timestamps = target.timestamps,
-                                 .view = view,
-                                 .projection = projection,
-                                 .environment = {skyboxMode_, gridEnabled_, environmentPreset_, gridScale_},
-                                 .drawList = drawList_.objects(),
-                                 .batchList = (features_.instancing && !features_.multiIndirect) ? &batchList_ : nullptr,
-                                 .lightDirection = lightDirView,
-                                 .lightDirectionWorld = lightDirWorld,
-                                 .lightColor = lightColorFinal,
-                                 .ambient = ambientFinal,
-                                 .cameraPosition = cameraPos,
-                                 .multiDraw = features_.multiDraw,
-                                 .indirect = features_.indirect || gpuCullActive_ || features_.multiIndirect,
-                                 .multiIndirect = features_.multiIndirect,
-                                 .gpuCull = gpuCullActive_,
-                                 .cullingEnabled = cullingEnabled_,
-                                 .worldObjects = gpuCullActive_ ? world_.objects() : std::span<const renderer::SceneProxy>{},
-                             },
-                             world_);
+    return renderer_->record(
+        encoder,
+        renderer::FrameContext{
+            .color = target.color,
+            .colorImage = target.colorImage,
+            .colorFormat = target.colorFormat,
+            .depth = target.depth,
+            .depthImage = target.depthImage,
+            .depthFormat = target.depthFormat,
+            .extent = target.extent,
+            .frameIndex = target.frameIndex,
+            .timestamps = target.timestamps,
+            .view = view,
+            .projection = projection,
+            .environment = {skyboxMode_, gridEnabled_, environmentPreset_, gridScale_},
+            .drawList = drawList_.objects(),
+            .batchList = (features_.instancing && !features_.multiIndirect) ? &batchList_ : nullptr,
+            .lightDirection = lightDirView,
+            .lightDirectionWorld = lightDirWorld,
+            .lightColor = lightColorFinal,
+            .ambient = ambientFinal,
+            .cameraPosition = cameraPos,
+            .multiDraw = features_.multiDraw,
+            .indirect = features_.indirect || gpuCullActive_ || features_.multiIndirect,
+            .multiIndirect = features_.multiIndirect,
+            .gpuCull = gpuCullActive_,
+            .cullingEnabled = cullingEnabled_,
+            .worldObjects = gpuCullActive_ ? world_.objects() : std::span<const renderer::SceneProxy>{},
+        },
+        world_);
 }
 
 void Engine::updateCameraAspect() noexcept {

@@ -106,6 +106,12 @@ struct RenderFeatures {
 
     /// @brief 전용 transfer 큐에서 업로드를 제출할지 여부이다. 기본값 off.
     bool transferQueue = false;
+
+    /// @brief HDR bloom·tonemap 후처리를 켤지 여부이다. 기본값 on.
+    bool postprocess = true;
+
+    /// @brief 후처리 tonemap에 적용하는 노출값이다. 1.0이 중립이다.
+    float exposure = 1.0f;
 };
 
 /**

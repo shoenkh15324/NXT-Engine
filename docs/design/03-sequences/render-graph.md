@@ -108,6 +108,7 @@ transient 자원은 `TransientPool`에서 꺼낸 할당의 이미지와 뷰를 �
 | 패스 | 선언 조건 | 읽기 | 쓰기 | 주요 의존성 |
 |---|---|---|---|---|
 | `iblIrradiance`/`iblPrefilter`/`iblBrdf` | IBL 자원 미생성(첫 프레임) | 없음 | 각 IBL 자원 — `StorageWrite` | 그래픽스 encoder에 render pass 밖 dispatch로 기록되며 sky·scene 소비자보다 앞입니다 (5-D3). |
+| `bloomExtract`/`bloomBlurH`/`bloomBlurV`/`tonemap` | 후처리 on (`PostProcessPass`) | `hdrScene`/bloom 이전 패스 — `Sampled` | 중간 HDR·bloom 자원 또는 후처리 최종 swapchain 색 — `ColorAttachment` | 후처리 on이면 `copy` 대신 tonemap이 swapchain 색 부착물에 `PresentSrc`로 씁니다 (5-D4). |
 | `shadow` | `ShadowPass`가 valid | 없음 | `shadowMap` — `DepthWrite` | 그림자 맵을 쓰는 첫 생산자입니다. |
 | `sky` | `skybox != Off` (`procedural`/`cubemap`) | 없음 | `sceneTarget` — `ColorAttachment` | ScenePass보다 먼저 선언되어 하늘을 먼저 칠합니다. |
 | `scene` | 항상 | `shadowMap` — `Sampled` (그림자 켜짐일 때) | `sceneTarget` — `ColorAttachment`, `depth` — `DepthWrite` | 그림자 맵 생산자 뒤, 깊이 소비자(grid) 앞입니다. |

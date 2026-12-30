@@ -83,6 +83,14 @@ TEST_CASE("IBL 데이터 기본 해상도와 생성 결과가 고정 계약을 �
     CHECK(maxEnvironment <= 1.0f);
 }
 
+TEST_CASE("HDR 중간 버퍼는 raw-copy 채널 스왑 대상이 아니다 (5-D4)") {
+    using nxt::graphics::rhi::Format;
+    CHECK(nxt::renderer::kHdrColorFormat == Format::R32G32B32A32Sfloat);
+    CHECK_FALSE(nxt::renderer::needsChannelSwap(nxt::renderer::kHdrColorFormat, Format::B8G8R8A8Srgb));
+    CHECK(nxt::renderer::needsChannelSwap(Format::R8G8B8A8Srgb, Format::B8G8R8A8Srgb));
+    CHECK_FALSE(nxt::renderer::needsChannelSwap(Format::B8G8R8A8Srgb, Format::B8G8R8A8Srgb));
+}
+
 TEST_CASE("IBL pre-filtered 밉 수에서 시점 의존 반사 LOD 상한을 파생한다.") {
     // 기본 5밉(128~8)은 LOD 0~4를 쓴다. 셰이더의 roughness * maxLod 상한이 4.0이다.
     const nxt::assets::ibl::IblProbeSettings settings{};

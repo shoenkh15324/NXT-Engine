@@ -46,7 +46,8 @@ EnvironmentPass::EnvironmentPass(const rhi::Device& device, const EnvironmentPas
     // 그리드는 push constant 대신 uniform buffer로 행렬과 색을 넘긴다.
     const std::array<rhi::DescriptorBinding, 1> gridBindings{rhi::DescriptorBinding{
         .binding = 0, .type = rhi::DescriptorType::UniformBuffer, .stage = rhi::ShaderStage::Fragment}};
-    gridUniformLayout_ = rhi::createDescriptorSetLayout(device_, rhi::DescriptorSetLayoutDesc{.bindings = gridBindings});
+    gridUniformLayout_ =
+        rhi::createDescriptorSetLayout(device_, rhi::DescriptorSetLayoutDesc{.bindings = gridBindings});
     gridUniformPool_ = rhi::createDescriptorPool(
         device_, rhi::DescriptorPoolDesc{.maxSets = static_cast<std::uint32_t>(kGridUniformSlots),
                                          .uniformBuffers = static_cast<std::uint32_t>(kGridUniformSlots)});
@@ -69,25 +70,21 @@ EnvironmentPass::EnvironmentPass(const rhi::Device& device, const EnvironmentPas
     const std::array<rhi::Format, 2> colorFormats{desc.colorFormat, desc.offscreenColorFormat};
     for (std::size_t index = 0; index < colorFormats.size(); ++index) {
         const rhi::Format colorFormat = colorFormats[index];
-        if ((colorFormat == rhi::Format::Undefined) ||
-            ((index == 1) && (colorFormat == desc.colorFormat))) {
+        if ((colorFormat == rhi::Format::Undefined) || ((index == 1) && (colorFormat == desc.colorFormat))) {
             continue;
         }
         skyPipelines_[colorFormat] =
             makePipeline(skyVertex, skyFragment, colorFormat,
                          rhi::DepthState{.testEnabled = false, .writeEnabled = false}, false, skyRanges, {});
         if (hasSkyCubemap) {
-            skyCubemapPipelines_[colorFormat] =
-                makePipeline(skyVertex, skyCubemapFragment, colorFormat,
-                             rhi::DepthState{.testEnabled = false, .writeEnabled = false}, false, skyRanges,
-                             skyCubemapSetLayouts);
+            skyCubemapPipelines_[colorFormat] = makePipeline(
+                skyVertex, skyCubemapFragment, colorFormat,
+                rhi::DepthState{.testEnabled = false, .writeEnabled = false}, false, skyRanges, skyCubemapSetLayouts);
         }
-        gridPipelines_[colorFormat] =
-            makePipeline(gridVertex, gridFragment, colorFormat,
-                         rhi::DepthState{.testEnabled = true,
-                                         .writeEnabled = false,
-                                         .compareOp = rhi::CompareOp::LessOrEqual},
-                         true, {}, gridSetLayouts);
+        gridPipelines_[colorFormat] = makePipeline(
+            gridVertex, gridFragment, colorFormat,
+            rhi::DepthState{.testEnabled = true, .writeEnabled = false, .compareOp = rhi::CompareOp::LessOrEqual}, true,
+            {}, gridSetLayouts);
     }
 
     rhi::destroyShader(device_, skyVertex);
@@ -166,8 +163,7 @@ rhi::GraphicsPipeline EnvironmentPass::makePipeline(const rhi::Shader& vertexSha
 }
 
 std::size_t EnvironmentPass::declareSky(RenderGraph& graph, ResourceRef colorAttachment,
-                                        std::optional<ResourceRef> environmentSampled,
-                                        PassCallback callback) const {
+                                        std::optional<ResourceRef> environmentSampled, PassCallback callback) const {
     std::vector<ResourceAccess> reads;
     if (environmentSampled.has_value()) {
         // 5-D3: cubemap 스카이는 IBLProbe의 pre-filtered 큐브맵을 샘플링한다.
@@ -213,7 +209,7 @@ void EnvironmentPass::recordSky(rhi::CommandEncoder& encoder, const rhi::RenderP
 
     const EnvironmentColors& colors = environmentColorsFor(context.environment.preset);
     const math::Vec3 cameraPos = math::transformPoint(math::inverse(context.view), math::Vec3{});
-    const float swapRb = (target.colorFormat != context.colorFormat) ? 1.0f : 0.0f;
+    const float swapRb = needsChannelSwap(target.colorFormat, context.colorFormat) ? 1.0f : 0.0f;
     const SkyPushConstants constants{
         .inverseViewProjection = math::inverse(context.projection * context.view),
         .zenith = math::Vec4{colors.zenith.x, colors.zenith.y, colors.zenith.z, 0.0f},
@@ -239,7 +235,7 @@ void EnvironmentPass::recordGrid(rhi::CommandEncoder& encoder, const rhi::Render
 
     const EnvironmentColors& colors = environmentColorsFor(context.environment.preset);
     const math::Vec3 cameraPos = math::transformPoint(math::inverse(context.view), math::Vec3{});
-    const float swapRb = (target.colorFormat != context.colorFormat) ? 1.0f : 0.0f;
+    const float swapRb = needsChannelSwap(target.colorFormat, context.colorFormat) ? 1.0f : 0.0f;
     const GridPushConstants constants{
         .inverseViewProjection = math::inverse(context.projection * context.view),
         .viewProjection = context.projection * context.view,

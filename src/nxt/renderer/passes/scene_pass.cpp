@@ -1096,7 +1096,7 @@ void ScenePass::record(rhi::CommandEncoder& encoder, const rhi::RenderPassDesc& 
         materialSet = resources.materials->setForSlot(frameSlot);
     }
     FrameUniforms frameUniforms = makeFrameUniforms(context);
-    frameUniforms.ambient.w = (target.colorFormat != context.colorFormat) ? 1.0f : 0.0f;
+    frameUniforms.ambient.w = needsChannelSwap(target.colorFormat, context.colorFormat) ? 1.0f : 0.0f;
     frameUniforms.cameraPosition.w = resources.iblMaxLod;
     std::memcpy(frameUniformMapped_[frameSlot], &frameUniforms, sizeof(frameUniforms));
     const rhi::DescriptorSet frameSet = frameUniformSets_[frameSlot];

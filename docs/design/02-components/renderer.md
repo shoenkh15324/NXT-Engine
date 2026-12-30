@@ -758,3 +758,11 @@ Renderer와 Engine은 매 프레임과 벤치마크 끝에 다음 값을 남깁�
 `ScenePass`는 매 프레임 `FrameUniforms::cameraPosition.xyz`에 월드 카메라 위치를, `.w`에 `IBLProbe::maxPrefilterLod()`(기본 5밉 → 4.0, `--ibl off` → 0.0)를 기록한다. 프래그먼트 셰이더는 표면의 월드 위치·노멀과 이 카메라 위치로 `V`와 `R = reflect(-V, N)`를 계산해 irradiance diffuse, pre-filtered specular(roughness × `cameraPosition.w`), BRDF LUT를 샘플링한다. 첫 프레임에 한 번 구운 큐브맵은 다시 굽지 않으므로 카메라가 움직일 때 반사 방향과 하이라이트가 매 프레임 갱신된다.
 
 `EnvironmentPass`의 sky는 `SkyboxMode::Procedural`(절차적 하늘), `Cubemap`(pre-filtered cubemap), `Off`(sky 패스 미선언) 중 하나를 그린다. 시작값은 `--skybox procedural|cubemap|off`(기본 `cubemap`)이고 `F2`로 바꾼다. `--skybox procedural`은 배경 하늘 경로만 바꾸며 재질의 set 5 IBL 반사는 그대로 유지한다. 상세 절차는 [scene-pass.md](../03-sequences/passes/scene-pass.md) §8.2와 [environment-pass.md](../03-sequences/passes/environment-pass.md) §2에 있다.
+
+## 5-D4 HDR 후처리 패스
+
+`--postprocess on`(기본 on)이면 `Renderer`는 후처리용 HDR 중간 형식 `R32G32B32A32Sfloat`(`kHdrColorFormat`)을 씬 대상으로 사용한다. sky·scene·grid는 `hdrScene` transient 버퍼에 쓰고, 후처리 체인이 이를 샘플링한다. `PostProcessPass`는 `postprocess.vert`와 bloom 추출·가우시안 blur·ACES tonemap fragment 셰이더 3종으로 만든 graphics 파이프라인 3종, Linear/ClampToEdge sampler, frame slot별 descriptor set을 소유한다.
+
+그래프에는 `bloomExtract`(full-res `hdrScene` → half-res bright 추출), `bloomBlurH`/`bloomBlurV`(separable 9-tap Gaussian), `tonemap`(`hdrScene` + `bloomBlur` → exposure·ACES tonemap·clamp [0,1] → swapchain 색 부착물) 패스가 선언된다. 중간 텍스처는 모두 그래프 transient 자원이며, 그래프가 `ColorAttachment → Sampled` 배리어를 계획한다. `tonemap`은 swapchain 색 부착물에 최종 `PresentSrc` layout으로 쓰고, 출력 sRGB 부착물의 하드웨어 변환으로 linear→sRGB 변환을 한 번만 수행한다. `PostProcessPass`는 매 프레임 그래프 콜백에서 받은 transient 뷰로 frame-slot descriptor set을 갱신한다.
+
+후처리 off이면 기존 경로(swapchain 직접 그리기 또는 LDR offscreen `sceneColor` + `CopyPass`)를 유지한다. `--exposure X`는 tonemap 패스의 노출값이며 기본값은 1.0이다. `needsChannelSwap()`은 8비트 RGBA offscreen raw copy에서만 R/B 스왑을 켜고 HDR 중간 버퍼에는 스왑을 적용하지 않는다.

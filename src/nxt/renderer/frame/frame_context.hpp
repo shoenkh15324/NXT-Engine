@@ -19,6 +19,9 @@ namespace rhi = ::nxt::graphics::rhi;
 struct SceneProxy;
 class BatchList;
 
+/// @brief 후처리 HDR 중간 색 형식이다.
+inline constexpr rhi::Format kHdrColorFormat = rhi::Format::R32G32B32A32Sfloat;
+
 /// @brief 환경 프리셋이다 (4-A5). F3 키가 순환한다.
 enum class EnvironmentPreset : std::uint8_t {
     Dark,
@@ -193,5 +196,14 @@ struct FrameContext {
  */
 [[nodiscard]]
 rhi::RenderPassDesc makeRenderPassDesc(const FrameContext& context, rhi::ClearColor clearColor) noexcept;
+
+/**
+ * @brief offscreen 원본을 swapchain으로 raw copy할 때 채널 순서를 바꿔야 하는지 반환이다.
+ *
+ * 8비트 RGBA offscreen을 BGRA swapchain으로 그대로 복사하는 기존 경로에서만 true이다.
+ * HDR 부동점 중간 버퍼는 선형 RGB 그대로 후처리에 전달하므로 스왑하지 않는다.
+ */
+[[nodiscard]]
+bool needsChannelSwap(rhi::Format targetFormat, rhi::Format contextFormat) noexcept;
 
 } // namespace nxt::renderer

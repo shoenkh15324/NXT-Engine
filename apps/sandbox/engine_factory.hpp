@@ -35,6 +35,10 @@ struct ShaderSet {
     std::vector<std::uint32_t> iblIrradianceCompute;
     std::vector<std::uint32_t> iblPrefilterCompute;
     std::vector<std::uint32_t> iblBrdfCompute;
+    std::vector<std::uint32_t> postProcessVertex;
+    std::vector<std::uint32_t> bloomExtractFragment;
+    std::vector<std::uint32_t> bloomBlurFragment;
+    std::vector<std::uint32_t> tonemapFragment;
 };
 
 /**

@@ -201,6 +201,8 @@ Options:
   --multipass on|off    transient offscreen 경유 다중 패스 (기본: on, 4-A4; dzn은 issues/0002 참고)
   --skybox MODE         배경 하늘: procedural | cubemap | off (기본: cubemap, 5-D1)
   --ibl on|off          정적 환경 맵 기반 IBL (기본: on, 5-D1)
+  --postprocess on|off  HDR bloom·tonemap 후처리 (기본: on, 5-D4)
+  --exposure X          후처리 tonemap 노출값 (기본: 1.0, 5-D4)
   --grid on|off         기준면 그리드 표시 (기본: on, 4-A5)
   --env PRESET          환경 프리셋 dark|neutral|scientific (기본: dark, 4-A5)
   --grid-scale X        그리드 minor 칸 크기, 미터 (기본: 1, 4-A5)

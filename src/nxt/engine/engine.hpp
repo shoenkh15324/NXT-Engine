@@ -251,6 +251,18 @@ struct EngineDesc {
     /// @brief IBL BRDF LUT 적분 compute 셰이더 SPIR-V이다 (5-D3).
     std::span<const std::uint32_t> iblBrdfComputeShader;
 
+    /// @brief postprocess fullscreen vertex 셰이더 SPIR-V이다 (5-D4).
+    std::span<const std::uint32_t> postProcessVertexShader;
+
+    /// @brief bloom bright 추출 fragment 셰이더 SPIR-V이다 (5-D4).
+    std::span<const std::uint32_t> bloomExtractFragmentShader;
+
+    /// @brief bloom blur fragment 셰이더 SPIR-V이다 (5-D4).
+    std::span<const std::uint32_t> bloomBlurFragmentShader;
+
+    /// @brief ACES tonemap·bloom 합성 fragment 셰이더 SPIR-V이다 (5-D4).
+    std::span<const std::uint32_t> tonemapFragmentShader;
+
     /// @brief 컬링 잡을 실행할 worker 수이다. 0이면 hardware_concurrency()를 쓴다.
     std::size_t workerCount = 0;
 

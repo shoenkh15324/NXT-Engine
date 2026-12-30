@@ -37,4 +37,19 @@ rhi::RenderPassDesc makeRenderPassDesc(const FrameContext& context, rhi::ClearCo
     };
 }
 
+bool needsChannelSwap(rhi::Format targetFormat, rhi::Format contextFormat) noexcept {
+    if (targetFormat == contextFormat) {
+        return false;
+    }
+    switch (targetFormat) {
+        case rhi::Format::R8G8B8A8Unorm:
+        case rhi::Format::R8G8B8A8Srgb:
+        case rhi::Format::B8G8R8A8Unorm:
+        case rhi::Format::B8G8R8A8Srgb:
+            return true;
+        default:
+            return false;
+    }
+}
+
 } // namespace nxt::renderer

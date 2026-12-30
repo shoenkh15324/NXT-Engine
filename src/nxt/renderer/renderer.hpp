@@ -19,6 +19,7 @@
 #include <nxt/renderer/passes/compute_pass.hpp>
 #include <nxt/renderer/passes/copy_pass.hpp>
 #include <nxt/renderer/passes/environment_pass.hpp>
+#include <nxt/renderer/passes/post_process_pass.hpp>
 #include <nxt/renderer/passes/scene_pass.hpp>
 #include <nxt/renderer/passes/shadow_pass.hpp>
 #include <nxt/renderer/renderer_desc.hpp>
@@ -375,8 +376,8 @@ private:
     /// @brief bindless 모드 여부이다 (5-A4). false면 per-texture descriptor 경로를 쓴다.
     bool bindless_{true};
 
-    /// @brief offscreen 색 부착물의 형식이다. dzn BGRA 회피를 위해 swapchain과 다를 수 있다.
-    rhi::Format offscreenColorFormat_{rhi::Format::Undefined};
+    /// @brief 씬 중간 색 형식이다. 후처리 on이면 HDR RGBA32F, 아니면 offscreen LDR 형식이다.
+    rhi::Format sceneColorFormat_{rhi::Format::Undefined};
 
     /// @brief 씬을 transient offscreen에 그리고 swapchain으로 복사하는 경로를 쓸지 여부이다.
     ///        지원하지 않는 surface에서는 만들 때부터 끈다.
@@ -444,6 +445,9 @@ private:
     /// @brief IBL 환경 큐브맵·BRDF LUT와 set 5/스카이 descriptor를 소유한다 (5-D1).
     ///        ScenePass·EnvironmentPass pipeline layout보다 오래 살아야 한다.
     IBLProbe iblProbe_;
+
+    /// @brief HDR bloom·tonemap 후처리 파이프라인과 descriptor를 소유한다 (5-D4).
+    PostProcessPass postProcessPass_;
 
     /// @brief 메시를 그리는 패스이다. 셰이더 · 파이프라인 · 정점 버퍼를 소유한다.
     ///        그림자 layout이 만들어진 뒤 생성하므로 생성자 본문에서 할당한다.
