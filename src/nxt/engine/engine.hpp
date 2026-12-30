@@ -119,6 +119,21 @@ struct ResourceSnapshot {
 
     /// @brief 간접·GPU 컬링 버퍼를 할당한 누적 횟수이다 (5-C6).
     std::uint64_t indirectAllocationCount{0};
+
+    /// @brief bindless descriptor를 누적 발급한 횟수이다 (5-D6).
+    std::uint64_t bindlessAllocations{0};
+
+    /// @brief bindless 힙을 재할당한 누적 횟수이다 (5-D6).
+    std::uint64_t bindlessReallocations{0};
+
+    /// @brief bindless 힙과 재질 uniform이 차지하는 CPU 메모리 바이트이다 (5-D6).
+    std::uint64_t bindlessMemoryBytes{0};
+
+    /// @brief persistent IBL 자원(irradiance·prefiltered·BRDF LUT)의 GPU 바이트이다 (5-D6).
+    std::uint64_t iblMemoryBytes{0};
+
+    /// @brief 후처리 transient 버퍼(hdrScene·bloom)의 예상 GPU 바이트이다 (5-D6).
+    std::uint64_t postprocessMemoryBytes{0};
 };
 
 /**

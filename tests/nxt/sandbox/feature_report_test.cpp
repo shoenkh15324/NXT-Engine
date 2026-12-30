@@ -91,8 +91,10 @@ TEST_CASE("feature report json uses DeviceFeatures values and fallback keys (5-A
     CHECK(json.find("\"transferFamily\":2") != std::string::npos);
     CHECK(json.find("\"bindless\":false") != std::string::npos);
     CHECK(json.find("\"gpuCull\":true") != std::string::npos);
+    CHECK(json.find("\"multiIndirect\":true") != std::string::npos);
     CHECK(json.find("\"bindless\":\"per-object-descriptor\"") != std::string::npos);
     CHECK(json.find("\"gpuCull\":\"per-object-cull\"") != std::string::npos);
+    CHECK(json.find("\"multiIndirect\":\"single-indirect\"") != std::string::npos);
     CHECK(json.find("\"asyncCompute\":\"graphics-queue\"") != std::string::npos);
     CHECK(json.find("timestampFallback=cpu-timer") != std::string::npos);
     CHECK(json.find("\"summary\":\"") != std::string::npos);

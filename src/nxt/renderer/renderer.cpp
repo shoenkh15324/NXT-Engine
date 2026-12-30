@@ -75,8 +75,7 @@ bool indirectPathEnabled(const rhi::Device& device, const RendererDesc& desc) no
 
 [[nodiscard]]
 bool gpuCullPathEnabled(const rhi::Device& device, const RendererDesc& desc) noexcept {
-    return desc.features.gpuCull && device.features().drawIndirect && device.features().drawIndirectCount &&
-           !desc.shaders.indirectCullCompute.empty();
+    return desc.features.gpuCull && device.features().supportsGpuCull() && !desc.shaders.indirectCullCompute.empty();
 }
 
 [[nodiscard]]
@@ -84,8 +83,8 @@ bool multiIndirectPathEnabled(const rhi::Device& device, const RendererDesc& des
     const bool shadersPresent =
         bindless ? (!desc.shaders.sceneIndirectVertex.empty() && !desc.shaders.sceneIndirectFragment.empty())
                  : (!desc.shaders.perTextureIndirectVertex.empty() && !desc.shaders.perTextureIndirectFragment.empty());
-    return desc.features.multiIndirect && device.features().drawIndirect && device.features().drawIndirectCount &&
-           device.features().shaderDrawParameters && !desc.shaders.indirectCullCompute.empty() && shadersPresent;
+    return desc.features.multiIndirect && device.features().supportsMultiIndirect() &&
+           !desc.shaders.indirectCullCompute.empty() && shadersPresent;
 }
 
 /// @brief RendererDesc에서 IBLProbe 기술자를 만든다 (5-D3).

@@ -12,6 +12,8 @@ TEST_CASE("DeviceFeatures defaults are unsupported with explicit fallback keys (
     CHECK_FALSE(features.timestamp);
     CHECK_FALSE(features.hasDedicatedComputeQueue());
     CHECK_FALSE(features.hasDedicatedTransferQueue());
+    CHECK_FALSE(features.supportsGpuCull());
+    CHECK_FALSE(features.supportsMultiIndirect());
     CHECK(features.graphicsQueueFamily == nxt::graphics::rhi::kInvalidQueueFamily);
 
     const std::string line = nxt::engine::describeDeviceFeatures(features);
@@ -23,6 +25,8 @@ TEST_CASE("DeviceFeatures defaults are unsupported with explicit fallback keys (
     CHECK(line.find("shaderDrawParameters=off") != std::string::npos);
     CHECK(line.find("gpuCull=off") != std::string::npos);
     CHECK(line.find("gpuCullFallback=per-object-cull") != std::string::npos);
+    CHECK(line.find("multiIndirect=off") != std::string::npos);
+    CHECK(line.find("multiIndirectFallback=single-indirect") != std::string::npos);
     CHECK(line.find("timestamp=off") != std::string::npos);
     CHECK(line.find("timestampFallback=cpu-timer") != std::string::npos);
     CHECK(line.find("asyncCompute=off") != std::string::npos);
@@ -64,6 +68,9 @@ TEST_CASE("describeDeviceFeatures reports detected values (5-A0)") {
     CHECK(line.find("drawIndirectCount=on") != std::string::npos);
     CHECK(line.find("shaderDrawParameters=on") != std::string::npos);
     CHECK(line.find("gpuCull=on") != std::string::npos);
+    CHECK(line.find("multiIndirect=on") != std::string::npos);
+    CHECK(features.supportsGpuCull());
+    CHECK(features.supportsMultiIndirect());
     CHECK(line.find("asyncCompute=on") != std::string::npos);
     CHECK(line.find("transferQueue=on") != std::string::npos);
     CHECK(line.find("timestampFallback=cpu-timer") != std::string::npos);

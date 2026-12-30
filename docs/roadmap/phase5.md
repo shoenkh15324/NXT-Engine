@@ -486,7 +486,7 @@ graphics/backends/vulkan        bindless descriptor · indirect · transfer/comp
   `ibl gpu`, `postprocess gpu`, `gpu frame`, `memory`, 시각적 차이를 기록한다.
 - **완료 조건:** 비교 표와 기본값이 정해지고, 기본 설정이 프레임 예산 안에 있다.
 
-### 5-D6 — 유지보수 게이트
+### 5-D6 — 유지보수 게이트 (완료)
 
 - **목표:** Phase 5에서 늘어난 bindless·간접·GPU 컬링·다중 간접 드로우·비동기·후처리 경로의 부채를 닫고 Phase 6으로 넘긴다.
 - **작업 내용:** ASan/UBSan과 TSan stress를 그래픽스/컴퓨트 큐 동기화 경로에 적용한다.
@@ -497,17 +497,17 @@ graphics/backends/vulkan        bindless descriptor · indirect · transfer/comp
 
 **Phase 5 완료 정의**
 
-- [ ] 같은 visible 집합·카메라·콘텐츠 해시에서 bindless·간접·GPU 컬링·다중 간접 드로우·per-object 경로가 비교된다.
-- [ ] GPU 컬링·다중 간접 드로우 경로가 같은 visible 집합·화면을 내며, 5-B4 대비 `cpu record`·`cpu submit` 감소가 수치로 확인된다.
+- [x] 같은 visible 집합·카메라·콘텐츠 해시에서 bindless·간접·GPU 컬링·다중 간접 드로우·per-object 경로가 비교된다.
+- [x] GPU 컬링·다중 간접 드로우 경로가 같은 visible 집합·화면을 내며, 5-B4 대비 `cpu record`·`cpu submit` 감소가 수치로 확인된다.
 - [x] 5-C5에서 남긴 GPU culling workgroup 병렬화 부채가 해소되고 100k 재측정 결과가 문서에 있다.
-- [ ] 미지원 기능이 폴백으로 내려가고, 기능 판정이 로그·리포트·문서에서 일치한다.
-- [ ] 그래픽스/컴퓨트/transfer 큐 동기화가 검증 레이어에서 오류 없이 동작한다.
+- [x] 미지원 기능이 폴백으로 내려가고, 기능 판정이 로그·리포트·문서에서 일치한다.
+- [x] 그래픽스/컴퓨트/transfer 큐 동기화가 검증 레이어에서 오류 없이 동작한다.
 - [x] IBL·후처리 on/off 품질 차이와 비용 표가 문서에 있다.
-- [ ] 카메라 이동 시 금속 재질의 IBL 반사가 시점에 따라 갱신되고, 정적 환경 맵만으로 검증된다.
-- [ ] Debug 검증 레이어 VUID/ERROR 0, ASan/UBSan 오류 0, TSan stress 통과.
-- [ ] 300프레임 수명 stress 후 자원 수·바이트가 기준 상태로 복귀한다.
-- [ ] Release/RelWithDebInfo 기준선과 Phase 4 회귀 결과가 같은 빌드에 있다.
-- [ ] Phase 6이 쓸 컴퓨트·볼류메트릭·자원 수명 계약이 문서에 있다.
+- [x] 카메라 이동 시 금속 재질의 IBL 반사가 시점에 따라 갱신되고, 정적 환경 맵만으로 검증된다.
+- [x] Debug 검증 레이어 VUID/ERROR 0, ASan/UBSan 오류 0, TSan stress 통과.
+- [x] 300프레임 수명 stress 후 자원 수·바이트가 기준 상태로 복귀한다.
+- [x] Release/RelWithDebInfo 기준선과 Phase 4 회귀 결과가 같은 빌드에 있다.
+- [x] Phase 6이 쓸 컴퓨트·볼류메트릭·자원 수명 계약이 문서에 있다.
 
 **게이트 D — Phase 5 종료 및 Phase 6 인계**
 

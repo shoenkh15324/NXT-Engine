@@ -232,7 +232,7 @@ FrameLoop는 그래픽스 command buffer 기록 뒤 `Renderer::flushCompute()`�
 
 ## 5-C6 GPU 구동 측정 지원
 
-`ResourceSnapshot`과 stress frame-lifetime 검증이 `indirectBufferCount/Bytes/AllocationCount`를 함께 비교하도록 확장해 300프레임 동안 GPU cull·multi 슬롯과 인스턴스·transient·descriptor·pipeline 상태가 늘지 않는지 확인한다. 벤치마크 리포트의 `indirectBuffers/Bytes/Allocations`에는 CPU 간접 업로더와 GPU cull·multi writer 슬롯이 합산된다. 5-C6 측정 결과와 기본값·게이트 C 판정은 `docs/benchmarks/phase5/phase5-c6.md`에 기록했고, 5-C5 GPU 컬링 부채 해소에서 100k GPU 컬링 compute·메모리 부채를 해결해 슬롯 36버퍼·190,840,896B(182.0MiB), 100k compute 2.53ms로 갱신했다. `recordCompute`가 cull 3단계 dispatch 수를 반환하므로 `computeDispatches`에도 반영된다.
+`ResourceSnapshot`과 stress frame-lifetime 검증이 `indirectBufferCount/Bytes/AllocationCount`와 5-D6에서 추가한 `bindlessAllocations/Reallocations/MemoryBytes`, `iblMemoryBytes`, `postprocessMemoryBytes`를 함께 비교하도록 확장해 300프레임 동안 GPU cull·multi 슬롯, bindless 힙, IBL·후처리 자원과 인스턴스·transient·descriptor·pipeline 상태가 늘지 않는지 확인한다. 벤치마크 리포트의 `indirectBuffers/Bytes/Allocations`에는 CPU 간접 업로더와 GPU cull·multi writer 슬롯이 합산된다. 5-C6 측정 결과와 기본값·게이트 C 판정은 `docs/benchmarks/phase5/phase5-c6.md`에 기록했고, 5-C5 GPU 컬링 부채 해소에서 100k GPU 컬링 compute·메모리 부채를 해결해 슬롯 36버퍼·190,840,896B(182.0MiB), 100k compute 2.53ms로 갱신했다. `recordCompute`가 cull 3단계 dispatch 수를 반환하므로 `computeDispatches`에도 반영된다.
 
 ## 5-D1·5-D2 IBL 옵션과 시점 의존 반사
 

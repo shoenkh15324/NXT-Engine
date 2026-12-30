@@ -66,6 +66,9 @@ add_executable(nxt_renderer_stress_tests
     main.cpp
     draw_list_test.cpp
     instance_upload_test.cpp
+    indirect_buffer_test.cpp
+    compute_queue_test.cpp
+    upload_queue_test.cpp
     graph/render_graph_test.cpp
     graph/transient_pool_test.cpp
 )
@@ -82,6 +85,9 @@ nxt_discover_tests_by_source(nxt_renderer_stress_tests
     SOURCES
         draw_list_test.cpp
         instance_upload_test.cpp
+        indirect_buffer_test.cpp
+        compute_queue_test.cpp
+        upload_queue_test.cpp
         graph/render_graph_test.cpp
         graph/transient_pool_test.cpp
 )

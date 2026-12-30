@@ -127,17 +127,25 @@ bool sameFrameResources(const eng::ResourceSnapshot& lhs, const eng::ResourceSna
            (lhs.instanceAllocationCount == rhs.instanceAllocationCount) &&
            (lhs.indirectBufferCount == rhs.indirectBufferCount) &&
            (lhs.indirectBufferBytes == rhs.indirectBufferBytes) &&
-           (lhs.indirectAllocationCount == rhs.indirectAllocationCount);
+           (lhs.indirectAllocationCount == rhs.indirectAllocationCount) &&
+           (lhs.bindlessAllocations == rhs.bindlessAllocations) &&
+           (lhs.bindlessReallocations == rhs.bindlessReallocations) &&
+           (lhs.bindlessMemoryBytes == rhs.bindlessMemoryBytes) &&
+           (lhs.iblMemoryBytes == rhs.iblMemoryBytes) &&
+           (lhs.postprocessMemoryBytes == rhs.postprocessMemoryBytes);
 }
 
 void logFrameSnapshot(const char* label, const eng::ResourceSnapshot& snapshot) {
     NXT_LOG_INFO(Engine, None,
                  "stress: {} render(transient={}B descriptors={} pipelines={} creates={} shadow={}px={}B "
-                 "instances(buffers={} bytes={} allocations={}) indirect(buffers={} bytes={} allocations={}))",
+                 "instances(buffers={} bytes={} allocations={}) indirect(buffers={} bytes={} allocations={}) "
+                 "bindless(allocations={} reallocations={} memory={}B) ibl={}B postprocess={}B)",
                  label, snapshot.transientBytes, snapshot.descriptorUpdates, snapshot.pipelineCount,
                  snapshot.pipelineCreations, snapshot.shadowResolution, snapshot.shadowMemoryBytes,
                  snapshot.instanceBufferCount, snapshot.instanceBufferBytes, snapshot.instanceAllocationCount,
-                 snapshot.indirectBufferCount, snapshot.indirectBufferBytes, snapshot.indirectAllocationCount);
+                 snapshot.indirectBufferCount, snapshot.indirectBufferBytes, snapshot.indirectAllocationCount,
+                 snapshot.bindlessAllocations, snapshot.bindlessReallocations, snapshot.bindlessMemoryBytes,
+                 snapshot.iblMemoryBytes, snapshot.postprocessMemoryBytes);
 }
 
 const char* phaseName(int phase) noexcept {
