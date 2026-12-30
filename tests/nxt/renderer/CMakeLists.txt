@@ -4,12 +4,12 @@
 add_executable(nxt_renderer_tests
     main.cpp
     camera/camera_test.cpp
-    draw_list_test.cpp
-    batch_list_test.cpp
-    instance_upload_test.cpp
-    indirect_buffer_test.cpp
-    compute_queue_test.cpp
-    upload_queue_test.cpp
+    scene/draw_list_test.cpp
+    scene/batch_list_test.cpp
+    upload/instance_upload_test.cpp
+    indirect/indirect_buffer_test.cpp
+    compute/compute_queue_test.cpp
+    upload/upload_queue_test.cpp
     mesh/mesh_upload_test.cpp
     texture/texture_upload_test.cpp
     texture/texture_sampler_test.cpp
@@ -39,12 +39,12 @@ nxt_discover_tests_by_source(nxt_renderer_tests
     LABELS default
     SOURCES
         camera/camera_test.cpp
-        draw_list_test.cpp
-        batch_list_test.cpp
-        instance_upload_test.cpp
-        indirect_buffer_test.cpp
-        compute_queue_test.cpp
-        upload_queue_test.cpp
+        scene/draw_list_test.cpp
+        scene/batch_list_test.cpp
+        upload/instance_upload_test.cpp
+        indirect/indirect_buffer_test.cpp
+        compute/compute_queue_test.cpp
+        upload/upload_queue_test.cpp
         mesh/mesh_upload_test.cpp
         texture/texture_registry_test.cpp
         texture/texture_budget_test.cpp
@@ -64,11 +64,11 @@ nxt_discover_tests_by_source(nxt_renderer_tests
 # main.cpp(DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN)를 포함해 doctest 구현을 제공
 add_executable(nxt_renderer_stress_tests
     main.cpp
-    draw_list_test.cpp
-    instance_upload_test.cpp
-    indirect_buffer_test.cpp
-    compute_queue_test.cpp
-    upload_queue_test.cpp
+    scene/draw_list_test.cpp
+    upload/instance_upload_test.cpp
+    indirect/indirect_buffer_test.cpp
+    compute/compute_queue_test.cpp
+    upload/upload_queue_test.cpp
     graph/render_graph_test.cpp
     graph/transient_pool_test.cpp
 )
@@ -83,11 +83,11 @@ nxt_discover_tests_by_source(nxt_renderer_stress_tests
     TIMEOUT 120
     LABELS stress
     SOURCES
-        draw_list_test.cpp
-        instance_upload_test.cpp
-        indirect_buffer_test.cpp
-        compute_queue_test.cpp
-        upload_queue_test.cpp
+        scene/draw_list_test.cpp
+        upload/instance_upload_test.cpp
+        indirect/indirect_buffer_test.cpp
+        compute/compute_queue_test.cpp
+        upload/upload_queue_test.cpp
         graph/render_graph_test.cpp
         graph/transient_pool_test.cpp
 )
