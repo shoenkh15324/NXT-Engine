@@ -205,6 +205,8 @@ draw 인수 전용 용도입니다. `BufferDesc::memoryProperty`의 기본값은
 | `deviceName`, `apiVersion` | `VkPhysicalDeviceProperties` | 로그·리포트의 장치 식별 |
 | `descriptorIndexing` | `VkPhysicalDeviceVulkan12Features::descriptorIndexing` | bindless 힙(5-A1·5-A2) |
 | `drawIndirect` | Vulkan 1.0 core 필수 기능(기능 비트 없음) | 간접 드로우(5-B) |
+| `drawIndirectCount` | Vulkan 1.2 feature / device feature 활성화 결과 | GPU 컬링·다중 간접 draw(5-C4, 5-C5) |
+| `shaderDrawParameters` | Vulkan 1.1 feature 활성화 결과 | 다중 간접 scene 셰이더 `gl_DrawIDARB`(5-C5) |
 | `timestamp` | 선택한 그래픽스 queue family의 `timestampValidBits != 0` | GPU timestamp query |
 | `maxPerStageDescriptorSamplers` / `...SampledImages` / `...UniformBuffers` / `...StorageBuffers` / `...StorageImages` | `VkPhysicalDeviceLimits` | bindless 힙 상한(5-A1) |
 | `graphicsQueueFamily` | 디바이스 생성 시 선택한 family | 그래픽스·present 제출 |
@@ -222,6 +224,8 @@ draw 인수 전용 용도입니다. `BufferDesc::memoryProperty`의 기본값은
 | bindless descriptor | `descriptorIndexing` | `bindless` | bindless 힙 사용(5-A1~) | `per-object-descriptor` (재질별 descriptor set 바인딩) |
 | 간접 드로우 | `drawIndirect` | `indirect` | 간접 버퍼 draw(5-B) | `per-object-draw` (개별 draw) |
 | GPU timestamp | `timestamp` | `timestamp` | timestamp query | `cpu-timer` (fence 대기 근사) |
+| GPU 컬링 | `supportsGpuCull()` — `drawIndirect && drawIndirectCount` | `gpuCull` | GPU 컬링 경로(5-C4) | `per-object-cull` |
+| 다중 간접 draw | `supportsMultiIndirect()` — `supportsGpuCull() && shaderDrawParameters` | `multiIndirect` | 다중 간접 구간 제출(5-C5) | `single-indirect` (5-B/5-C4 경로) |
 | 비동기 컴퓨트 | `dedicatedComputeQueueFamily` | `asyncCompute` | 전용 compute 큐(5-C) | `graphics-queue` |
 | 전용 transfer | `dedicatedTransferQueueFamily` | `transferQueue` | 전용 transfer 큐(5-C) | `graphics-queue` |
 

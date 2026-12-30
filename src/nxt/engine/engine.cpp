@@ -276,8 +276,8 @@ Engine::Engine(const EngineDesc& desc, std::unique_ptr<platform::window::Window>
                      "transfer queue requested but no dedicated transfer queue; falling back to graphics queue");
         effectiveFeatures.transferQueue = false;
     }
-    const bool gpuCullSupported = effectiveFeatures.gpuCull && device_->features().drawIndirect &&
-                                  device_->features().drawIndirectCount && !desc.indirectCullComputeShader.empty();
+    const bool gpuCullSupported =
+        effectiveFeatures.gpuCull && device_->features().supportsGpuCull() && !desc.indirectCullComputeShader.empty();
     if (effectiveFeatures.gpuCull && !gpuCullSupported) {
         NXT_LOG_WARN(Engine, None,
                      "gpu cull requested but drawIndirectCount/cull shader is unavailable; "
@@ -292,8 +292,7 @@ Engine::Engine(const EngineDesc& desc, std::unique_ptr<platform::window::Window>
             effectiveFeatures.bindless
                 ? (!desc.indirectVertexShader.empty() && !desc.indirectFragmentShader.empty())
                 : (!desc.perTextureIndirectVertexShader.empty() && !desc.perTextureIndirectFragmentShader.empty());
-        const bool multiIndirectSupported = device_->features().drawIndirect && device_->features().drawIndirectCount &&
-                                            device_->features().shaderDrawParameters &&
+        const bool multiIndirectSupported = device_->features().supportsMultiIndirect() &&
                                             !desc.indirectCullComputeShader.empty() && indirectShadersPresent;
         if (device_->features().drawIndirect) {
             effectiveFeatures.indirect = true;

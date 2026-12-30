@@ -81,6 +81,18 @@ struct DeviceFeatures {
     bool hasDedicatedTransferQueue() const noexcept {
         return dedicatedTransferQueueFamily != kInvalidQueueFamily;
     }
+
+    /// @brief GPU 컬링에 필요한 간접 draw·간접 count 기능이 있는지 반환한다 (5-D6).
+    [[nodiscard]]
+    bool supportsGpuCull() const noexcept {
+        return drawIndirect && drawIndirectCount;
+    }
+
+    /// @brief 다중 간접 draw에 필요한 기능이 있는지 반환한다 (5-D6).
+    [[nodiscard]]
+    bool supportsMultiIndirect() const noexcept {
+        return supportsGpuCull() && shaderDrawParameters;
+    }
 };
 
 } // namespace nxt::graphics::rhi

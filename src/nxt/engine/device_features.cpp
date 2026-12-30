@@ -32,9 +32,9 @@ std::string describeDeviceFeatures(const graphics::rhi::DeviceFeatures& features
         "maxPerStageDescriptorSamplers={} maxPerStageDescriptorSampledImages={} "
         "maxPerStageDescriptorUniformBuffers={} maxPerStageDescriptorStorageBuffers={} "
         "maxPerStageDescriptorStorageImages={} graphicsQueueFamily={} computeQueueFamily={} transferQueueFamily={} "
-        "bindless={} indirect={} gpuCull={} asyncCompute={} transferQueue={} "
+        "bindless={} indirect={} gpuCull={} multiIndirect={} asyncCompute={} transferQueue={} "
         "bindlessFallback=per-object-descriptor indirectFallback=per-object-draw "
-        "gpuCullFallback=per-object-cull timestampFallback=cpu-timer "
+        "gpuCullFallback=per-object-cull multiIndirectFallback=single-indirect timestampFallback=cpu-timer "
         "asyncComputeFallback=graphics-queue transferQueueFallback=graphics-queue",
         features.deviceName, formatApiVersion(features.apiVersion), onOff(features.descriptorIndexing),
         onOff(features.drawIndirect), onOff(features.drawIndirectCount), onOff(features.shaderDrawParameters),
@@ -43,7 +43,7 @@ std::string describeDeviceFeatures(const graphics::rhi::DeviceFeatures& features
         features.maxPerStageDescriptorStorageBuffers, features.maxPerStageDescriptorStorageImages,
         queueFamilyText(features.graphicsQueueFamily), queueFamilyText(features.dedicatedComputeQueueFamily),
         queueFamilyText(features.dedicatedTransferQueueFamily), onOff(features.descriptorIndexing),
-        onOff(features.drawIndirect), onOff(features.drawIndirectCount && features.drawIndirect),
+        onOff(features.drawIndirect), onOff(features.supportsGpuCull()), onOff(features.supportsMultiIndirect()),
         onOff(features.hasDedicatedComputeQueue()), onOff(features.hasDedicatedTransferQueue()));
 }
 

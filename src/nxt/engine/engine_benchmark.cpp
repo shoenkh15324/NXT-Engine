@@ -152,6 +152,11 @@ ResourceSnapshot Engine::resourceSnapshot() const noexcept {
         .indirectBufferCount = graph.indirectBufferCount,
         .indirectBufferBytes = graph.indirectBufferBytes,
         .indirectAllocationCount = graph.indirectAllocationCount,
+        .bindlessAllocations = graph.bindlessAllocations,
+        .bindlessReallocations = graph.bindlessReallocations,
+        .bindlessMemoryBytes = graph.bindlessMemoryBytes,
+        .iblMemoryBytes = graph.iblMemoryBytes,
+        .postprocessMemoryBytes = graph.postprocessMemoryBytes,
     };
 }
 

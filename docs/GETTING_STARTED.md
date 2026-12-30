@@ -262,6 +262,9 @@ Phase 4의 전체 설명은 [NXT Engine 아키텍처](design/01-overview/archite
 
 # 전환·종료·300프레임 수명 stress
 ./build/gcc/apps/sandbox/sandbox --stress --transitions 100 --log-level info
+# GPU cull·다중 간접·compute 큐까지 포함한 수명 stress
+./build/gcc/apps/sandbox/sandbox --stress --transitions 100 \
+  --gpu-cull on --multi-indirect on --async-compute on --log-level info
 ```
 
 ### 프리셋 예시
