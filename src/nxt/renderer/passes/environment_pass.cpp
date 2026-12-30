@@ -3,6 +3,7 @@
 #include <nxt/core/diagnostics/assert.hpp>
 #include <nxt/renderer/passes/environment_pass.hpp>
 #include <utility>
+#include <vector>
 
 namespace nxt::renderer {
 
@@ -164,10 +165,20 @@ rhi::GraphicsPipeline EnvironmentPass::makePipeline(const rhi::Shader& vertexSha
     return rhi::createGraphicsPipeline(device_, desc);
 }
 
-std::size_t EnvironmentPass::declareSky(RenderGraph& graph, ResourceRef colorAttachment, PassCallback callback) const {
+std::size_t EnvironmentPass::declareSky(RenderGraph& graph, ResourceRef colorAttachment,
+                                        std::optional<ResourceRef> environmentSampled,
+                                        PassCallback callback) const {
+    std::vector<ResourceAccess> reads;
+    if (environmentSampled.has_value()) {
+        // 5-D3: cubemap 스카이는 IBLProbe의 pre-filtered 큐브맵을 샘플링한다.
+        reads.push_back(ResourceAccess{
+            .resource = *environmentSampled,
+            .usage = ResourceUsage::Sampled,
+        });
+    }
     return graph.addPass(PassDesc{
         .name = "sky",
-        .reads = {},
+        .reads = std::move(reads),
         .writes = {ResourceAccess{.resource = colorAttachment, .usage = ResourceUsage::ColorAttachment}},
         .callback = std::move(callback),
     });

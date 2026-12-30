@@ -27,32 +27,40 @@ rhi::ImageUsage imageUsageFlags(ResourceUsage usage) noexcept;
 rhi::ImageUsage imageUsageFlagsFor(std::span<const ResourceUsage> usages) noexcept;
 
 /**
- * @brief 형식·크기·밉으로 transient 바이트를 어림한다.
+ * @brief 형식·크기·밉·레이어로 transient 바이트를 어림한다.
  *
  * 드라이버가 알려주는 실제 할당 크기는 API로 노출되지 않으므로,
  * 픽셀 형식의 바이트 수로 계산한 추정치이다. 리포트 비교용으로 쓴다.
+ *
+ * @param[in] arrayLayers 배열 레이어 수이다. 큐브맵은 6이다 (5-D3). 기본값은 2D 단일 이미지다.
  */
 [[nodiscard]]
-std::uint64_t estimateTransientBytes(rhi::Format format, rhi::Extent2D extent, std::uint32_t mipLevels) noexcept;
+std::uint64_t estimateTransientBytes(rhi::Format format, rhi::Extent2D extent, std::uint32_t mipLevels,
+                                     std::uint32_t arrayLayers = 1) noexcept;
 
 /**
  * @brief 배리어 단계 하나를 encoder에 기록한다.
  *
- * from이 없으면 Undefined에서 시작하는 첫 전이로 기록한다.
+ * from이 없거나 Undefined이면 Undefined에서 시작하는 첫 전이로 기록한다.
  *
- * @param[in] image      대상 이미지이다.
- * @param[in] step       배리어 계획 한 단계이다.
- * @param[in] mipLevels  전이할 밉 단계 수이다.
+ * @param[in] image       대상 이미지이다.
+ * @param[in] step        배리어 계획 한 단계이다.
+ * @param[in] mipLevels   전이할 밉 단계 수이다.
+ * @param[in] arrayLayers 전이할 배열 레이어 수이다. 큐브맵은 6이다 (5-D3).
+ * @param[in] computeQueue compute 전용 큐에 기록 중이면 true다. 지원하지 않는
+ *                          그래픽스 stage를 compute 호환 stage로 보정한다.
  */
 void recordImageBarrier(rhi::CommandEncoder& encoder, rhi::Image image, const BarrierStep& step,
-                        std::uint32_t mipLevels, bool computeQueue = false);
+                        std::uint32_t mipLevels, std::uint32_t arrayLayers = 1, bool computeQueue = false);
 
-/// @brief 풀 캐시 키이다. 형식·크기·밉·용도가 모두 같아야 재사용한다.
+/// @brief 풀 캐시 키이다. 형식·크기·밉·용도·레이어 수가 모두 같아야 재사용한다.
 struct TransientPoolKey {
     rhi::Format format{rhi::Format::Undefined};
     rhi::Extent2D extent{};
     std::uint32_t mipLevels{1};
     rhi::ImageUsage usage{rhi::ImageUsage::None};
+    /// @brief 배열 레이어 수이다. 큐브맵은 6이다 (5-D3).
+    std::uint32_t arrayLayers{1};
 
     [[nodiscard]]
     bool operator<(const TransientPoolKey& other) const noexcept {
@@ -68,13 +76,17 @@ struct TransientPoolKey {
         if (mipLevels != other.mipLevels) {
             return mipLevels < other.mipLevels;
         }
-        return static_cast<std::uint32_t>(usage) < static_cast<std::uint32_t>(other.usage);
+        if (static_cast<std::uint32_t>(usage) != static_cast<std::uint32_t>(other.usage)) {
+            return static_cast<std::uint32_t>(usage) < static_cast<std::uint32_t>(other.usage);
+        }
+        return arrayLayers < other.arrayLayers;
     }
 
     [[nodiscard]]
     bool operator==(const TransientPoolKey& other) const noexcept {
         return (format == other.format) && (extent.width == other.extent.width) &&
-               (extent.height == other.extent.height) && (mipLevels == other.mipLevels) && (usage == other.usage);
+               (extent.height == other.extent.height) && (mipLevels == other.mipLevels) &&
+               (usage == other.usage) && (arrayLayers == other.arrayLayers);
     }
 };
 

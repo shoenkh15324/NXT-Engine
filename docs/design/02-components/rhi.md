@@ -299,5 +299,5 @@ Vulkan 1.1 `shaderDrawParameters` feature를 조회·활성화해 `gl_DrawIDARB`
 
 - `ImageDesc::arrayLayers`(기본 1)와 `ImageDesc::cubemap`(기본 false)을 추가했다. Vulkan `createImage()`는 `arrayLayers`를 그대로 쓰고, `cubemap=true`이면 `VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT`를 켠다. cubemap은 `arrayLayers == 6`이고 extent가 정사각형이어야 하며 아니면 assert로 거부한다.
 - `ImageViewDesc::baseArrayLayer`·`arrayLayerCount`(기본 0·1)와 `cubemap`을 추가했다. cubemap view는 `arrayLayerCount == 6`이어야 하고 `VkImageViewType::eCube`를 쓰며, subresource range에 시작 레이어와 레이어 수를 반영한다.
-- `BufferImageCopy`와 `ImageBarrier`에 `baseArrayLayer`·`layerCount`(기본 0·1)를 추가했다. Vulkan 백엔드의 buffer↔image copy와 image barrier가 이 레이어 범위를 그대로 쓰고 `layerCount > 0`을 assert로 검사한다. 그래서 `IBLProbe`는 큐브맵 6면과 밉 체인을 레이어별로 업로드하고 한 번에 transition할 수 있다.
+- `BufferImageCopy`와 `ImageBarrier`에 `baseArrayLayer`·`layerCount`(기본 0·1)를 추가했다. Vulkan 백엔드의 buffer↔image copy와 image barrier가 이 레이어 범위를 그대로 쓰고 `layerCount > 0`을 assert로 검사한다. 그래서 `IBLProbe`는 큐브맵 6면 storage 뷰를 만들고(5-D3), 그래프 배리어도 큐브맵의 밉 체인·6면 전체를 한 번에 transition할 수 있다.
 - sampler는 기존 `createSampler()`와 `updateCombinedImageSampler()`를 그대로 써서 `samplerCube`/`sampler2D` binding을 채운다. `IBLProbe`는 Linear/ClampToEdge sampler 두 개(cubemap용 mipmap Linear, BRDF LUT용 Nearest)를 쓰며, set과 binding 배치는 [scene-pass.md](../03-sequences/passes/scene-pass.md)와 [environment-pass.md](../03-sequences/passes/environment-pass.md)에 있다.

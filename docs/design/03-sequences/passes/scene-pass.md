@@ -31,15 +31,16 @@ bindless on은 `scene.vert` / `scene_instanced.vert` + `scene.frag`, bindless of
 | 구분 | 자원 | usage | 조건 |
 |---|---|---|---|
 | 읽기 | `shadowMap` | `Sampled` | 그림자가 켜져 그래프에 그림자 맵이 있을 때만 |
+| 읽기 | `iblIrradiance`·`iblPrefiltered`·`iblBrdfLut` | `Sampled` | IBL이 준비되어 있을 때 (5-D3) |
 | 쓰기 | `sceneTarget` | `ColorAttachment` | 항상 |
 | 쓰기 | `depth` | `DepthWrite` | 항상 |
 
 여기서 `sceneTarget`은 멀티패스면 transient `sceneColor`, 직접 그리기면 swapchain `color`입니다.
 색·깊이 부착물의 최종 layout, `Load`/`Clear` 선택, `storeDepth`는 `Renderer::buildGraph()`가 `RenderPassDesc`를 만들어 콜백에 넘깁니다.
 
-프레임 공통 uniform, bindless base color 텍스처·재질 배열(또는 per-texture set layout·pool), 그림자 파라미터 descriptor, IBL 환경 샘플러(`IBLProbe`의 set 5)는 `Renderer`나 `BindlessMaterialSet`이 오래 소유하는 persistent 자원입니다.
-그래서 그래프의 읽기·쓰기 선언에는 넣지 않습니다.
-그래프가 관리하는 것은 프레임 안에서 layout 전이가 필요한 부착물 이미지와 그림자 맵뿐입니다.
+프레임 공통 uniform, bindless base color 텍스처·재질 배열(또는 per-texture set layout·pool), 그림자 파라미터 descriptor는 `Renderer`나 `BindlessMaterialSet`이 오래 소유하는 persistent 자원입니다.
+그래서 그래프의 읽기·쓰기 선언에는 넣지 않습니다. 다만 5-D3부터 세 IBL **이미지**는 GPU IBL 생성 패스의 layout 전이와 순서 보장이 필요하므로 `Sampled` 읽기로 선언합니다.
+그래프가 관리하는 것은 프레임 안에서 layout 전이가 필요한 부착물 이미지, 그림자 맵, IBL 자원입니다.
 `ScenePassResources`는 프레임 안에서만 빌려 쓰는 `InstanceUploadView`와 간접 경로용
 `indirectReady`·`indirectDraw`·`indirectIndexedDraw` 뷰를 함께 넘깁니다 (5-B2).
 
@@ -58,7 +59,7 @@ ScenePass는 set 0~5를 사용합니다. set 3은 후처리 gain, set 4는 다�
 | 2 | 1 | `uShadowMap` 비교 샘플러 | `sampler2DShadow` | Renderer 생성 시 1회 기록 |
 | 3 | 0 | `uPostProcessGain` sampled image (5-C3) | `sampler2D` | ComputePass가 슬롯마다 생성 시 1회 기록 |
 | 4 | 0 | 오브젝트 레코드 storage buffer (다중 간접 경로 전용, 5-C5) | storage buffer | 다중 간접 슬롯 준비 시 기록, 프레임 기록 중 갱신 없음 |
-| 5 | 0 | `uIrradianceMap` cubemap (5-D1) | `samplerCube` | Renderer 생성 시 `IBLProbe`가 1회 기록, 프레임 중 갱신 없음 |
+| 5 | 0 | `uIrradianceMap` cubemap (5-D1) | `samplerCube` | 첫 프레임 GPU IBL 패스가 1회 기록 (5-D3), 프레임 중 갱신 없음 |
 | 5 | 1 | `uPrefilteredMap` cubemap (5-D1) | `samplerCube` | 같음 |
 | 5 | 2 | `uBrdfLut` 2D LUT (5-D1) | `sampler2D` | 같음 |
 
@@ -90,9 +91,9 @@ bind 캐시를 갱신합니다. 텍스처가 없으면 1x1 흰색 fallback set�
 `ambient.w`는 현재 대상 색 형식이 `FrameContext::colorFormat`과 다를 때, 즉 offscreen RGBA에 그릴 때 1.0이 됩니다.
 
 `cameraPosition.w`는 `makeFrameUniforms()`에서 0으로 두고 `ScenePass::record()`가 `resources.iblMaxLod`로 덮어씁니다 (5-D2).
-`iblMaxLod`는 `IBLProbe`가 실제로 업로드한 pre-filtered cubemap 밉 수에서 파생한 값입니다(기본 5밉 = 4.0, `--ibl off`의 1밉 zero cubemap = 0.0).
+`iblMaxLod`는 `IBLProbe`가 만든 pre-filtered cubemap 밉 수에서 파생한 값입니다(기본 5밉 = 4.0, `--ibl off`의 1밉 zero cubemap = 0.0).
 프래그먼트 셰이더는 이 값을 roughness LOD 상한 `max(frame.uCameraPosition.w, 0.0)`으로 씁니다.
-IBL 큐브맵·BRDF LUT·descriptor set은 Renderer 생성 시 한 번만 만들고, IBL과 관련해 프레임마다 바뀌는 것은 카메라 위치(`cameraPosition.xyz`)와 이 LOD 상한뿐입니다.
+IBL 큐브맵·BRDF LUT·descriptor set은 Renderer 생성 시 한 번만 만들고 픽셀 데이터는 첫 프레임 GPU IBL 패스가 한 번 기록하며, IBL과 관련해 프레임마다 바뀌는 것은 카메라 위치(`cameraPosition.xyz`)와 이 LOD 상한뿐입니다.
 
 bindless on의 push constant는 `ObjectPushConstants` 80바이트입니다.
 

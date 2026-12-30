@@ -27,6 +27,9 @@ std::optional<ShaderSet> loadEngineShaders(const std::filesystem::path& shaderDi
     shaders.indirectCompute = app::loadSpirv(shaderDir / "indirect_compact.comp.spv");
     shaders.postProcessCompute = app::loadSpirv(shaderDir / "postprocess_gain.comp.spv");
     shaders.indirectCullCompute = app::loadSpirv(shaderDir / "indirect_cull.comp.spv");
+    shaders.iblIrradianceCompute = app::loadSpirv(shaderDir / "ibl_irradiance.comp.spv");
+    shaders.iblPrefilterCompute = app::loadSpirv(shaderDir / "ibl_prefilter.comp.spv");
+    shaders.iblBrdfCompute = app::loadSpirv(shaderDir / "ibl_brdf.comp.spv");
 
     if (shaders.vertex.empty() || shaders.fragment.empty() || shaders.instancedVertex.empty() ||
         shaders.indirectVertex.empty() || shaders.indirectFragment.empty() || shaders.perTextureVertex.empty() ||
@@ -35,7 +38,8 @@ std::optional<ShaderSet> loadEngineShaders(const std::filesystem::path& shaderDi
         shaders.skyVertex.empty() || shaders.skyFragment.empty() || shaders.skyCubemapFragment.empty() ||
         shaders.gridVertex.empty() || shaders.gridFragment.empty() || shaders.shadowVertex.empty() ||
         shaders.shadowFragment.empty() || shaders.indirectCompute.empty() || shaders.postProcessCompute.empty() ||
-        shaders.indirectCullCompute.empty()) {
+        shaders.indirectCullCompute.empty() || shaders.iblIrradianceCompute.empty() ||
+        shaders.iblPrefilterCompute.empty() || shaders.iblBrdfCompute.empty()) {
         NXT_LOG_ERROR(Engine, None, "shader load failed: {}", shaderDir.string());
         return std::nullopt;
     }
@@ -82,6 +86,9 @@ engine::EngineDesc makeEngineDesc(Options& options, const ShaderSet& shaders) {
         .indirectComputeShader = shaders.indirectCompute,
         .postProcessComputeShader = shaders.postProcessCompute,
         .indirectCullComputeShader = shaders.indirectCullCompute,
+        .iblIrradianceComputeShader = shaders.iblIrradianceCompute,
+        .iblPrefilterComputeShader = shaders.iblPrefilterCompute,
+        .iblBrdfComputeShader = shaders.iblBrdfCompute,
         .workerCount = options.workerCount,
         .contentRoot = options.contentRoot,
         .loadWorkerCount = options.loadWorkerCount,

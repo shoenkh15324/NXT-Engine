@@ -42,7 +42,7 @@
 `declareSky()`는 `sky` 패스를 추가합니다.
 
 ```text
-읽기: 없음
+읽기: pre-filtered environment cubemap — Sampled (cubemap 스카이일 때만, 5-D3)
 쓰기: sceneTarget — ColorAttachment
 ```
 
@@ -86,9 +86,10 @@ vec3 dir = normalize((farPoint.xyz / farPoint.w) - (nearPoint.xyz / nearPoint.w)
 - `h >= 0`: `mix(horizon, zenith, pow(clamp(h, 0, 1), 0.6))`
 - `h < 0`: `mix(horizon, ground, clamp(-h * 4.0, 0, 1))`
 
+5-D3부터 태양 디스크·산란광은 그리지 않습니다. 태양 하이라이트는 방향광 GGX 스페큘러만 담당하고, 배경과 환경 맵은 하늘·지면 환경광만 제공합니다. 구름 밝기도 태양 방향 의존 항을 뺀 고정값입니다.
+
 그 위에 다음 효과를 더합니다.
 
-- 고정 방향 `normalize(vec3(-0.45, 0.5, -0.75))` 주변의 태양 산란광. `pow(sunAmt, 350.0) * 1.2`와 `pow(sunAmt, 8.0) * 0.18` 두 항을 더합니다.
 - 수평선 위(`h > 0`)의 절차적 구름. 방향을 XZ 평면에 투영한 좌표로 4옥타브 value noise/fbm을 만들어 `smoothstep(0.55, 0.78, ...)` 구간을 하늘색과 섞습니다.
 - 수평선 근처 헤이즈. `exp(-abs(h) * 9.0) * 0.65` 가중치로 지평선 색을 섞습니다.
 
@@ -105,8 +106,7 @@ pre-filtered environment cubemap을 샘플링합니다. 출력은 procedural sky
 cubemap 파이프라인은 `skyCubemapFragmentShader`와 `skyCubemapLayout`이 모두 유효할 때만 생성됩니다.
 `recordSky()`는 `FrameContext::environment.skybox == SkyboxMode::Cubemap`, 전달된 `skyCubemapSet`이
 유효하고 해당 색 형식의 cubemap 파이프라인이 있을 때만 cubemap 경로를 쓰며, 아니면 절차적 하늘로
-폴백합니다. cubemap 이미지·LUT·descriptor set은 `IBLProbe`가 Renderer 생성 시 한 번 만들고
-프레임 중에는 재생성하지 않습니다. `--ibl off`이면 cubemap set이 유효하지 않아 절차적 하늘로
+폴백합니다. cubemap 이미지·LUT·descriptor set은 `IBLProbe`가 Renderer 생성 시 한 번 만들고 픽셀 데이터는 첫 프레임 GPU IBL 패스가 기록합니다(5-D3). `sky` 패스는 pre-filtered 큐브맵을 `Sampled` 읽기로 선언해 생성 패스 뒤에 실행됩니다. `--ibl off`이면 cubemap set이 유효하지 않아 절차적 하늘로
 폴백하고, 재질의 IBL 기여도 0이 됩니다.
 
 ---
@@ -261,7 +261,7 @@ shadow → sky → scene → grid → copy
 
 ## 6. 한계
 
-- 하늘은 절차적 그라디언트·태양 산란·구름 노이즈와 pre-filtered environment cubemap 스카이박스를 지원합니다. 촬영형 HDR 파노라마 환경 맵과 동적 환경 캡처는 아직 없습니다.
+- 하늘은 절차적 그라디언트·구름 노이즈와 pre-filtered environment cubemap 스카이박스를 지원합니다. 촬영형 HDR 파노라마 환경 맵과 동적 환경 캡처는 아직 없습니다.
 - grid는 `Y = +0.02` 평면 하나만 그립니다. 지면 높이가 바뀌거나 바닥이 기울어지면 별도 처리가 필요합니다.
 - grid는 depth를 쓰지 않으므로 반투명 오브젝트와의 정렬은 아직 다루지 않습니다.
 - 환경광은 상수 ambient와 정적 환경 맵 IBL이 있습니다. 동적 환경 맵과 안개는 아직 없습니다.
@@ -276,7 +276,8 @@ shadow → sky → scene → grid → copy
 | [`src/nxt/renderer/passes/environment_pass.cpp`](../../../../src/nxt/renderer/passes/environment_pass.cpp) | sky·grid 파이프라인 생성, 선언, 렌더 기록 |
 | [`shaders/environment/sky.vert`](../../../../shaders/environment/sky.vert), [`shaders/environment/sky.frag`](../../../../shaders/environment/sky.frag) | fullscreen 삼각형, 역투영 방향, 하늘·구름 계산 |
 | [`shaders/environment/sky_cubemap.frag`](../../../../shaders/environment/sky_cubemap.frag) | pre-filtered environment cubemap 스카이박스 샘플링 (5-D1) |
+| [`shaders/ibl/ibl_irradiance.comp`](../../../../shaders/ibl/ibl_irradiance.comp), [`ibl_prefilter.comp`](../../../../shaders/ibl/ibl_prefilter.comp), [`ibl_brdf.comp`](../../../../shaders/ibl/ibl_brdf.comp) | GPU IBL 패스: irradiance·pre-filtered·BRDF LUT 적분 (5-D3) |
 | [`shaders/environment/grid.vert`](../../../../shaders/environment/grid.vert), [`shaders/environment/grid.frag`](../../../../shaders/environment/grid.frag) | 광선-평면 교점, 선·축·원점·페이드 계산 |
-| [`src/nxt/renderer/ibl/ibl_probe.hpp`](../../../../src/nxt/renderer/ibl/ibl_probe.hpp), [`ibl_probe.cpp`](../../../../src/nxt/renderer/ibl/ibl_probe.cpp) | IBL 큐브맵·BRDF LUT 업로드와 cubemap 스카이 descriptor set 소유 (5-D1) |
+| [`src/nxt/renderer/ibl/ibl_probe.hpp`](../../../../src/nxt/renderer/ibl/ibl_probe.hpp), [`ibl_probe.cpp`](../../../../src/nxt/renderer/ibl/ibl_probe.cpp) | persistent IBL 큐브맵·BRDF LUT 자원, cubemap 스카이 descriptor set, GPU IBL 생성 파이프라인 소유 (5-D1, 5-D3) |
 | [`src/nxt/renderer/renderer.cpp`](../../../../src/nxt/renderer/renderer.cpp) | sky/grid 패스 선언, 부착물 Load/Clear·최종 layout 선택 |
 | [`src/nxt/engine/engine.cpp`](../../../../src/nxt/engine/engine.cpp) | F1/F2/F3/Home/R 입력과 `EnvironmentSettings` 갱신 |

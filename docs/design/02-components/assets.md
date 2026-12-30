@@ -38,7 +38,7 @@ flowchart LR
 | **GltfError** | 오류 분류 (파일 없음, 손상 JSON, 미지원 등) | `src/nxt/assets/gltf/gltf_contract.hpp` |
 | **CpuImage** | 디코딩된 CPU 이미지 데이터 (RGBA8 픽셀) | `src/nxt/assets/types/cpu_image.hpp` |
 | **TextureError** | 텍스처 디코딩·참조 오류 분류 | `src/nxt/assets/texture/texture_contract.hpp` |
-| **generateIblProbeData** | 정적 환경 큐브맵·irradiance map·pre-filtered 밉 체인·BRDF LUT CPU 데이터를 절차적으로 생성 (5-D1) | `src/nxt/assets/ibl/ibl_probe_data.hpp/.cpp` |
+| **generateIblProbeData** | 정적 환경 큐브맵·irradiance map·pre-filtered 밉 체인·BRDF LUT CPU 데이터를 절차적으로 생성 (5-D1). 5-D3부터 렌더러 업로드가 아니라 GPU 적분 셰이더(`shaders/ibl/*.comp`)와 같은 수식의 CPU 참조·테스트 기준이며, 환경 큐브맵에는 태양 성분이 없다. | `src/nxt/assets/ibl/ibl_probe_data.hpp/.cpp` |
 
 ---
 
@@ -180,4 +180,4 @@ glTF 파일을 읽고 CpuMesh로 변환합니다.
 | `src/nxt/assets/texture/texture_contract.hpp` | TextureError, 크기·색 공간·sampler 계약 |
 | `src/nxt/assets/types/cpu_mesh.hpp` | CpuMesh 선언 |
 | `src/nxt/assets/types/cpu_image.hpp` | CpuImage 선언 |
-| `src/nxt/assets/ibl/ibl_probe_data.hpp/.cpp` | irradiance·pre-filtered cubemap·BRDF LUT CPU 데이터 생성자 (5-D1, GPU 업로드는 `src/nxt/renderer/ibl/ibl_probe.*`가 담당) |
+| `src/nxt/assets/ibl/ibl_probe_data.hpp/.cpp` | irradiance·pre-filtered cubemap·BRDF LUT CPU 데이터 생성자 (5-D1, 5-D3부터는 GPU IBL 패스 계약의 CPU 참조 구현) |

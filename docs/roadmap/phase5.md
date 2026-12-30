@@ -459,7 +459,7 @@ graphics/backends/vulkan        bindless descriptor · indirect · transfer/comp
   WASD 이동 중 반사가 끊기거나 이전 프레임 값에 고정되지 않으며, 검증 오류가 0이다.
   `--ibl off`에서는 반사가 사라지고 `--skybox procedural`에서도 재질의 시점 의존 IBL 반사는 유지된다.
 
-### 5-D3 — IBL 패스
+### 5-D3 — IBL 패스 (완료)
 
 - **목표:** irradiance·pre-filtered·BRDF 패스를 패스 그래프에 추가하고, 시작 시 CPU IBL 생성·동기 업로드 병목을 제거한다.
 - **작업 내용:** 그래프에 IBL 패스를 넣고, main 패스에서 sampled로 읽는다.

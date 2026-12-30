@@ -55,6 +55,11 @@ UsageMapping mappingFor(ResourceUsage usage) noexcept {
             return {.layout = rhi::ImageLayout::PresentSrc,
                     .stage = rhi::PipelineStage::BottomOfPipe,
                     .access = rhi::Access::None};
+        case ResourceUsage::Undefined:
+            // 한 번도 기록하지 않은 이미지다. Undefined layout에서 TopOfPipe로 시작한다 (5-D3).
+            return {.layout = rhi::ImageLayout::Undefined,
+                    .stage = rhi::PipelineStage::TopOfPipe,
+                    .access = rhi::Access::None};
     }
     return {};
 }
@@ -94,6 +99,9 @@ rhi::ImageUsage imageUsageFlags(ResourceUsage usage) noexcept {
         case ResourceUsage::Present:
             // 패스 접근이 아니라 프레임 경계 상태라 이미지 용도를 만들지 않는다.
             return rhi::ImageUsage::None;
+        case ResourceUsage::Undefined:
+            // 패스 접근이 아니라 프레임 경계 상태라 이미지 용도를 만들지 않는다 (5-D3).
+            return rhi::ImageUsage::None;
     }
     return rhi::ImageUsage::None;
 }
@@ -106,7 +114,8 @@ rhi::ImageUsage imageUsageFlagsFor(std::span<const ResourceUsage> usages) noexce
     return flags;
 }
 
-std::uint64_t estimateTransientBytes(rhi::Format format, rhi::Extent2D extent, std::uint32_t mipLevels) noexcept {
+std::uint64_t estimateTransientBytes(rhi::Format format, rhi::Extent2D extent, std::uint32_t mipLevels,
+                                     std::uint32_t arrayLayers) noexcept {
     const std::uint32_t texelBytes = bytesPerPixel(format);
     std::uint64_t total = 0;
     std::uint64_t width = extent.width;
@@ -120,11 +129,12 @@ std::uint64_t estimateTransientBytes(rhi::Format format, rhi::Extent2D extent, s
             height /= 2;
         }
     }
-    return total;
+    const std::uint32_t layers = (arrayLayers == 0) ? 1u : arrayLayers;
+    return total * static_cast<std::uint64_t>(layers);
 }
 
 void recordImageBarrier(rhi::CommandEncoder& encoder, rhi::Image image, const BarrierStep& step,
-                        std::uint32_t mipLevels, bool computeQueue) {
+                        std::uint32_t mipLevels, std::uint32_t arrayLayers, bool computeQueue) {
     rhi::ImageBarrier barrier{};
     if (step.from.has_value()) {
         const UsageMapping source = mappingFor(*step.from);
@@ -151,6 +161,8 @@ void recordImageBarrier(rhi::CommandEncoder& encoder, rhi::Image image, const Ba
     barrier.destinationAccess = destination.access;
     barrier.baseMipLevel = 0;
     barrier.mipLevelCount = (mipLevels == 0) ? 1 : mipLevels;
+    barrier.baseArrayLayer = 0;
+    barrier.layerCount = (arrayLayers == 0) ? 1 : arrayLayers;
 
     // compute 전용 큐는 그래픽스 전용 stage를 src/dst mask에 넣을 수 없다.
     // 이전 프레임의 그래픽스 접근은 프레임 fence로 완료된 뒤이므로 layout 전이만
@@ -198,7 +210,7 @@ TransientAllocation& TransientPool::acquire(const TransientPoolKey& key) {
     entry.key = key;
     entry.allocation = create_(key);
     entry.checkedOut = true;
-    entry.estimatedBytes = estimateTransientBytes(key.format, key.extent, key.mipLevels);
+    entry.estimatedBytes = estimateTransientBytes(key.format, key.extent, key.mipLevels, key.arrayLayers);
     entries_.push_back(std::move(entry));
     createdCount_ += 1;
     checkedOutCount_ += 1;

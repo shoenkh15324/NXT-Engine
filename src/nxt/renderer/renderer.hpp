@@ -323,6 +323,18 @@ private:
         /// @brief 가져온 compute 후처리 gain 리소스이다 (5-C3).
         ResourceRef computeOutputResource{};
 
+        /// @brief 가져온 IBL irradiance 큐브맵 자원이다 (5-D3). IBL이 없으면 무효이다.
+        ResourceRef iblIrradiance{};
+
+        /// @brief 가져온 IBL pre-filtered 큐브맵 자원이다 (5-D3). IBL이 없으면 무효이다.
+        ResourceRef iblPrefiltered{};
+
+        /// @brief 가져온 IBL BRDF LUT 자원이다 (5-D3). IBL이 없으면 무효이다.
+        ResourceRef iblBrdfLut{};
+
+        /// @brief 이번 프레임 그래프가 GPU IBL 생성 패스를 선언했는지 여부이다 (5-D3).
+        bool iblGenerationPending{false};
+
         /// @brief 컴파일 결과이다. 자원을 가져오지 못하면 거부 상태로 둔다.
         CompileResult compiled{};
 
@@ -506,6 +518,11 @@ private:
 
     /// @brief 마지막으로 로그한 그래프 패스 순서이다. 패스 구성이 바뀔 때만 로그한다.
     mutable std::string lastGraphOrder_{};
+
+    /// @brief GPU IBL 패스가 persistent 큐브맵·LUT에 1회 기록을 마쳤는지 여부이다 (5-D3).
+    ///        record()·buildGraph()가 const라 mutable이다. 첫 프레임에 생성 패스를
+    ///        넣고 기록이 끝나면 true가 되어 이후 프레임은 생성 패스 없이 Sampled로 읽는다.
+    mutable bool iblGenerated_{false};
 };
 
 } // namespace nxt::renderer

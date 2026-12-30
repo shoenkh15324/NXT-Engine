@@ -450,3 +450,74 @@ TEST_CASE("그림자 맵은 shadow→scene 순서와 DepthWrite→Sampled 배리
     CHECK(lifetimeIt->firstPass == shadow);
     CHECK(lifetimeIt->lastPass == scene);
 }
+
+TEST_CASE("Undefined로 가져온 자원은 첫 쓰기에서 전이를 받고 Sampled로 끝난다 (5-D3)") {
+    RenderGraph graph;
+    const ResourceRef ibl = graph
+                                .importResource("iblIrradiance", rhi::ImageView{}, rhi::Format::R32G32B32A32Sfloat,
+                                                ResourceUsage::Undefined, ResourceUsage::Sampled, 1, 6)
+                                .value();
+
+    const std::size_t generation = addPass(graph, "iblIrradiance", {}, {{ibl, ResourceUsage::StorageWrite}});
+    const std::size_t scene = addPass(graph, "scene", {{ibl, ResourceUsage::Sampled}}, {});
+
+    const CompileResult result = graph.compile();
+    REQUIRE(result.ok());
+    REQUIRE(result.passOrder.size() == 2);
+    CHECK(result.passOrder[0] == generation);
+    CHECK(result.passOrder[1] == scene);
+
+    REQUIRE(result.passPlans.size() == 2);
+    REQUIRE(result.passPlans[0].barriers.size() == 1);
+    CHECK(result.passPlans[0].barriers[0].from == std::optional<ResourceUsage>{ResourceUsage::Undefined});
+    CHECK(result.passPlans[0].barriers[0].to == ResourceUsage::StorageWrite);
+    REQUIRE(result.passPlans[1].barriers.size() == 1);
+    CHECK(result.passPlans[1].barriers[0].from == std::optional<ResourceUsage>{ResourceUsage::StorageWrite});
+    CHECK(result.passPlans[1].barriers[0].to == ResourceUsage::Sampled);
+
+    // 마지막 사용이 종료 상태(Sampled)와 같으므로 마무리 배리어는 없다.
+    CHECK(result.finalBarriers.empty());
+}
+
+TEST_CASE("Undefined는 패스 접근으로 거부된다 (5-D3)") {
+    RenderGraph readGraph;
+    const ResourceRef readColor = readGraph
+                                      .importResource("color", rhi::ImageView{}, rhi::Format::R32G32B32A32Sfloat,
+                                                      ResourceUsage::Undefined)
+                                      .value();
+    (void)addPass(readGraph, "badRead", {{readColor, ResourceUsage::Undefined}}, {});
+    CHECK(readGraph.compile().error == GraphError::InvalidUsage);
+
+    RenderGraph writeGraph;
+    const ResourceRef writeColor = writeGraph
+                                       .importResource("color", rhi::ImageView{}, rhi::Format::R32G32B32A32Sfloat,
+                                                       ResourceUsage::Undefined)
+                                       .value();
+    (void)addPass(writeGraph, "badWrite", {}, {{writeColor, ResourceUsage::Undefined}});
+    CHECK(writeGraph.compile().error == GraphError::InvalidUsage);
+}
+
+TEST_CASE("가져오기·생성은 밉·레이어 수 메타데이터를 검증한다 (5-D3)") {
+    RenderGraph graph;
+    CHECK_FALSE(graph
+                    .importResource("zeroMips", rhi::ImageView{}, rhi::Format::R32G32B32A32Sfloat,
+                                    ResourceUsage::Sampled, std::nullopt, 0, 6)
+                    .has_value());
+    CHECK_FALSE(graph
+                    .importResource("zeroLayers", rhi::ImageView{}, rhi::Format::R32G32B32A32Sfloat,
+                                    ResourceUsage::Sampled, std::nullopt, 1, 0)
+                    .has_value());
+    // 큐브맵 가져오기: 밉 5·레이어 6은 IBL pre-filtered 큐브맵과 같은 모양이다.
+    CHECK(graph
+              .importResource("cube", rhi::ImageView{}, rhi::Format::R32G32B32A32Sfloat, ResourceUsage::Sampled,
+                              std::nullopt, 5, 6)
+              .has_value());
+    CHECK_FALSE(graph
+                    .createResource(ResourceDesc{
+                        .name = "zeroLayerTransient",
+                        .format = rhi::Format::R32G32B32A32Sfloat,
+                        .extent = {.width = 64, .height = 64},
+                        .arrayLayers = 0,
+                    })
+                    .has_value());
+}

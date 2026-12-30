@@ -87,7 +87,7 @@ bool multiIndirectPathEnabled(const rhi::Device& device, const RendererDesc& des
            device.features().shaderDrawParameters && !desc.shaders.indirectCullCompute.empty() && shadersPresent;
 }
 
-/// @brief RendererDesc에서 IBLProbe 기술자를 만든다.
+/// @brief RendererDesc에서 IBLProbe 기술자를 만든다 (5-D3).
 [[nodiscard]]
 IBLProbeDesc makeIblProbeDesc(const RendererDesc& desc) noexcept {
     return IBLProbeDesc{
@@ -99,6 +99,9 @@ IBLProbeDesc makeIblProbeDesc(const RendererDesc& desc) noexcept {
         .irradianceSamples = desc.ibl.irradianceSamples,
         .prefilterSamples = desc.ibl.prefilterSamples,
         .brdfSamples = desc.ibl.brdfSamples,
+        .irradianceShader = desc.shaders.iblIrradianceCompute,
+        .prefilterShader = desc.shaders.iblPrefilterCompute,
+        .brdfLutShader = desc.shaders.iblBrdfCompute,
     };
 }
 
@@ -153,6 +156,8 @@ ScenePassDesc makeScenePassDesc(const RendererDesc& desc, bool bindless) noexcep
 [[nodiscard]]
 TransientPool::CreateFunction makeTransientCreateFunction(const rhi::Device& device) {
     return [&device](const TransientPoolKey& key) {
+        // 5-D3: 레이어 수 6은 큐브맵으로 만든다. 그 외는 2D 단일 이미지다.
+        const bool cubemap = (key.arrayLayers == kIblCubemapFaceCount);
         rhi::ImageAllocation allocation =
             rhi::createImage(device, rhi::ImageDesc{
                                          .extent = key.extent,
@@ -160,12 +165,17 @@ TransientPool::CreateFunction makeTransientCreateFunction(const rhi::Device& dev
                                          .usage = key.usage,
                                          .memoryProperty = rhi::MemoryProperty::DeviceLocal,
                                          .mipLevels = key.mipLevels,
+                                         .arrayLayers = key.arrayLayers,
+                                         .cubemap = cubemap,
                                      });
         rhi::ImageView view = rhi::createImageView(device, rhi::ImageViewDesc{
                                                                .image = allocation.image,
                                                                .format = key.format,
                                                                .baseMipLevel = 0,
                                                                .mipLevelCount = key.mipLevels,
+                                                               .baseArrayLayer = 0,
+                                                               .arrayLayerCount = key.arrayLayers,
+                                                               .cubemap = cubemap,
                                                            });
         return TransientAllocation{.allocation = allocation, .view = view};
     };
@@ -270,8 +280,11 @@ void Renderer::logStartupState(const RendererDesc& desc) {
                  kUploadQueueSlots);
     NXT_LOG_INFO(Renderer, None, "compute queue role: {} computePass={} slots={}",
                  computeQueueRoleName(computeQueue_.role()), computePass_.enabled() ? "on" : "off", kComputeQueueSlots);
-    NXT_LOG_INFO(Renderer, None, "ibl: enabled={} gpuBytes={} maxLod={:.1f}", iblProbe_.enabled() ? "on" : "off",
-                 iblProbe_.gpuBytes(), iblProbe_.maxPrefilterLod());
+    // 5-D3: 시작 시점에는 CPU 생성·동기 업로드가 없다. 첫 프레임 그래프의 GPU IBL
+    // 패스가 1회 기록하므로 여기서 로그가 즉시 지나간다.
+    NXT_LOG_INFO(Renderer, None, "ibl: enabled={} ready={} gpuBytes={} maxLod={:.1f}",
+                 iblProbe_.enabled() ? "on" : "off", iblProbe_.ready() ? "gpu-pass" : "off", iblProbe_.gpuBytes(),
+                 iblProbe_.maxPrefilterLod());
 }
 
 void Renderer::reserveFrameResources(const RendererDesc& desc) {
@@ -568,7 +581,9 @@ std::uint32_t Renderer::record(rhi::CommandEncoder& encoder, const FrameContext&
 
         graph.execute(encoder, computeEncoder, context, built.compiled, transientPool_,
                       [this, &context, swapchainColor, depthResource, shadowMapResource,
-                       computeOutputResource = built.computeOutputResource](ResourceRef ref) {
+                       computeOutputResource = built.computeOutputResource,
+                       iblIrradiance = built.iblIrradiance, iblPrefiltered = built.iblPrefiltered,
+                       iblBrdfLut = built.iblBrdfLut](ResourceRef ref) {
                           if (ref.index == swapchainColor.index) {
                               return context.colorImage;
                           }
@@ -581,14 +596,36 @@ std::uint32_t Renderer::record(rhi::CommandEncoder& encoder, const FrameContext&
                           if (computeOutputResource.valid() && (ref.index == computeOutputResource.index)) {
                               return computePass_.outputImage(context.frameIndex);
                           }
+                          // 5-D3: IBL 세 이미지는 IBLProbe가 소유한다. 그래프 배리어가
+                          // resolveImage로 이미지를 찾는다.
+                          if (iblIrradiance.valid() && (ref.index == iblIrradiance.index)) {
+                              return iblProbe_.irradianceImage();
+                          }
+                          if (iblPrefiltered.valid() && (ref.index == iblPrefiltered.index)) {
+                              return iblProbe_.prefilteredImage();
+                          }
+                          if (iblBrdfLut.valid() && (ref.index == iblBrdfLut.index)) {
+                              return iblProbe_.brdfLutImage();
+                          }
                           return rhi::Image{};
                       });
+        if (built.iblGenerationPending) {
+            // 5-D3: 그래프가 GPU IBL 생성 패스를 기록했다. 다음 프레임부터는
+            // Sampled 상태로 가져와 생성 패스를 넣지 않는다.
+            iblGenerated_ = true;
+        }
     } else {
         NXT_LOG_ERROR(Renderer, Passes, "render graph compile failed: error={} detail={}",
                       static_cast<int>(built.compiled.error), built.compiled.detail);
         if (context.timestamps.pool.valid()) {
             encoder.writeTimestamp(context.timestamps.pool, kTimestampShadowBegin);
             encoder.writeTimestamp(context.timestamps.pool, kTimestampShadowEnd);
+        }
+        // 5-D3: 그래프를 쓰지 않는 폴백에서도 IBL을 1회 생성해야 set 5 샘플링이
+        // Undefined layout에서 검증 오류를 내지 않는다. 배리어까지 포함해 직접 기록한다.
+        if (iblProbe_.ready() && !iblGenerated_) {
+            iblProbe_.recordGenerationFromUndefined(encoder);
+            iblGenerated_ = true;
         }
         const std::size_t frameSlot = static_cast<std::size_t>(context.frameIndex) % kFrameUniformSlots;
         pass_->record(encoder, makeRenderPassDesc(context, kClearColor), context,
@@ -688,6 +725,80 @@ Renderer::GraphBuildResult Renderer::buildGraph(RenderGraph& graph, const FrameC
             }
         }
 
+        // 5-D3: IBL 세 자원은 IBLProbe가 소유하는 persistent 이미지다. 첫 프레임은
+        // Undefined로 가져와 GPU IBL 패스(iblIrradiance·iblPrefilter·iblBrdf)가
+        // StorageWrite로 1회 기록하고, 이후 프레임은 Sampled로 가져와 생성 패스 없이
+        // 읽는다. main·sky 패스가 sampled 읽기를 선언하므로 그래프가 순서·배리어를 보장한다.
+        std::optional<SceneIblReads> iblReads;
+        if (iblProbe_.ready()) {
+            const bool generateIbl = !iblGenerated_;
+            const ResourceUsage iblInitialUsage = generateIbl ? ResourceUsage::Undefined : ResourceUsage::Sampled;
+            const std::optional<ResourceUsage> iblFinalUsage =
+                generateIbl ? std::optional<ResourceUsage>{ResourceUsage::Sampled} : std::nullopt;
+            const auto iblIrradiance =
+                graph.importResource("iblIrradiance", iblProbe_.irradianceView(), kIblFormat, iblInitialUsage,
+                                     iblFinalUsage, 1, kIblCubemapFaceCount);
+            const auto iblPrefiltered =
+                graph.importResource("iblPrefiltered", iblProbe_.prefilteredView(), kIblFormat, iblInitialUsage,
+                                     iblFinalUsage, iblProbe_.prefilterMipLevels(), kIblCubemapFaceCount);
+            const auto iblBrdfLut =
+                graph.importResource("iblBrdfLut", iblProbe_.brdfLutView(), kIblFormat, iblInitialUsage, iblFinalUsage);
+            if (iblIrradiance.has_value() && iblPrefiltered.has_value() && iblBrdfLut.has_value()) {
+                SceneIblReads reads{};
+                reads.irradiance = *iblIrradiance;
+                reads.prefiltered = *iblPrefiltered;
+                reads.brdfLut = *iblBrdfLut;
+                iblReads = reads;
+                result.iblIrradiance = *iblIrradiance;
+                result.iblPrefiltered = *iblPrefiltered;
+                result.iblBrdfLut = *iblBrdfLut;
+                if (generateIbl) {
+                    result.iblGenerationPending = true;
+                    // 그래픽스 encoder에 render pass 밖 dispatch로 기록한다. compute 큐
+                    // 이중 제출 동기화가 필요 없고 배리어도 한 encoder에서 끝난다.
+                    (void)graph.addPass(PassDesc{
+                        .name = "iblIrradiance",
+                        .reads = {},
+                        .writes =
+                            {
+                                ResourceAccess{
+                                    .resource = *iblIrradiance,
+                                    .usage = ResourceUsage::StorageWrite,
+                                },
+                            },
+                        .callback = [this](rhi::CommandEncoder& encoder, const FrameContext&,
+                                           const PassResources&) { iblProbe_.recordIrradiancePass(encoder); },
+                    });
+                    (void)graph.addPass(PassDesc{
+                        .name = "iblPrefilter",
+                        .reads = {},
+                        .writes =
+                            {
+                                ResourceAccess{
+                                    .resource = *iblPrefiltered,
+                                    .usage = ResourceUsage::StorageWrite,
+                                },
+                            },
+                        .callback = [this](rhi::CommandEncoder& encoder, const FrameContext&,
+                                           const PassResources&) { iblProbe_.recordPrefilterPass(encoder); },
+                    });
+                    (void)graph.addPass(PassDesc{
+                        .name = "iblBrdf",
+                        .reads = {},
+                        .writes =
+                            {
+                                ResourceAccess{
+                                    .resource = *iblBrdfLut,
+                                    .usage = ResourceUsage::StorageWrite,
+                                },
+                            },
+                        .callback = [this](rhi::CommandEncoder& encoder, const FrameContext&,
+                                           const PassResources&) { iblProbe_.recordBrdfPass(encoder); },
+                    });
+                }
+            }
+        }
+
         std::optional<ResourceRef> shadowMap;
         if (shadowPass_.valid()) {
             // 그림자 맵은 ShadowPass가 소유하는 persistent 자원이다. 프레임 시작과
@@ -738,26 +849,34 @@ Renderer::GraphBuildResult Renderer::buildGraph(RenderGraph& graph, const FrameC
             }
 
             if (skyOn) {
-                (void)envPass_.declareSky(graph, sceneTarget,
-                                          [this, sceneTarget, sceneTargetFormat,
-                                           clearColor](rhi::CommandEncoder& encoder, const FrameContext& frameContext,
-                                                       const PassResources& resources) {
-                                              rhi::RenderPassDesc target = makeRenderPassDesc(frameContext, clearColor);
-                                              target.color = resources.view(sceneTarget);
-                                              target.colorFormat = sceneTargetFormat;
-                                              target.colorLoadOp = rhi::AttachmentLoadOp::Clear;
-                                              target.depthLoadOp = rhi::AttachmentLoadOp::DontCare;
-                                              target.colorFinalLayout = rhi::ImageLayout::ColorAttachmentOptimal;
-                                              envPass_.recordSky(encoder, target, frameContext,
-                                                                 iblProbe_.enabled() ? iblProbe_.skyCubemapSet()
-                                                                                     : rhi::DescriptorSet{});
-                                          });
+                // 5-D3: cubemap 스카이는 pre-filtered 큐브맵을 sampled로 읽는다. IBL이
+                // 준비되지 않았거나 절차적 모드면 읽기를 선언하지 않는다.
+                std::optional<ResourceRef> skyEnvironment;
+                if (iblReads.has_value() && (context.environment.skybox == SkyboxMode::Cubemap)) {
+                    skyEnvironment = iblReads->prefiltered;
+                }
+                (void)envPass_.declareSky(
+                    graph, sceneTarget, skyEnvironment,
+                    [this, sceneTarget, sceneTargetFormat,
+                     clearColor](rhi::CommandEncoder& encoder, const FrameContext& frameContext,
+                                 const PassResources& resources) {
+                        rhi::RenderPassDesc target = makeRenderPassDesc(frameContext, clearColor);
+                        target.color = resources.view(sceneTarget);
+                        target.colorFormat = sceneTargetFormat;
+                        target.colorLoadOp = rhi::AttachmentLoadOp::Clear;
+                        target.depthLoadOp = rhi::AttachmentLoadOp::DontCare;
+                        target.colorFinalLayout = rhi::ImageLayout::ColorAttachmentOptimal;
+                        envPass_.recordSky(encoder, target, frameContext,
+                                           (iblProbe_.ready() && iblProbe_.enabled())
+                                               ? iblProbe_.skyCubemapSet()
+                                               : rhi::DescriptorSet{});
+                    });
             }
 
             const rhi::ImageLayout sceneFinalLayout =
                 (gridOn || useOffscreen) ? rhi::ImageLayout::ColorAttachmentOptimal : rhi::ImageLayout::PresentSrc;
             (void)pass_->declare(
-                graph, sceneTarget, *depth, shadowMap, computeOutput,
+                graph, sceneTarget, *depth, shadowMap, computeOutput, iblReads,
                 [this, sceneTarget, sceneTargetFormat, skyOn, gridOn, sceneFinalLayout, clearColor](
                     rhi::CommandEncoder& encoder, const FrameContext& frameContext, const PassResources& resources) {
                     rhi::RenderPassDesc target = makeRenderPassDesc(frameContext, clearColor);
@@ -1010,7 +1129,7 @@ ScenePassResources Renderer::makeScenePassResources(std::size_t frameSlot, const
         .multiIndexedDraw = multiIndirectReady ? indirectGpuWriter_.multiIndexedView() : IndirectGpuView{},
         .multiCountBuffer = multiIndirectReady ? indirectGpuWriter_.multiCountBuffer() : rhi::Buffer{},
         .objectRecordSet = multiIndirectReady ? indirectGpuWriter_.multiRecordSet() : rhi::DescriptorSet{},
-        .iblSet = iblProbe_.sceneSet(),
+        .iblSet = iblProbe_.ready() ? iblProbe_.sceneSet() : rhi::DescriptorSet{},
         .iblMaxLod = iblProbe_.maxPrefilterLod(),
     };
 }

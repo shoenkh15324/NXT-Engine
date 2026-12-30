@@ -58,8 +58,9 @@ sequenceDiagram
 ### 2.1 resource reference와 descriptor
 
 모든 자원은 등록 순서를 가리키는 `ResourceRef`로 참조합니다.
-`ResourceDesc`에는 이름, 형식, 크기, 밉 수가 들어갑니다.
-이름이 비었거나 형식이 `Undefined`거나 크기·밉 수가 0이거나 같은 이름이 이미 있으면 등록이 거부됩니다.
+`ResourceDesc`에는 이름, 형식, 크기, 밉 수, 배열 레이어 수가 들어갑니다(5-D3).
+이름이 비었거나 형식이 `Undefined`거나 크기·밉 수·레이어 수가 0이거나 같은 이름이 이미 있으면 등록이 거부됩니다.
+`importResource()`도 밉·레이어 수를 받아 배리어 범위로 씁니다. 0이면 거부합니다.
 
 임시 자원 `sceneColor`는 다음 값으로 만듭니다.
 
@@ -83,6 +84,7 @@ swapchain이 BGRA 계열이면 offscreen 형식은 RGBA 계열로 바꿉니다.
 | `color` (multipass 켜짐) | `Present` | `Present` | CopyPass가 TransferDst로 쓰고 마지막에 Present로 돌려놓습니다. |
 | `color` (직접 그리기) | `ColorAttachment` | 없음 | RenderPass가 final layout을 `PresentSrc`로 직접 맞춥니다. |
 | `depth` | `DepthWrite` | 없음 | ScenePass가 깊이를 쓰고, Grid가 읽습니다. |
+| IBL 세 자원 (irradiance·prefiltered·BRDF, 5-D3) | 생성 프레임: `Undefined` / 이후: `Sampled` | 생성 프레임: `Sampled` / 이후: 없음 | GPU IBL 패스가 StorageWrite로 1회 기록하고 main·sky 패스가 Sampled로 읽습니다. |
 
 종료 usage가 있는 자원은 모든 패스 뒤에 현재 usage와 다르면 `finalBarriers`가 계획됩니다.
 종료 usage가 없으면 마무리 배리어를 만들지 않고, 각 렌더 패스의 `finalLayout` 설정에 맡깁니다.
@@ -105,6 +107,7 @@ transient 자원은 `TransientPool`에서 꺼낸 할당의 이미지와 뷰를 �
 
 | 패스 | 선언 조건 | 읽기 | 쓰기 | 주요 의존성 |
 |---|---|---|---|---|
+| `iblIrradiance`/`iblPrefilter`/`iblBrdf` | IBL 자원 미생성(첫 프레임) | 없음 | 각 IBL 자원 — `StorageWrite` | 그래픽스 encoder에 render pass 밖 dispatch로 기록되며 sky·scene 소비자보다 앞입니다 (5-D3). |
 | `shadow` | `ShadowPass`가 valid | 없음 | `shadowMap` — `DepthWrite` | 그림자 맵을 쓰는 첫 생산자입니다. |
 | `sky` | `skybox != Off` (`procedural`/`cubemap`) | 없음 | `sceneTarget` — `ColorAttachment` | ScenePass보다 먼저 선언되어 하늘을 먼저 칠합니다. |
 | `scene` | 항상 | `shadowMap` — `Sampled` (그림자 켜짐일 때) | `sceneTarget` — `ColorAttachment`, `depth` — `DepthWrite` | 그림자 맵 생산자 뒤, 깊이 소비자(grid) 앞입니다. |
@@ -153,12 +156,12 @@ copy는 scene/grid가 쓴 offscreen 색을 읽으므로 마지막에 실행됩�
 | 오류 | 언제 발생하나 |
 |---|---|
 | `UnknownResource` | 패스가 등록되지 않았거나 범위를 벗어난 `ResourceRef`를 참조했습니다. |
-| `InvalidUsage` | 읽기 목록에 `ColorAttachment` 같은 쓰기 usage를 넣거나, 쓰기 목록에 읽기 usage를 넣었습니다. `Present`는 패스 접근에 쓸 수 없습니다. |
+| `InvalidUsage` | 읽기 목록에 `ColorAttachment` 같은 쓰기 usage를 넣거나, 쓰기 목록에 읽기 usage를 넣었습니다. `Present`와 `Undefined`는 패스 접근에 쓸 수 없습니다. |
 | `DuplicateWrite` | 같은 패스가 자원을 두 번 쓰거나, 색 부착물이 아닌 자원을 여러 패스가 썼습니다. |
 | `MissingProducer` | import하지 않고 아무 패스도 쓰지 않는 자원을 읽으려 했습니다. |
 | `Cycle` | 패스 사이 의존성이 순환합니다. |
 
-`Present`는 프레임 시작·종료 상태를 뜻하는 값이라 패스의 reads/writes에는 넣을 수 없습니다.
+`Present`와 `Undefined`는 프레임 시작·종료 상태를 뜻하는 값이라 패스의 reads/writes에는 넣을 수 없습니다.
 
 ### 4.2 위상 정렬과 결정적 순서
 
@@ -209,9 +212,11 @@ copy는 scene/grid가 쓴 offscreen 색을 읽으므로 마지막에 실행됩�
 | `TransferDst` | `TransferDstOptimal` | `Transfer` | `TransferWrite` |
 | `StorageRead` / `StorageWrite` | `General` | `FragmentShader` | `ShaderRead` / `ShaderWrite` |
 | `Present` | `PresentSrc` | `BottomOfPipe` | 없음 |
+| `Undefined` | `Undefined` | `TopOfPipe` | 없음 |
 
 깊이 usage가 원본이나 목적에 있으면 배리어 aspect를 `Depth`로 기록합니다.
 `Present`에서 시작하는 전이는 이전 내용을 어차피 덮어쓰므로 `oldLayout`을 `Undefined`로 두고 `TopOfPipe`에서 시작합니다.
+`Undefined`에서 시작하는 전이도 `oldLayout`을 `Undefined`로 두고 `TopOfPipe`에서 시작합니다(5-D3). 배리어는 자원의 밉 수·배열 레이어 수 전체를 덮습니다 — IBL pre-filtered 큐브맵은 밉 5단계·6면 전체가 한 번에 전이됩니다.
 
 ### 5.3 렌더 패스 시작이 맡는 전이
 
@@ -293,6 +298,7 @@ flowchart TD
 `buildGraph()`가 자원 import에 실패하거나 `compile()`이 오류를 내면 `Renderer::record()`는 오류를 로그로 남기고 `ScenePass`만 직접 기록합니다.
 이 폴백 경로는 그래프의 그림자·하늘·그리드·offscreen 복사를 쓰지 않고, `makeRenderPassDesc(context, kClearColor)`로 만든 렌더 패스에 씬만 그립니다.
 그림자가 켜져 있어도 폴백에서는 shadow pass를 실행하지 않으므로, 폴백은 "그래프가 정상 구성되지 않았을 때 최소한 씬이라도 보여 주는" 안전경로입니다.
+폴백 프레임에서도 GPU IBL 생성이 필요하면 배리어 포함 직접 기록으로 1회 생성합니다(5-D3).
 
 그림자가 꺼진 정상 경로에서도 shadow 구간 GPU timestamp는 한 번 기록해 두어, 타임스탬프 조회가 비어 있지 않게 처리합니다.
 
