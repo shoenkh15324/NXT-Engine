@@ -3,7 +3,7 @@
 glTF 파일이 어떻게 읽혀서 화면에 그려지는지, 그리고 오류와 종료 시 어떻게 처리되는지 설명합니다.
 
 이 문서는 2-A(메시 로딩)와 2-A7(오류·종료 검증)의 핵심 내용을 다룹니다.
-로딩 worker·완료 이벤트·프레임 예산·씬 세대·취소의 시간 순서는 [03-sequences/async-asset-loading.md](../03-sequences/async-asset-loading.md)에서 다룹니다.
+로딩 worker·완료 이벤트·프레임 예산·씬 세대·취소의 시간 순서는 [03-pipeline/async-asset-loading.md](../03-pipeline/async-asset-loading.md)에서 다룹니다.
 
 ---
 
@@ -60,7 +60,7 @@ flowchart LR
 
 - JSON을 파싱하거나 GLB 컨테이너를 검사합니다.
 - 정점(POSITION), UV0(TEXCOORD_0) 속성을 추출합니다.
-- bin 참조)가 있으면 추가로 읽습니다.
+- 외부 버퍼(.bin 참조)가 있으면 추가로 읽습니다.
 - 지원하지 않는 기능(TRIANGLE_STRIP, JOINTS_0, base color 외 재질 텍스처 등)은 `Unsupported*` 오류로 반환.
 - `baseColorTexture` 참조는 메시 로딩을 실패시키지 않고, 같은 `AsyncAssetLoader`의 `requestTexture()`가 비동기로 이미지를 디코딩한다([texture-loading.md](texture-loading.md)).
 
@@ -181,7 +181,9 @@ flowchart TD
 |---|---|
 | `src/nxt/assets/loading/asset_manager.hpp` | 요청 소유권, 보유량 카운터 |
 | `src/nxt/assets/loading/async_asset_loader.hpp` | 비동기 메시·텍스처 로딩, join() 정리 |
-| `src/nxt/assets/gltf/gltf_loader.hpp/.cpp` | glTF 파싱, readNs/parseNs |
+| `src/nxt/assets/gltf/gltf_loader.hpp/.cpp` | glTF 로딩 orchestration, readNs/parseNs |
+| `src/nxt/assets/gltf/gltf_container.cpp` · `gltf_validate.cpp` · `gltf_resolve.cpp` · `gltf_uri.cpp` | 컨테이너·검증·노드/메시 해석·URI 단계 (분할 구현) |
+| `src/nxt/assets/gltf/gltf_loader_internal.hpp` | 분할 구현 파일 공유 내부 계약 (PRIVATE) |
 | `src/nxt/assets/gltf/gltf_contract.hpp` | GltfError, 예산 상수 |
 | `src/nxt/assets/types/cpu_mesh.hpp` | CpuMesh, byteSize() |
 | `src/nxt/engine/engine.cpp` | 요청 메시, AssetLoader::pump, ~Engine |

@@ -143,7 +143,7 @@ stress: result status=pass
   분리 후보와 계획을 §6 부채 등록부에 기록했다.
   - `Renderer::record` (`renderer.cpp`, 128줄)
   - `parseModule` (`scene_shader_contract.cpp`, 200줄), `validateSceneVertexShader` (123줄)
-  - `Engine::Engine` (`engine.cpp`, 112줄), `runBenchmark` (`engine_benchmark.cpp`, 141줄)
+  - `Engine::Engine` (`engine.cpp`, 112줄), `runBenchmark` (`benchmark/engine_benchmark.cpp`, 141줄)
   - `MeshUploader::upload` (107줄), `TextureUploader::upload` (126줄)
   - `RenderGraph::execute` (`render_graph.cpp`, 97줄), `FrameLoop::frame` (87줄)
   - `AssetLoader::pumpTextures`/`pumpMeshes` (112/102줄)

@@ -559,7 +559,7 @@ graphics/backends/vulkan        bindless descriptor · indirect · transfer/comp
 - [README.md](README.md) — 트랙·유지보수 게이트·외부 라이브러리 정책
 - [phase2.md](phase2.md) — AssetManager·SceneProxy·GPU 핸들 인계 조건
 - [phase1.md](phase1.md) — 계측·기준선·이벤트·게이트 정책
-- [sequences.md](../design/03-sequences/README.md) — 현재 프레임 기록·제출·리사이즈 순서
+- [pipeline.md](../design/03-pipeline/README.md) — 현재 프레임 기록·제출·리사이즈 순서
 - [CODING_RULES.md](../CODING_RULES.md) — §9 Ownership, §10 API, §16 성능, §17 동시성, §19 구조
 - [phase1-baseline.md](../benchmarks/phase1/phase1-baseline.md) — 10만 오브젝트 기준선과 한계
 - [phase1-concurrency.md](../benchmarks/phase1/phase1-concurrency.md) — TSan·스트레스 검증 방법
@@ -572,7 +572,7 @@ graphics/backends/vulkan        bindless descriptor · indirect · transfer/comp
 
 > 이 섹션은 "현재 phase 4까지의 렌더링 파이프라인을 바탕으로, 이 엔진을 어디까지 확장할 수 있는지"를 정리한 참조 문서다.
 > 확정된 계획이 아니며, 모든 방향을 동시에 추진하라는 의미도 아니다.
-> ** 프로젝트의 최종 목표를 "과학적 현상을 시각적으로 시뮬레이션하고 분석할 수 있는 엔진"으로 잡되, 한 번에 여러 분야를 다 넣으려 하면 볼륨이 너무 커져 중구난방이 된다.
+> 프로젝트의 최종 목표를 "과학적 현상을 시각적으로 시뮬레이션하고 분석할 수 있는 엔진"으로 잡되, 한 번에 여러 분야를 다 넣으려 하면 볼륨이 너무 커져 중구난방이 된다.
 > 아래를 참고해 phase 5에서 집중할 과학 시각화 서브 도메인 하나를 고르는 데 쓰기 바란다.
 
 ### 11.1 과학 시각화 서브 도메인

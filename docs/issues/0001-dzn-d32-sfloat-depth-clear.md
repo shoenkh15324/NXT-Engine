@@ -115,7 +115,7 @@ gdb로 보면 애플리케이션은 `present` 안에서 대기 중인데, 이는
 깊이 형식을 `D32_SFLOAT`에서 `D32_SFLOAT_S8_UINT`로 바꿨다.
 
 ```cpp
-// src/nxt/engine/frame_loop.hpp
+// src/nxt/engine/frame/frame_loop.hpp
 static constexpr rhi::Format kDepthFormat = rhi::Format::D32SFloatS8Uint;
 ```
 
@@ -148,6 +148,6 @@ Debug + validation 환경에서 확인했다.
 ## 8. 참고
 
 - [phase0.md](../roadmap/phase0.md) 0-D — Linux(Wayland) 포팅 검증 기록과 실행 명령
-- [rhi.md](../design/rhi.md) §7 — GPU 오류를 복구 불가로 처리하는 정책
-- [frame.md](../design/frame.md) — 프레임 수명과 present 소유권
+- [rhi.md](../design/02-components/rhi.md) §7 — GPU 오류를 복구 불가로 처리하는 정책
+- [frame.md](../design/03-pipeline/frame.md) — 프레임 수명과 present 소유권
 - `src/nxt/graphics/backends/vulkan/frame/vulkan_fence.cpp` — 디바이스 로스트 보고 지점

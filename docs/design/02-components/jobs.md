@@ -2,7 +2,7 @@
 
 잡 시스템은 여러 작업(Job)을 여러 스레드에서 병렬로 처리하는 인프라입니다.
 
-이 문서는 Scheduler, WorkerPool, Worker, JobCounter가 어떤 책임을 가지는지 설명합니다.
+이 문서는 Scheduler, WorkerPool, Worker, JobCounter, Job, ThreadSource가 어떤 책임을 가지는지 설명합니다.
 
 ---
 
@@ -24,6 +24,8 @@
 | **Worker** | 전용 큐에서 작업을 꺼내 실행 | `src/nxt/core/jobs/worker.hpp/.cpp` |
 | **JobCounter** | 몇 개의 작업이 남았는지 세고, 0이 되면 알림 | `src/nxt/core/jobs/job_counter.hpp/.cpp` |
 | **Job** | 실행할 함수와 완료 카운터를 가진 작업 단위 | `src/nxt/core/jobs/job.hpp` |
+| **ThreadSource** | 스레드 생성과 `join`을 추상화하는 인터페이스. 테스트에서 fake 구현으로 대체한다 | `src/nxt/core/jobs/thread_source.hpp` |
+| **StdThreadSource** | `std::thread`를 사용하는 기본 ThreadSource 구현 | `src/nxt/core/jobs/std_thread_source.hpp/.cpp` |
 | **parallelFor** | 범위를 청크로 나누어 병렬 처리하는 편의 함수 | `src/nxt/core/jobs/parallel.hpp` |
 
 ---
@@ -40,8 +42,8 @@ flowchart TD
     B1 --> B2["job.run() 실행"]
     B2 --> B3["JobCounter::complete() → 카운터 1 감소"]
     B3 --> B4{카운터가 0인가?}
-    B4 -->||예|| B5["notify_one()로 대기 중인 스레드 깨움"]
-    B4 -->||아니오|| B6["다음 작업 대기"]
+    B4 -->|예| B5["notify_one()로 대기 중인 스레드 깨움"]
+    B4 -->|아니오| B6["다음 작업 대기"]
     B5 --> C["3. Scheduler::waitIdle() 호출"]
     C --> C1["JobCounter::wait()로 카운터가 0이 될 때까지 블록"]
     C1 --> C2["모든 작업이 끝나면 반환"]
@@ -83,6 +85,7 @@ flowchart TD
 | Worker | 큐는 전용, trySubmit은 생산자 1개 | 다른 스레드가 큐에 직접 접근 금지 |
 | JobCounter | add/wait는 소유자 1개, complete는 다중 | 원자적 연산으로 보호 |
 | Job | 불변, 이동만 가능 | 복사 금지 |
+| ThreadSource / StdThreadSource | 소유 스레드 1개만 `start` 호출 | `Worker`/`WorkerPool`이 생성과 종료를 위임받으며 테스트는 fake source를 사용 |
 
 ---
 
@@ -98,4 +101,8 @@ flowchart TD
 | `src/nxt/core/jobs/worker.cpp` | Worker 구현 |
 | `src/nxt/core/jobs/job_counter.hpp` | JobCounter 선언 |
 | `src/nxt/core/jobs/job_counter.cpp` | JobCounter 구현 |
+| `src/nxt/core/jobs/job.hpp` | Job·JobFunction 선언 |
+| `src/nxt/core/jobs/thread_source.hpp` | Thread·ThreadSource 인터페이스 선언 |
+| `src/nxt/core/jobs/std_thread_source.hpp` | StdThreadSource 선언 |
+| `src/nxt/core/jobs/std_thread_source.cpp` | std::thread 기반 StdThreadSource 구현 |
 | `src/nxt/core/jobs/parallel.hpp` | parallelFor 선언·구현 |

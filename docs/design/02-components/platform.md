@@ -33,7 +33,8 @@ Wayland는 `wp_pointer_constraints_v1` 잠금과 상대 포인터를 쓰고, Win
 `src/nxt/platform/input/input_device.hpp`에 있습니다.
 한 프레임에 한 번 `pollEvents()`가 갱신하고, 엔진은 그 값을 복사해 읽습니다.
 
-- **키(Key)**: 물리 키 위치 기준 `W/A/S/D/C/Escape` 여섯 개입니다.
+- **키(Key)**: 물리 키 위치 기준 `W/A/S/D/Space/Shift/C/Escape/F1/F2/F3/Home/R` 13개입니다.
+  카메라 조작(`WASD`, `Space`/`Shift`, `C`)과 환경 단축키(`F1`~`F3`, `Home`, `R`)에 쓰는 고정 집합입니다.
   레이아웃이 바뀌어도 같은 물리 키가 같은 값으로 들어갑니다.
 - **마우스 버튼(MouseButton)**: 왼쪽(L), 오른쪽(R), 가운데(M).
   눌린 동안 유지되는 `mouseButtonDown`과, 이번 프레임에 새로 눌린 엣지 `mouseButtonPressed`로 나뉩니다.

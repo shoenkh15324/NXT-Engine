@@ -1,23 +1,26 @@
 # ScenePass 상세
 
-이 문서는 `ScenePass`가 그래프 안에서 어떤 자원을 쓰고, 어떤 파이프라인과 descriptor set을 준비하며, 오브젝트별 경로와 인스턴스 경로를 어떻게 나누어 기록하는지 설명합니다.
+이 문서는 `ScenePass`가 그래프 안에서 어떤 자원을 쓰고, 어떤 파이프라인과 descriptor set을 준비하며, GPU 컬링·다중 간접·간접·다중 드로우·인스턴스·일반 경로를 어떻게 우선순위로 나누어 기록하는지 설명합니다.
 
 그래프 전체 구조는 [../render-graph.md](../render-graph.md), 배칭과 업로드 흐름은 [../batching-instancing.md](../batching-instancing.md)를 함께 보세요.
+바인드리스/간접 드로우/GPU 컬링 전체 아키텍처는 [../../02-components/bindless-indirect.md](../../02-components/bindless-indirect.md)에 정리되어 있습니다.
 
 ---
 
 ## 1. ScenePass의 역할
 
 `ScenePass`는 이번 프레임에 보이는 오브젝트를 색 부착물과 깊이 부착물에 그리는 메인 패스입니다.
-다음 네 가지 그리기 경로를 가집니다.
+현재 다음 그리기 경로를 우선순위에 따라 사용합니다.
 
+- **다중 간접 경로**: GPU가 작성한 구간별 간접 인수와 `IndirectObjectRecord`를 사용해 `drawIndirectCount`/`drawIndexedIndirectCount`로 기록합니다 (5-C5~C6).
+- **GPU 컬링 경로**: GPU compute가 작성한 단독 간접 인수와 visible 목록을 소비합니다 (5-C4~C6).
 - **간접 경로**: `IndirectDrawPath`가 visible 목록에서 만든 GPU 간접 버퍼를 읽어 오브젝트마다 `drawIndirect`/`drawIndexedIndirect`로 기록합니다 (5-B2).
 - **다중 드로우 경로**: `DrawList`의 연속된 같은 mesh·재질 구간을 RHI `drawMulti`/`drawMultiIndexed` 번들 하나로 기록합니다 (5-A3).
 - **인스턴스 경로**: `BatchList`의 배치 하나를 instanced draw 하나로 기록합니다.
 - **일반 경로**: 위 경로를 쓸 수 없을 때 `DrawList`의 `SceneProxy`를 하나씩 돌며 draw를 기록합니다.
 
-선택 우선순위는 간접 → 다중 드로우 → 인스턴스 → 일반이며, 뒤 경로는 앞 경로가
-준비되지 않았을 때 폴백으로 남습니다. 네 경로 모두 같은 셰이더 쌍을 공유합니다.
+선택 우선순위는 다중 간접 → GPU 컬링 → 간접 → 다중 드로우 → 인스턴스 → 일반이며,
+뒤 경로는 앞 경로가 준비되지 않았을 때 폴백으로 남습니다. 모든 경로는 같은 셰이더 쌍을 공유합니다.
 bindless on은 `scene.vert` / `scene_instanced.vert` + `scene.frag`, bindless off는
 `scene_pertexture.vert` / `scene_pertexture_instanced.vert` + `scene_pertexture.frag`입니다 (5-A4).
 그림자·재질·조명 계산은 프래그먼트 셰이더 한 곳에 모여 있습니다.
@@ -208,10 +211,12 @@ std::memcpy(frameUniformMapped_[frameSlot], &frameUniforms, sizeof(frameUniforms
 
 그리고 다음 우선순위로 그리기 경로를 고릅니다 (`ScenePass::record`).
 
-1. `context.indirect && resources.indirectReady`이면 **간접 경로** `recordPerObject(..., indirect=true)`를 기록합니다 (5-B2).
-2. 그렇지 않고 `context.multiDraw`이면 **다중 드로우 경로** `recordMultiDraw`를 기록합니다 (5-A3).
-3. 그렇지 않고 인스턴스 배치가 준비되어 있으면 **인스턴스 경로** `recordInstanced`를 기록합니다 (4-D3).
-4. 나머지는 **일반 경로** `recordPerObject(..., indirect=false)`로 폴백합니다.
+1. `resources.multiIndirectReady && !resources.multiSegments.empty()`이면 **다중 간접 경로** `recordMultiIndirect`를 기록합니다 (5-C5).
+2. 그렇지 않고 `resources.gpuCullReady && !resources.gpuCullObjects.empty()`이면 **GPU 컬링 경로** `recordGpuCull`을 기록합니다 (5-C4).
+3. 그렇지 않고 `context.indirect && resources.indirectReady`이면 **간접 경로** `recordPerObject(..., indirect=true)`를 기록합니다 (5-B2).
+4. 그렇지 않고 `context.multiDraw`이면 **다중 드로우 경로** `recordMultiDraw`를 기록합니다 (5-A3).
+5. 그렇지 않고 인스턴스 배치가 준비되어 있으면 **인스턴스 경로** `recordInstanced`를 기록합니다 (4-D3).
+6. 나머지는 **일반 경로** `recordPerObject(..., indirect=false)`로 폴백합니다.
 
 앞 경로가 준비되지 않았거나 업로드가 실패하면 다음 경로로 내려갑니다.
 간접 경로의 `indirectReady`와 GPU 제출 뷰는 `Renderer::record()`가 먼저 호출한
@@ -412,7 +417,9 @@ swapchain이 sRGB 형식이므로 최종 출력 인코딩은 하드웨어가 맡
 - 투명 오브젝트 정렬이나 별도 투명 패스가 없어 모두 불투명 경로로 그립니다.
 - 인스턴스 경로는 ShadowPass가 아직 사용하지 않습니다. 그림자 패스는 여전히 오브젝트마다 draw를 기록합니다.
 
-### 9.1 다중 간접 드로우 경로 (5-C5)
+### 9.1 GPU 컬링·다중 간접 드로우 경로 (5-C4~C6)
+
+`resources.gpuCullReady`가 참이면 ScenePass는 `resources.gpuCullObjects`를 순회하며 GPU compute가 작성한 소스별 간접 인수로 단독 GPU 컬링 draw를 기록합니다. GPU compute는 `IndirectGpuWriter`가 프레임 슬롯 storage buffer에 올린 `IndirectCullSource`와 `indirect_cull.comp`으로 프러스텀 컬링·순서 보존 compaction을 수행하며, 결과를 CPU로 읽지 않습니다. `--indirect-verify on`일 때만 동기 fence 대기·readback으로 CPU 결과와 비교합니다.
 
 `resources.multiIndirectReady`가 참이면 ScenePass는 구간 목록을 돌며 `drawIndirectCount`/`drawIndexedIndirectCount`를 한 구간당 한 번 기록합니다. 구간 안의 draw 인수와 `IndirectObjectRecord`는 set 4 storage buffer에서 읽고, `scene_indirect.*`/`scene_pertexture_indirect.*` 정점 셰이더가 `gl_DrawIDARB`(SPIR-V `DrawIndex`)와 4바이트 `recordBase` push constant로 레코드를 고릅니다. bindless off에서는 구간마다 texture descriptor set을 한 번 bind하고, 구간 경계는 `IndirectGpuWriter`가 (pipeline kind, mesh, material set) 키로 만든 안정 정렬 순서를 따릅니다. 5-C6에서 `IndirectGpuWriter`가 구간을 32,768 소스 청크로 나눠 compute dispatch를 분할했고(`kIndirectMultiSegmentChunk`), 5-C5 GPU 컬링 부채 해소에서 각 구간을 64-lane workgroup 3단계 scan/compaction으로 병렬화해 100k GPU 컬링 compute 병목을 해소했습니다. 측정 결과는 [phase5-c6.md](../../../benchmarks/phase5/phase5-c6.md)에 있습니다.
 
@@ -423,10 +430,11 @@ swapchain이 sRGB 형식이므로 최종 출력 인코딩은 하드웨어가 맡
 | 파일 | 역할 |
 |---|---|
 | [`src/nxt/renderer/passes/scene_pass.hpp`](../../../../src/nxt/renderer/passes/scene_pass.hpp) | 공개 API, `ScenePassResources`(간접 뷰 포함), `ScenePassStats`(`indirectDraws` 포함), 파이프라인 키 |
-| [`src/nxt/renderer/passes/scene_pass.cpp`](../../../../src/nxt/renderer/passes/scene_pass.cpp) | 파이프라인 생성, 공유 per-object(일반·간접)·multiDraw·인스턴스 기록, 그래프 선언 |
+| [`src/nxt/renderer/passes/scene_pass.cpp`](../../../../src/nxt/renderer/passes/scene_pass.cpp) | 파이프라인 생성, 수명 관리, 그래프 선언 |
+| [`src/nxt/renderer/passes/scene_pass_record.cpp`](../../../../src/nxt/renderer/passes/scene_pass_record.cpp) / [`scene_pass_internal.hpp`](../../../../src/nxt/renderer/passes/scene_pass_internal.hpp) | 공유 per-object(일반·간접)·multiDraw·인스턴스·GPU cull·다중 간접 기록과 내부 공유 상수 |
 | [`src/nxt/renderer/indirect/indirect_buffer.hpp`](../../../../src/nxt/renderer/indirect/indirect_buffer.hpp) / [`indirect_buffer.cpp`](../../../../src/nxt/renderer/indirect/indirect_buffer.cpp) | 간접 인수 CPU 계약과 GPU 업로더 (5-B1, 5-B2) |
 | [`src/nxt/renderer/indirect/indirect_path.hpp`](../../../../src/nxt/renderer/indirect/indirect_path.hpp) / [`indirect_path.cpp`](../../../../src/nxt/renderer/indirect/indirect_path.cpp) | visible 목록 → 간접 인수 준비·GPU 업로드·통계 (5-B2) |
-| [`src/nxt/renderer/indirect/indirect_gpu_writer.hpp`](../../../../src/nxt/renderer/indirect/indirect_gpu_writer.hpp) / [`indirect_gpu_writer.cpp`](../../../../src/nxt/renderer/indirect/indirect_gpu_writer.cpp) | GPU 컬링·다중 간접 슬롯, 32,768 소스 청크 dispatch, 64-lane workgroup 3단계 scan/compaction, 슬롯 통계 (5-C4~5-C6, 5-C5 부채 해소) |
+| [`src/nxt/renderer/indirect/indirect_gpu_writer.hpp`](../../../../src/nxt/renderer/indirect/indirect_gpu_writer.hpp) / [`indirect_gpu_writer.cpp`](../../../../src/nxt/renderer/indirect/indirect_gpu_writer.cpp) / [`indirect_gpu_writer_prepare.cpp`](../../../../src/nxt/renderer/indirect/indirect_gpu_writer_prepare.cpp) / [`indirect_gpu_writer_verify.cpp`](../../../../src/nxt/renderer/indirect/indirect_gpu_writer_verify.cpp) / [`indirect_gpu_writer_internal.hpp`](../../../../src/nxt/renderer/indirect/indirect_gpu_writer_internal.hpp) | GPU 컬링·다중 간접 슬롯 기록, CPU 준비, 동기 검증, 32,768 소스 청크 dispatch, 64-lane workgroup 3단계 scan/compaction, 슬롯 통계 (5-C4~5-C6, 5-C5 부채 해소) |
 | [`shaders/compute/indirect_cull.comp`](../../../../shaders/compute/indirect_cull.comp) | GPU 프러스텀 컬링·shared memory exclusive scan 기반 순서 보존 compaction compute 셰이더 (5-C4~5-C6, 5-C5 부채 해소) |
 | [`src/nxt/renderer/passes/frame_uniforms.hpp`](../../../../src/nxt/renderer/passes/frame_uniforms.hpp) | set 0 `FrameUniforms` 배치 |
 | [`src/nxt/renderer/passes/object_push_constants.hpp`](../../../../src/nxt/renderer/passes/object_push_constants.hpp) | 80바이트 bindless / 96바이트 per-texture push constant 배치 |

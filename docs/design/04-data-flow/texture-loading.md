@@ -4,7 +4,7 @@ glTF의 base color 이미지가 어떻게 읽혀서 GPU 텍스처가 되고, 어
 
 - 입력 계약: [texture-contract.md](../../assets/texture-contract.md)
 - 관련 로드맵: [phase2.md](../../roadmap/phase2.md) §5 (2-B1 ~ 2-B4)
-- 시간 순서·취소·종료: [03-sequences/async-asset-loading.md](../03-sequences/async-asset-loading.md)
+- 시간 순서·취소·종료: [03-pipeline/async-asset-loading.md](../03-pipeline/async-asset-loading.md)
 
 ---
 
@@ -195,5 +195,5 @@ Debug 빌드는 Vulkan 검증 레이어를 자동으로 켭니다.
 | `src/nxt/renderer/texture/texture_sampler.hpp` | set/binding 번호, base color sampler 설정 |
 | `src/nxt/graphics/rhi/resource/sampler.hpp` | RHI Sampler |
 | `src/nxt/graphics/rhi/resource/descriptor.hpp` | descriptor layout/pool/set |
-| `src/nxt/renderer/passes/scene_pass.cpp` | 오브젝트별 set binding, UV 입력 |
+| `src/nxt/renderer/passes/scene_pass_record.cpp` | 오브젝트별 set binding, UV 입력 |
 | `shaders/scene/scene.vert`, `shaders/scene/scene.frag` | UV 전달, sampler2D sampling |

@@ -161,11 +161,13 @@ Phase 4 등가 조건(`--ibl off --postprocess off --skybox procedural --shadow 
 - `git diff --check` 통과.
 - 800줄 초과 파일: `src/nxt/renderer/renderer.cpp`(1326), `src/nxt/renderer/indirect/indirect_gpu_writer.cpp`(1202), `src/nxt/renderer/passes/scene_pass.cpp`(1197), `src/nxt/engine/engine.cpp`(887), `src/nxt/graphics/backends/vulkan/frame/vulkan_command_buffer.cpp`(876), `src/nxt/engine/engine.hpp`(840). 80줄 초과 함수와 함께 분리·해결 항목으로 등록한다.
 
+> 후속 갱신: 위 800줄 초과 구현 파일 중 `renderer.cpp`, `indirect_gpu_writer.cpp`, `scene_pass.cpp`, `engine.cpp`, `vulkan_command_buffer.cpp`는 기능 변경 없는 분리 리팩터링으로 책임별 파일과 디렉토리로 나뉘었다. `engine.hpp`는 공개 선언·문서 헤더로 유지한다. 최신 파일 배치는 [01-code-map.md](../../design/01-code-map.md)를 따른다.
+
 ### 6.2 부채 등록부
 
 | 항목 | 상태 | 다음 계획 |
 |---|---|---|
-| 800줄 초과 파일 6개(`renderer.cpp`, `indirect_gpu_writer.cpp`, `scene_pass.cpp`, `engine.cpp`, `vulkan_command_buffer.cpp`, `engine.hpp`) | 부채 | 기능 변경 없는 분리 리팩터링 커밋으로 나눈다 |
+| 800줄 초과 파일 6개(`renderer.cpp`, `indirect_gpu_writer.cpp`, `scene_pass.cpp`, `engine.cpp`, `vulkan_command_buffer.cpp`, `engine.hpp`) | 대부분 해소(후속 분리) / `engine.hpp` 유지 | 구현 5개 파일은 책임별로 분리 완료. `engine.hpp`는 공개 API 개편 시 재검토 |
 | 80줄 초과 함수(`Renderer::record`, `RenderGraph::execute`, `FrameLoop::frame`, `Engine::Engine` 등) | 부채 | 책임 단위 helper 추출, 기능 변화 없이 별도 정리 |
 | shadow pass per-object draw 기록 | 이월 부채 | Phase 6 이후 instanced/indirect shadow pass 후보 |
 | 인스턴스 슬롯 16개 예약·`memcpy` 분리 계측 없음 | 이월 부채 | 5-C2 업로드 큐 측정으로 일부 완화, 슬롯 정책은 유지 |

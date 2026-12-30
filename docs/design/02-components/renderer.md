@@ -1,12 +1,12 @@
 # Renderer 컴포넌트 설계
 
 Renderer는 월드에 있는 오브젝트를 GPU로 그리는 역할을 맡습니다.
-이 문서는 Phase 4가 끝난 현재의 Renderer 구조를 초보자도 따라갈 수 있도록 설명합니다.
+이 문서는 Phase 5까지 반영한 현재의 Renderer 구조를 초보자도 따라갈 수 있도록 설명합니다.
 기능을 먼저 큰 그림으로 보고 싶다면 [NXT Engine 아키텍처](../01-overview/architecture.md)를 먼저 읽어도 좋습니다.
 
 이 문서에서 자주 쓰는 말을 먼저 정리하면 다음과 같습니다.
 
-- **패스(pass)** 는 한 번에 하는 그리기 단계입니다. 이 엔진에는 `ShadowPass`, `EnvironmentPass`의 sky/grid, `ScenePass`, `CopyPass`가 있습니다.
+- **패스(pass)** 는 한 번에 하는 그리기 단계입니다. 이 엔진에는 `ComputePass`, `ShadowPass`, `EnvironmentPass`의 sky/grid, `ScenePass`, `PostProcessPass`, `CopyPass`가 있습니다.
 - **렌더 그래프(RenderGraph)** 는 패스가 어떤 자원을 읽고 쓰는지 선언하면 실행 순서와 배리어를 정해 주는 장치입니다.
 - **파이프라인(pipeline)** 은 셰이더와 깊이 테스트·블렌딩·정점 배치를 묶은 그리기 규칙입니다.
 - **descriptor set** 은 셰이더가 텍스처와 uniform buffer를 찾도록 묶어 둔 주소록입니다.
@@ -15,6 +15,7 @@ Renderer는 월드에 있는 오브젝트를 GPU로 그리는 역할을 맡습�
 - **배치(batch)** 는 메시·재질·파이프라인 상태가 같은 오브젝트 묶음이고, **인스턴싱(instancing)** 은 배치 하나를 draw 하나로 그리는 방법입니다.
 
 더 많은 용어는 [용어 사전](../00-glossary.md)에 있습니다.
+바인드리스/간접 드로우/GPU 컬링 아키텍처는 [bindless-indirect.md](bindless-indirect.md)에 자세히 설명되어 있습니다.
 
 ---
 
@@ -27,12 +28,13 @@ Vulkan 타입과 호출은 Renderer가 아니라 `graphics` 계층의 Vulkan 백
 |---|---|
 | **컬링** | 화면에 보이지 않는 오브젝트를 걸러 `DrawList`를 만듭니다. worker 스레드와 병렬로 처리할 수 있습니다. |
 | **배칭과 인스턴스 업로드** | `instancing`이 켜져 있으면 `BatchList`를 만들고, 이번 프레임 인스턴스 데이터를 GPU 슬롯에 올립니다. |
-| **렌더 그래프 구성** | shadow·sky·scene·grid·copy 패스를 선언하고, 패스 순서·배리어·transient 자원 수명을 그래프에 맡깁니다. |
+| **렌더 그래프 구성** | compute·IBL 생성·shadow·sky·scene·grid·후처리(bloom/tonemap)·copy 패스를 선언하고, 패스 순서·배리어·transient 자원 수명을 그래프에 맡깁니다. |
 | **씬 그리기** | `ScenePass`가 재질·조명·그림자를 적용해 메시와 단위 삼각형을 그립니다. |
 | **그림자 패스** | `ShadowPass`가 방향광 시점에서 그림자 맵을 만듭니다. |
 | **환경 패스** | `EnvironmentPass`가 절차적 하늘·cubemap 스카이박스와 기준면 그리드를 그립니다. |
 | **IBL 환경 조명** | `IBLProbe`가 persistent IBL 큐브맵·BRDF LUT 자원과 set 5·cubemap sky set 0 descriptor, GPU IBL 생성 파이프라인을 소유합니다. 픽셀 데이터는 첫 프레임 그래프의 GPU IBL 패스가 1회 기록합니다 (5-D1, 5-D3). |
-| **offscreen 복사** | `multipass`가 켜져 있으면 transient offscreen 색을 swapchain 이미지로 복사합니다. |
+| **HDR 후처리** | `--postprocess on`이면 transient HDR `hdrScene`에 bloom 추출·blur·ACES tonemap을 적용해 swapchain에 출력합니다 (5-D4). 후처리 off이면 기존 `CopyPass`/직접 그리기 경로를 씁니다. |
+| **offscreen 복사** | 후처리 off의 `multipass` 경로에서 transient offscreen 색을 swapchain 이미지로 복사합니다. |
 | **메시 GPU 등록·해제** | `MeshRegistry`와 핸들로 GPU 메시 버퍼의 수명을 관리합니다. |
 | **텍스처 GPU 등록·해제** | `TextureRegistry`와 핸들로 GPU 텍스처 image·view를 관리하고 bindless 텍스처 인덱스를 반환합니다. |
 | **Sampler·descriptor 소유** | base color·IBL sampler, texture descriptor layout·pool, 그림자 descriptor layout·pool, IBL descriptor layout·pool을 소유합니다. |
@@ -40,7 +42,7 @@ Vulkan 타입과 호출은 Renderer가 아니라 `graphics` 계층의 Vulkan 백
 
 ---
 
-## 2. Phase 4의 한 프레임 전체 흐름
+## 2. 한 프레임 전체 흐름
 
 기본 설정 한 프레임은 다음과 같이 흐릅니다.
 
@@ -54,14 +56,15 @@ flowchart TD
     E --> G["FrameContext 구성 - 환경, 조명, DrawList, BatchList"]
     F --> G
     G --> H["Renderer::record"]
-    H --> H1["IndirectDrawPath::prepare - visible 목록의 간접 인수 생성·GPU 슬롯 업로드 (5-B2)"]
+    H --> H0["ComputePass / 첫 프레임 GPU IBL 생성 준비"]
+    H0 --> H1["IndirectDrawPath::prepare · IndirectGpuWriter 준비"]
     H1 --> I["InstanceUploader::upload - 인스턴스 데이터를 프레임 슬롯에 복사"]
-    I --> J["RenderGraph에 패스 선언"]
+    I --> J["RenderGraph에 패스 선언 - compute/IBL/shadow/sky/scene/grid/후처리 또는 copy"]
     J --> K["ShadowPass - 그림자 맵에 깊이 기록"]
-    K --> L["EnvironmentPass sky - 하늘 Clear"]
-    L --> M["ScenePass - 재질·조명·그림자로 오브젝트 그리기"]
+    K --> L["EnvironmentPass sky - 하늘 Clear 또는 cubemap"]
+    L --> M["ScenePass - 경로 우선순위에 따라 오브젝트 그리기"]
     M --> N["EnvironmentPass grid - 기준면 그리기"]
-    N --> O["CopyPass - offscreen 색을 swapchain으로 복사"]
+    N --> O["PostProcessPass - HDR bloom·tonemap, 또는 후처리 off이면 CopyPass"]
     O --> P["FrameLoop submit -> present"]
 ```
 
@@ -72,6 +75,7 @@ flowchart TD
 | `--shadow on|off` | `off`면 `ShadowPass`를 선언하지 않고, 씬 셰이더는 그림자 샘플링을 건너뜁니다. |
 | `--skybox procedural\|cubemap\|off` | 배경 하늘 방식을 고릅니다. 기본은 `cubemap`이며 `off`면 sky 패스를 선언하지 않고 씬 패스가 색을 Clear합니다. `--ibl off`로 cubemap을 쓸 수 없으면 `procedural`로 폴백합니다. |
 | `--ibl on\|off` | 정적 환경 맵 기반 IBL을 켭니다. 기본은 `on`이고 `off`면 zero cubemap·zero BRDF LUT·최대 LOD 0을 바인딩해 IBL 기여를 없앱니다 (5-D1). |
+| `--postprocess on\|off` | HDR bloom·tonemap 후처리를 켭니다. 기본은 `on`이며 `off`면 LDR offscreen + `CopyPass` 또는 직접 그리기 경로를 씁니다 (5-D4). |
 | `--grid on|off` | `off`면 grid 패스를 선언하지 않습니다. |
 | `--multipass on|off` | `off`면 swapchain 이미지에 직접 그리고 `CopyPass`를 쓰지 않습니다. |
 | `--lighting on|off` | `off`면 직접광 색을 0으로 만들어 ambient만 남깁니다. |
@@ -79,8 +83,13 @@ flowchart TD
 | `--multidraw on|off` | `on`이면 컬링 목록의 연속된 같은 mesh·pipeline 구간을 RHI `drawMulti` 번들 하나로 기록합니다 (5-A3). |
 | `--bindless on|off` | `off`이면 bindless 배열 대신 per-texture descriptor set과 96바이트 push constant를 쓰는 기존 경로로 비교합니다 (5-A4). |
 | `--indirect on|off` | `on`이고 업로드가 성공하면 visible 오브젝트마다 `drawIndirect`/`drawIndexedIndirect` 한 번으로 기록합니다. 기본값은 `off`입니다 (5-B2). |
+| `--gpu-cull on\|off` | GPU 프러스텀 컬링·compaction 경로를 켭니다. 기본값은 `off`입니다 (5-C4~C6). |
+| `--multi-indirect on\|off` | 구간별 다중 간접 draw와 오브젝트 레코드 storage buffer를 사용합니다. 기본값은 `off`입니다 (5-C5). |
+| `--async-compute on\|off` | 전용 compute 큐로 compute 패스를 제출합니다. 기본값은 `off`입니다 (5-C1/C2). |
+| `--transfer-queue on\|off` | 전용 transfer 큐 업로드 경로를 사용합니다. 기본값은 `off`입니다 (5-C1/C2). |
 
-기본 설정에서는 `shadow → sky → scene → grid → copy` 순서로 실행됩니다.
+기본 설정의 패스 순서는 `compute → iblIrradiance → iblPrefilter → iblBrdf → shadow → sky → scene → grid → bloomExtract → bloomBlurH → bloomBlurV → tonemap`입니다
+(IBL 생성 패스는 첫 프레임에만 자원 생성 경로로 들어가고, 후처리 off이면 `copy`가 마지막 패스가 됩니다).
 패스 순서 자체는 `Renderer::buildGraph()`가 선언하고, 실제 실행 순서와 배리어는 `RenderGraph::compile()`이 결정합니다.
 
 ---
@@ -89,13 +98,16 @@ flowchart TD
 
 | 부품 | 파일 | 역할 |
 |---|---|---|
-| `Renderer` | `renderer.hpp`, `renderer.cpp` | 컬링, 그래프 구성, 패스 연결, 통계를 총괄합니다. |
+| `Renderer` | `renderer.hpp`, `renderer.cpp`, `graph/renderer_graph.cpp` | `renderer.cpp`는 수명·자원·컬링을, `graph/renderer_graph.cpp`는 그래프 구성·패스 연결·프레임 기록·통계를 담당합니다. |
 | `RendererDesc` / `offscreenColorFormatFor` | `renderer_desc.hpp` | 렌더러 생성 설정과 offscreen 색 형식 선택 규칙입니다. |
 | `RendererGraphStats` | `renderer_stats.hpp` | `Renderer::GraphStats` 별칭이 가리키는 프레임 통계입니다. |
 | `IndirectDrawPath` | `indirect/indirect_path.hpp`, `indirect_path.cpp` | 간접 인수 CPU 버퍼·GPU 업로더·제출 뷰와 간접 통계를 묶습니다 (5-B2). |
+| `IndirectGpuWriter` | `indirect/indirect_gpu_writer.hpp`, `indirect_gpu_writer.cpp`·`prepare.cpp`·`verify.cpp` | GPU 컬링·다중 간접 슬롯과 compute dispatch, CPU 준비, 동기 검증을 담당합니다 (5-C4~C6). |
+| `ComputePass` | `passes/compute_pass.hpp`, `compute_pass.cpp` | 프레임 슬롯별 후처리 gain 이미지를 compute로 생성합니다 (5-C3). |
+| `PostProcessPass` | `passes/post_process_pass.hpp`, `post_process_pass.cpp` | HDR bloom 추출·blur·ACES tonemap 패스와 파이프라인을 소유합니다 (5-D4). |
 | `RenderGraph` | `graph/render_graph.hpp`, `graph/render_graph.cpp` | 패스 읽기·쓰기 선언, 의존성 컴파일, 배리어 계획, transient 수명 계산을 합니다. |
 | `TransientPool` | `graph/transient_pool.hpp`, `graph/transient_pool.cpp` | 형식·크기·용도가 같은 transient 이미지를 재사용합니다. |
-| `ScenePass` | `passes/scene_pass.hpp`, `passes/scene_pass.cpp` | 메시·단위 삼각형을 간접·다중·인스턴스·일반 경로로 그립니다. |
+| `ScenePass` | `passes/scene_pass.hpp`, `passes/scene_pass.cpp`, `passes/scene_pass_record.cpp`, `passes/scene_pass_internal.hpp` | `scene_pass.cpp`는 수명·파이프라인·그래프 선언을, `scene_pass_record.cpp`는 GPU cull·다중 간접·간접·다중 드로우·인스턴스·일반 draw 기록을 담당합니다. |
 | `EnvironmentPass` | `passes/environment_pass.hpp`, `passes/environment_pass.cpp` | 절차적 하늘·cubemap 스카이박스와 그리드를 그립니다. |
 | `IBLProbe` | `ibl/ibl_probe.hpp`, `ibl/ibl_probe.cpp` | persistent IBL 큐브맵·BRDF LUT 자원, set 5·스카이 set 0, GPU IBL 생성 파이프라인을 소유합니다 (5-D1, 5-D3). |
 | `ShadowPass` | `passes/shadow_pass.hpp`, `passes/shadow_pass.cpp` | 빛 시점의 깊이 전용 그림자 맵을 만듭니다. |
@@ -140,7 +152,7 @@ flowchart TD
 
 컴파일 결과는 `CompileResult`에 패스 순서, 배리어 계획, 자원 수명이 들어갑니다.
 그래프에 문제가 있으면 `Renderer::record`는 오류를 로그로 남기고, `ScenePass`만 직접 기록하는 예전 경로로 폴백합니다.
-검증 오류 종류, 위상 정렬, 자원 수명, 배리어 기록 규칙, `TransientPool` 동작은 [render-graph.md](../03-sequences/render-graph.md)에 단계별로 정리되어 있습니다.
+검증 오류 종류, 위상 정렬, 자원 수명, 배리어 기록 규칙, `TransientPool` 동작은 [render-graph.md](../03-pipeline/render-graph.md)에 단계별로 정리되어 있습니다.
 
 ### 4.3 persistent 자원과 transient 자원
 
@@ -157,10 +169,13 @@ flowchart TD
 ## 5. ScenePass
 
 `ScenePass`는 월드의 오브젝트를 색상·깊이 부착물에 그리는 메인 패스입니다.
-Phase 4 기준으로 `ScenePass`는 두 가지 그리기 경로를 가집니다.
+현재 `ScenePass`는 여러 그리기 경로를 우선순위에 따라 선택합니다.
 
-- **일반 경로**: 오브젝트마다 변환·색을 push constant로 넘기고 draw를 한 번 기록합니다.
+- **GPU 컬링·다중 간접 경로**: GPU 작성 간접 인수(단독 GPU cull 또는 구간별 multi indirect)를 소비합니다 (5-C4~C6).
+- **간접 경로**: CPU visible 목록으로 만든 간접 인수를 `drawIndirect`/`drawIndexedIndirect`로 기록합니다 (5-B2).
+- **다중 드로우 경로**: 연속된 같은 mesh·pipeline 구간을 `drawMulti` 번들로 기록합니다 (5-A3).
 - **인스턴스 경로**: 배치 하나를 인스턴스 draw 하나로 기록합니다.
+- **일반 경로**: 오브젝트마다 변환·색을 push constant로 넘기고 draw를 한 번 기록합니다.
 
 ### 5.1 descriptor set 구성
 
@@ -250,16 +265,18 @@ bindless off용 셰이더는 `shaders/scene/pertexture/scene_pertexture.vert`,
 
 ### 5.5 그리기 경로 선택 우선순위
 
-`ScenePass::record`는 다음 우선순위로 경로를 고릅니다 (5-B2).
+`ScenePass::record`는 다음 우선순위로 경로를 고릅니다 (5-B2, 5-C4~C6).
 
-1. **간접 경로**: `context.indirect`가 켜져 있고 `resources.indirectReady`가 참이다.
-2. **다중 드로우 경로**: `context.multiDraw`가 켜져 있다.
-3. **인스턴스 경로**: 아래 조건이 모두 맞는다.
+1. **다중 간접 경로**: `resources.multiIndirectReady`이고 `resources.multiSegments`가 비어 있지 않다.
+2. **GPU 컬링 경로**: `resources.gpuCullReady`이고 `resources.gpuCullObjects`가 비어 있지 않다.
+3. **간접 경로**: `context.indirect`가 켜져 있고 `resources.indirectReady`가 참이다.
+4. **다중 드로우 경로**: `context.multiDraw`가 켜져 있다.
+5. **인스턴스 경로**: 아래 조건이 모두 맞는다.
    - `FrameContext::batchList`가 null이 아니다.
    - 인스턴스 업로드 뷰가 유효하고, 업로드한 인스턴스 수가 배치 목록의 인스턴스 수와 같다.
    - 배치가 하나 이상 있다.
    - 인스턴스용 파이프라인이 준비되어 있다.
-4. **일반 경로**: 나머지 경우 `recordPerObject(..., indirect=false)`로 폴백한다.
+6. **일반 경로**: 나머지 경우 `recordPerObject(..., indirect=false)`로 폴백한다.
 
 간접 경로가 준비되지 않았거나 GPU 버퍼 업로드가 실패하면 `indirectReady`가 false가 되어
 다음 경로로 내려갑니다. `--indirect`는 기본값이 `off`이며, 장치가 `drawIndirect`를
@@ -274,7 +291,7 @@ bind·재질·push constant 캐시를 공유해 일반 경로와 같은 상태 �
 간접 기록은 오브젝트당 RHI 간접 draw를 하나씩 제출하므로 push constant를 오브젝트마다 바꿀 수 있고,
 월드 순서와 visible 집합은 일반 경로와 같습니다.
 
-자세한 배칭·업로드 규칙은 아래 §10에서 이어서 설명하고, 실제 순서와 실패 폴백은 [batching-instancing.md](../03-sequences/batching-instancing.md), descriptor·파이프라인·셰이더 계산은 [passes/scene-pass.md](../03-sequences/passes/scene-pass.md)에 있습니다.
+자세한 배칭·업로드 규칙은 아래 §10에서 이어서 설명하고, 실제 순서와 실패 폴백은 [batching-instancing.md](../03-pipeline/batching-instancing.md), descriptor·파이프라인·셰이더 계산은 [passes/scene-pass.md](../03-pipeline/passes/scene-pass.md)에 있습니다.
 
 ### 5.6 ScenePass 통계
 
@@ -376,15 +393,14 @@ false면 비활성 상태로 남습니다.
 `IndirectDrawPath::prepare()`는 `context.indirect`가 꺼져 있거나 업로드할 인수가
 없으면 해당 슬롯의 뷰와 통계를 비웁니다. 비인덱스와 인덱스 인수는 서로 다른
 GPU 버퍼에 나뉘어 올라가며, ScenePass의 간접 기록은 각 버퍼의 `byteOffset`과
-stride로 오브젝트 순서에 맞는 인수를 읽습니다. 간접 기록 자체의 비용 비교와
-기본값 확정은 5-B4에서 측정합니다.
+stride로 오브젝트 순서에 맞는 인수를 읽습니다. 간접 기록 자체의 비용 비교 측정은 Phase 5 벤치마크에 기록되어 있으며, 간접·GPU 컬링·다중 간접 경로는 비용과 슬롯 메모리 때문에 기본값 `off`를 유지합니다.
 
 ---
 
 ## 6. EnvironmentPass
 
 `EnvironmentPass`는 하늘(procedural·cubemap)과 grid 파이프라인을 소유합니다.
-sky의 역투영·구름·헤이즈·cubemap 샘플링과 grid의 교점·깊이 테스트·LOD·프리셋은 [passes/environment-pass.md](../03-sequences/passes/environment-pass.md)에서 자세히 다룹니다.
+sky의 역투영·구름·헤이즈·cubemap 샘플링과 grid의 교점·깊이 테스트·LOD·프리셋은 [passes/environment-pass.md](../03-pipeline/passes/environment-pass.md)에서 자세히 다룹니다.
 
 - **Sky**: 화면 전체를 덮는 삼각형을 그리고, inverse view-projection으로 화면 방향을 월드 방향으로 되돌려 절차적 하늘 그라디언트를 칠하거나 pre-filtered environment cubemap을 샘플링합니다 (`--skybox procedural|cubemap|off`, 기본 `cubemap`). 깊이 테스트와 깊이 쓰기를 끄고, 씬보다 먼저 Clear 상태에 그립니다.
 - **Grid**: 카메라 광선과 XZ 평면의 교점을 셰이더에서 계산해 그리드를 그립니다. minor/major 선, 거리 페이드, X/Z 축 색, 원점 표시를 지원합니다.
@@ -420,7 +436,7 @@ sky의 역투영·구름·헤이즈·cubemap 샘플링과 grid의 교점·깊이
 
 기본 bias 값은 상수 1.230, 기울기 1.750, 최대 0, 노멀 오프셋 0.001입니다.
 그림자 해상도·PCF·bias 비교는 [phase4-c4.md](../../benchmarks/phase4/phase4-c4.md)에 있습니다.
-캐스터 경계·행렬 계산·set 2·배리어·PCF 셰이더 계산은 [passes/shadow-pass.md](../03-sequences/passes/shadow-pass.md)에 자세히 정리되어 있습니다.
+캐스터 경계·행렬 계산·set 2·배리어·PCF 셰이더 계산은 [passes/shadow-pass.md](../03-pipeline/passes/shadow-pass.md)에 자세히 정리되어 있습니다.
 
 ---
 
@@ -452,7 +468,7 @@ draw마다 넘기며, bindless on에서는 set 1 재질 uniform 배열에 채웁
    - `--ibl off`는 zero cubemap·zero BRDF LUT·최대 LOD 0이라 IBL 기여가 0입니다. `--skybox procedural`은 배경만 바꾸고 재질의 IBL 반사는 유지합니다.
 
 Clip 공간 회귀 경로는 조명 계산 없이 base color를 그대로 출력합니다.
-점광·스폿광·CSM·tone mapping·동적 환경 맵은 아직 없습니다.
+점광·스폿광·CSM·동적 환경 맵은 아직 없고, 출력 톤매핑은 Phase 5-D4의 `PostProcessPass`(HDR bloom·ACES tonemap)가 담당합니다.
 
 재질 1개/8개와 조명 on/off 비교는 [phase4-b4.md](../../benchmarks/phase4/phase4-b4.md)에 있습니다.
 
@@ -460,7 +476,7 @@ Clip 공간 회귀 경로는 조명 계산 없이 base color를 그대로 출력
 
 ## 9. 멀티패스와 offscreen 복사
 
-offscreen 형식 선택, R/B 채널 스왑, `CopyPass` 배리어와 transient 재사용은 [passes/copy-pass.md](../03-sequences/passes/copy-pass.md)에서 자세히 다룹니다.
+offscreen 형식 선택, R/B 채널 스왑, `CopyPass` 배리어와 transient 재사용은 [passes/copy-pass.md](../03-pipeline/passes/copy-pass.md)에서 자세히 다룹니다.
 
 `multipass`가 켜져 있으면 씬 색을 swapchain 이미지에 바로 그리지 않고, transient offscreen 이미지에 먼저 그립니다.
 그리고 `CopyPass`가 offscreen 이미지를 swapchain 이미지로 복사합니다.
@@ -478,7 +494,7 @@ WSLg dzn 드라이버에서는 `B8G8R8A8_SRGB` 일반 이미지를 render pass �
 
 ## 10. 배칭과 인스턴싱
 
-`BatchKey` 비교 규칙, 두 번 훑기 알고리즘, 16슬롯 업로드와 폴백 조건은 [batching-instancing.md](../03-sequences/batching-instancing.md)에 단계별로 정리되어 있습니다.
+`BatchKey` 비교 규칙, 두 번 훑기 알고리즘, 16슬롯 업로드와 폴백 조건은 [batching-instancing.md](../03-pipeline/batching-instancing.md)에 단계별로 정리되어 있습니다.
 
 ### 10.1 BatchList
 
@@ -543,7 +559,7 @@ draw 호출에는 배치의 `instanceCount`와 `firstInstance`를 넘깁니다.
 
 ## 11. 카메라와 입력
 
-입력 상태, 키·마우스 라우팅, Free Fly 업데이트 순서, 피킹은 [camera-and-input.md](../03-sequences/camera-and-input.md)에 정리되어 있습니다.
+입력 상태, 키·마우스 라우팅, Free Fly 업데이트 순서, 피킹은 [camera-and-input.md](../03-pipeline/camera-and-input.md)에 정리되어 있습니다.
 
 `Camera`는 eye(위치), target(바라보는 점), up(위쪽 방향), FOV, aspect, near, far를 값으로 가집니다.
 잘못된 값은 생성·갱신 시 `CameraError`로 거부합니다.
@@ -567,7 +583,7 @@ draw 호출에는 배치의 `instanceCount`와 `firstInstance`를 넘깁니다.
 
 ## 12. 메시와 텍스처가 GPU에 올라가는 과정
 
-로딩 worker, 프레임 예산 업로드, 씬 세대·취소·종료 순서는 [async-asset-loading.md](../03-sequences/async-asset-loading.md)에서 다룹니다.
+로딩 worker, 프레임 예산 업로드, 씬 세대·취소·종료 순서는 [async-asset-loading.md](../03-pipeline/async-asset-loading.md)에서 다룹니다.
 
 ### 12.1 메시 업로드
 
@@ -669,26 +685,38 @@ Renderer와 Engine은 매 프레임과 벤치마크 끝에 다음 값을 남깁�
 | `indirectBuffers` / `indirectBufferBytes` / `indirectAllocations` | 살아 있는 간접 GPU 버퍼 수, 총 바이트, 누적 할당 횟수입니다 (5-B2, 5-C6부터 GPU cull/multi writer 슬롯 포함). |
 | `cpu p50/p95`, `gpu p50/p95`, `fence p50/p95` | 프레임 시간 통계입니다. `p50`은 중앙값, `p95`는 95% 프레임이 이 시간 안에 들어온다는 뜻입니다. |
 | `segments` | `record`, `cull`, `batch`, `graph`, `submit` 같은 구간별 시간입니다. |
+| `computeCpu` / `compute` / `queueWait` | compute 제출 CPU 시간·GPU 시간·큐 대기 통계입니다 (5-C). |
+| `iblGpu` / `postprocessGpu` / `iblBytes` / `postprocessBytes` | IBL 생성·후처리 GPU 시간과 persistent/transient 자원 메모리입니다 (5-D3~D5). |
 
-측정 결과는 [phase4-baseline.md](../../benchmarks/phase4/phase4-baseline.md)와 [phase4-maintenance.md](../../benchmarks/phase4/phase4-maintenance.md)에 있습니다.
+측정 결과는 Phase 4 기준선인 [phase4-baseline.md](../../benchmarks/phase4/phase4-baseline.md)와
+Phase 5 측정인 [phase5-d5.md](../../benchmarks/phase5/phase5-d5.md)·[phase5-d6.md](../../benchmarks/phase5/phase5-d6.md)에 있습니다.
 
 ---
 
 ## 15. 코드 위치
 
+`src/nxt/renderer/`는 루트의 공개 진입점과 구현 본체(`renderer.*`) 외에
+`camera/`, `compute/`, `descriptor/`, `frame/`, `graph/`, `ibl/`, `indirect/`, `mesh/`, `passes/`,
+`scene/`, `shadow/`, `texture/`, `upload/`, `world/`의 책임별 하위 폴더로 구성됩니다.
+같은 클래스의 분리 구현 파일(`renderer_graph.cpp`, `scene_pass_record.cpp`, `indirect_gpu_writer_prepare.cpp`·`verify.cpp`)은
+각 책임 폴더에 두고, 구현끼리만 공유하는 헤더는 `*_internal.hpp`와 PRIVATE CMake FILE_SET으로 구분합니다.
+
 | 파일 | 역할 |
 |---|---|
-| `src/nxt/renderer/renderer.hpp` / `renderer.cpp` | Renderer, 컬링·그래프 구성·패스 연결·통계 |
+| `src/nxt/renderer/renderer.hpp` / `renderer.cpp` | Renderer 수명·자원·컬링·패스 리소스 연결 |
+| `src/nxt/renderer/graph/renderer_graph.cpp` | Renderer 프레임 그래프 구성·패스 기록·그래프 통계 |
 | `src/nxt/renderer/renderer_desc.hpp` / `renderer_stats.hpp` | 렌더러 생성 설정·offscreen 형식 선택과 프레임 통계 구조체 |
 | `src/nxt/renderer/frame/frame_context.hpp` | 프레임 입력, 환경 설정, DrawList, BatchList, 조명 값 |
 | `src/nxt/renderer/scene/batch_list.hpp` / `batch_list.cpp` | 배치 키, 인스턴스 데이터, 배치 목록 생성 |
 | `src/nxt/renderer/upload/instance_upload.hpp` / `instance_upload.cpp` | 인스턴스 슬롯 업로더 |
 | `src/nxt/renderer/indirect/indirect_buffer.hpp` / `indirect_buffer.cpp` | 간접 draw 인수 슬롯 계약과 GPU 업로더 (5-B1, 5-B2) |
 | `src/nxt/renderer/indirect/indirect_path.hpp` / `indirect_path.cpp` | 간접 경로 버퍼·업로더·제출 뷰·통계 소유 (5-B2) |
+| `src/nxt/renderer/indirect/indirect_gpu_writer.hpp` / `indirect_gpu_writer.cpp`·`indirect_gpu_writer_prepare.cpp`·`indirect_gpu_writer_verify.cpp`·`indirect_gpu_writer_internal.hpp` | GPU 컬링·다중 간접 writer의 슬롯 기록(본체), CPU 준비, 동기 검증, 내부 공유 계약 분리 (5-C4~5-C6) |
 | `src/nxt/renderer/ibl/ibl_probe.hpp` / `ibl_probe.cpp` | persistent IBL 큐브맵·BRDF LUT 자원, set 5·스카이 set 0, GPU IBL 생성 파이프라인 소유 (5-D1, 5-D3) |
 | `src/nxt/renderer/graph/render_graph.hpp` / `render_graph.cpp` | 패스 선언, 컴파일, 배리어, 수명 계산 |
 | `src/nxt/renderer/graph/transient_pool.hpp` / `transient_pool.cpp` | transient 이미지 풀 |
-| `src/nxt/renderer/passes/scene_pass.hpp` / `scene_pass.cpp` | 씬 패스, 재질·인스턴스 draw, 셰이더 계약 연결 |
+| `src/nxt/renderer/passes/scene_pass.hpp` / `scene_pass.cpp` | 씬 패스 수명·파이프라인 생성·그래프 선언·셰이더 계약 연결 |
+| `src/nxt/renderer/passes/scene_pass_record.cpp` / `scene_pass_internal.hpp` | 씬 패스 draw 기록 경로(간접·다중·인스턴스·일반)와 같은 클래스 구현끼리 공유하는 내부 상수 |
 | `src/nxt/renderer/passes/environment_pass.hpp` / `environment_pass.cpp` | 스카이박스와 그리드 |
 | `src/nxt/renderer/passes/shadow_pass.hpp` / `shadow_pass.cpp` | 그림자 맵과 깊이 패스 |
 | `src/nxt/renderer/passes/copy_pass.hpp` / `copy_pass.cpp` | offscreen에서 swapchain으로 복사 |
@@ -718,20 +746,21 @@ Renderer와 Engine은 매 프레임과 벤치마크 끝에 다음 값을 남깁�
 - bindless off 경로는 텍스처 descriptor set을 최대 256개까지 발급할 수 있는 per-texture pool을 씁니다 (5-A4).
 - 간접 경로는 5-B2에서 `IndirectDrawPath`와 `ScenePass` 간접 기록으로 연결했습니다.
   오브젝트마다 push constant가 달라 `drawCount = 1` 간접 draw를 제출하며, 기본값은 `off`입니다.
-  per-object 대비 비용 비교와 최종 기본값은 5-B4에서 측정합니다.
-- 방향광 하나·상수 ambient·정적 환경 맵 IBL을 씁니다. 동적 환경 맵, 점광, 스폿광, CSM, bloom·tone mapping은 아직 없습니다.
+  GPU 컬링·다중 간접 경로(5-C4~C6)도 opt-in이며 기본값은 `off`입니다.
+- 방향광 하나·상수 ambient·정적 환경 맵 IBL과 HDR bloom·ACES tonemap 후처리(5-D4)를 지원합니다.
+  동적 환경 맵, 점광, 스폿광, CSM, FXAA/TAA는 아직 없습니다.
 - 그림자 패스는 아직 오브젝트마다 draw를 기록하므로, 10만 캐스터에서는 그림자 패스가 병목으로 남습니다.
 - WSLg dzn에서는 immediate present가 FIFO로 폴백되고, offscreen RGBA 우회와 인스턴스 슬롯 사전 할당이 필요합니다.
-- 전체 문제 목록과 부채는 [phase4-maintenance.md](../../benchmarks/phase4/phase4-maintenance.md)에 있습니다.
+- 전체 문제 목록과 부채는 [phase5-d6.md](../../benchmarks/phase5/phase5-d6.md)와 [phase4-maintenance.md](../../benchmarks/phase4/phase4-maintenance.md)에 있습니다.
 
 함께 읽으면 좋은 문서는 다음과 같습니다.
 
-- [NXT Engine 아키텍처](../01-overview/architecture.md) — 전체 구조와 Phase 4 렌더링 아키텍처를 쉬운 말로 설명
+- [NXT Engine 아키텍처](../01-overview/architecture.md) — 전체 구조와 Phase 4·5 렌더링 아키텍처를 쉬운 말로 설명
 - [rhi.md](rhi.md) — 정점 입력, 인스턴스 step rate, 장치 손실/OOM 정책
-- [rendering.md](../03-sequences/rendering.md) — 한 프레임의 렌더링 순서
-- [render-graph.md](../03-sequences/render-graph.md) — 그래프 적용 상세
-- [passes/](../03-sequences/passes/) — ScenePass·ShadowPass·EnvironmentPass·CopyPass 상세
-- [batching-instancing.md](../03-sequences/batching-instancing.md) — 배칭·인스턴싱 순서
+- [rendering.md](../03-pipeline/rendering.md) — 한 프레임의 렌더링 순서
+- [render-graph.md](../03-pipeline/render-graph.md) — 그래프 적용 상세
+- [passes/](../03-pipeline/passes/) — ScenePass·ShadowPass·EnvironmentPass·CopyPass 상세
+- [batching-instancing.md](../03-pipeline/batching-instancing.md) — 배칭·인스턴싱 순서
 - [phase4.md](../../roadmap/phase4.md) — Phase 4 전체 계약과 완료 조건
 - [phase4-baseline.md](../../benchmarks/phase4/phase4-baseline.md) — Phase 4 기준선과 Phase 5 인계
 
@@ -757,7 +786,7 @@ Renderer와 Engine은 매 프레임과 벤치마크 끝에 다음 값을 남깁�
 
 `ScenePass`는 매 프레임 `FrameUniforms::cameraPosition.xyz`에 월드 카메라 위치를, `.w`에 `IBLProbe::maxPrefilterLod()`(기본 5밉 → 4.0, `--ibl off` → 0.0)를 기록한다. 프래그먼트 셰이더는 표면의 월드 위치·노멀과 이 카메라 위치로 `V`와 `R = reflect(-V, N)`를 계산해 irradiance diffuse, pre-filtered specular(roughness × `cameraPosition.w`), BRDF LUT를 샘플링한다. 첫 프레임에 한 번 구운 큐브맵은 다시 굽지 않으므로 카메라가 움직일 때 반사 방향과 하이라이트가 매 프레임 갱신된다.
 
-`EnvironmentPass`의 sky는 `SkyboxMode::Procedural`(절차적 하늘), `Cubemap`(pre-filtered cubemap), `Off`(sky 패스 미선언) 중 하나를 그린다. 시작값은 `--skybox procedural|cubemap|off`(기본 `cubemap`)이고 `F2`로 바꾼다. `--skybox procedural`은 배경 하늘 경로만 바꾸며 재질의 set 5 IBL 반사는 그대로 유지한다. 상세 절차는 [scene-pass.md](../03-sequences/passes/scene-pass.md) §8.2와 [environment-pass.md](../03-sequences/passes/environment-pass.md) §2에 있다.
+`EnvironmentPass`의 sky는 `SkyboxMode::Procedural`(절차적 하늘), `Cubemap`(pre-filtered cubemap), `Off`(sky 패스 미선언) 중 하나를 그린다. 시작값은 `--skybox procedural|cubemap|off`(기본 `cubemap`)이고 `F2`로 바꾼다. `--skybox procedural`은 배경 하늘 경로만 바꾸며 재질의 set 5 IBL 반사는 그대로 유지한다. 상세 절차는 [scene-pass.md](../03-pipeline/passes/scene-pass.md) §8.2와 [environment-pass.md](../03-pipeline/passes/environment-pass.md) §2에 있다.
 
 ## 5-D4 HDR 후처리 패스
 

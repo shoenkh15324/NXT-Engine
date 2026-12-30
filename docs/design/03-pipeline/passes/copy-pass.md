@@ -191,8 +191,8 @@ offscreen `sceneColor`는 프레임이 끝나면 파괴되지 않고 `TransientP
 
 - offscreen 경로는 화면 크기 이미지를 하나 더 쓰고 마지막에 전체 이미지를 복사하므로 대역폭 비용이 추가됩니다.
 - 서로 다른 해상도로의 업스케일·다운스케일이나 필터링은 지원하지 않습니다.
-- dzn 채널 스왑은 offscreen 형식과 swapchain 형식이 다를 때를 가정한 raw copy 보정입니다. 블렌딩이 필요한 후처리 패스를 추가하면 채널 처리 규칙을 다시 정리해야 합니다.
-- `CopyPass`는 현재 "그래프만으로 패스를 자원으로 연결해 실행하는 경로"를 증명하는 최소 복사 패스입니다. HDR 톤매핑·포스트프로세스는 아직 없습니다.
+- dzn 채널 스왑은 LDR offscreen 형식과 swapchain 형식이 다를 때를 가정한 raw copy 보정입니다. HDR 후처리(5-D4)는 `PostProcessPass`가 tonemap 결과를 swapchain 색 부착물에 직접 쓰고 채널 스왑을 적용하지 않으므로, `CopyPass`는 후처리 off의 LDR 경로에서만 이 보정을 사용합니다.
+- `CopyPass`는 후처리 off 경로에서 "그래프만으로 패스를 자원으로 연결해 실행하는 경로"를 증명하는 최소 복사 패스입니다. HDR bloom·tonemap은 `PostProcessPass`가 담당합니다 (5-D4).
 
 ---
 
@@ -202,6 +202,7 @@ offscreen `sceneColor`는 프레임이 끝나면 파괴되지 않고 `TransientP
 |---|---|
 | [`src/nxt/renderer/passes/copy_pass.hpp`](../../../../src/nxt/renderer/passes/copy_pass.hpp), [`copy_pass.cpp`](../../../../src/nxt/renderer/passes/copy_pass.cpp) | 그래프 선언과 `copyImage` 기록 |
 | [`src/nxt/renderer/renderer_desc.hpp`](../../../../src/nxt/renderer/renderer_desc.hpp) | `offscreenColorFormatFor()`, `RendererDesc::offscreenEnabled` |
-| [`src/nxt/renderer/renderer.cpp`](../../../../src/nxt/renderer/renderer.cpp) | offscreen 자원 import·생성, copy 선언, 채널 스왑 플래그 |
+| [`src/nxt/renderer/renderer.cpp`](../../../../src/nxt/renderer/renderer.cpp) | offscreen 설정 보관·자원 생성 |
+| [`src/nxt/renderer/graph/renderer_graph.cpp`](../../../../src/nxt/renderer/graph/renderer_graph.cpp) | offscreen 자원 import, copy 선언, 채널 스왑 플래그 |
 | [`src/nxt/renderer/graph/transient_pool.cpp`](../../../../src/nxt/renderer/graph/transient_pool.cpp) | transient 이미지 풀과 배리어 기록 |
 | [`shaders/scene/scene.frag`](../../../../shaders/scene/scene.frag), [`shaders/environment/sky.frag`](../../../../shaders/environment/sky.frag), [`shaders/environment/grid.frag`](../../../../shaders/environment/grid.frag) | offscreen R/B 스왑 출력 |

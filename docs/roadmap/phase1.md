@@ -461,5 +461,5 @@ Phase 2가 이 표를 기준선으로 쓴다.
 ## 10. 참고 문서
 
 - [`CODING_RULES.md`](../CODING_RULES.md) §9 · §10 · §16 · §17
-- [`frame.md`](../design/frame.md) §5 · §6 · §9
-- [`scene_world.md`](../design/scene_world.md) §1–§2 · §5–§6
+- [`frame.md`](../design/03-pipeline/frame.md) §5 · §6 · §9
+- [`engine.md`](../design/02-components/engine.md) §1–§2 · §5–§6

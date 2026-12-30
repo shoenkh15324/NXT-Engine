@@ -1,9 +1,9 @@
 # NXT Engine 아키텍처
 
-NXT Engine이 어떻게 구성되어 있는지, 각 레이어가 어떤 역할을 하며 Phase 4에서 렌더링 구조가 어떻게 확장되었는지 설명합니다.
+NXT Engine이 어떻게 구성되어 있는지, 각 레이어가 어떤 역할을 하며 Phase 4·5에서 렌더링 구조가 어떻게 확장되었는지 설명합니다.
 
 초보자도 "전체 그림"을 그릴 수 있도록, 중요한 개념만 추려서 설명합니다.
-Phase 4의 정확한 계약과 측정값은 [phase4.md](../../roadmap/phase4.md), [phase4-baseline.md](../../benchmarks/phase4/phase4-baseline.md), [phase4-maintenance.md](../../benchmarks/phase4/phase4-maintenance.md)에 있고, 이 문서는 구조와 "무엇을 왜 만들었는지"를 이해하는 데 집중합니다.
+Phase 4·5의 정확한 계약과 측정값은 [phase4.md](../../roadmap/phase4.md), [phase5.md](../../roadmap/phase5.md), [phase4-baseline.md](../../benchmarks/phase4/phase4-baseline.md), [phase5-d6.md](../../benchmarks/phase5/phase5-d6.md)에 있고, 이 문서는 구조와 "무엇을 왜 만들었는지"를 이해하는 데 집중합니다.
 
 ---
 
@@ -144,7 +144,7 @@ flowchart LR
 
 이 흐름은 2-A(메시 로딩) 단계에서 구현된 내용입니다.
 2-A7은 이 흐름 중 **실패 시 기존 씬 유지**와 **종료 시 모든 자원 소유자 정리**를 검증하는 작업입니다.
-비동기 로딩의 시간 순서와 씬 세대·취소 규칙은 [async-asset-loading.md](../03-sequences/async-asset-loading.md)에 있습니다.
+비동기 로딩의 시간 순서와 씬 세대·취소 규칙은 [async-asset-loading.md](../03-pipeline/async-asset-loading.md)에 있습니다.
 
 2-B의 텍스처 경로도 같은 `AsyncAssetLoader`를 씁니다.
 `--texture` 요청은 GPU 핸들을 예약한 뒤 worker에서 glTF 이미지를 디코딩하고, `AssetLoader::pump()`가 예산 안에서 `TextureUploader` 업로드 → `TextureRegistry::fill()`로 예약 슬롯을 채웁니다.
@@ -168,7 +168,7 @@ NXT Engine은 크게 두 가지 스레드 그룹을 가집니다.
 
 ---
 
-## 5. Phase 4 렌더링 아키텍처
+## 5. 렌더링 아키텍처 (Phase 4·5)
 
 Phase 4 이전에는 `ScenePass` 하나가 화면에 보이는 오브젝트를 모두 그렸습니다.
 그 구조는 단순했지만, 패스 사이의 순서와 자원 수명을 관리하는 규칙이 없었고, 재질·조명·그림자도 없었으며, 오브젝트가 10만 개가 되면 draw 호출을 10만 번 가까이 기록해야 했습니다.
@@ -182,7 +182,8 @@ Phase 4는 이 문제를 네 갈래로 해결했습니다.
 | 4-C 그림자 | 빛 시점에서 깊이를 한 번 더 그려서 그림자를 만들 수 있는가? | `ShadowPass`가 2048×2048 깊이 맵을 만들고, 본 패스가 bias와 PCF로 그림자를 샘플링합니다. |
 | 4-D draw 호출 절감 | 10만 오브젝트의 draw 호출 비용을 줄일 수 있는가? | 메시·재질·파이프라인이 같은 오브젝트를 배치로 묶고, 배치 하나를 인스턴스 draw 하나로 그립니다. |
 
-이제 기본 실행은 3D 데모 씬을 보여 주고, `multipass`, `shadow`, `lighting`, `instancing`이 모두 기본으로 켜져 있습니다.
+이제 기본 실행은 3D 데모 씬을 보여 주고, `multipass`, `shadow`, `lighting`, `instancing`, `ibl`, `postprocess`가 기본으로 켜져 있습니다.
+GPU 컬링, 다중 간접, 비동기 compute, 전용 transfer 큐 경로는 Phase 5의 opt-in 기능입니다.
 
 ### 5.1 꼭 알아야 할 용어
 
@@ -244,7 +245,7 @@ flowchart TD
 - `multipass`가 꺼져 있으면 offscreen 대신 swapchain 이미지에 바로 그리고 `CopyPass`를 쓰지 않습니다.
 
 기본 설정에서는 `shadow → sky → scene → grid → copy` 다섯 패스가 실행됩니다.
-세부 실행 순서는 [rendering.md](../03-sequences/rendering.md)에, 각 패스 내부는 [passes/](../03-sequences/passes/) 폴더에 정리되어 있습니다.
+세부 실행 순서는 [rendering.md](../03-pipeline/rendering.md)에, 각 패스 내부는 [passes/](../03-pipeline/passes/) 폴더에 정리되어 있습니다.
 
 ### 5.3 렌더 그래프: 패스 순서를 코드가 정하게 하기
 
@@ -264,7 +265,7 @@ Phase 4 이전에는 "지금 어떤 패스를 어떤 순서로 그릴지"를 `Re
 이 덕분에 멀티패스를 켜도 프레임마다 이미지가 새로 생기지 않고, 300프레임을 돌려도 transient 메모리가 늘어나지 않습니다.
 
 그래프에 문제가 생기면 `Renderer`는 오류를 로그로 남기고, 예전처럼 `ScenePass`만 직접 기록하는 단순 경로로 폴백합니다.
-구현 세부는 [render-graph.md](../03-sequences/render-graph.md)와 [Renderer 컴포넌트 설계](../02-components/renderer.md)를 참고하세요.
+구현 세부는 [render-graph.md](../03-pipeline/render-graph.md)와 [Renderer 컴포넌트 설계](../02-components/renderer.md)를 참고하세요.
 
 ### 5.4 하늘과 그리드: 화면의 방향과 크기를 알려 주기
 
@@ -284,7 +285,7 @@ Phase 4 이전에는 "지금 어떤 패스를 어떤 순서로 그릴지"를 `Re
 바닥면은 `Y=0`에 있고, 그리드 평면은 바닥면보다 살짝 위인 `Y=+0.02`에 있어서 그리드 선이 바닥에 묻히지 않고 화면에 보입니다.
 바닥면은 그림자를 받기만 하고 그림자 맵을 만들지 않도록 `castsShadow=false`로 두어, 거대한 바닥면이 그림자 맵의 경계를 불필요하게 키우지 않게 했습니다.
 
-sky·grid 파이프라인, uniform, 그래프 배리어는 [environment-pass.md](../03-sequences/passes/environment-pass.md)에서 자세히 다룹니다.
+sky·grid 파이프라인, uniform, 그래프 배리어는 [environment-pass.md](../03-pipeline/passes/environment-pass.md)에서 자세히 다룹니다.
 
 ### 5.5 재질과 조명: 표면과 빛을 데이터로 다루기
 
@@ -309,11 +310,11 @@ Phase 4의 재질은 다음 값을 가집니다.
 - ambient: 모든 표면에 더해지는 최소한의 주변광입니다.
 - IBL: 고정 환경 큐브맵의 irradiance로 확산 환경광을, pre-filtered cubemap과 BRDF LUT로 시점 의존 반사를 계산합니다 (5-D1, 5-D2). 표면·카메라 월드 위치와 노멀에서 `V`와 `R = reflect(-V, N)`를 매 프레임 계산하므로 카메라는 움직일 때 금속 반사가 정적 큐브맵을 다시 굽지 않고 따라갑니다.
 
-현재는 방향광 하나, 상수 ambient, 정적 환경 맵 IBL이 있고 점광·스폿광·CSM·tone mapping·동적 환경 맵은 아직 없습니다.
+현재는 방향광 하나, 상수 ambient, 정적 환경 맵 IBL이 있고, 출력 톤매핑은 Phase 5-D4의 HDR bloom·ACES tonemap 후처리가 담당합니다. 점광·스폿광·CSM·동적 환경 맵은 아직 없습니다.
 `--lighting off`를 주면 직접광 색을 0으로 만들어 ambient와 IBL만 남깁니다.
 `--ibl off`는 IBL 기여를 0으로 만들고, `--skybox procedural`은 배경만 절차적 하늘로 두고 재질의 IBL 반사는 유지합니다.
 
-재질 1개와 8개, 조명 on/off 비교는 [phase4-b4.md](../../benchmarks/phase4/phase4-b4.md)에 있고, descriptor set·push constant·파이프라인 캐시는 [scene-pass.md](../03-sequences/passes/scene-pass.md)에 정리되어 있습니다.
+재질 1개와 8개, 조명 on/off 비교는 [phase4-b4.md](../../benchmarks/phase4/phase4-b4.md)에 있고, descriptor set·push constant·파이프라인 캐시는 [scene-pass.md](../03-pipeline/passes/scene-pass.md)에 정리되어 있습니다.
 
 ### 5.6 그림자: 빛 시점에서 한 번 더 그리기
 
@@ -335,7 +336,7 @@ Phase 4의 재질은 다음 값을 가집니다.
 바닥면이 대표적인 예입니다.
 
 그림자가 생기지 않아야 할 곳에 어두운 자국이 생기지 않도록, `scene.frag`는 그림자 맵의 깊이 범위를 벗어난 샘플을 "그림자 없음"으로 처리합니다.
-그림자 해상도·PCF·bias 비교는 [phase4-c4.md](../../benchmarks/phase4/phase4-c4.md)에 있고, 행렬·텍셀 스냅·그림자 패스 배리어는 [shadow-pass.md](../03-sequences/passes/shadow-pass.md)에 있습니다.
+그림자 해상도·PCF·bias 비교는 [phase4-c4.md](../../benchmarks/phase4/phase4-c4.md)에 있고, 행렬·텍셀 스냅·그림자 패스 배리어는 [shadow-pass.md](../03-pipeline/passes/shadow-pass.md)에 있습니다.
 
 ### 5.7 멀티패스와 offscreen: 한 번 더 거쳐서 그리기
 
@@ -347,7 +348,7 @@ WSLg dzn 드라이버에서는 `B8G8R8A8_SRGB` 일반 이미지를 offscreen 색
 또한 dzn에서 렌더 루프 중 인스턴스 버퍼를 새로 할당할 때도 장치 손실이 생겨서, 인스턴싱이 켜져 있으면 첫 프레임 전에 인스턴스 슬롯을 미리 잡아 둡니다.
 
 자세한 조사는 [issues/0002](../../issues/0002-dzn-b8g8r8a8srgb-offscreen-device-lost.md)에 있습니다.
-기본 데모는 `multipass`가 기본으로 켜져 있고, 형식 선택·채널 스왑·배리어는 [copy-pass.md](../03-sequences/passes/copy-pass.md)에서 다룹니다.
+기본 데모는 `multipass`가 기본으로 켜져 있고, 형식 선택·채널 스왑·배리어는 [copy-pass.md](../03-pipeline/passes/copy-pass.md)에서 다룹니다.
 
 ### 5.8 배칭과 인스턴싱: 10만 draw를 1 draw로 줄이기
 
@@ -399,7 +400,7 @@ WSLg dzn 드라이버에서는 `B8G8R8A8_SRGB` 일반 이미지를 offscreen 색
 10만 인스턴스 비교 결과는 [phase4-baseline.md](../../benchmarks/phase4/phase4-baseline.md)에 있습니다.
 그림자를 끈 상태에서 draw가 98,910개에서 1개로 줄었고, `cpu record`와 `gpu frame`도 함께 줄었습니다.
 다만 그림자를 켜면 그림자 패스가 아직 오브젝트마다 draw를 기록하므로, 그 부분이 다음 최적화 대상입니다.
-배칭·업로드의 구현 순서는 [batching-instancing.md](../03-sequences/batching-instancing.md)에 있습니다.
+배칭·업로드의 구현 순서는 [batching-instancing.md](../03-pipeline/batching-instancing.md)에 있습니다.
 
 ### 5.9 카메라와 입력
 
@@ -416,7 +417,21 @@ WSLg dzn 드라이버에서는 `B8G8R8A8_SRGB` 일반 이미지를 offscreen 색
 - `F1`, `F2`, `F3`, `Home`, `R`: 환경 토글, 프리셋 순환, 프레이밍, 초기화
 
 카메라 이동은 `CameraController`가 처리하고, 환경 단축키는 `Engine::handleEnvironmentKeys`가 카메라 입력과 분리해서 처리합니다.
-플랫폼 입력 매핑과 업데이트 순서는 [camera-and-input.md](../03-sequences/camera-and-input.md)에 정리되어 있습니다.
+플랫폼 입력 매핑과 업데이트 순서는 [camera-and-input.md](../03-pipeline/camera-and-input.md)에 정리되어 있습니다.
+
+### 5.10 Phase 5 확장: 바인드리스·IBL·HDR 후처리·간접/컴퓨트
+
+Phase 5에서는 Phase 4의 기본 렌더 경로 위에 다음 기능이 추가되었습니다.
+
+- **bindless 재질·텍스처**: set 1의 고정 크기 texture/material 배열과 `BindlessHeap`, per-texture fallback 경로를 추가했습니다 (5-A).
+- **간접 draw와 GPU 컬링**: CPU 간접 인수 경로(5-B), GPU compute로 컬링·compaction하는 경로(5-C4), 구간별 다중 간접과 `IndirectObjectRecord` 경로(5-C5), 32,768 소스 청크와 64-lane workgroup 병렬화(5-C6)를 추가했습니다. 모두 기본값은 `off`인 opt-in입니다.
+- **비동기 compute·transfer 큐**: 전용 queue family가 있으면 compute·transfer 제출을 분리하고, 없으면 graphics queue로 폴백합니다 (5-C1/C2).
+- **GPU IBL**: `IBLProbe`가 persistent cubemap/BRDF 자원을 소유하고, 첫 프레임 그래프의 compute 패스가 irradiance·prefiltered·BRDF LUT를 1회 생성합니다 (5-D1~D3).
+- **HDR 후처리**: `PostProcessPass`가 `hdrScene`에 대한 bloom 추출·blur·ACES tonemap을 수행하고, 후처리 off이면 기존 `CopyPass`/직접 그리기 경로를 유지합니다 (5-D4).
+- **측정·수명 검증**: `FrameSummary`/벤치마크 로그/JSON에 compute·IBL·후처리·간접 슬롯 지표가 추가되고, 300프레임 `ResourceSnapshot` stress가 IBL·후처리·bindless·indirect 자원을 포함합니다 (5-D5/D6).
+
+세부 구조는 [Renderer 컴포넌트 문서](../02-components/renderer.md)의 5-C3~5-D4 절과
+[phase5-d6.md](../../benchmarks/phase5/phase5-d6.md)에 정리되어 있습니다.
 
 ---
 
@@ -427,7 +442,7 @@ WSLg dzn 드라이버에서는 `B8G8R8A8_SRGB` 일반 이미지를 offscreen 색
 | 1 | [batch_list.hpp](../../../src/nxt/renderer/scene/batch_list.hpp) | 배치 키와 인스턴스 데이터가 무엇인지 먼저 이해합니다. |
 | 2 | [instance_upload.hpp](../../../src/nxt/renderer/upload/instance_upload.hpp) | 인스턴스 데이터가 GPU로 어떻게 올라가는지 봅니다. |
 | 3 | [scene_pass.hpp](../../../src/nxt/renderer/passes/scene_pass.hpp) | 일반 경로와 인스턴스 경로가 draw를 어떻게 기록하는지 봅니다. |
-| 4 | [renderer.cpp](../../../src/nxt/renderer/renderer.cpp) | 인스턴스 업로드, 그래프 구성, 패스 연결을 봅니다. |
+| 4 | [renderer_graph.cpp](../../../src/nxt/renderer/graph/renderer_graph.cpp) | 인스턴스 업로드, 그래프 구성, 패스 기록을 봅니다. |
 | 5 | [render_graph.hpp](../../../src/nxt/renderer/graph/render_graph.hpp) | 패스 선언과 컴파일 규칙을 봅니다. |
 | 6 | [shadow_pass.cpp](../../../src/nxt/renderer/passes/shadow_pass.cpp) | 그림자 패스가 깊이를 어떻게 기록하는지 봅니다. |
 | 7 | [environment_pass.cpp](../../../src/nxt/renderer/passes/environment_pass.cpp) | 하늘과 그리드 패스를 봅니다. |
@@ -472,26 +487,43 @@ WSLg dzn 드라이버에서는 `B8G8R8A8_SRGB` 일반 이미지를 offscreen 색
 ## 8. 현재 한계
 
 - 조명은 방향광 하나, 상수 ambient, 정적 환경 맵 IBL을 씁니다. 동적 환경 맵·점광·스폿광·CSM은 아직 없습니다.
-- 후처리(bloom, tonemap, FXAA, TAA)와 HDR 출력은 아직 없습니다.
-- 그림자 패스는 아직 오브젝트마다 draw를 기록합니다. 본 패스는 인스턴싱으로 줄였지만, 10만 캐스터 그림자에서는 그림자 패스가 주요 병목으로 남아 있습니다.
-- 인스턴스 업로드 memcpy 비용은 별도로 분리해 계측하지 않고 `batch` 구간과 업로드 바이트로 관찰합니다.
-- WSLg dzn에서는 immediate present가 지원되지 않아 FIFO로 폴백되고, offscreen 형식과 인스턴스 슬롯 사전 할당 같은 우회가 필요합니다.
-- 상세한 부채는 [phase4-maintenance.md](../../benchmarks/phase4/phase4-maintenance.md) §6에 정리되어 있습니다.
+
+- HDR bloom·ACES tonemap 후처리(5-D4)는 구현됐지만 FXAA·TAA 등 안티앨리어싱은 아직 없습니다.
+
+- 그림자 패스는 아직 오브젝트마다 draw를 기록합니다. 본 패스는 인스턴싱·간접 경로로 줄였지만, 10만 캐스터 그림자에서는 그림자 패스가 주요 병목으로 남아 있습니다.
+
+- 인스턴스 업로드 `memcpy` 비용은 별도로 분리해 계측하지 않고 `batch` 구간과 업로드 바이트로 관찰합니다.
+
+- WSLg dzn에서는 immediate present가 지원되지 않아 FIFO로 폴백되고, offscreen RGBA 형식 회피와 인스턴스 슬롯 사전 할당이 필요합니다.
+
+- GPU 컬링·다중 간접·비동기 compute·전용 transfer는 opt-in이며, GPU 컬링/다중 간접 슬롯은 4레인 기준 약 182MiB를 사용합니다.
+
+- 상세한 부채는 [phase5-d6.md](../../benchmarks/phase5/phase5-d6.md) §6과 [phase4-maintenance.md](../../benchmarks/phase4/phase4-maintenance.md) §6에 정리되어 있습니다.
 
 ---
 
 ## 9. 더 읽을 문서
 
 - [renderer.md](../02-components/renderer.md) — Renderer, RenderGraph, ScenePass, EnvironmentPass, ShadowPass, BatchList, InstanceUploader의 설계
+
 - [rhi.md](../02-components/rhi.md) — RHI, 정점 입력, 인스턴스 step rate, 장치 손실/OOM 정책
-- [rendering.md](../03-sequences/rendering.md) — 한 프레임의 렌더링 순서
-- [render-graph.md](../03-sequences/render-graph.md) — RenderGraph 적용 상세
-- [passes/](../03-sequences/passes/) — ScenePass·ShadowPass·EnvironmentPass·CopyPass 상세
-- [batching-instancing.md](../03-sequences/batching-instancing.md) — 배칭과 인스턴싱 시퀀스
+
+- [rendering.md](../03-pipeline/rendering.md) — 한 프레임의 렌더링 순서
+
+- [render-graph.md](../03-pipeline/render-graph.md) — RenderGraph 적용 상세
+
+- [passes/](../03-pipeline/passes/) — ScenePass·ShadowPass·EnvironmentPass·CopyPass 상세
+
+- [batching-instancing.md](../03-pipeline/batching-instancing.md) — 배칭과 인스턴싱 시퀀스
+
 - [phase4.md](../../roadmap/phase4.md) — Phase 4 전체 계약과 완료 조건
+
 - [phase4-baseline.md](../../benchmarks/phase4/phase4-baseline.md) — 10만 오브젝트와 토글별 측정 결과
+
 - [phase4-b4.md](../../benchmarks/phase4/phase4-b4.md) — 재질·조명 비용
+
 - [phase4-c4.md](../../benchmarks/phase4/phase4-c4.md) — 그림자 품질·비용
+
 - [phase4-maintenance.md](../../benchmarks/phase4/phase4-maintenance.md) — 유지보수 게이트, 부채, 장치 손실/OOM 정책
 
 ---
@@ -501,8 +533,9 @@ WSLg dzn 드라이버에서는 `B8G8R8A8_SRGB` 일반 이미지를 offscreen 색
 | 목적 | 경로 |
 |---|---|
 | 엔진 진입점 | `apps/sandbox/main.cpp` |
-| 엔진 핵심 | `src/nxt/engine/engine.cpp`, `engine.hpp` |
-| 렌더러 | `src/nxt/renderer/renderer.cpp`, `renderer.hpp` |
+| 엔진 핵심 | `src/nxt/engine/engine.cpp`, `engine.hpp`, `engine_input.cpp` |
+| 엔진 서브시스템 | `src/nxt/engine/frame/`, `features/`, `benchmark/`, `scene/` |
+| 렌더러 | `src/nxt/renderer/renderer.cpp`, `renderer.hpp`, `graph/renderer_graph.cpp` |
 | IBL 환경 맵·descriptor | `src/nxt/renderer/ibl/` |
 | 텍스처 업로드·registry | `src/nxt/renderer/texture/` |
 | 잡 시스템 | `src/nxt/core/jobs/` |

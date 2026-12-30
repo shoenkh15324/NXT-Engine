@@ -138,8 +138,12 @@ Renderer 생성자는 멤버 초기화 목록에서 먼저 RHI 자원 일부와 
    - 실제 이미지 생성·파괴를 Renderer의 RHI 호출로 주입하는 팩토리와 함께 생성
 8. **InstanceUploader**
    - 아직 슬롯 버퍼는 만들지 않고 디바이스 참조만 보관
-9. **MeshUploader·TextureUploader**
-   - 각각 업로드 예산과 texture descriptor layout·pool·sampler를 받아 생성
+9. **MeshUploader·TextureUploader·UploadQueue**
+   - 각각 업로드 예산과 texture descriptor layout·pool·sampler, 비동기 업로드 큐를 받아 생성
+10. **Phase 5 경로**
+    - `BindlessHeap`/`BindlessMaterialSet`(bindless on) 또는 per-texture descriptor pool·layout(bindless off)
+    - `IndirectDrawPath`·`IndirectGpuWriter`(CPU 간접·GPU 컬링·다중 간접 슬롯)
+    - `ComputeQueue`·`ComputePass`(후처리 gain compute), `UploadQueue`(전용 transfer 폴백 포함)
 
 ### 4.2 생성자 본문
 
@@ -158,6 +162,8 @@ Renderer 생성자는 멤버 초기화 목록에서 먼저 RHI 자원 일부와 
    - 그림자 set 2, 후처리 gain set 3, 다중 간접 오브젝트 레코드 set 4, IBL set 5 layout을 pipeline layout에 연결합니다.
    - swapchain/offscreen 색 형식별로 단위 삼각형·메시·인스턴스·간접 파이프라인을 미리 만듭니다.
    - 공유 단위 삼각형 정점 버퍼를 만듭니다.
+5. bindless on이면 `BindlessMaterialSet`과 fallback texture/material 슬롯을 준비하고, off이면 per-texture descriptor pool을 TextureUploader에 연결합니다.
+6. `IndirectGpuWriter`의 오브젝트 레코드 layout을 ScenePass pipeline layout에 연결하고, GPU 컬링·다중 간접·검증 모드의 활성 상태를 시작 로그에 남깁니다.
 
 이 시점에는 아직 프레임을 그리지 않았고, 이후 `ScenePass::record()`에서 파이프라인을 새로 만들지 않는 상태가 됩니다.
 
@@ -244,6 +250,10 @@ Engine 생성자는 마지막에 카메라와 입력 상태를 준비합니다.
 | **Renderer** | 렌더 그래프 패스·descriptor·sampler·그림자 자원·IBL 환경 맵·transient 풀·인스턴스 슬롯·GPU registry 소유 |
 | **IBLProbe** | persistent IBL 큐브맵·BRDF LUT 자원, set 5·cubemap sky set 0 descriptor, GPU IBL 생성 파이프라인 소유 |
 | **ScenePass** | 셰이더 계약 검증(IBL set 5 포함), 프레임 uniform 슬롯, 파이프라인 캐시, 단위 삼각형 버퍼 소유 |
+| **ComputePass** | 프레임 슬롯별 후처리 gain 이미지를 compute로 생성하는 파이프라인과 descriptor 소유 (5-C3) |
+| **PostProcessPass** | HDR bloom 추출·blur·ACES tonemap 파이프라인과 프레임 슬롯 descriptor 소유 (5-D4) |
+| **IndirectGpuWriter / IndirectDrawPath** | CPU 간접 인수·GPU 컬링·다중 간접 슬롯과 오브젝트 레코드 layout 소유 (5-B~C6) |
+| **BindlessHeap / BindlessMaterialSet** | bindless 인덱스 풀과 set 1 texture/material 배열·재질 UBO 소유 (5-A) |
 | **EnvironmentPass** | 형식별 procedural/cubemap sky·grid 파이프라인과 grid uniform 16슬롯 소유 |
 | **ShadowPass** | 그림자 맵·두 view·비교 샘플러·깊이 파이프라인 소유 |
 | **AssetLoader** | `AssetManager`·`MaterialRegistry`·`AsyncAssetLoader`를 묶어 요청·업로드·게시 담당 |

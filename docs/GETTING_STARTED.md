@@ -2,11 +2,9 @@
 
 NXT Engine의 빌드, 실행, 개발을 위한 전체 설정 가이드입니다.
 
----
+## 1. 사전 요구사항
 
-## 사전 요구사항
-
-### 필수 도구
+### 1.1 필수 도구
 
 | 도구 | 최소 버전 | Windows | Linux (Ubuntu/Debian) | macOS |
 |------|-----------|---------|----------------------|-------|
@@ -17,7 +15,7 @@ NXT Engine의 빌드, 실행, 개발을 위한 전체 설정 가이드입니다.
 | **Python** | 3.8 | VS에 포함 / `winget install Python.Python` | `sudo apt install python3` | `brew install python` |
 | **Git** | 2.30 | `winget install Git.Git` | `sudo apt install git` | `brew install git` |
 
-### GPU 및 드라이버 요구사항
+### 1.2 GPU 및 드라이버 요구사항
 
 | 플랫폼 | 요구사항 |
 |---------|----------|
@@ -25,7 +23,7 @@ NXT Engine의 빌드, 실행, 개발을 위한 전체 설정 가이드입니다.
 | **Linux** | Mesa 23.3+ (AMD/Intel), NVIDIA 550+ 전용 드라이버 |
 | **WSL2** | Windows 11 22H2+, WSLg, Windows 호스트의 GPU 드라이버 |
 
-### 설치 확인
+### 1.3 설치 확인
 
 ```bash
 # 모든 플랫폼 공통
@@ -42,11 +40,9 @@ clang --version          # 16+
 cl                       # MSVC 버전
 ```
 
----
+## 2. 빠른 시작
 
-## 빠른 시작
-
-### 1. 저장소 복제
+### 2.1 저장소 복제
 
 ```bash
 git clone https://github.com/your-org/NXT-Engine.git
@@ -56,9 +52,9 @@ cd NXT-Engine
 git config core.autocrlf input
 ```
 
-### 2. 구성 및 빌드
+### 2.2 구성 및 빌드
 
-#### Linux / WSL2 (GCC)
+#### 2.2.1 Linux / WSL2 (GCC)
 
 ```bash
 # Debug + 테스트 (개발용)
@@ -70,7 +66,7 @@ cmake --preset gcc-release
 cmake --build --preset gcc-release
 ```
 
-#### Windows (MSVC)
+#### 2.2.2 Windows (MSVC)
 
 ```powershell
 # Debug + 테스트
@@ -82,7 +78,7 @@ cmake --preset msvc
 cmake --build --preset msvc-release
 ```
 
-### 3. 테스트 실행
+### 2.3 테스트 실행
 
 ```bash
 # 빠른 테스트: 기능 테스트만 (~2초)
@@ -110,7 +106,7 @@ ctest --preset gcc -R '^core::'
 각 `doctest`의 `TEST_CASE`는 별도의 CTest 테스트로 등록됩니다.
 이름 형식은 `<스위트>::<모듈>::<테스트 케이스>`이므로, 정규식으로 스위트와 소스 파일 그룹을 선택할 수 있습니다.
 
-### 4. 샌드박스 실행
+### 2.4 샌드박스 실행
 
 인자 없이 실행하면 Phase 4 기본 데모 씬이 열립니다.
 기본 데모는 콘텐츠 오브젝트 8개와 바닥면으로 구성되고, `multipass`, `shadow`, `lighting`, `instancing`, `ibl`, `skybox`(cubemap), `grid`가 기본으로 켜져 있습니다.
@@ -130,9 +126,7 @@ ctest --preset gcc -R '^core::'
 
 Phase 4 기능을 포함한 전체 구조를 이해하려면 [NXT Engine 아키텍처](design/01-overview/architecture.md)를 먼저 보는 것을 추천합니다.
 
----
-
-## 빌드 프리셋 참고
+## 3. 빌드 프리셋 참고
 
 | 프리셋 | 생성기 | 구성 | 테스트 | 샌디타이저 | 용도 |
 |--------|--------|------|--------|-----------|------|
@@ -146,7 +140,7 @@ Phase 4 기능을 포함한 전체 구조를 이해하려면 [NXT Engine 아키�
 | `msvc-bench` | Ninja | RelWithDebInfo | ❌ | ❌ | Windows 벤치마크 |
 | `mingw` | Ninja | Debug | ✅ | ❌ | MinGW 크로스 컴파일 |
 
-### 수동 구성 (고급)
+### 3.1 수동 구성 (고급)
 
 ```bash
 # 커스텀 빌드 디렉터리
@@ -161,7 +155,7 @@ cmake --build build/custom
 
 ---
 
-## 샌드박스 옵션
+## 4. 샌드박스 옵션
 
 ```bash
 ./sandbox [options]
@@ -172,6 +166,9 @@ Options:
   --materials N         기본 데모 재질 수 (미지정 시 기본 4개, 4-B4)
   --bindless on|off     bindless 배열 vs per-texture descriptor 경로 비교 (기본: on, 5-A4)
   --indirect on|off     간접 드로우 vs per-object draw 경로 비교 (기본: off, 5-B4)
+  --gpu-cull on|off     GPU 프러스텀 컬링·간접 인수 compaction 경로 (기본: off, 5-C4~C6)
+  --multi-indirect on|off 다중 간접 draw 구간·오브젝트 레코드 경로 (기본: off, 5-C5)
+  --indirect-verify on|off GPU 간접 결과를 CPU 경로와 동기 검증 (기본: off, 5-C4~C6)
   --async-compute on|off 전용 compute 큐 업로드/비동기 compute 경로 비교 (기본: off, 5-C1/C2)
   --transfer-queue on|off 전용 transfer 큐 업로드 경로 비교 (기본: off, 5-C1/C2)
   --culling on|off      프러스텀 컬링 (기본: on)
@@ -234,7 +231,7 @@ Options:
 `immediate`를 요청해도 드라이버가 지원하지 않으면 엔진이 `fifo`로 폴백하며, WSLg dzn에서는 실제로 이 폴백이 일어납니다.
 따라서 WSL에서 60fps 근처로 보이는 것은 엔진의 프레임 제한이 아니라 VSync(FIFO) 폴백 때문입니다.
 
-### Phase 4 기능 빠른 둘러보기
+### 4.1 Phase 4 기능 빠른 둘러보기
 
 Phase 4의 전체 설명은 [NXT Engine 아키텍처](design/01-overview/architecture.md)의 Phase 4 렌더링 아키텍처에 있고, 아래 명령으로 기능별 차이를 직접 확인할 수 있습니다.
 
@@ -267,7 +264,7 @@ Phase 4의 전체 설명은 [NXT Engine 아키텍처](design/01-overview/archite
   --gpu-cull on --multi-indirect on --async-compute on --log-level info
 ```
 
-### 프리셋 예시
+### 4.2 프리셋 예시
 
 ```bash
 # 기본 3D 데모 실행
@@ -287,7 +284,7 @@ Phase 4의 전체 설명은 [NXT Engine 아키텍처](design/01-overview/archite
 ./sandbox --stress --transitions 100 --log-level info
 ```
 
-### 텍스처 예시 (2-B3)
+### 4.3 텍스처 예시 (2-B3)
 
 ```bash
 # 저장소 fixture로 PNG base color 텍스처 표시
@@ -313,7 +310,7 @@ Debug 빌드는 검증 레이어를 자동으로 켭니다.
 `gpu texture ready ... set=0x...`가 텍스처마다 서로 다른 값으로 나오고 `Validation Error`가 없으면 정상입니다.
 `--texture`는 `--mesh`와 같은 인덱스로 짝지어지며, `--mesh`보다 개수가 적으면 남는 메시는 `baseColorFactor` 단색으로 그립니다.
 
-### 카메라 입력 예시 (3-A5)
+### 4.4 카메라 입력 예시 (3-A5)
 
 ```bash
 # 기본 데모에서 C로 커서 캡처, WASD 이동, Space/Shift 상승·하강, 마우스 회전, 휠 줌
@@ -332,7 +329,7 @@ Debug 빌드는 검증 레이어를 자동으로 켭니다.
 > (IBL on이면 procedural→cubemap→off, off이면 procedural↔off),
 > `F3` 프리셋 순환(dark→neutral→scientific), `Home` 전체 프레이밍, `R` 시작 자세와 속도 배율 1.0 복귀.
 
-### 출력 이해하기
+### 4.5 출력 이해하기
 
 ```
 benchmark: result status=ok frames=10 warmup=5 wall=0.165s fps=60.4 fps*=165.0 throughput=0.06M/s draws=1 batches=1 instancesPerDraw=1e+03 profiler=on graphPasses=5 barriers=10 transientBytes=3686400 materialBinds=1 descriptorUpdates=17 pipelines=8 pipelineCreates=0 shadowResolution=2048 shadowBytes=33554432 instanceUploadBytes=79680 instanceBuffers=16 instanceBufferBytes=343040 instanceAllocations=20
@@ -361,7 +358,7 @@ benchmark: segments record p50=4.789 p95=5.496ms camera p50=0.006 p95=0.008ms cu
 | `graph` | 렌더 그래프를 만들고 컴파일하는 시간 |
 | `submit` | Vulkan 제출 시간 |
 
-### 벤치마크 리포트
+### 4.6 벤치마크 리포트
 
 `--benchmark`는 중간 요약 대신 마지막에 `benchmark:` 리포트를 한 번 남기고 스스로 종료합니다.
 `--report-json PATH`를 함께 주면 같은 값을 JSON 파일로도 저장합니다.
@@ -381,7 +378,7 @@ Phase 4 측정 결과는 [phase4-baseline.md](benchmarks/phase4/phase4-baseline.
 
 ---
 
-## ASan/UBSan으로 실행하기 (Linux/WSL2)
+## 5. ASan/UBSan으로 실행하기 (Linux/WSL2)
 
 ```bash
 cmake --preset gcc-asan
@@ -393,14 +390,12 @@ ctest --preset gcc-asan -L stress --output-on-failure
 
 Phase 4 유지보수 게이트 기준으로 `default` 563개와 `stress` 45개 테스트가 모두 통과했습니다.
 
----
-
-## ThreadSanitizer로 실행하기 (Linux/WSL2)
+## 6. ThreadSanitizer로 실행하기 (Linux/WSL2)
 
 TSan은 데이터 레이스를 탐지합니다.
 WSL2에서는 ASLR을 비활성화해야 합니다.
 
-### 래퍼 스크립트 사용 (권장)
+### 6.1 래퍼 스크립트 사용 (권장)
 
 ```bash
 # TSan 빌드 구성
@@ -411,7 +406,7 @@ cmake --build --preset gcc-tsan
 ./tools/linux/tsan_test_runner.sh ctest --preset gcc-tsan -L stress
 ```
 
-### 수동 실행
+### 6.2 수동 실행
 
 ```bash
 # 현재 세션에서 ASLR 끄기
@@ -421,20 +416,18 @@ setarch "$(uname -m)" -R bash
 ctest --preset gcc-tsan -L stress
 ```
 
-### 기대 결과
+### 6.3 기대 결과
 
 - **모든 테스트 통과** — `nxt::` 코드에 데이터 레이스 없음
 - **TSan 리포트 0건** — Phase 4 유지보수 게이트 기준 `stress` 45개 테스트 통과
 - **타임아웃** — `core_stress/*` 180초, `renderer_stress/*` 120초, `engine_stress/*` 180초
 
----
-
-## 컴파일러 캐시 (선택 사항)
+## 7. 컴파일러 캐시 (선택 사항)
 
 ccache/sccache는 컴파일 결과를 캐시해 재빌드 속도를 높입니다.
 CMake 모듈이 자동으로 감지하므로 별도 설정 없이 설치만 하면 동작합니다.
 
-### 설치
+### 7.1 설치
 
 ```bash
 # Ubuntu / WSL2
@@ -447,14 +440,14 @@ winget install Mozilla.sccache
 brew install ccache
 ```
 
-### 동작 방식
+### 7.2 동작 방식
 
 - `NXT_USE_COMPILER_CACHE=ON`(기본값)이면 configure 시 PATH에서 `ccache`/`sccache`를 찾음
 - 이미 `CMAKE_C_COMPILER_LAUNCHER` / `CMAKE_CXX_COMPILER_LAUNCHER`가 설정돼 있으면(예: `CMakeUserPresets.json`) 그 값 존중
 - 찾지 못하면 메시지만 출력하고 **캐시 없이 빌드** (실패하지 않음)
 - MSVC + 캐시 조합이면 `/Z7`(Embedded PDB)로 자동 전환해 PDB 충돌 방지
 
-### 끄기 / 강제 지정
+### 7.3 끄기 / 강제 지정
 
 ```bash
 # 캐시 비활성화
@@ -466,7 +459,7 @@ cmake --preset gcc -DNXT_COMPILER_CACHE_PROGRAM=/usr/bin/ccache
 
 ---
 
-## 머신별 오버라이드 (CMakeUserPresets.json)
+## 8. 머신별 오버라이드 (CMakeUserPresets.json)
 
 공유 프리셋(`CMakePresets.json`)에는 플랫폼·머신 종속 값이 없습니다.
 각 PC에서 `CMakeUserPresets.json`을 만들어 다음을 지정합니다.
@@ -475,9 +468,9 @@ cmake --preset gcc -DNXT_COMPILER_CACHE_PROGRAM=/usr/bin/ccache
 - 빌드 병렬도(`jobs`)
 - 툴체인 파일, 추가 캐시 변수
 
-> ** `.gitignore`에 포함돼 있습니다.
+> `.gitignore`에 포함돼 있습니다.
 
-### 예시: Linux 12코어 + ccache 고정
+### 8.1 예시: Linux 12코어 + ccache 고정
 
 `CMakeUserPresets.json`:
 
@@ -511,7 +504,7 @@ cmake --preset gcc-local
 cmake --build --preset gcc-debug-local
 ```
 
-### 예시: Windows MSVC + sccache 고정
+### 8.2 예시: Windows MSVC + sccache 고정
 
 ```json
 {
@@ -535,11 +528,9 @@ cmake --build --preset gcc-debug-local
 }
 ```
 
----
+## 9. IDE 설정
 
-## IDE 설정
-
-### VS Code (권장)
+### 9.1 VS Code (권장)
 
 **확장 프로그램:**
 
@@ -594,29 +585,28 @@ Windows에서는 디스커버리 단계가 테스트 실행 파일의 UTF-8 출�
 }
 ```
 
-### CLion
+### 9.2 CLion
 
 1. **File → Open** → `CMakeLists.txt` 선택
 2. **Toolchains**: GCC 13 / Clang 16 / MSVC
 3. **CMake Profiles**: `CMakePresets.json`에서 `gcc`, `gcc-release`, `gcc-tsan` 추가
 4. **Run Configurations**: `ctest` with `--preset gcc -L default`
 
-### Visual Studio 2022
+### 9.3 Visual Studio 2022
 
 1. **Open → CMake** → 폴더 선택
 2. **CMake Settings**: `CMakePresets.json` 자동 감지
 3. **Select Target**: `sandbox` 또는 `nxt_core_tests`
 4. **Debug → Start** (F5)
 
----
-
-## 프로젝트 구조
+## 10. 프로젝트 구조
 
 ```
 NXT-Engine/
 ├── apps/sandbox/           # 데모 애플리케이션
 ├── content/                # 앱 데모용 메시·텍스처 (CC0)
 ├── docs/
+│   ├── assets/             # glTF·재질·텍스처 계약 문서
 │   ├── benchmarks/         # 성능 데이터
 │   ├── design/             # 아키텍처 시퀀스
 │   ├── roadmap/            # 단계별 계획
@@ -625,14 +615,16 @@ NXT-Engine/
 │   ├── scene/              # 씬 셰이더 + pertexture/ 변형
 │   ├── environment/        # sky·cubemap sky·grid
 │   ├── shadow/             # 깊이 전용 그림자 패스
-│   └── compute/            # 간접 compact/cull·후처리 gain
+│   ├── compute/            # 간접 compact/cull·후처리 gain
+│   ├── ibl/                # GPU IBL 생성 셰이더
+│   └── postprocess/        # HDR bloom·tonemap 셰이더
 ├── src/nxt/
 │   ├── core/               # 진단, 메모리, 잡, 시간
 │   ├── math/               # 선형 대수, 기하
 │   ├── platform/           # 윈도우 추상화
 │   ├── graphics/           # RHI + Vulkan 백엔드
-│   ├── renderer/           # 씬, 컬링, 패스, 카메라
-│   ├── engine/             # 합성, 프레임 루프, 씬
+│   ├── renderer/           # 씬, 컬링, 패스, 카메라 (camera/compute/descriptor/frame/graph/ibl/indirect/mesh/passes/scene/shadow/texture/upload/world)
+│   ├── engine/             # 엔진 조립, 프레임 루프·기능·벤치마크·씬 (frame/features/benchmark/scene)
 │   └── assets/             # 리소스 로딩 (loading·glTF·이미지·텍스처)
 ├── tests/
 │   ├── nxt/                # 단위 + 스트레스 테스트 (src/nxt 미러링)
@@ -646,19 +638,15 @@ NXT-Engine/
 └── README.md
 ```
 
----
+## 11. 자주 발생하는 문제
 
-## 자주 발생하는 문제
-
-### TSan: "unexpected memory mapping"
+### 11.1 TSan: "unexpected memory mapping"
 
 **원인:** WSL2 ASLR이 TSan의 예약 메모리 영역과 충돌.
 
 **해결:** `./tools/linux/tsan_test_runner.sh` 또는 `setarch "$(uname -m)" -R` 사용.
 
----
-
-### Vulkan: "No suitable GPU found"
+### 11.2 Vulkan: "No suitable GPU found"
 
 Vulkan 1.3을 지원하는 호환 GPU나 드라이버가 없는 상태입니다.
 
@@ -668,9 +656,7 @@ Vulkan 1.3을 지원하는 호환 GPU나 드라이버가 없는 상태입니다.
 - Linux: `sudo apt install mesa-vulkan-drivers` (AMD/Intel) 또는 NVIDIA 전용 드라이버
 - WSL2: Windows 호스트에 Vulkan 드라이버 설치, WSLg 활성화 확인
 
----
-
-### 빌드: "CMAKE_CXX_COMPILER not found"
+### 11.3 빌드: "CMAKE_CXX_COMPILER not found"
 
 **원인:** 컴파일러가 PATH에 없거나 잘못된 프리셋 사용.
 
@@ -684,9 +670,7 @@ sudo apt install g++-13
 cmake -B build -DCMAKE_CXX_COMPILER=g++-13 -GNinja
 ```
 
----
-
-### 테스트 행 / 타임아웃
+### 11.4 테스트 행 / 타임아웃
 
 **원인:** `scheduler.stop()` 이후 잡 제출, 또는 `JobCounter` 조기 소멸.
 
@@ -703,9 +687,7 @@ ctest --preset gcc -R '^core::scheduler::Scheduler' -V
 grep -rn "scheduler.stop()" src/
 ```
 
----
-
-### 링크 에러: "undefined reference to doctest::..."
+### 11.5 링크 에러: "undefined reference to doctest::..."
 
 **원인:** 테스트 타겟에 `main.cpp`가 없음 (`DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN` 포함 필요).
 
@@ -718,9 +700,7 @@ add_executable(nxt_core_stress_tests
 )
 ```
 
----
-
-## 다음 단계
+## 12. 다음 단계
 
 1. **전체 구조와 Phase 4 렌더링 아키텍처** → [design/01-overview/architecture.md](design/01-overview/architecture.md)
 2. **컴포넌트 설계** → [design/02-components/renderer.md](design/02-components/renderer.md)
@@ -728,14 +708,10 @@ add_executable(nxt_core_stress_tests
 4. **Phase 4 기준선 실행** → [benchmarks/phase4/phase4-baseline.md](benchmarks/phase4/phase4-baseline.md)
 5. **기여하기** → README의 [CONTRIBUTING](../README.md#contributing) 참고
 
----
-
-## 지원
+## 13. 지원
 
 - **이슈**: GitHub Issues (버그/기능 요청)
 - **토론**: GitHub Discussions (질문)
 - **문서**: `/docs` 폴더의 설계 문서
 
----
-
-_마지막 업데이트: 2026-12-21_
+_마지막 업데이트: 2026-12-30_

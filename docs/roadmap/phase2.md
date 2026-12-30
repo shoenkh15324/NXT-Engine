@@ -80,7 +80,7 @@ GPU 업로드에 필요한 CPU 데이터는 별도의 명시적 소유권 인계
 - 완료 이벤트를 받기 전에는 소비자가 미완성 데이터를 읽지 않는다.
   완료 결과는 소비 또는 폐기 확인 전까지 유지한다.
 - 이벤트 push 실패 시 결과가 유실되지 않도록 재시도·거부·실패 중 정책을 정한다.
-- ** Phase 1의 짧은 프레임 작업 동기점과 로딩 완료 대기를 분리한다.
+- Phase 1의 짧은 프레임 작업 동기점과 로딩 완료 대기를 분리한다.
 - 메인 스레드는 완료된 요청만 소비한다.
   worker 수가 1개인 경우에도 긴 로딩이 프레임 잡을 굶기지 않는지 검증하고, 필요하면 로딩 전용 실행 자원을 최소한으로 분리한다.
 - 종료 때는 새 요청을 막고 잡 완료를 기다린 뒤 결과 저장소·이벤트 큐·매니저를 해제한다.
@@ -435,7 +435,7 @@ GPU 업로드에 필요한 CPU 데이터는 별도의 명시적 소유권 인계
 - [phase1.md](phase1.md) — 런타임·이벤트·계측과 인계 조건
 - [phase2.md](phase2.md) — 보존한 기존 Phase 2 범위와 결정
 - [CODING_RULES.md](../CODING_RULES.md) — 소유권·동시성·추상화·측정 규칙
-- [scene_world.md](../design/scene_world.md) — SceneProxy와 애셋 수명 경계
-- [frame.md](../design/frame.md) — 프레임 슬롯·GPU 동기화·지연 파괴
-- [rhi.md](../design/rhi.md) — graphics와 Vulkan의 경계
+- [scene-lifecycle.md](../design/03-pipeline/scene-lifecycle.md) — SceneProxy와 애셋 수명 경계
+- [frame.md](../design/03-pipeline/frame.md) — 프레임 슬롯·GPU 동기화·지연 파괴
+- [rhi.md](../design/02-components/rhi.md) — graphics와 Vulkan의 경계
 - 8)

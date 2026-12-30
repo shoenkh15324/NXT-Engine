@@ -38,7 +38,7 @@ Phase 7-D 인계
 - 7-A의 **입력·피킹·선택·최소 UI**를 재사용한다.
   8-A/B/C가 별도 입력·UI를 만들지 않는다.
 - 6-A의 Compute 프레임워크, 6-B의 볼류메트릭 패스·tf, 6-D의 raw/CSV 파이프라인이 닫혀 있어야 한다.
-- ** 기존 `engine`·`renderer`·`assets` 경계 안에서 도메인 모듈을 추가한다.
+- 기존 `engine`·`renderer`·`assets` 경계 안에서 도메인 모듈을 추가한다.
 
 ---
 

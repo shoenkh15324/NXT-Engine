@@ -311,6 +311,7 @@ Clip 공간 회귀 월드(`--objects`)에서는 World 공간 캐스터가 없으
 | [`src/nxt/renderer/passes/shadow_pass.cpp`](../../../../src/nxt/renderer/passes/shadow_pass.cpp) | 자원·파이프라인 생성, 깊이 기록, 그래프 선언 |
 | [`src/nxt/renderer/shadow/shadow_matrix.cpp`](../../../../src/nxt/renderer/shadow/shadow_matrix.cpp) | 캐스터 경계와 방향광 직교 행렬·텍셀 스냅 계산 |
 | [`src/nxt/renderer/shadow/shadow_params.hpp`](../../../../src/nxt/renderer/shadow/shadow_params.hpp) | bias 상수, `ShadowParams` 112바이트 배치, set 2 번호 |
-| [`src/nxt/renderer/renderer.cpp`](../../../../src/nxt/renderer/renderer.cpp) | 그림자 행렬 계산, set 2 descriptor·fallback 생성, 프레임별 파라미터 복사 |
+| [`src/nxt/renderer/renderer.cpp`](../../../../src/nxt/renderer/renderer.cpp) | set 2 descriptor·fallback 생성, shadow pass 리소스 준비 |
+| [`src/nxt/renderer/graph/renderer_graph.cpp`](../../../../src/nxt/renderer/graph/renderer_graph.cpp) | 프레임별 그림자 행렬 계산과 `ShadowParams` 복사 |
 | [`shaders/shadow/shadow.vert`](../../../../shaders/shadow/shadow.vert) | 광원 행렬 push constant로 깊이 위치 계산 |
 | [`shaders/scene/scene.frag`](../../../../shaders/scene/scene.frag) | normal offset, 범위 검사, 3×3 PCF, 조명에 그림자 곱 |

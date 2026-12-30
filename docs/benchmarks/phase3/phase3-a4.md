@@ -36,7 +36,7 @@
 | 콘텐츠 | 기본 데모 씬 (`tests/fixtures`, meshes=3, textures=2, draws=3) |
 | 카메라 | `Camera` 기본값: eye=(0,0,4), target=(0,0,0), up=+Y, FOV 60°, near 0.1, far 100 |
 
-> ** 이 문서의 판정은 `cpu p50/p95`, `gpu p50/p95`, `camera` 구간, `draws`로 한다.
+> 이 문서의 판정은 `cpu p50/p95`, `gpu p50/p95`, `camera` 구간, `draws`로 한다.
 
 ---
 

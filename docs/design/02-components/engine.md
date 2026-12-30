@@ -25,12 +25,27 @@ Engine은 다음과 같은 일을 합니다.
 ## 2. 핵심 클래스
 
 ### Engine
-- `src/nxt/engine/engine.hpp`, `engine.cpp`
+- `src/nxt/engine/engine.hpp`, `engine.cpp`, `engine_input.cpp`
 - 모든 서브시스템을 소유하고 수명(생명주기)을 관리합니다.
 - `create()`로 생성하고, 소멸자로 역순 해제합니다.
+- 입력 번역·오브젝트 픽킹·환경 단축키 처리는 `engine_input.cpp`에 분리되어 있습니다.
+- `Engine`의 벤치마크 실행 구현은 `benchmark/engine_benchmark.cpp`, 리포트 포맷은 `benchmark/benchmark_log.*`에 있습니다.
+
+### 디렉토리 구조
+```text
+src/nxt/engine/
+├── engine.hpp / engine.cpp / engine_input.cpp
+├── asset_loader.hpp / asset_loader.cpp
+├── material_registry.hpp
+├── frame/       # frame_loop.*, frame_stats.*
+├── features/    # render_features.*, device_features.*
+├── benchmark/   # engine_benchmark.cpp, benchmark_log.*
+└── scene/       # scene.*, scene_proxy_bridge.*, light.hpp, material_snapshot.hpp
+```
+Engine 루트에는 Engine 본체와 공개 서비스만 두고, 프레임 제출·기능 설정·벤치마크·씬 모델은 책임별 하위 폴더에 둡니다.
 
 ### FrameLoop
-- `src/nxt/engine/frame_loop.cpp`, `frame_loop.hpp`
+- `src/nxt/engine/frame/frame_loop.cpp`, `frame/frame_loop.hpp`
 - 한 프레임을 구성하는 자원들(command buffer, fence, semaphore 등)을 관리합니다.
 - `frame()`을 호출하면 한 프레임의 명령 기록과 제출, 표시를 수행합니다.
 
@@ -40,8 +55,8 @@ Engine은 다음과 같은 일을 합니다.
 - 각 `SceneProxy`는 모델 행렬, 월드 경계 상자, base color, 메시·텍스처 핸들, metallic·roughness, 공간, 그림자 캐스터 여부를 가집니다.
 
 ### Renderer와 BatchList
-- `src/nxt/renderer/renderer.hpp`, `renderer.cpp`
-- 컬링, 배칭, 인스턴스 업로드, 렌더 그래프 구성, 패스 기록을 담당합니다.
+- `src/nxt/renderer/renderer.hpp`, `renderer.cpp`, `graph/renderer_graph.cpp`
+- 컬링, 배칭, 인스턴스 업로드, 렌더 그래프 구성, 패스 기록을 담당합니다. 수명·자원·컬링은 `renderer.cpp`, 그래프 구성·패스 기록·통계는 `graph/renderer_graph.cpp`에 있습니다.
 - `instancing`이 켜져 있으면 `Engine::recordFrame`이 `drawList`로 `batchList`를 만들고, `FrameContext`에 함께 넣어 Renderer에 넘깁니다.
 - 자세한 내용은 [Renderer 컴포넌트 설계](renderer.md)에 있습니다.
 
@@ -170,7 +185,7 @@ flowchart TD
 
 ---
 
-## 4.2 한 프레임의 렌더 입력 만들기 (Phase 4)
+## 4.2 한 프레임의 렌더 입력 만들기
 
 `Engine::recordFrame`은 한 프레임의 렌더 입력을 다음 순서로 만듭니다.
 
@@ -184,41 +199,13 @@ flowchart TD
 `--instancing off`이면 `batchList`를 null로 넘겨 일반 per-object 경로를 사용합니다.
 환경 단축키(`F1`, `F2`, `F3`, `Home`, `R`)와 카메라 입력은 렌더 직전에 `handleFrameInput()`에서 처리합니다.
 
-배칭·업로드 순서는 [batching-instancing.md](../03-sequences/batching-instancing.md), 그래프 실행은 [render-graph.md](../03-sequences/render-graph.md), 비동기 에셋 로딩·게시는 [async-asset-loading.md](../03-sequences/async-asset-loading.md), 입력 처리는 [camera-and-input.md](../03-sequences/camera-and-input.md)에 이어집니다.
+배칭·업로드 순서는 [batching-instancing.md](../03-pipeline/batching-instancing.md), 그래프 실행은 [render-graph.md](../03-pipeline/render-graph.md), 비동기 에셋 로딩·게시는 [async-asset-loading.md](../03-pipeline/async-asset-loading.md), 입력 처리는 [camera-and-input.md](../03-pipeline/camera-and-input.md)에 이어집니다.
 
 ---
 
-## 5. 코드 위치
+## 5. Phase 5 확장 옵션과 지표
 
-| 파일 | 역할 |
-|---|---|
-| `src/nxt/engine/engine.hpp` | Engine 클래스 선언 |
-| `src/nxt/engine/engine.cpp` | Engine 구현 |
-| `src/nxt/engine/frame_loop.hpp` | FrameLoop 클래스 선언 |
-| `src/nxt/engine/frame_loop.cpp` | FrameLoop 구현 (acquire·submit·present) |
-| `src/nxt/engine/frame_stats.hpp` | FrameStats·FrameSummary 선언 |
-| `src/nxt/engine/frame_stats.cpp` | FrameStats 구현 (p50/p95 집계) |
-| `src/nxt/engine/benchmark_log.hpp` | 벤치마크·프레임 로그 포맷터 선언 |
-| `src/nxt/engine/benchmark_log.cpp` | key/value 필드 빌더 기반 로그 포맷터 구현 |
-| `src/nxt/engine/asset_loader.hpp` | AssetLoader 선언 (에셋 게시·예산) |
-| `src/nxt/engine/asset_loader.cpp` | AssetLoader 구현 (GPU 업로드·World 게시) |
-| `src/nxt/engine/render_features.hpp` | RenderFeatures 설정 선언 |
-| `src/nxt/engine/render_features.cpp` | RenderFeatures 구현 |
-| `src/nxt/engine/scene/scene.hpp` | Scene·SceneObject 선언 |
-| `src/nxt/engine/scene/scene.cpp` | Scene 구현 |
-| `src/nxt/engine/scene/scene_proxy_bridge.hpp` | SceneObject→SceneProxy 변환 선언 |
-| `src/nxt/engine/scene/scene_proxy_bridge.cpp` | 변환 구현 |
-| `src/nxt/renderer/world/world.hpp` | World 클래스 선언 |
-| `src/nxt/renderer/world/world.cpp` | World 구현 |
-| `src/nxt/renderer/world/scene_proxy.hpp` | SceneProxy 구조 |
-| `src/nxt/renderer/scene/batch_list.hpp` | BatchList·InstanceData 선언 |
-| `src/nxt/renderer/upload/instance_upload.hpp` | InstanceUploader 선언 |
-| `src/nxt/renderer/passes/scene_pass.hpp` | ScenePass 선언 |
-| `src/nxt/renderer/passes/environment_pass.hpp` | EnvironmentPass 선언 |
-| `src/nxt/renderer/passes/shadow_pass.hpp` | ShadowPass 선언 |
-| `src/nxt/renderer/graph/render_graph.hpp` | RenderGraph 선언 |
-
-## 5-C3 compute 동기화 지표
+### 5-C3 compute 동기화 지표
 
 FrameLoop는 그래픽스 command buffer 기록 뒤 `Renderer::flushCompute()`로 compute command buffer를 제출하고, 반환된 `computeSemaphore`를 그래픽스 submit의 `SubmitDesc::computeWaitSemaphore`로 기다린다. FrameSample/FrameSummary는 `computeCpuNs/GpuNs`, `computeDispatches`, `computeTimed`를 기록하며, compute 슬롯 fence 대기는 `queue wait`에 합산한다.
 
@@ -237,3 +224,40 @@ FrameLoop는 그래픽스 command buffer 기록 뒤 `Renderer::flushCompute()`�
 ## 5-D1·5-D2 IBL 옵션과 시점 의존 반사
 
 `RenderFeatures::ibl`(기본 on)과 `RenderFeatures::skybox`(기본 `SkyboxMode::Cubemap`)를 `--ibl on|off`, `--skybox procedural|cubemap|off`로 정한다. `--ibl off`이면 `RendererIblDesc::enabled=false`로 전달되어 zero cubemap·zero BRDF LUT·최대 LOD 0이 바인딩되고, cubemap skybox 요청은 경고 후 `procedural`로 폴백한다. `F2`는 IBL on이면 `procedural → cubemap → off`를 순환하고, off이면 `procedural ↔ off`를 토글하며 `environment: skybox=...` 로그를 남긴다. Engine은 매 프레임 카메라 월드 위치를 `FrameContext::cameraPosition`으로 넘기고, `Renderer`/`ScenePass`가 정적 IBL 자원을 재생성하지 않은 채 `FrameUniforms::cameraPosition`과 view 행렬만 갱신해 반사를 시점에 맞춘다.
+
+---
+
+## 6. 코드 위치
+
+| 파일 | 역할 |
+|---|---|
+| `src/nxt/engine/engine.hpp` | Engine 클래스 선언 |
+| `src/nxt/engine/engine.cpp` | Engine 수명·프레임 기록·장면 전환 구현 |
+| `src/nxt/engine/engine_input.cpp` | Engine 입력 번역·픽킹·환경 단축키 처리 |
+| `src/nxt/engine/frame/frame_loop.hpp` | FrameLoop 클래스 선언 |
+| `src/nxt/engine/frame/frame_loop.cpp` | FrameLoop 구현 (acquire·submit·present) |
+| `src/nxt/engine/frame/frame_stats.hpp` | FrameStats·FrameSummary 선언 |
+| `src/nxt/engine/frame/frame_stats.cpp` | FrameStats 구현 (p50/p95 집계) |
+| `src/nxt/engine/benchmark/engine_benchmark.cpp` | Engine::runBenchmark 구현 |
+| `src/nxt/engine/benchmark/benchmark_log.hpp` | 벤치마크·프레임 로그 포맷터 선언 |
+| `src/nxt/engine/benchmark/benchmark_log.cpp` | key/value 필드 빌더 기반 로그 포맷터 구현 |
+| `src/nxt/engine/asset_loader.hpp` | AssetLoader 선언 (에셋 게시·예산) |
+| `src/nxt/engine/asset_loader.cpp` | AssetLoader 구현 (GPU 업로드·World 게시) |
+| `src/nxt/engine/material_registry.hpp` | 머티리얼 레지스트리 계약 |
+| `src/nxt/engine/features/device_features.hpp` | 장치 기능 판정 로그·리포트 문자열 선언 |
+| `src/nxt/engine/features/device_features.cpp` | 장치 기능 판정 로그·리포트 문자열 구현 |
+| `src/nxt/engine/features/render_features.hpp` | RenderFeatures 설정 선언 |
+| `src/nxt/engine/features/render_features.cpp` | RenderFeatures 구현 |
+| `src/nxt/engine/scene/scene.hpp` | Scene·SceneObject 선언 |
+| `src/nxt/engine/scene/scene.cpp` | Scene 구현 |
+| `src/nxt/engine/scene/scene_proxy_bridge.hpp` | SceneObject→SceneProxy 변환 선언 |
+| `src/nxt/engine/scene/scene_proxy_bridge.cpp` | 변환 구현 |
+| `src/nxt/renderer/world/world.hpp` | World 클래스 선언 |
+| `src/nxt/renderer/world/world.cpp` | World 구현 |
+| `src/nxt/renderer/world/scene_proxy.hpp` | SceneProxy 구조 |
+| `src/nxt/renderer/scene/batch_list.hpp` | BatchList·InstanceData 선언 |
+| `src/nxt/renderer/upload/instance_upload.hpp` | InstanceUploader 선언 |
+| `src/nxt/renderer/passes/scene_pass.hpp` | ScenePass 선언 |
+| `src/nxt/renderer/passes/environment_pass.hpp` | EnvironmentPass 선언 |
+| `src/nxt/renderer/passes/shadow_pass.hpp` | ShadowPass 선언 |
+| `src/nxt/renderer/graph/render_graph.hpp` | RenderGraph 선언 |

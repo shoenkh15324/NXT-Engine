@@ -1,6 +1,6 @@
 # Phase 0 — 삼각형
 
-> **  산출물은 삼각형이 아니라 **"이 아키텍처로 엔진이 간다"는 증거**다.
+>  산출물은 삼각형이 아니라 **"이 아키텍처로 엔진이 간다"는 증거**다.
 
 ---
 
@@ -62,7 +62,7 @@ flowchart BT
 ```
 
 화살표는 "의존한다"이고 위로 갈수록 응용에 가깝다.
-** `renderer → backends/vulkan`(렌더러가 Vulkan을 직접 만짐)과 `rhi/ → vk::`(계약이 API에 묶임)다.
+`renderer → backends/vulkan`(렌더러가 Vulkan을 직접 만짐)과 `rhi/ → vk::`(계약이 API에 묶임)다.
 둘 중 하나만 생겨도 Phase 3의 render graph를 넣을 때 전부 뜯어야 한다.
 문서 끝의 `grep` 검증 항목이 그 둘을 기계적으로 확인한다.
 
@@ -240,12 +240,12 @@ sequenceDiagram
     Dev->>GPU: vkFreeMemory · vkDestroyImageView
 ```
 
-** 트리플 버퍼링이면 GPU가 세 프레임을 동시에 처리한다.
+트리플 버퍼링이면 GPU가 세 프레임을 동시에 처리한다.
 프레임 10을 CPU가 기록하는 동안 GPU는 프레임 8을 그리고 있을 수 있다.
 그때 프레임 8이 쓰는 view를 destroy하면 use-after-free다.
 재현이 어렵고 검증 레이어에서만 잡히는 종류의 버그다.
 
-** 지금은 "마지막으로 쓴 프레임 인덱스"만 넘기면 나머지는 fence가 결정한다.
+지금은 "마지막으로 쓴 프레임 인덱스"만 넘기면 나머지는 fence가 결정한다.
 md §9).
 
 ### 6. 리사이즈 — A7에서 이 경로가 검증된다
@@ -278,7 +278,7 @@ sequenceDiagram
 그래서 A7 검증 항목에 "리사이즈해도 깨지지 않는다"가 들어 있다.
 이 시퀀스를 지키지 않으면 창을 흔드는 것만으로 크래시가 난다.
 
-** fence는 우리가 제출한 작업만 안다.
+fence는 우리가 제출한 작업만 안다.
 present는 제출 이후 큐에 남는 별개 연산이고 fence를 신호하지 않으므로, fence만 기다린 상태에서는 swapchain을 아직 쓰는 present가 있을 수 있다.
 리사이즈는 드물어서 큐를 비우는 비용이 문제되지 않는다.
 반대로 프레임 루프 안에서는 부르지 않는다 — 매 프레임 GPU를 비우면 프레임률이 무너진다.
@@ -294,7 +294,7 @@ present는 제출 이후 큐에 남는 별개 연산이고 fence를 신호하지
 | **A3 창** | 🟢 완료. `Window` interface + `Win32Window` (HWND) |
 | **A4 RHI 경계와 수명** | 🟢 완료. `rhi/` 공개 헤더 + `instance`·`device` 백엔드, 링크 게이트 0, 헤더 단독 `/W4 /WX` 통과. Linux는 0-D에서 Wayland로 구현 |
 | **A5 RHI 자원과 동기** | 🟢 완료. 공개 헤더 6종 + 백엔드 6종(`memory`·`fence`·`semaphore`·`swapchain`·`command_buffer`·`resource_deletion`). 링크 게이트 통과. GPU 런타임 확인은 A7에서 |
-| **A6 프레임 루프** | 🟢 완료. `engine/frame_loop.{hpp,cpp}`. 레인 자원 소유와 out-of-date 반환 계약, 링크 게이트 통과. GPU 실행은 A7에서 |
+| **A6 프레임 루프** | 🟢 완료. `engine/frame/frame_loop.{hpp,cpp}`. 레인 자원 소유와 out-of-date 반환 계약, 링크 게이트 통과. GPU 실행은 A7에서 |
 | **A7 0-A 검증** | 🟢 완료. 검증 레이어 ON에서 clear 색 채움(중앙 픽셀 89/124/149) · 자동 리사이즈 3회 · 정상 종료, VUID/ERROR 0건. fps 로그 145 |
 | **B 삼각형** | 🟢 완료. `math`·`shader`·`pipeline`·`buffer`·`image`·`TrianglePass`. 삼각형 표시·깊이 테스트·RHI 경계 grep 0 |
 | **C 계층 배선** | 🟢 완료. `Engine`이 서브시스템과 프레임 루프를 소유. mesh 개수·닫기·리사이즈 검증 |
@@ -332,7 +332,7 @@ nxt_core → nxt_platform → nxt_graphics → nxt_renderer → nxt_engine
 역방향 의존이 없어야 한다.
 위의「계층 구조」그림과 같은 방향이고, 그 화살표가 모두 실제 코드 경로가 되면 Phase 0 끝이다.
 
-설계 근거는 [`../design/rhi.md`](../design/rhi.md), [`../design/frame.md`](../design/frame.md), [`../design/scene_world.md`](../design/scene_world.md).
+설계 근거는 [`../design/02-components/rhi.md`](../design/02-components/rhi.md), [`../design/03-pipeline/frame.md`](../design/03-pipeline/frame.md), [`../design/02-components/engine.md`](../design/02-components/engine.md).
 
 ---
 
@@ -444,7 +444,7 @@ resource/  GPU 리소스
 
 `resource/` · `frame/` 헤더는 A5다.
 
-** A4를 닫으며 `rhi.hpp`를 포함한 공개 헤더 5개를 각각 단독 TU로 `/W4 /WX` 컴파일해 자기 완결성을 확인했다.
+A4를 닫으며 `rhi.hpp`를 포함한 공개 헤더 5개를 각각 단독 TU로 `/W4 /WX` 컴파일해 자기 완결성을 확인했다.
 그 전까지 이 헤더들은 `backends/vulkan/`이 include할 때만 컴파일되고 있었다.
 
 ### RHI 타입은 두 패턴을 함께 쓴다
@@ -473,7 +473,7 @@ public:
 };
 ```
 
-** 그래서 factory를 RHI 밖에서 작성할 수 없다 — 규칙이 관례가 아니라 빌드 구조로 강제된다.
+그래서 factory를 RHI 밖에서 작성할 수 없다 — 규칙이 관례가 아니라 빌드 구조로 강제된다.
 
 `Device`의 생성은 `Instance::createDevice()`가 맡는다.
 Instance가 Device를 만드는 유일한 지점이기 때문이다.
@@ -502,7 +502,7 @@ Vulkan은 `VkImageView`와 `VkBuffer`를 다른 타입으로 선언하지만 실
 
 ### 핸들 헤더는 어떤 TU에서도 include되지 않는다
 
-** `.cpp` 하나가 헤더를 include하기 전까지는 그 안에 문법 오류가 있어도 빌드가 통과한다.
+`.cpp` 하나가 헤더를 include하기 전까지는 그 안에 문법 오류가 있어도 빌드가 통과한다.
 
 `A4` · `A5` 검증은 임시 TU로 헤더를 단독 컴파일해서 한다.
 `/W4 /WX`로 올린다.
@@ -521,7 +521,7 @@ cl /std:c++20 /W4 /WX /utf-8 /permissive- /c /I "%SRC%" rhi_check.cpp
 static_assert(std::is_same_v<decltype(&waitFence), void (*)(const Device&, const Fence&)>);
 ```
 
-** 비트 값을 직접 세어 고정한다.
+비트 값을 직접 세어 고정한다.
 
 ```cpp
 constexpr BufferUsage kVertices = BufferUsage::Vertex | BufferUsage::TransferDst;
@@ -556,7 +556,7 @@ X11은 범위에서 제외한다.
 
 `resource/` · `frame/` 구현은 A5다.
 
-** `nxt_graphics`는 STATIC이라 아무도 참조하지 않는 오브젝트를 최종 링크에 끌어오지 않는다.
+`nxt_graphics`는 STATIC이라 아무도 참조하지 않는 오브젝트를 최종 링크에 끌어오지 않는다.
 그래서 미정의 심볼은 라이브러리 빌드만으로는 드러나지 않는다.
 `rhi::Instance::create()`를 실제로 부르는 임시 TU를 만들어 붙여야 보인다.
 A4를 닫으며 이 게이트가 0이 됐다 — 창 → `Instance::create()` → `createSurface()` → `createDevice()` 경로가 끝에서 끝까지 링크된다.
@@ -564,24 +564,24 @@ A4를 닫으며 이 게이트가 0이 됐다 — 창 → `Instance::create()` �
 
 `vulkan_loader`를 직접 작성하지 않는다.
 `find_package(Vulkan)`이 준 `Vulkan::Vulkan`을 링크하고 Vulkan-Hpp의 동적 디스패처를 쓴다.
-근거는 [`../design/rhi.md` §6](../design/rhi.md) — 이전 문서의 "직접 로드"는 철회했다.
+근거는 [`../design/02-components/rhi.md` §6](../design/02-components/rhi.md) — 이전 문서의 "직접 로드"는 철회했다.
 
-** `rhi::Format` ↔ `VkFormat` 매핑을 여기에 둔다.
+`rhi::Format` ↔ `VkFormat` 매핑을 여기에 둔다.
 배열 조회 대신 `switch`를 쓴다 — `/W4`가 `case` 누락을 잡아주므로, 나중에 열거형을 늘렸는데 매핑을 빠뜨리면 컴파일 시점에 드러난다.
 
-** 이 파일이 `vulkan/vulkan.hpp`를 처음 include하고 `ResourceHandle<Tag>`를 처음 역변환한다.
+이 파일이 `vulkan/vulkan.hpp`를 처음 include하고 `ResourceHandle<Tag>`를 처음 역변환한다.
 
 `vulkan_types.hpp`만 `vulkan/vulkan.hpp`를 include한다.
 다른 어떤 파일도 직접 하지 않는다.
 
-** `VK_USE_64_BIT_PTR_DEFINES == 1` 이면 dispatchable(Instance · Device · Queue)과 non-dispatchable(Surface · Image · Buffer)의 구분 없이 `struct X_T*`다 (`vulkan_core.h`).
+`VK_USE_64_BIT_PTR_DEFINES == 1` 이면 dispatchable(Instance · Device · Queue)과 non-dispatchable(Surface · Image · Buffer)의 구분 없이 `struct X_T*`다 (`vulkan_core.h`).
 그래서 `static_cast`로는 64비트 정수와 오갈 수 없고, `toVkHandle` · `fromVkHandle` 한 쌍이 `reinterpret_cast`를 쓴다.
 종류별로 변환 함수를 나누지 않는다 — 64비트에서 둘은 같은 코드가 된다.
 
-** `VULKAN_HPP_DEFAULT_DISPATCHER`가 가리키는 객체는 `VULKAN_HPP_DEFAULT_DISPATCH_LOADER_DYNAMIC_STORAGE`를 한 TU에서 한 번 펼쳐야 생긴다 (`vulkan_hpp_macros.hpp`).
+`VULKAN_HPP_DEFAULT_DISPATCHER`가 가리키는 객체는 `VULKAN_HPP_DEFAULT_DISPATCH_LOADER_DYNAMIC_STORAGE`를 한 TU에서 한 번 펼쳐야 생긴다 (`vulkan_hpp_macros.hpp`).
 그 자리는 디스패처를 초기화하는 `vulkan_instance.cpp`가 맡는다.
 
-** 값이 있는 호출은 `ResultValue<T>`를 돌려주므로 먼저 받아 `.result`를 넘기고 `.value`로 값을 꺼낸다.
+값이 있는 호출은 `ResultValue<T>`를 돌려주므로 먼저 받아 `.result`를 넘기고 `.value`로 값을 꺼낸다.
 담긴 값을 버리지 않게 하려는 의도다 (`VULKAN_HPP_NO_EXCEPTIONS`의 enhanced 함수 반환 형태).
 
 ```cpp
@@ -659,7 +659,7 @@ vkFreeMemory(device, ...)           vkResetFences(device, ...)
 render pass와 framebuffer를 들고 있어야 하는데 `vk::` 타입은 `rhi/` 헤더에 올 수 없기 때문에 `Swapchain`과 같은 이유로 자체 상태를 갖는다.
 render pass는 형식에만 묶이므로 재사용하고, framebuffer는 특정 image view에 묶이므로 pass마다 만든다.
 
-** recording 중인 command buffer가 참조하는 framebuffer·render pass를 파괴하는 것을 Vulkan이 허용하지 않기 때문이다 (VUID-vkEndCommandBuffer-commandBuffer-00059).
+recording 중인 command buffer가 참조하는 framebuffer·render pass를 파괴하는 것을 Vulkan이 허용하지 않기 때문이다 (VUID-vkEndCommandBuffer-commandBuffer-00059).
 그래서 `FrameLoop`는 encoder를 프레임마다 만들고 버리지 않고 **레인마다 하나씩** 소유한다(`encoders_`).
 레인을 다시 만들 때(리사이즈·종료)만 버리며, 그 시점에는 fence 대기와 `device.waitIdle()`이 이미 끝나 있다.
 
@@ -689,7 +689,7 @@ VMA는 Phase 2에서 검토한다.
 
 B4가 깊이 버퍼를 앞당긴 것과 같은 논리다.
 
-> ** 삼각형 하나에는 시각적으로 필요 없지만, 나중에 넣으면 다섯 곳을 다시 건드린다.
+> 삼각형 하나에는 시각적으로 필요 없지만, 나중에 넣으면 다섯 곳을 다시 건드린다.
 
 스왑체인 이미지는 0-A부터 render pass의 color attachment 자리에 view가 들어가야 한다.
 `image.hpp`를 A5에서 만들고 `ImageView`만 넣은 뒤, B4에서 `Image`를 더한다.
@@ -702,7 +702,7 @@ B4가 깊이 버퍼를 앞당긴 것과 같은 논리다.
 - [x] `frame/vulkan_command_buffer.cpp`
 - [x] `frame/vulkan_resource_deletion.cpp`
 
-** `SystemAllocator`로 대체되지 않는다.
+`SystemAllocator`로 대체되지 않는다.
 
 ```text
 SystemAllocator  →  _aligned_malloc / std::aligned_alloc        →  CPU 가상 메모리
@@ -718,11 +718,11 @@ memory type bits(`DEVICE_LOCAL` `HOST_VISIBLE` `HOST_COHERENT` `HOST_CACHED`) �
 
 ## A6. 프레임 루프
 
-- [x] `engine/frame_loop.{hpp,cpp}` — acquire → record → submit → present
+- [x] `engine/frame/frame_loop.{hpp,cpp}` — acquire → record → submit → present
 - [x] 레인 자원(fence · semaphore · command buffer) 소유와 out-of-date 반환 계약
 - [x] Debug 빌드 `/W4` 경고 0, 링크 게이트(`/W4 /WX /MDd`), clang-format, ctest 2/2 통과
 
-설계 고정 사항 ([`frame.md`](../design/frame.md))
+설계 고정 사항 ([`frame.md`](../design/03-pipeline/frame.md))
 
 ```text
 minImageCount = 3        트리플 버퍼링. 더블은 VSync를 놓치면 30fps로 떨어진다
@@ -809,7 +809,7 @@ A7이 "검증 레이어 ON"을 통과 조건으로 둔 이유가 이것이다.
 - [x] `graphics/rhi/resource/buffer.hpp` + `resource/vulkan_buffer.cpp`
 - [x] `graphics/rhi/resource/image.hpp` + `resource/vulkan_image.cpp`
 
-** 삼각형 하나에는 시각적으로 필요 없지만, 나중에 넣으면 다섯 곳을 다시 건드린다.
+삼각형 하나에는 시각적으로 필요 없지만, 나중에 넣으면 다섯 곳을 다시 건드린다.
 
 ```text
 render pass layout · framebuffer · 파이프라인 상태(compare op) · clear 값 · render target 기술자
@@ -843,7 +843,7 @@ depth는 어차피 Phase 3에 존재한다.
 
 ## C1. 배선
 
-- [x] `renderer/frame_context.{hpp,cpp}` — 매 프레임 임시 상태
+- [x] `renderer/frame/frame_context.{hpp,cpp}` — 매 프레임 임시 상태
 - [x] `renderer/renderer.{hpp,cpp}`
 - [x] `engine/engine.{hpp,cpp}` — 서브시스템 조립과 소유
 - [x] `apps/sandbox/main.cpp` — 로깅 스모크 테스트를 삼각형 데모로 교체
@@ -1050,4 +1050,4 @@ WSLg 기본 ICD인 `dzn`(Vulkan-on-D3D12)은 `VK_FORMAT_D32_SFLOAT` 깊이 부�
 ### `frame.md`의 `graphics/runtime` 표기
 
 `frame.md` §3과 §7이 `graphics/runtime`을 디렉터리처럼 적었지만, 그 책임(디바이스 초기화 · 프레임 제출 관리 · present 소유권)은 `rhi.md` §8이 `rhi/`의 Instance·Device·Swapchain·CommandBuffer·Fence·ResourceDeletion에 이미 배정돼 있다.
-** `rhi/` 쪽이 이겼으므로 코드는 `rhi/`를 따른다.
+`rhi/` 쪽이 이겼으므로 코드는 `rhi/`를 따른다.

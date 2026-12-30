@@ -240,5 +240,6 @@ frustum은 `Renderer::cull()`의 World 공간 오브젝트 컬링에 쓰입니�
 | [`src/nxt/renderer/camera/camera.hpp`](../../../src/nxt/renderer/camera/camera.hpp), [`camera.cpp`](../../../src/nxt/renderer/camera/camera.cpp) | Camera 파라미터 검증, move·rotate·zoom, view·projection |
 | [`src/nxt/renderer/camera/projection.hpp`](../../../src/nxt/renderer/camera/projection.hpp) | 원근 투영 계약과 행렬 |
 | [`src/nxt/renderer/camera/camera_controller.cpp`](../../../src/nxt/renderer/camera/camera_controller.cpp) | Free Fly 입력 적용 순서와 속도·감도 |
-| [`src/nxt/engine/engine.cpp`](../../../src/nxt/engine/engine.cpp) | `pumpFrame()`, `handleFrameInput()`, `handleEnvironmentKeys()`, `recordFrame()` |
+| [`src/nxt/engine/engine.cpp`](../../../src/nxt/engine/engine.cpp) | `pumpFrame()`, `recordFrame()` |
+| [`src/nxt/engine/engine_input.cpp`](../../../src/nxt/engine/engine_input.cpp) | `handleFrameInput()`, `handleEnvironmentKeys()`, 카메라 입력 번역·픽킹 |
 | [`apps/sandbox/camera_setup.cpp`](../../../apps/sandbox/camera_setup.cpp) | CLI 카메라 옵션·벤치마크 카메라 동작 주입 |
