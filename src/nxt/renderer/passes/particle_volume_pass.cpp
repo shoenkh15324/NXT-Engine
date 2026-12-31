@@ -54,7 +54,8 @@ ParticleVolumePass::ParticleVolumePass(const rhi::Device& device, ::nxt::core::j
     enabled_ = true;
 
     NXT_LOG_INFO(Renderer, Passes,
-                 "particle volume pass created: particles={} volume={}x{} slots={} workgroups={}/{}x{} dispatches={}",
+                 "particle volume pass created: particles={} volume={}x{} slots={} chain=previousSlot "
+                 "workgroups={}/{}x{} dispatches={}",
                  kParticleCapacity, kVolumeDensityWidth, kVolumeDensityHeight, kParticleVolumeSlots,
                  kParticleUpdateWorkgroupSize, kVolumeUpdateWorkgroupWidth, kVolumeUpdateWorkgroupHeight,
                  kParticleVolumeDispatchCount);
@@ -102,7 +103,7 @@ void ParticleVolumePass::createDensityImage() {
 }
 
 void ParticleVolumePass::createDescriptors() {
-    const std::array<rhi::DescriptorBinding, 3> bindings{{
+    const std::array<rhi::DescriptorBinding, 5> bindings{{
         {.binding = kParticlePositionBinding,
          .type = rhi::DescriptorType::StorageBuffer,
          .stage = rhi::ShaderStage::Compute,
@@ -115,21 +116,36 @@ void ParticleVolumePass::createDescriptors() {
          .type = rhi::DescriptorType::StorageImage,
          .stage = rhi::ShaderStage::Compute,
          .count = 1},
+        {.binding = kParticlePreviousPositionBinding,
+         .type = rhi::DescriptorType::StorageBuffer,
+         .stage = rhi::ShaderStage::Compute,
+         .count = 1},
+        {.binding = kParticlePreviousVelocityBinding,
+         .type = rhi::DescriptorType::StorageBuffer,
+         .stage = rhi::ShaderStage::Compute,
+         .count = 1},
     }};
     setLayout_ = rhi::createDescriptorSetLayout(device_, rhi::DescriptorSetLayoutDesc{.bindings = bindings});
     pool_ = rhi::createDescriptorPool(
         device_, rhi::DescriptorPoolDesc{.maxSets = static_cast<std::uint32_t>(kParticleVolumeSlots),
-                                         .storageBuffers = static_cast<std::uint32_t>(kParticleVolumeSlots * 2u),
+                                         .storageBuffers = static_cast<std::uint32_t>(kParticleVolumeSlots * 4u),
                                          .storageImages = static_cast<std::uint32_t>(kParticleVolumeSlots)});
 
     const std::uint64_t bytes = static_cast<std::uint64_t>(kParticleCapacity) * 4u * sizeof(float);
     for (std::size_t slot = 0; slot < kParticleVolumeSlots; ++slot) {
+        // 6-A3: 현재 슬롯(binding 0/1)은 이번 배치의 쓰기 대상이고, 이전 슬롯
+        // (binding 3/4)은 갱신이 이어받는 읽기 대상이다. 링이라 slot 0의 이전은 slot 15다.
+        const std::size_t previous = (slot + kParticleVolumeSlots - 1u) % kParticleVolumeSlots;
         sets_[slot] = rhi::allocateDescriptorSet(device_, pool_, setLayout_);
         rhi::updateStorageBuffer(device_, sets_[slot], kParticlePositionBinding, positionBuffers_[slot].buffer, 0,
                                  bytes);
         rhi::updateStorageBuffer(device_, sets_[slot], kParticleVelocityBinding, velocityBuffers_[slot].buffer, 0,
                                  bytes);
         rhi::updateStorageImage(device_, sets_[slot], kVolumeDensityBinding, densityViews_[slot]);
+        rhi::updateStorageBuffer(device_, sets_[slot], kParticlePreviousPositionBinding,
+                                 positionBuffers_[previous].buffer, 0, bytes);
+        rhi::updateStorageBuffer(device_, sets_[slot], kParticlePreviousVelocityBinding,
+                                 velocityBuffers_[previous].buffer, 0, bytes);
     }
 }
 
@@ -219,12 +235,27 @@ void ParticleVolumePass::initializeDensity() {
     rhi::destroyCommandBuffer(device_, commandBuffer);
 }
 
-void ParticleVolumePass::recordParticleUpdate(rhi::CommandEncoder& encoder, std::uint32_t frameIndex) const {
-    const std::size_t slot = slotForFrame(frameIndex);
+void ParticleVolumePass::recordPreviousStateBarrier(rhi::CommandEncoder& encoder, std::uint64_t frameNumber) const {
+    // 6-A3: 이전 프레임 compute 배치가 쓴 입자 상태를 이번 배치의 디스패치가
+    // 읽는다. 배치는 모두 같은 큐에 제출되어 실행 순서가 보장되고, 이 배리어가
+    // 직전 쓰기의 메모리 가시성을 명시한다.
+    const std::size_t previousSlot = previousSlotForFrame(frameNumber);
+    const rhi::BufferBarrier barrier{
+        .sourceStage = rhi::PipelineStage::ComputeShader,
+        .sourceAccess = rhi::Access::ShaderWrite,
+        .destinationStage = rhi::PipelineStage::ComputeShader,
+        .destinationAccess = rhi::Access::ShaderRead,
+    };
+    encoder.bufferBarrier(positionBuffers_[previousSlot].buffer, barrier);
+    encoder.bufferBarrier(velocityBuffers_[previousSlot].buffer, barrier);
+}
+
+void ParticleVolumePass::recordParticleUpdate(rhi::CommandEncoder& encoder, std::uint64_t frameNumber) const {
+    const std::size_t slot = slotForFrame(frameNumber);
     const ParticlePushConstants constants{
         .deltaTime = kParticleFixedDeltaSeconds,
         .count = kParticleCapacity,
-        .frameIndex = frameIndex,
+        .frameIndex = static_cast<std::uint32_t>(frameNumber),
         .reserved = 0u,
     };
     encoder.setComputePipeline(particlePipeline_);
@@ -233,12 +264,12 @@ void ParticleVolumePass::recordParticleUpdate(rhi::CommandEncoder& encoder, std:
     encoder.dispatch(particleUpdateGroupCount(kParticleCapacity), 1u, 1u);
 }
 
-void ParticleVolumePass::recordVolumeUpdate(rhi::CommandEncoder& encoder, std::uint32_t frameIndex) const {
-    const std::size_t slot = slotForFrame(frameIndex);
+void ParticleVolumePass::recordVolumeUpdate(rhi::CommandEncoder& encoder, std::uint64_t frameNumber) const {
+    const std::size_t slot = slotForFrame(frameNumber);
     const VolumePushConstants constants{
         .width = kVolumeDensityWidth,
         .height = kVolumeDensityHeight,
-        .frameIndex = frameIndex,
+        .frameIndex = static_cast<std::uint32_t>(frameNumber),
         .deltaTime = kParticleFixedDeltaSeconds,
     };
     encoder.setComputePipeline(volumePipeline_);
@@ -257,19 +288,20 @@ std::size_t ParticleVolumePass::declare(RenderGraph& graph, ResourceRef density,
     });
 }
 
-void ParticleVolumePass::record(rhi::CommandEncoder& encoder, std::uint32_t frameIndex) const {
+void ParticleVolumePass::record(rhi::CommandEncoder& encoder, std::uint64_t frameNumber) const {
     if (!enabled_) {
         return;
     }
-    recordParticleUpdate(encoder, frameIndex);
-    recordVolumeUpdate(encoder, frameIndex);
+    recordPreviousStateBarrier(encoder, frameNumber);
+    recordParticleUpdate(encoder, frameNumber);
+    recordVolumeUpdate(encoder, frameNumber);
 }
 
-void ParticleVolumePass::recordBarrier(rhi::CommandEncoder& encoder, std::uint32_t frameIndex) const {
+void ParticleVolumePass::recordBarrier(rhi::CommandEncoder& encoder, std::uint64_t frameNumber) const {
     if (!enabled_) {
         return;
     }
-    const std::size_t slot = slotForFrame(frameIndex);
+    const std::size_t slot = slotForFrame(frameNumber);
     const rhi::BufferBarrier barrier{
         .sourceStage = rhi::PipelineStage::ComputeShader,
         .sourceAccess = rhi::Access::ShaderWrite,

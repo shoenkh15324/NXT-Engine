@@ -82,4 +82,32 @@ TEST_CASE("particle volume render pass consume bindings follow the 6-A2 graphics
     CHECK(kParticleRenderDensityBinding == 1u);
     CHECK(kParticleRenderPositionBinding == kParticlePositionBinding);
     CHECK(kParticleRenderDensityBinding != kVolumeDensityBinding);
+    CHECK(kParticleRenderVerticesPerParticle == 6u);
+    CHECK(kParticleRenderPointPixels == doctest::Approx(3.5f));
+}
+
+TEST_CASE("particle update chains the previous frame slot (6-A3)") {
+    using namespace nxt::renderer;
+
+    CHECK(kParticlePreviousPositionBinding == 3u);
+    CHECK(kParticlePreviousVelocityBinding == 4u);
+    CHECK(kParticlePreviousPositionBinding != kParticlePositionBinding);
+    CHECK(kParticlePreviousVelocityBinding != kParticleVelocityBinding);
+
+    CHECK(ParticleVolumePass::previousSlotForFrame(0u) == kParticleVolumeSlots - 1u);
+    CHECK(ParticleVolumePass::previousSlotForFrame(1u) == 0u);
+    CHECK(ParticleVolumePass::previousSlotForFrame(16u) == kParticleVolumeSlots - 1u);
+    CHECK(ParticleVolumePass::previousSlotForFrame(17u) == 0u);
+
+    // 모노토닉 프레임 번호는 레인 인덱스(0..3)처럼 4마다 되돌아가지 않고 링 전체를 돈다.
+    CHECK(ParticleVolumePass::slotForFrame(4u) == 4u);
+    CHECK(ParticleVolumePass::previousSlotForFrame(4u) == 3u);
+
+    // 어떤 프레임에서든 이전 슬롯은 자기 슬롯과 다르고 정확히 한 칸 뒤다.
+    for (std::uint32_t frame = 0; frame < 64u; ++frame) {
+        const std::size_t current = ParticleVolumePass::slotForFrame(frame);
+        const std::size_t previous = ParticleVolumePass::previousSlotForFrame(frame);
+        CHECK(previous != current);
+        CHECK(((previous + 1u) % kParticleVolumeSlots) == current);
+    }
 }

@@ -2,13 +2,22 @@
 
 layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
 
-// 6-A1: 입자 위치 및 속도 갱신 계약
-// binding 0 = 위치 vec4 배열, binding 1 = 속도 vec4 배열.
-layout(std430, set = 0, binding = 0) buffer ParticlePositions {
+// 6-A3: 입자 상태는 이전 프레임 슬롯에서 이어받는다.
+// binding 3/4 = 이전 슬롯의 위치·속도(읽기 전용).
+// binding 0/1 = 현재 프레임 슬롯의 위치·속도(쓰기 전용).
+layout(std430, set = 0, binding = 3) readonly buffer PreviousPositions {
+    vec4 previousPositions[];
+};
+
+layout(std430, set = 0, binding = 4) readonly buffer PreviousVelocities {
+    vec4 previousVelocities[];
+};
+
+layout(std430, set = 0, binding = 0) writeonly buffer ParticlePositions {
     vec4 positions[];
 };
 
-layout(std430, set = 0, binding = 1) buffer ParticleVelocities {
+layout(std430, set = 0, binding = 1) writeonly buffer ParticleVelocities {
     vec4 velocities[];
 };
 
@@ -26,8 +35,8 @@ void main() {
         return;
     }
 
-    vec4 position = positions[index];
-    vec4 velocity = velocities[index];
+    vec4 position = previousPositions[index];
+    vec4 velocity = previousVelocities[index];
 
     // 고정 스텝 이동 후 [-1, 1]^3으로 결정적으로 접는다.
     position.xyz += velocity.xyz * pc.deltaTime;

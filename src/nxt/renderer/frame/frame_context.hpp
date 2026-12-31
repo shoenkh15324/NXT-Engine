@@ -120,6 +120,10 @@ struct FrameContext {
     ///        지연 파괴와 후속 패스가 프레임 단위 자원을 고르는 데 쓴다.
     std::uint32_t frameIndex = 0;
 
+    /// @brief 제출된 지금까지의 프레임 번호이다 (6-A3). 레인과 달리 단조 증가한다.
+    ///        프레임 사이에 상태를 잇는 링 슬롯(입자 상태 체이닝)을 고르는 데 쓴다.
+    std::uint64_t frameNumber = 0;
+
     /// @brief 이번 프레임 레인의 timestamp query pool이다 (4-C4). 미지원이면 pool이 무효하다.
     rhi::TimestampQueryPool timestamps{};
 
