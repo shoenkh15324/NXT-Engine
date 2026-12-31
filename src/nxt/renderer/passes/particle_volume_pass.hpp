@@ -115,11 +115,15 @@ ParticleState initialParticleState(std::uint32_t index) noexcept;
  * 슬롯(binding 3/4)의 위치·속도를 읽어 현재 슬롯(binding 0/1)에 한 스텝 진행하고,
  * 소비 그래픽스 패스는 방금 갱신된 현재 슬롯을 그린다. 그래서 입자는 링 주기(16
  * 프레임)마다 한 번 뛰지 않고 매 프레임 한 스텝씩 움직인다.
+ *
+ * 6-A4에서 입자 수를 생성 시 설정으로 받는다. 기본값은 kParticleCapacity이고,
+ * 버퍼 크기·초기화 범위·dispatch workgroup 수가 모두 이 수를 따른다.
  */
 class ParticleVolumePass final {
 public:
     ParticleVolumePass(const rhi::Device& device, ::nxt::core::jobs::Scheduler& scheduler, bool enabled,
-                       std::span<const std::uint32_t> particleShader, std::span<const std::uint32_t> volumeShader);
+                       std::uint32_t capacity, std::span<const std::uint32_t> particleShader,
+                       std::span<const std::uint32_t> volumeShader);
     ~ParticleVolumePass();
 
     ParticleVolumePass(const ParticleVolumePass&) = delete;
@@ -131,6 +135,28 @@ public:
     [[nodiscard]]
     bool enabled() const noexcept {
         return enabled_;
+    }
+
+    /// @brief 이 패스가 시뮬레이션하는 입자 수이다 (6-A4).
+    [[nodiscard]]
+    std::uint32_t capacity() const noexcept {
+        return capacity_;
+    }
+
+    /// @brief capacity개의 입자 버퍼와 16슬롯 볼륨 밀도 이미지가 쓰는 예상 GPU 바이트이다 (6-A4).
+    [[nodiscard]]
+    static constexpr std::uint64_t memoryBytesFor(std::uint32_t capacity) noexcept {
+        const std::uint64_t particleBytes = static_cast<std::uint64_t>(kParticleVolumeSlots) * 2u *
+                                            static_cast<std::uint64_t>(capacity) * 4u * sizeof(float);
+        const std::uint64_t densityBytes = static_cast<std::uint64_t>(kParticleVolumeSlots) * kVolumeDensityWidth *
+                                           kVolumeDensityHeight * 4u * sizeof(float);
+        return particleBytes + densityBytes;
+    }
+
+    /// @brief 이 패스가 실제로 잡아 둔 예상 GPU 바이트이다. 비활성이면 0이다 (6-A4).
+    [[nodiscard]]
+    std::uint64_t memoryBytes() const noexcept {
+        return enabled_ ? memoryBytesFor(capacity_) : 0u;
     }
 
     /// @brief frameNumber가 사용할 프레임 슬롯 번호이다.
@@ -221,6 +247,7 @@ private:
     const rhi::Device& device_;
     bool enabled_{false};
     bool destroyed_{false};
+    std::uint32_t capacity_{kParticleCapacity};
 
     rhi::Shader particleShader_{};
     rhi::Shader volumeShader_{};

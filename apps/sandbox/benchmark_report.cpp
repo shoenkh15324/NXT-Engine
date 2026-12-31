@@ -199,6 +199,8 @@ std::string settingsJson(const Options& options, const BenchmarkReportInfo& info
     object.stringField("indirectVerify", options.features.indirectVerify ? "on" : "off");
     object.stringField("asyncCompute", options.features.asyncCompute ? "on" : "off");
     object.stringField("transferQueue", options.features.transferQueue ? "on" : "off");
+    object.stringField("compute", options.features.compute ? "on" : "off");
+    object.number("particles", "{}", options.features.particleCount);
     return object.finish();
 }
 
@@ -265,6 +267,7 @@ std::string resultJson(const engine::BenchmarkResult& result) {
     object.number("computeDispatches", "{}", graph.computeDispatches);
     object.number("iblMemoryBytes", "{}", graph.iblMemoryBytes);
     object.number("postprocessMemoryBytes", "{}", graph.postprocessMemoryBytes);
+    object.number("particleMemoryBytes", "{}", graph.particleMemoryBytes);
     return object.finish();
 }
 

@@ -61,16 +61,17 @@ int runBenchmarkMode(const RunContext& context) {
         NXT_LOG_INFO(Engine, None,
                      "benchmark: settings scene={} objects={} instances={} meshes={} materials={} content={} "
                      "frames={} warmup={} workers={} loadWorkers={} transitionAt={} motion={} fov={:.1f} near={} "
-                     "far={} iblIrradianceSize={} iblPrefilterSize={} iblPrefilterMips={} iblBrdfSize={} features={} "
-                     "present={} build={}",
+                     "far={} iblIrradianceSize={} iblPrefilterSize={} iblPrefilterMips={} iblBrdfSize={} "
+                     "particles={} features={} present={} build={}",
                      sceneKindName(sceneKind), objectCount, instanceCount, meshCount, materialCount,
                      options.contentRoot.string(), options.benchmarkFrames, options.benchmarkWarmup,
                      engine.workerCount(), options.loadWorkerCount, transitionAt,
                      cameraMotionName(options.cameraMotion), options.fovYRadians * kRadiansToDegrees,
                      options.nearPlane, options.farPlane, options.features.iblIrradianceSize,
                      options.features.iblPrefilterSize, options.features.iblPrefilterMipLevels,
-                     options.features.iblBrdfLutSize, engine::describeRenderFeatures(options.features),
-                     presentModeName(options.presentMode), NXT_BUILD_TYPE);
+                     options.features.iblBrdfLutSize, options.features.particleCount,
+                     engine::describeRenderFeatures(options.features), presentModeName(options.presentMode),
+                     NXT_BUILD_TYPE);
     }
 
     // 3-A4: 측정 프레임마다 카메라 동작을 주입한다. 이동·회전·줌을 매 프레임

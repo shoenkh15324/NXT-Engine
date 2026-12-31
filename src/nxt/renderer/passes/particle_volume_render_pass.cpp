@@ -45,7 +45,8 @@ ParticleVolumeRenderPass::ParticleVolumeRenderPass(const rhi::Device& device, co
                                                .addressV = rhi::AddressMode::ClampToEdge,
                                            });
 
-    const std::uint64_t bytes = static_cast<std::uint64_t>(kParticleCapacity) * 4u * sizeof(float);
+    capacity_ = particles.capacity();
+    const std::uint64_t bytes = static_cast<std::uint64_t>(capacity_) * 4u * sizeof(float);
     for (std::size_t slot = 0; slot < kParticleVolumeSlots; ++slot) {
         const std::uint64_t frameNumber = static_cast<std::uint64_t>(slot);
         sets_[slot] = rhi::allocateDescriptorSet(device_, pool_, setLayout_);
@@ -70,7 +71,7 @@ ParticleVolumeRenderPass::ParticleVolumeRenderPass(const rhi::Device& device, co
     enabled_ = true;
     NXT_LOG_INFO(Renderer, Passes,
                  "particle volume render pass created: particles={} slots={} topology=triangleList pointPixels={:.1f}",
-                 kParticleCapacity, kParticleVolumeSlots, kParticleRenderPointPixels);
+                 capacity_, kParticleVolumeSlots, kParticleRenderPointPixels);
 }
 
 ParticleVolumeRenderPass::~ParticleVolumeRenderPass() {
@@ -143,7 +144,7 @@ void ParticleVolumeRenderPass::record(rhi::CommandEncoder& encoder, const rhi::R
     encoder.setPipeline(pipelineIt->second);
     encoder.bindDescriptorSet(sets_[slot], kParticleVolumeRenderSet);
     encoder.pushConstants(rhi::ShaderStage::Vertex, std::as_bytes(std::span{&constants, 1}));
-    encoder.draw(kParticleCapacity * kParticleRenderVerticesPerParticle, 1u, 0u, 0u);
+    encoder.draw(capacity_ * kParticleRenderVerticesPerParticle, 1u, 0u, 0u);
     encoder.endRenderPass();
 }
 

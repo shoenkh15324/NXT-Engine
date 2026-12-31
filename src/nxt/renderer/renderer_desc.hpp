@@ -70,6 +70,9 @@ struct RendererFeatureDesc {
 
     /// @brief 입자 및 볼륨 갱신 compute 패스를 켤지 여부이다. 기본값은 off이다.
     bool compute{false};
+
+    /// @brief 시뮬레이션할 입자 수이다 (6-A4). 기본값은 particle_volume_pass.hpp의 kParticleCapacity와 같다.
+    std::uint32_t particleCount{1024u};
 };
 
 /// @brief 패스와 업로더가 소비하는 셰이더 SPIR-V 묶음이다.

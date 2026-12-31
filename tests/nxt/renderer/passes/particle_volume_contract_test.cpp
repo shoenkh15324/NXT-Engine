@@ -1,6 +1,7 @@
 #include <doctest/doctest.h>
 #include <nxt/renderer/passes/particle_volume_pass.hpp>
 #include <nxt/renderer/passes/particle_volume_render_pass.hpp>
+#include <nxt/renderer/renderer_desc.hpp>
 
 TEST_CASE("particle and volume update constants are the 6-A1 shader contract") {
     using namespace nxt::renderer;
@@ -110,4 +111,17 @@ TEST_CASE("particle update chains the previous frame slot (6-A3)") {
         CHECK(previous != current);
         CHECK(((previous + 1u) % kParticleVolumeSlots) == current);
     }
+}
+
+TEST_CASE("particle capacity defaults and memory estimate follow the 6-A4 contract") {
+    using namespace nxt::renderer;
+
+    CHECK(RendererFeatureDesc{}.particleCount == kParticleCapacity);
+
+    // 슬롯당 위치·속도 버퍼 2개(capacity x 16B)와 16슬롯 64x64 RGBA32F 밀도 이미지(1,048,576B)
+    const std::uint64_t densityBytes = kParticleVolumeSlots * kVolumeDensityWidth * kVolumeDensityHeight * 4u * 4u;
+    CHECK(densityBytes == 1048576u);
+    CHECK(ParticleVolumePass::memoryBytesFor(kParticleCapacity) == 1572864u);
+    CHECK(ParticleVolumePass::memoryBytesFor(kParticleCapacity * 16u) ==
+          densityBytes + (kParticleCapacity * 16u * 16u * 32u));
 }

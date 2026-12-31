@@ -171,6 +171,8 @@ Options:
   --indirect-verify on|off GPU 간접 결과를 CPU 경로와 동기 검증 (기본: off, 5-C4~C6)
   --async-compute on|off 전용 compute 큐 업로드/비동기 compute 경로 비교 (기본: off, 5-C1/C2)
   --transfer-queue on|off 전용 transfer 큐 업로드 경로 비교 (기본: off, 5-C1/C2)
+  --compute on|off      입자·볼륨 갱신 compute 패스와 그래픽스 소비 패스 (기본: on, 6-A)
+  --particles N         시뮬레이션할 입자 수 (기본: 1024, 최소: 1, 6-A4)
   --culling on|off      프러스텀 컬링 (기본: on)
   --workers N           프레임 worker 스레드 수, 0 = 자동 (기본: 0)
   --load-workers N      로딩 worker 스레드 수 (기본: 1)

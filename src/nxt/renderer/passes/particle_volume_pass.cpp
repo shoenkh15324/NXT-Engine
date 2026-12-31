@@ -32,10 +32,14 @@ ParticleState initialParticleState(std::uint32_t index) noexcept {
 }
 
 ParticleVolumePass::ParticleVolumePass(const rhi::Device& device, ::nxt::core::jobs::Scheduler& scheduler, bool enabled,
-                                       std::span<const std::uint32_t> particleShader,
+                                       std::uint32_t capacity, std::span<const std::uint32_t> particleShader,
                                        std::span<const std::uint32_t> volumeShader)
     : device_(device) {
     if (!enabled) {
+        return;
+    }
+    if (capacity == 0u) {
+        NXT_LOG_WARN(Renderer, Passes, "particle capacity must be positive; pass disabled");
         return;
     }
     if (particleShader.empty() || volumeShader.empty()) {
@@ -43,6 +47,7 @@ ParticleVolumePass::ParticleVolumePass(const rhi::Device& device, ::nxt::core::j
         return;
     }
 
+    capacity_ = capacity;
     particleShader_ = rhi::createShader(device_, particleShader);
     volumeShader_ = rhi::createShader(device_, volumeShader);
     createBuffers();
@@ -56,7 +61,7 @@ ParticleVolumePass::ParticleVolumePass(const rhi::Device& device, ::nxt::core::j
     NXT_LOG_INFO(Renderer, Passes,
                  "particle volume pass created: particles={} volume={}x{} slots={} chain=previousSlot "
                  "workgroups={}/{}x{} dispatches={}",
-                 kParticleCapacity, kVolumeDensityWidth, kVolumeDensityHeight, kParticleVolumeSlots,
+                 capacity_, kVolumeDensityWidth, kVolumeDensityHeight, kParticleVolumeSlots,
                  kParticleUpdateWorkgroupSize, kVolumeUpdateWorkgroupWidth, kVolumeUpdateWorkgroupHeight,
                  kParticleVolumeDispatchCount);
 }
@@ -66,7 +71,7 @@ ParticleVolumePass::~ParticleVolumePass() {
 }
 
 void ParticleVolumePass::createBuffers() {
-    const std::uint64_t bytes = static_cast<std::uint64_t>(kParticleCapacity) * 4u * sizeof(float);
+    const std::uint64_t bytes = static_cast<std::uint64_t>(capacity_) * 4u * sizeof(float);
     const rhi::BufferDesc desc{
         .size = bytes,
         .usage = rhi::BufferUsage::Storage,
@@ -131,7 +136,7 @@ void ParticleVolumePass::createDescriptors() {
                                          .storageBuffers = static_cast<std::uint32_t>(kParticleVolumeSlots * 4u),
                                          .storageImages = static_cast<std::uint32_t>(kParticleVolumeSlots)});
 
-    const std::uint64_t bytes = static_cast<std::uint64_t>(kParticleCapacity) * 4u * sizeof(float);
+    const std::uint64_t bytes = static_cast<std::uint64_t>(capacity_) * 4u * sizeof(float);
     for (std::size_t slot = 0; slot < kParticleVolumeSlots; ++slot) {
         // 6-A3: 현재 슬롯(binding 0/1)은 이번 배치의 쓰기 대상이고, 이전 슬롯
         // (binding 3/4)은 갱신이 이어받는 읽기 대상이다. 링이라 slot 0의 이전은 slot 15다.
@@ -180,11 +185,11 @@ void ParticleVolumePass::createPipelines() {
 }
 
 void ParticleVolumePass::initializeParticles(::nxt::core::jobs::Scheduler& scheduler) {
-    const std::size_t total = kParticleVolumeSlots * static_cast<std::size_t>(kParticleCapacity);
+    const std::size_t total = kParticleVolumeSlots * static_cast<std::size_t>(capacity_);
     jobs::parallelFor(scheduler, 0, total, [this](std::size_t, std::size_t begin, std::size_t end) {
         for (std::size_t item = begin; item < end; ++item) {
-            const std::size_t slot = item / static_cast<std::size_t>(kParticleCapacity);
-            const std::uint32_t index = static_cast<std::uint32_t>(item % static_cast<std::size_t>(kParticleCapacity));
+            const std::size_t slot = item / static_cast<std::size_t>(capacity_);
+            const std::uint32_t index = static_cast<std::uint32_t>(item % static_cast<std::size_t>(capacity_));
             const ParticleState state = initialParticleState(index);
 
             auto* positions = static_cast<float*>(positionMapped_[slot]);
@@ -254,14 +259,14 @@ void ParticleVolumePass::recordParticleUpdate(rhi::CommandEncoder& encoder, std:
     const std::size_t slot = slotForFrame(frameNumber);
     const ParticlePushConstants constants{
         .deltaTime = kParticleFixedDeltaSeconds,
-        .count = kParticleCapacity,
+        .count = capacity_,
         .frameIndex = static_cast<std::uint32_t>(frameNumber),
         .reserved = 0u,
     };
     encoder.setComputePipeline(particlePipeline_);
     encoder.bindDescriptorSet(sets_[slot], kParticleUpdateSet);
     encoder.pushConstants(rhi::ShaderStage::Compute, std::as_bytes(std::span{&constants, 1}));
-    encoder.dispatch(particleUpdateGroupCount(kParticleCapacity), 1u, 1u);
+    encoder.dispatch(particleUpdateGroupCount(capacity_), 1u, 1u);
 }
 
 void ParticleVolumePass::recordVolumeUpdate(rhi::CommandEncoder& encoder, std::uint64_t frameNumber) const {

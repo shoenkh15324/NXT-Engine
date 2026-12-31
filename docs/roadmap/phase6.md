@@ -26,7 +26,7 @@ Phase 5가 완료(5-D6 게이트 통과)되어 6-A 착수 가능하다.
     - [6-A1 — 입자·볼륨 갱신 compute 패스 (완료)](#6-a1--입자볼륨-갱신-compute-패스-완료)
     - [6-A2 — 렌더 그래프·큐 동기화 (완료)](#6-a2--렌더-그래프큐-동기화-완료)
     - [6-A3 — 입자 슬롯 상태 체이닝 (완료)](#6-a3--입자-슬롯-상태-체이닝-완료)
-    - [6-A4 — Compute 측정](#6-a4--compute-측정)
+    - [6-A4 — Compute 측정 (완료)](#6-a4--compute-측정-완료)
   - [6-B — 볼류메트릭 렌더링](#6-b--볼류메트릭-렌더링)
     - [6-B1 — 볼륨 텍스처 계약](#6-b1--볼륨-텍스처-계약)
     - [6-B2 — 레이 마칭 패스](#6-b2--레이-마칭-패스)
@@ -180,12 +180,13 @@ GPU 볼륨 텍스처 · 입자 버퍼
   in-flight 슬롯 이중화는 유지해 프레임 N+1 갱신이 프레임 N 그래픽스 소비와 겹칠 수 있게 둔다.
 - **완료 조건:** 같은 프레임 소비 패스가 방금 갱신된 슬롯을 그리며 입자가 매 프레임 한 스텝씩 움직이고, 같은 프레임 캡처가 결정적이며, 검증 오류 0이다.
 
-### 6-A4 — Compute 측정
+### 6-A4 — Compute 측정 (완료)
 
 - **목표:** 컴퓨트 작업이 프레임에 미치는 영향을 분리한다.
 - **작업 내용:** `--compute on|off`, 입자 수 스윕을 잰다.
   `compute`, `computeCpu`, `queueWait`, `computeDispatches`, `computeQueueActive`, `cpu frame`, `gpu frame`, `memory`를 기록한다.
 - **완료 조건:** 비교 표와 기본값이 정해지고, 컴퓨트가 그래픽스 프레임을 block하지 않으며, 300프레임 뒤 메모리 증가가 없다.
+- **구현:** `--particles N` 옵션과 런타임 입자 수(`RendererFeatureDesc::particleCount`·`ParticleVolumePass::capacity`)를 추가하고 `particleBytes`·`ResourceSnapshot::particleMemoryBytes`를 로그·JSON·stress에 연결했다. [phase6-a4.md](../benchmarks/phase6/phase6-a4.md)에 RelWithDebInfo 30/60 `--compute on/off`·`--async-compute on/off`·입자 수 스윕(256~65536) 표, Debug 90/300 검증 오류 0, 300프레임 frame-lifetime stress(`baselineRestored=true`, 입자 1,572,864B 고정)를 기록했다. 기본값은 `compute=on`, `asyncCompute=off`, `particleCount=1024`로 정했다(기본 1024입자 compute GPU 0.008ms·queueWait 0.002ms).
 
 **게이트 A — 볼류메트릭을 넣을 것인가**
 

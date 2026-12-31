@@ -387,6 +387,15 @@ bool parseArguments(int argc, char* argv[], Options& options) {
         {"--multi-indirect", 1, featureOnOff("--multi-indirect", &engine::RenderFeatures::multiIndirect)},
         {"--indirect-verify", 1, featureOnOff("--indirect-verify", &engine::RenderFeatures::indirectVerify)},
         {"--compute", 1, featureOnOff("--compute", &engine::RenderFeatures::compute)},
+        {"--particles", 1,
+         [](Options& options, const std::vector<std::string_view>& values) {
+             std::uint32_t parsed = 0;
+             if (!cli::parsePositiveCount(values[0], "--particles", parsed)) {
+                 return false;
+             }
+             options.features.particleCount = parsed;
+             return true;
+         }},
         {"--async-compute", 1, featureOnOff("--async-compute", &engine::RenderFeatures::asyncCompute)},
         {"--transfer-queue", 1, featureOnOff("--transfer-queue", &engine::RenderFeatures::transferQueue)},
         {"--postprocess", 1, featureOnOff("--postprocess", &engine::RenderFeatures::postprocess)},

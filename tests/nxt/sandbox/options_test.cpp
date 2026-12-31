@@ -50,6 +50,7 @@ TEST_CASE("sandbox options default to the latest product features (3-D0-1)") {
     CHECK(options.features.postprocess);
     CHECK(options.features.exposure == doctest::Approx(1.0f));
     CHECK(options.features.compute); // 6-A2
+    CHECK(options.features.particleCount == 1024u); // 6-A4
 }
 
 TEST_CASE("sandbox feature switches share one definition (3-D0-1)") {
@@ -140,6 +141,24 @@ TEST_CASE("sandbox compute switch is parsed (6-A1)") {
     {
         nxt::sandbox::Options options;
         CHECK_FALSE(parse(storage, {"sandbox", "--compute", "maybe"}, options));
+    }
+}
+
+TEST_CASE("sandbox particle count is parsed (6-A4)") {
+    std::vector<std::string> storage;
+    {
+        nxt::sandbox::Options options;
+        CHECK(options.features.particleCount == 1024u);
+        REQUIRE(parse(storage, {"sandbox", "--particles", "4096"}, options));
+        CHECK(options.features.particleCount == 4096u);
+    }
+    {
+        nxt::sandbox::Options options;
+        CHECK_FALSE(parse(storage, {"sandbox", "--particles", "0"}, options));
+    }
+    {
+        nxt::sandbox::Options options;
+        CHECK_FALSE(parse(storage, {"sandbox", "--particles", "many"}, options));
     }
 }
 
@@ -819,6 +838,7 @@ TEST_CASE("sandbox benchmark report json includes compute metrics (5-C3)") {
     result.summary.computeDispatches = 1;
     result.graphStats.computeQueueActive = true;
     result.graphStats.computeDispatches = 1;
+    result.graphStats.particleMemoryBytes = 1572864;
 
     nxt::sandbox::BenchmarkReportInfo info;
     info.fixtureHash = 0x55aaULL;
@@ -838,4 +858,7 @@ TEST_CASE("sandbox benchmark report json includes compute metrics (5-C3)") {
     CHECK(json.find("\"computeMs\":{\"p50\":0.125,\"p95\":0.250,\"timed\":true}") != std::string::npos);
     CHECK(json.find("\"computeQueueActive\":true") != std::string::npos);
     CHECK(json.find("\"computeDispatches\":1") != std::string::npos);
+    CHECK(json.find("\"particleMemoryBytes\":1572864") != std::string::npos);
+    CHECK(json.find("\"compute\":\"on\"") != std::string::npos);
+    CHECK(json.find("\"particles\":1024") != std::string::npos);
 }

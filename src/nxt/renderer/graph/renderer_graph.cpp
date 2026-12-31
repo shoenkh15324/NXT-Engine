@@ -223,6 +223,7 @@ std::uint32_t Renderer::record(rhi::CommandEncoder& encoder, const FrameContext&
     stats.iblMemoryBytes = iblProbe_.gpuBytes();
     stats.postprocessMemoryBytes =
         postProcessPass_.enabled() ? PostProcessPass::transientMemoryBytes(context.extent) : 0u;
+    stats.particleMemoryBytes = particleVolumePass_.memoryBytes();
     const bool multiIndirectActive = indirectGpuWriter_.multiIndirect() && indirectGpuWriter_.ready();
     if (multiIndirectActive) {
         const std::size_t segmentCount = indirectGpuWriter_.multiSegments().size();

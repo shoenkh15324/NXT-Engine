@@ -100,6 +100,7 @@ renderer::RendererDesc makeRendererDesc(const EngineDesc& desc, const RenderFeat
                 .indirectVerify = features.indirectVerify,
                 .multiIndirect = features.multiIndirect,
                 .compute = features.compute,
+                .particleCount = features.particleCount,
             },
         .shaders =
             renderer::RendererShaderSet{
