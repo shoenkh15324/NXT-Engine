@@ -55,6 +55,7 @@ std::string describeRenderFeatures(const RenderFeatures& features) {
     append("transferQueue", onOff(features.transferQueue));
     append("postprocess", onOff(features.postprocess));
     append("exposure", std::format("{:.3g}", features.exposure));
+    append("compute", onOff(features.compute));
 
     return line;
 }

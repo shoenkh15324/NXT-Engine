@@ -19,6 +19,7 @@
 #include <nxt/renderer/passes/compute_pass.hpp>
 #include <nxt/renderer/passes/copy_pass.hpp>
 #include <nxt/renderer/passes/environment_pass.hpp>
+#include <nxt/renderer/passes/particle_volume_pass.hpp>
 #include <nxt/renderer/passes/post_process_pass.hpp>
 #include <nxt/renderer/passes/scene_pass.hpp>
 #include <nxt/renderer/passes/shadow_pass.hpp>
@@ -324,6 +325,9 @@ private:
         /// @brief 가져온 compute 후처리 gain 리소스이다 (5-C3).
         ResourceRef computeOutputResource{};
 
+        /// @brief 가져온 볼륨 밀도 이미지 자원이다. compute 패스가 꺼져 있으면 무효 참조이다.
+        ResourceRef volumeDensityResource{};
+
         /// @brief 가져온 IBL irradiance 큐브맵 자원이다 (5-D3). IBL이 없으면 무효이다.
         ResourceRef iblIrradiance{};
 
@@ -464,6 +468,9 @@ private:
 
     /// @brief compute 후처리 패스 리소스 소유자 (5-C3).
     ComputePass computePass_;
+
+    /// @brief 입자 및 볼륨 갱신 compute 패스 리소스 소유자.
+    ParticleVolumePass particleVolumePass_;
 
     // --- 프레임 임시 자원 ---
 

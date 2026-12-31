@@ -13,8 +13,8 @@
 #include <nxt/core/jobs/std_thread_source.hpp>
 #include <nxt/core/time/timer.hpp>
 #include <nxt/engine/asset_loader.hpp>
-#include <nxt/engine/frame/frame_loop.hpp>
 #include <nxt/engine/features/render_features.hpp>
+#include <nxt/engine/frame/frame_loop.hpp>
 #include <nxt/engine/scene/light.hpp>
 #include <nxt/engine/scene/scene.hpp>
 #include <nxt/graphics/rhi/rhi.hpp>
@@ -265,6 +265,12 @@ struct EngineDesc {
 
     /// @brief IBL BRDF LUT 적분 compute 셰이더 SPIR-V이다 (5-D3).
     std::span<const std::uint32_t> iblBrdfComputeShader;
+
+    /// @brief 입자 위치·속도 갱신 compute 셰이더 SPIR-V이다 (6-A1).
+    std::span<const std::uint32_t> particleUpdateComputeShader;
+
+    /// @brief 볼륨 밀도 갱신 compute 셰이더 SPIR-V이다 (6-A1).
+    std::span<const std::uint32_t> volumeUpdateComputeShader;
 
     /// @brief postprocess fullscreen vertex 셰이더 SPIR-V이다 (5-D4).
     std::span<const std::uint32_t> postProcessVertexShader;

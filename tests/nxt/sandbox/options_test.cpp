@@ -49,6 +49,7 @@ TEST_CASE("sandbox options default to the latest product features (3-D0-1)") {
     CHECK_FALSE(options.features.transferQueue);
     CHECK(options.features.postprocess);
     CHECK(options.features.exposure == doctest::Approx(1.0f));
+    CHECK_FALSE(options.features.compute);
 }
 
 TEST_CASE("sandbox feature switches share one definition (3-D0-1)") {
@@ -113,14 +114,33 @@ TEST_CASE("sandbox IBL resolution sweep options are parsed (5-D5)") {
     std::vector<std::string> storage;
     nxt::sandbox::Options options;
     REQUIRE(parse(storage,
-                  {"sandbox", "--ibl-irradiance-size", "16", "--ibl-prefilter-size", "64", "--ibl-prefilter-mips",
-                   "4", "--ibl-brdf-size", "256"},
+                  {"sandbox", "--ibl-irradiance-size", "16", "--ibl-prefilter-size", "64", "--ibl-prefilter-mips", "4",
+                   "--ibl-brdf-size", "256"},
                   options));
     CHECK(options.features.iblIrradianceSize == 16u);
     CHECK(options.features.iblPrefilterSize == 64u);
     CHECK(options.features.iblPrefilterMipLevels == 4u);
     CHECK(options.features.iblBrdfLutSize == 256u);
     CHECK_FALSE(parse(storage, {"sandbox", "--ibl-prefilter-size", "0"}, options));
+}
+
+TEST_CASE("sandbox compute switch is parsed (6-A1)") {
+    std::vector<std::string> storage;
+    {
+        nxt::sandbox::Options options;
+        CHECK_FALSE(options.features.compute);
+        REQUIRE(parse(storage, {"sandbox", "--compute", "on"}, options));
+        CHECK(options.features.compute);
+    }
+    {
+        nxt::sandbox::Options options;
+        REQUIRE(parse(storage, {"sandbox", "--compute", "off"}, options));
+        CHECK_FALSE(options.features.compute);
+    }
+    {
+        nxt::sandbox::Options options;
+        CHECK_FALSE(parse(storage, {"sandbox", "--compute", "maybe"}, options));
+    }
 }
 
 TEST_CASE("sandbox postprocess and exposure options are parsed (5-D4)") {

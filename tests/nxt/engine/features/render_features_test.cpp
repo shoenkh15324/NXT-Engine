@@ -20,22 +20,23 @@ TEST_CASE("RenderFeatures defaults are the product defaults (3-D0-1)") {
     CHECK(features.lighting);
     CHECK_FALSE(features.shadow);
     CHECK(features.shadowSize == 2048u);
-    CHECK(features.shadowPcf);  // 4-C2
-    CHECK_FALSE(features.instancing);  // 4-D1
-    CHECK_FALSE(features.multiDraw);   // 5-A3
-    CHECK(features.bindless);           // 5-A4
-    CHECK_FALSE(features.indirect);     // 5-B2
-    CHECK_FALSE(features.gpuCull);      // 5-C4
-    CHECK_FALSE(features.indirectVerify); // 5-C4
-    CHECK_FALSE(features.multiIndirect); // 5-C5
-    CHECK_FALSE(features.asyncCompute); // 5-C1
-    CHECK_FALSE(features.transferQueue); // 5-C1
-    CHECK(features.postprocess);         // 5-D4
+    CHECK(features.shadowPcf);                         // 4-C2
+    CHECK_FALSE(features.instancing);                  // 4-D1
+    CHECK_FALSE(features.multiDraw);                   // 5-A3
+    CHECK(features.bindless);                          // 5-A4
+    CHECK_FALSE(features.indirect);                    // 5-B2
+    CHECK_FALSE(features.gpuCull);                     // 5-C4
+    CHECK_FALSE(features.indirectVerify);              // 5-C4
+    CHECK_FALSE(features.multiIndirect);               // 5-C5
+    CHECK_FALSE(features.asyncCompute);                // 5-C1
+    CHECK_FALSE(features.transferQueue);               // 5-C1
+    CHECK(features.postprocess);                       // 5-D4
     CHECK(features.exposure == doctest::Approx(1.0f)); // 5-D4
-    CHECK(features.iblIrradianceSize == 32u);  // 5-D5
-    CHECK(features.iblPrefilterSize == 128u);  // 5-D5
+    CHECK_FALSE(features.compute);
+    CHECK(features.iblIrradianceSize == 32u);    // 5-D5
+    CHECK(features.iblPrefilterSize == 128u);    // 5-D5
     CHECK(features.iblPrefilterMipLevels == 5u); // 5-D5
-    CHECK(features.iblBrdfLutSize == 512u);    // 5-D5
+    CHECK(features.iblBrdfLutSize == 512u);      // 5-D5
 }
 
 TEST_CASE("describeRenderFeatures is the single settings line (3-D0-1)") {
@@ -45,7 +46,7 @@ TEST_CASE("describeRenderFeatures is the single settings line (3-D0-1)") {
           "multipass=off skybox=cubemap ibl=on grid=on env=dark gridScale=1 lighting=on shadow=off shadowSize=2048 "
           "shadowPcf=on "
           "instancing=off multidraw=off bindless=on indirect=off gpuCull=off indirectVerify=off multiIndirect=off "
-          "asyncCompute=off transferQueue=off postprocess=on exposure=1");
+          "asyncCompute=off transferQueue=off postprocess=on exposure=1 compute=off");
 
     nxt::engine::RenderFeatures custom = features;
     custom.culling = false;
@@ -70,6 +71,7 @@ TEST_CASE("describeRenderFeatures is the single settings line (3-D0-1)") {
     custom.asyncCompute = true;
     custom.transferQueue = true;
     custom.postprocess = false;
+    custom.compute = true;
     custom.exposure = 2.5f;
     CHECK(nxt::engine::describeRenderFeatures(custom).find("culling=off") != std::string::npos);
     CHECK(nxt::engine::describeRenderFeatures(custom).find("depth=off") != std::string::npos);
@@ -93,5 +95,6 @@ TEST_CASE("describeRenderFeatures is the single settings line (3-D0-1)") {
     CHECK(nxt::engine::describeRenderFeatures(custom).find("asyncCompute=on") != std::string::npos);
     CHECK(nxt::engine::describeRenderFeatures(custom).find("transferQueue=on") != std::string::npos);
     CHECK(nxt::engine::describeRenderFeatures(custom).find("postprocess=off") != std::string::npos);
+    CHECK(nxt::engine::describeRenderFeatures(custom).find("compute=on") != std::string::npos);
     CHECK(nxt::engine::describeRenderFeatures(custom).find("exposure=2.5") != std::string::npos);
 }

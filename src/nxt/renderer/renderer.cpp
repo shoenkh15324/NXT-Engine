@@ -231,6 +231,8 @@ Renderer::Renderer(const rhi::Device& device, jobs::Scheduler& scheduler, const 
       envPass_(device, makeEnvironmentPassDesc(desc, sceneColorFormat_, iblProbe_.skyCubemapLayout())),
       shadowPass_(device, makeShadowPassDesc(desc)),
       computePass_(device, desc.shaders.postProcessCompute),
+      particleVolumePass_(device, desc.features.compute, desc.shaders.particleUpdateCompute,
+                          desc.shaders.volumeUpdateCompute),
       instanceUploader_(device),
       transientPool_(makeTransientCreateFunction(device), makeTransientDestroyFunction(device)),
       uploadQueue_(device,
@@ -374,6 +376,7 @@ Renderer::~Renderer() {
     // 파이프라인을 해제한 뒤 writer 자원을 정리한다.
     indirectGpuWriter_.destroy();
     computePass_.destroy();
+    particleVolumePass_.destroy();
     transientPool_.destroyAll();
 
     textureUploader_.reset();

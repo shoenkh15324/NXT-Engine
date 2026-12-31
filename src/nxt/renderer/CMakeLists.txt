@@ -28,6 +28,7 @@ add_library(nxt_renderer STATIC
     passes/shadow_pass.cpp
     passes/frame_uniforms.cpp
     passes/post_process_pass.cpp
+    passes/particle_volume_pass.cpp
     mesh/mesh_upload.cpp
     mesh/mesh_registry.cpp
     texture/texture_upload.cpp
@@ -81,6 +82,7 @@ target_sources(nxt_renderer
             passes/object_push_constants.hpp
             shadow/shadow_params.hpp
             passes/scene_shader_contract.hpp
+            passes/particle_volume_pass.hpp
             graph/render_graph.hpp
             graph/transient_pool.hpp
             shadow/shadow_matrix.hpp
