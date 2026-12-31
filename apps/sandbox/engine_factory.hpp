@@ -37,6 +37,8 @@ struct ShaderSet {
     std::vector<std::uint32_t> iblBrdfCompute;
     std::vector<std::uint32_t> particleUpdateCompute;
     std::vector<std::uint32_t> volumeUpdateCompute;
+    std::vector<std::uint32_t> particleRenderVertex;
+    std::vector<std::uint32_t> particleRenderFragment;
     std::vector<std::uint32_t> postProcessVertex;
     std::vector<std::uint32_t> bloomExtractFragment;
     std::vector<std::uint32_t> bloomBlurFragment;

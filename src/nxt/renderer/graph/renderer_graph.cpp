@@ -58,7 +58,6 @@ std::uint32_t Renderer::record(rhi::CommandEncoder& encoder, const FrameContext&
     indirectGpuWriter_.prepare(context, world, meshes_, textures_, bindless_, fallbackTextureIndex,
                                indirectPath_.drawBuffer(), indirectPath_.indexedDrawBuffer());
     indirectGpuWriter_.recordBarrier(encoder);
-    particleVolumePass_.recordBarrier(encoder);
 
     // offscreen 경로는 카피 대상 이미지가 있을 때만 성립한다. 없으면 직접 그리는
     // 경로로 남는다 — 스위치는 만들 때 지원 여부로 이미 걸렀으므로 여기서의
@@ -149,7 +148,7 @@ std::uint32_t Renderer::record(rhi::CommandEncoder& encoder, const FrameContext&
                               return computePass_.outputImage(context.frameIndex);
                           }
                           if (volumeDensityResource.valid() && (ref.index == volumeDensityResource.index)) {
-                              return particleVolumePass_.densityImage();
+                              return particleVolumePass_.densityImage(context.frameIndex);
                           }
                           // 5-D3: IBL 세 이미지는 IBLProbe가 소유한다. 그래프 배리어가
                           // resolveImage로 이미지를 찾는다.
@@ -280,6 +279,7 @@ Renderer::GraphBuildResult Renderer::buildGraph(RenderGraph& graph, const FrameC
         // 4-A5: 스카이는 비우고, 씬은 스카이 결과를 이어받아(Load) 그리고,
         // 그리드는 씬 깊이를 검사해 덮는다.
         std::optional<ResourceRef> computeOutput;
+        std::optional<ResourceRef> volumeDensity;
         if (computePass_.enabled()) {
             computeOutput =
                 graph.importResource("computeOutput", computePass_.outputView(context.frameIndex),
@@ -295,9 +295,9 @@ Renderer::GraphBuildResult Renderer::buildGraph(RenderGraph& graph, const FrameC
             }
         }
         if (particleVolumePass_.enabled()) {
-            const std::optional<ResourceRef> volumeDensity = graph.importResource(
-                "volumeDensity", particleVolumePass_.densityView(), particleVolumePass_.densityFormat(),
-                ResourceUsage::Sampled, ResourceUsage::Sampled);
+            volumeDensity = graph.importResource("volumeDensity", particleVolumePass_.densityView(context.frameIndex),
+                                                 particleVolumePass_.densityFormat(), ResourceUsage::Sampled,
+                                                 ResourceUsage::Sampled);
             if (volumeDensity.has_value()) {
                 result.volumeDensityResource = *volumeDensity;
                 (void)particleVolumePass_.declare(
@@ -488,13 +488,20 @@ Renderer::GraphBuildResult Renderer::buildGraph(RenderGraph& graph, const FrameC
                                           });
             }
 
-            const rhi::ImageLayout sceneFinalLayout = (gridOn || useOffscreenTarget || postProcessOn)
-                                                          ? rhi::ImageLayout::ColorAttachmentOptimal
-                                                          : rhi::ImageLayout::PresentSrc;
+            const bool particleVolumeRenderOn = particleVolumeRenderPass_.enabled() && volumeDensity.has_value();
+            const rhi::ImageLayout consumerFinalLayout = (useOffscreenTarget || postProcessOn)
+                                                             ? rhi::ImageLayout::ColorAttachmentOptimal
+                                                             : rhi::ImageLayout::PresentSrc;
+
+            const rhi::ImageLayout sceneFinalLayout =
+                (gridOn || particleVolumeRenderOn || useOffscreenTarget || postProcessOn)
+                    ? rhi::ImageLayout::ColorAttachmentOptimal
+                    : rhi::ImageLayout::PresentSrc;
             (void)pass_->declare(
                 graph, sceneTarget, *depth, shadowMap, computeOutput, iblReads,
-                [this, sceneTarget, sceneTargetFormat, skyOn, gridOn, sceneFinalLayout, clearColor](
-                    rhi::CommandEncoder& encoder, const FrameContext& frameContext, const PassResources& resources) {
+                [this, sceneTarget, sceneTargetFormat, skyOn, gridOn, particleVolumeRenderOn, sceneFinalLayout,
+                 clearColor](rhi::CommandEncoder& encoder, const FrameContext& frameContext,
+                             const PassResources& resources) {
                     rhi::RenderPassDesc target = makeRenderPassDesc(frameContext, clearColor);
                     target.color = resources.view(sceneTarget);
                     target.colorFormat = sceneTargetFormat;
@@ -502,29 +509,48 @@ Renderer::GraphBuildResult Renderer::buildGraph(RenderGraph& graph, const FrameC
                         target.colorLoadOp = rhi::AttachmentLoadOp::Load;
                     }
                     target.colorFinalLayout = sceneFinalLayout;
-                    target.storeDepth = gridOn;
+                    target.storeDepth = gridOn || particleVolumeRenderOn;
                     const std::size_t frameSlot =
                         static_cast<std::size_t>(frameContext.frameIndex) % kFrameUniformSlots;
                     pass_->record(encoder, target, frameContext, makeScenePassResources(frameSlot, frameContext));
                 });
 
             if (gridOn) {
-                const bool gridTargetConsumedLater = useOffscreenTarget || postProcessOn;
-                (void)envPass_.declareGrid(graph, sceneTarget, *depth,
-                                           [this, sceneTarget, sceneTargetFormat, gridTargetConsumedLater,
-                                            clearColor](rhi::CommandEncoder& encoder, const FrameContext& frameContext,
-                                                        const PassResources& resources) {
-                                               rhi::RenderPassDesc target =
-                                                   makeRenderPassDesc(frameContext, clearColor);
-                                               target.color = resources.view(sceneTarget);
-                                               target.colorFormat = sceneTargetFormat;
-                                               target.colorLoadOp = rhi::AttachmentLoadOp::Load;
-                                               target.depthLoadOp = rhi::AttachmentLoadOp::Load;
-                                               target.colorFinalLayout = gridTargetConsumedLater
-                                                                             ? rhi::ImageLayout::ColorAttachmentOptimal
-                                                                             : rhi::ImageLayout::PresentSrc;
-                                               envPass_.recordGrid(encoder, target, frameContext);
-                                           });
+                const bool gridTargetConsumedLater = particleVolumeRenderOn || useOffscreenTarget || postProcessOn;
+                (void)envPass_.declareGrid(
+                    graph, sceneTarget, *depth,
+                    [this, sceneTarget, sceneTargetFormat, gridTargetConsumedLater, particleVolumeRenderOn,
+                     clearColor](rhi::CommandEncoder& encoder, const FrameContext& frameContext,
+                                 const PassResources& resources) {
+                        rhi::RenderPassDesc target = makeRenderPassDesc(frameContext, clearColor);
+                        target.color = resources.view(sceneTarget);
+                        target.colorFormat = sceneTargetFormat;
+                        target.colorLoadOp = rhi::AttachmentLoadOp::Load;
+                        target.depthLoadOp = rhi::AttachmentLoadOp::Load;
+                        target.storeDepth = particleVolumeRenderOn;
+                        target.colorFinalLayout = gridTargetConsumedLater
+                                                      ? rhi::ImageLayout::ColorAttachmentOptimal
+                                                      : rhi::ImageLayout::PresentSrc;
+                        envPass_.recordGrid(encoder, target, frameContext);
+                    });
+            }
+
+            if (particleVolumeRenderOn) {
+                (void)particleVolumeRenderPass_.declare(
+                    graph, sceneTarget, *depth, *volumeDensity,
+                    [this, sceneTarget, sceneTargetFormat, consumerFinalLayout,
+                     clearColor](rhi::CommandEncoder& encoder, const FrameContext& frameContext,
+                                 const PassResources& resources) {
+                        particleVolumePass_.recordBarrier(encoder, frameContext.frameIndex);
+                        rhi::RenderPassDesc target = makeRenderPassDesc(frameContext, clearColor);
+                        target.color = resources.view(sceneTarget);
+                        target.colorFormat = sceneTargetFormat;
+                        target.colorLoadOp = rhi::AttachmentLoadOp::Load;
+                        target.depthLoadOp = rhi::AttachmentLoadOp::Load;
+                        target.storeDepth = false;
+                        target.colorFinalLayout = consumerFinalLayout;
+                        particleVolumeRenderPass_.record(encoder, target, frameContext.frameIndex);
+                    });
             }
 
             if (postProcessOn) {

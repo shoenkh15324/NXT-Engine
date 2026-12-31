@@ -111,6 +111,8 @@ renderer::RendererDesc makeRendererDesc(const EngineDesc& desc, const RenderFeat
                 .iblBrdfCompute = desc.iblBrdfComputeShader,
                 .particleUpdateCompute = desc.particleUpdateComputeShader,
                 .volumeUpdateCompute = desc.volumeUpdateComputeShader,
+                .particleRenderVertex = desc.particleRenderVertexShader,
+                .particleRenderFragment = desc.particleRenderFragmentShader,
                 .sceneVertex = desc.vertexShader,
                 .sceneFragment = desc.fragmentShader,
                 .sceneInstancedVertex = desc.instancedVertexShader,
@@ -238,10 +240,12 @@ Engine::Engine(const EngineDesc& desc, std::unique_ptr<platform::window::Window>
     }
 
     const bool particleVolumeShadersPresent =
-        !desc.particleUpdateComputeShader.empty() && !desc.volumeUpdateComputeShader.empty();
+        !desc.particleUpdateComputeShader.empty() && !desc.volumeUpdateComputeShader.empty() &&
+        !desc.particleRenderVertexShader.empty() && !desc.particleRenderFragmentShader.empty();
     if (effectiveFeatures.compute && !particleVolumeShadersPresent) {
         NXT_LOG_WARN(Engine, None,
-                     "compute requested but particle/volume update shaders are unavailable; falling back to off");
+                     "compute requested but particle/volume update or render shaders are unavailable; "
+                     "falling back to off");
         effectiveFeatures.compute = false;
     }
 

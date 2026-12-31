@@ -98,6 +98,12 @@ struct RendererShaderSet {
     /// @brief 볼륨 밀도 갱신 compute 셰이더 SPIR-V 워드 배열이다.
     std::span<const std::uint32_t> volumeUpdateCompute;
 
+    /// @brief compute가 갱신한 입자 위치를 읽는 vertex SPIR-V 워드 배열이다 (6-A2).
+    std::span<const std::uint32_t> particleRenderVertex;
+
+    /// @brief compute가 갱신한 볼륨 밀도를 읽는 fragment SPIR-V 워드 배열이다 (6-A2).
+    std::span<const std::uint32_t> particleRenderFragment;
+
     /// @brief 씬 패스 버텍스 단계 SPIR-V 워드 배열.
     std::span<const std::uint32_t> sceneVertex;
 
