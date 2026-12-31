@@ -49,7 +49,7 @@ TEST_CASE("sandbox options default to the latest product features (3-D0-1)") {
     CHECK_FALSE(options.features.transferQueue);
     CHECK(options.features.postprocess);
     CHECK(options.features.exposure == doctest::Approx(1.0f));
-    CHECK_FALSE(options.features.compute);
+    CHECK(options.features.compute); // 6-A2
 }
 
 TEST_CASE("sandbox feature switches share one definition (3-D0-1)") {
@@ -128,7 +128,7 @@ TEST_CASE("sandbox compute switch is parsed (6-A1)") {
     std::vector<std::string> storage;
     {
         nxt::sandbox::Options options;
-        CHECK_FALSE(options.features.compute);
+        CHECK(options.features.compute);
         REQUIRE(parse(storage, {"sandbox", "--compute", "on"}, options));
         CHECK(options.features.compute);
     }
