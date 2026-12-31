@@ -125,8 +125,9 @@ struct RenderFeatures {
     /// @brief 후처리 tonemap에 적용하는 노출값이다. 1.0이 중립이다.
     float exposure = 1.0f;
 
-    /// @brief 입자 및 볼륨 갱신 compute 패스를 켤지 여부이다. 기본값은 off.
-    bool compute = false;
+    /// @brief 입자 및 볼륨 갱신 compute 패스와 소비 그래픽스 패스를 켤지 여부이다 (6-A1, 6-A2).
+    ///        기본값은 on이다. 기본 실행에서 입자 구름이 화면에 그려진다.
+    bool compute = true;
 };
 
 /**
