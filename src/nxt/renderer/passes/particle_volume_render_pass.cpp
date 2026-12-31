@@ -2,6 +2,7 @@
 #include <nxt/core/diagnostics/assert.hpp>
 #include <nxt/core/diagnostics/log.hpp>
 #include <nxt/renderer/passes/particle_volume_render_pass.hpp>
+#include <span>
 #include <utility>
 
 namespace nxt::renderer {
@@ -46,12 +47,12 @@ ParticleVolumeRenderPass::ParticleVolumeRenderPass(const rhi::Device& device, co
 
     const std::uint64_t bytes = static_cast<std::uint64_t>(kParticleCapacity) * 4u * sizeof(float);
     for (std::size_t slot = 0; slot < kParticleVolumeSlots; ++slot) {
-        const std::uint32_t frameIndex = static_cast<std::uint32_t>(slot);
+        const std::uint64_t frameNumber = static_cast<std::uint64_t>(slot);
         sets_[slot] = rhi::allocateDescriptorSet(device_, pool_, setLayout_);
         rhi::updateStorageBuffer(device_, sets_[slot], kParticleRenderPositionBinding,
-                                 particles.positionBuffer(frameIndex), 0, bytes);
+                                 particles.positionBuffer(frameNumber), 0, bytes);
         rhi::updateCombinedImageSampler(device_, sets_[slot], kParticleRenderDensityBinding,
-                                        particles.densityView(frameIndex), sampler_);
+                                        particles.densityView(frameNumber), sampler_);
     }
 
     const std::array<rhi::Format, 2> colorFormats{desc.colorFormat, desc.offscreenColorFormat};
@@ -67,8 +68,9 @@ ParticleVolumeRenderPass::ParticleVolumeRenderPass(const rhi::Device& device, co
     rhi::destroyShader(device_, fragmentShader);
 
     enabled_ = true;
-    NXT_LOG_INFO(Renderer, Passes, "particle volume render pass created: particles={} slots={} topology=pointList",
-                 kParticleCapacity, kParticleVolumeSlots);
+    NXT_LOG_INFO(Renderer, Passes,
+                 "particle volume render pass created: particles={} slots={} topology=triangleList pointPixels={:.1f}",
+                 kParticleCapacity, kParticleVolumeSlots, kParticleRenderPointPixels);
 }
 
 ParticleVolumeRenderPass::~ParticleVolumeRenderPass() {
@@ -79,17 +81,24 @@ rhi::GraphicsPipeline ParticleVolumeRenderPass::makePipeline(const rhi::Shader& 
                                                              const rhi::Shader& fragmentShader,
                                                              rhi::Format colorFormat) const {
     const std::array<rhi::DescriptorSetLayout, 1> setLayouts{setLayout_};
+    const std::array<rhi::PushConstantRange, 1> pushConstantRanges{{
+        rhi::PushConstantRange{
+            .stage = rhi::ShaderStage::Vertex,
+            .offset = 0u,
+            .size = static_cast<std::uint32_t>(sizeof(ParticleRenderPushConstants)),
+        },
+    }};
     const rhi::GraphicsPipelineDesc desc{
         .vertexShader = vertexShader,
         .fragmentShader = fragmentShader,
         .vertexLayout = {.bindings = {}, .attributes = {}},
-        .topology = rhi::Topology::PointList,
+        .topology = rhi::Topology::TriangleList,
         .rasterizer = {.cullMode = rhi::CullMode::None, .frontFace = rhi::FrontFace::CounterClockwise},
         .colorFormat = colorFormat,
         .depthFormat = depthFormat_,
         .depth = {.testEnabled = false, .writeEnabled = false},
         .blendEnabled = false,
-        .pushConstants = {},
+        .pushConstants = pushConstantRanges,
         .descriptorSetLayouts = setLayouts,
     };
     return rhi::createGraphicsPipeline(device_, desc);
@@ -111,7 +120,7 @@ std::size_t ParticleVolumeRenderPass::declare(RenderGraph& graph, ResourceRef co
 }
 
 void ParticleVolumeRenderPass::record(rhi::CommandEncoder& encoder, const rhi::RenderPassDesc& target,
-                                      std::uint32_t frameIndex) const {
+                                      std::uint64_t frameNumber) const {
     if (!enabled_) {
         return;
     }
@@ -122,13 +131,19 @@ void ParticleVolumeRenderPass::record(rhi::CommandEncoder& encoder, const rhi::R
         return;
     }
 
-    const std::size_t slot = ParticleVolumePass::slotForFrame(frameIndex);
+    const std::size_t slot = ParticleVolumePass::slotForFrame(frameNumber);
+    const float halfPixels = kParticleRenderPointPixels * 0.5f;
+    const ParticleRenderPushConstants constants{
+        .halfWidthNdc = (halfPixels * 2.0f) / static_cast<float>(target.extent.width),
+        .halfHeightNdc = (halfPixels * 2.0f) / static_cast<float>(target.extent.height),
+    };
     encoder.beginRenderPass(target);
     encoder.setViewport(target.extent);
     encoder.setScissor(target.extent);
     encoder.setPipeline(pipelineIt->second);
     encoder.bindDescriptorSet(sets_[slot], kParticleVolumeRenderSet);
-    encoder.draw(kParticleCapacity, 1u, 0u, 0u);
+    encoder.pushConstants(rhi::ShaderStage::Vertex, std::as_bytes(std::span{&constants, 1}));
+    encoder.draw(kParticleCapacity * kParticleRenderVerticesPerParticle, 1u, 0u, 0u);
     encoder.endRenderPass();
 }
 

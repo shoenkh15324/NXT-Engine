@@ -439,6 +439,7 @@ std::uint32_t Engine::recordFrame(rhi::CommandEncoder& encoder, const FrameTarge
             .depthFormat = target.depthFormat,
             .extent = target.extent,
             .frameIndex = target.frameIndex,
+            .frameNumber = target.frameNumber,
             .timestamps = target.timestamps,
             .view = view,
             .projection = projection,

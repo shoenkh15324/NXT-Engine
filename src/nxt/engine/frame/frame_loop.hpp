@@ -51,6 +51,10 @@ struct FrameTarget {
     /// @brief 지금 사용 중인 프레임 레인 인덱스다. 지연 파괴에 이 값을 넣는다.
     std::uint32_t frameIndex = 0;
 
+    /// @brief 제출된 지금까지의 프레임 번호다 (6-A3). 레인과 달리 단조 증가한다.
+    ///        프레임 사이에 상태를 잇는 링 슬롯(입자 상태 체이닝)을 고르는 데 쓴다.
+    std::uint64_t frameNumber = 0;
+
     /// @brief 이번 프레임 레인의 timestamp query pool이다 (4-C4).
     rhi::TimestampQueryPool timestamps{};
 
@@ -394,6 +398,9 @@ private:
 
     /// @brief 지금 사용할 레인. frame()이 끝나면 다음 레인으로 넘어간다.
     std::uint32_t frameIndex_ = 0;
+
+    /// @brief 제출한 프레임 수이다 (6-A3). 레인 재생성 뒤에도 이어진다.
+    std::uint64_t frameNumber_ = 0;
 
     /// @brief 레인마다 timestamp 두 개(start - end)를 담는 query pool이다.
     std::vector<rhi::TimestampQueryPool> timestampPools_;

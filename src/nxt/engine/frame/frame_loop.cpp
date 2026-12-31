@@ -98,6 +98,7 @@ FrameLoop::Status FrameLoop::frame() {
                        .depthFormat = kDepthFormat,
                        .extent = swapchain_.extent(),
                        .frameIndex = frameIndex,
+                       .frameNumber = frameNumber_,
                        .timestamps = timestamps,
                        .uploadSemaphore = uploadSemaphores_[frameIndex],
                        .computeSemaphore = computeSemaphores_[frameIndex]};
@@ -176,6 +177,7 @@ FrameLoop::Status FrameLoop::frame() {
                                    });
     hasSubmitted_ = true;
     frameIndex_ = (frameIndex_ + 1) % imageCount_;
+    ++frameNumber_;
 
     if (!presented) {
         NXT_LOG_DEBUG(Engine, FrameLoop, "frame presented out of date: image={}", imageIndex);

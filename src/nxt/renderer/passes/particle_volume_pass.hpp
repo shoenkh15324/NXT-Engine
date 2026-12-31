@@ -33,6 +33,12 @@ inline constexpr std::uint32_t kParticleVelocityBinding = 1u;
 /// @brief 볼륨 밀도 storage image binding 번호이다.
 inline constexpr std::uint32_t kVolumeDensityBinding = 2u;
 
+/// @brief 갱신이 상태를 이어받는 이전 슬롯 입자 위치 storage buffer binding 번호이다.
+inline constexpr std::uint32_t kParticlePreviousPositionBinding = 3u;
+
+/// @brief 갱신이 상태를 이어받는 이전 슬롯 입자 속도 storage buffer binding 번호이다.
+inline constexpr std::uint32_t kParticlePreviousVelocityBinding = 4u;
+
 /// @brief 입자 갱신 compute 셰이더의 workgroup 크기이다.
 inline constexpr std::uint32_t kParticleUpdateWorkgroupSize = 64u;
 
@@ -102,8 +108,13 @@ ParticleState initialParticleState(std::uint32_t index) noexcept;
  *
  * 6-A1의 단일 슬롯을 6-A2에서 프레임 슬롯 링으로 확장했다. 슬롯마다 입자 위치·속도
  * storage buffer 2개와 RGBA32F 2D storage image 1개, compute descriptor set 1개를
- * 소유한다. 프레임 N+1 갱신이 프레임 N 그래픽스 소비와 겹쳐도 서로 다른 슬롯을
+ * 소유한다. 프레임 N+1 갱신이 프레임 N 그래픽스와 겹쳐도 서로 다른 슬롯을
  * 쓰므로 자원 충돌이 없다.
+ *
+ * 6-A3은 슬롯을 서로 독립인 상태에서 상태 체이닝으로 바꿨다. 갱신은 이전 프레임
+ * 슬롯(binding 3/4)의 위치·속도를 읽어 현재 슬롯(binding 0/1)에 한 스텝 진행하고,
+ * 소비 그래픽스 패스는 방금 갱신된 현재 슬롯을 그린다. 그래서 입자는 링 주기(16
+ * 프레임)마다 한 번 뛰지 않고 매 프레임 한 스텝씩 움직인다.
  */
 class ParticleVolumePass final {
 public:
@@ -122,10 +133,17 @@ public:
         return enabled_;
     }
 
-    /// @brief frameIndex가 사용할 프레임 슬롯 번호이다.
+    /// @brief frameNumber가 사용할 프레임 슬롯 번호이다.
     [[nodiscard]]
-    static constexpr std::size_t slotForFrame(std::uint32_t frameIndex) noexcept {
-        return static_cast<std::size_t>(frameIndex) % kParticleVolumeSlots;
+    static constexpr std::size_t slotForFrame(std::uint64_t frameNumber) noexcept {
+        return static_cast<std::size_t>(frameNumber % kParticleVolumeSlots);
+    }
+
+    /// @brief frameNumber 갱신이 상태를 이어받을 이전 프레임 슬롯 번호이다.
+    [[nodiscard]]
+    static constexpr std::size_t previousSlotForFrame(std::uint64_t frameNumber) noexcept {
+        const std::size_t slot = slotForFrame(frameNumber);
+        return (slot + kParticleVolumeSlots - 1u) % kParticleVolumeSlots;
     }
 
     /// @brief 볼륨 밀도 이미지 형식이다.
@@ -134,39 +152,39 @@ public:
         return rhi::Format::R32G32B32A32Sfloat;
     }
 
-    /// @brief frameIndex 슬롯의 볼륨 밀도 원본 이미지이다. RenderGraph 배리어의 resolveImage에 쓴다.
+    /// @brief frameNumber 슬롯의 볼륨 밀도 원본 이미지이다. RenderGraph 배리어의 resolveImage에 쓴다.
     [[nodiscard]]
-    rhi::Image densityImage(std::uint32_t frameIndex) const noexcept {
-        return densityAllocations_[slotForFrame(frameIndex)].image;
+    rhi::Image densityImage(std::uint64_t frameNumber) const noexcept {
+        return densityAllocations_[slotForFrame(frameNumber)].image;
     }
 
-    /// @brief frameIndex 슬롯의 볼륨 밀도 이미지 뷰이다.
+    /// @brief frameNumber 슬롯의 볼륨 밀도 이미지 뷰이다.
     [[nodiscard]]
-    rhi::ImageView densityView(std::uint32_t frameIndex) const noexcept {
-        return densityViews_[slotForFrame(frameIndex)];
+    rhi::ImageView densityView(std::uint64_t frameNumber) const noexcept {
+        return densityViews_[slotForFrame(frameNumber)];
     }
 
-    /// @brief frameIndex 슬롯의 입자 위치 storage buffer이다.
+    /// @brief frameNumber 슬롯의 입자 위치 storage buffer이다.
     [[nodiscard]]
-    rhi::Buffer positionBuffer(std::uint32_t frameIndex) const noexcept {
-        return positionBuffers_[slotForFrame(frameIndex)].buffer;
+    rhi::Buffer positionBuffer(std::uint64_t frameNumber) const noexcept {
+        return positionBuffers_[slotForFrame(frameNumber)].buffer;
     }
 
-    /// @brief frameIndex 슬롯의 입자 속도 storage buffer이다.
+    /// @brief frameNumber 슬롯의 입자 속도 storage buffer이다.
     [[nodiscard]]
-    rhi::Buffer velocityBuffer(std::uint32_t frameIndex) const noexcept {
-        return velocityBuffers_[slotForFrame(frameIndex)].buffer;
+    rhi::Buffer velocityBuffer(std::uint64_t frameNumber) const noexcept {
+        return velocityBuffers_[slotForFrame(frameNumber)].buffer;
     }
 
     /// @brief RenderGraph에 compute 도메인 갱신 패스를 선언한다.
     [[nodiscard]]
     std::size_t declare(RenderGraph& graph, ResourceRef density, PassCallback callback) const;
 
-    /// @brief compute encoder에 frameIndex 슬롯의 입자 및 볼륨 dispatch 두 개를 기록한다.
-    void record(rhi::CommandEncoder& encoder, std::uint32_t frameIndex) const;
+    /// @brief compute encoder에 이전 슬롯 상태 배리어와 frameNumber 슬롯의 입자 및 볼륨 dispatch를 기록한다.
+    void record(rhi::CommandEncoder& encoder, std::uint64_t frameNumber) const;
 
-    /// @brief 그래픽스 encoder에 frameIndex 슬롯 입자 위치 buffer의 compute->vertex 배리어를 기록한다.
-    void recordBarrier(rhi::CommandEncoder& encoder, std::uint32_t frameIndex) const;
+    /// @brief 그래픽스 encoder에 frameNumber 슬롯 입자 위치 buffer의 compute->vertex 배리어를 기록한다.
+    void recordBarrier(rhi::CommandEncoder& encoder, std::uint64_t frameNumber) const;
 
     /// @brief 모든 슬롯의 pipeline·descriptor·buffer·image를 해제한다. device.waitIdle() 뒤에 호출한다.
     void destroy() noexcept;
@@ -196,8 +214,9 @@ private:
     void initializeParticles(::nxt::core::jobs::Scheduler& scheduler);
     void initializeDensity();
 
-    void recordParticleUpdate(rhi::CommandEncoder& encoder, std::uint32_t frameIndex) const;
-    void recordVolumeUpdate(rhi::CommandEncoder& encoder, std::uint32_t frameIndex) const;
+    void recordPreviousStateBarrier(rhi::CommandEncoder& encoder, std::uint64_t frameNumber) const;
+    void recordParticleUpdate(rhi::CommandEncoder& encoder, std::uint64_t frameNumber) const;
+    void recordVolumeUpdate(rhi::CommandEncoder& encoder, std::uint64_t frameNumber) const;
 
     const rhi::Device& device_;
     bool enabled_{false};

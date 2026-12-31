@@ -148,7 +148,7 @@ std::uint32_t Renderer::record(rhi::CommandEncoder& encoder, const FrameContext&
                               return computePass_.outputImage(context.frameIndex);
                           }
                           if (volumeDensityResource.valid() && (ref.index == volumeDensityResource.index)) {
-                              return particleVolumePass_.densityImage(context.frameIndex);
+                              return particleVolumePass_.densityImage(context.frameNumber);
                           }
                           // 5-D3: IBL 세 이미지는 IBLProbe가 소유한다. 그래프 배리어가
                           // resolveImage로 이미지를 찾는다.
@@ -295,7 +295,8 @@ Renderer::GraphBuildResult Renderer::buildGraph(RenderGraph& graph, const FrameC
             }
         }
         if (particleVolumePass_.enabled()) {
-            volumeDensity = graph.importResource("volumeDensity", particleVolumePass_.densityView(context.frameIndex),
+            volumeDensity = graph.importResource("volumeDensity",
+                                                 particleVolumePass_.densityView(context.frameNumber),
                                                  particleVolumePass_.densityFormat(), ResourceUsage::Sampled,
                                                  ResourceUsage::Sampled);
             if (volumeDensity.has_value()) {
@@ -303,7 +304,7 @@ Renderer::GraphBuildResult Renderer::buildGraph(RenderGraph& graph, const FrameC
                 (void)particleVolumePass_.declare(
                     graph, *volumeDensity,
                     [this](rhi::CommandEncoder& encoder, const FrameContext& frameContext, const PassResources&) {
-                        particleVolumePass_.record(encoder, frameContext.frameIndex);
+                        particleVolumePass_.record(encoder, frameContext.frameNumber);
                         computeQueue_.noteDispatch(kParticleVolumeDispatchCount);
                     });
             }
@@ -541,7 +542,7 @@ Renderer::GraphBuildResult Renderer::buildGraph(RenderGraph& graph, const FrameC
                     [this, sceneTarget, sceneTargetFormat, consumerFinalLayout,
                      clearColor](rhi::CommandEncoder& encoder, const FrameContext& frameContext,
                                  const PassResources& resources) {
-                        particleVolumePass_.recordBarrier(encoder, frameContext.frameIndex);
+                        particleVolumePass_.recordBarrier(encoder, frameContext.frameNumber);
                         rhi::RenderPassDesc target = makeRenderPassDesc(frameContext, clearColor);
                         target.color = resources.view(sceneTarget);
                         target.colorFormat = sceneTargetFormat;
@@ -549,7 +550,7 @@ Renderer::GraphBuildResult Renderer::buildGraph(RenderGraph& graph, const FrameC
                         target.depthLoadOp = rhi::AttachmentLoadOp::Load;
                         target.storeDepth = false;
                         target.colorFinalLayout = consumerFinalLayout;
-                        particleVolumeRenderPass_.record(encoder, target, frameContext.frameIndex);
+                        particleVolumeRenderPass_.record(encoder, target, frameContext.frameNumber);
                     });
             }
 
