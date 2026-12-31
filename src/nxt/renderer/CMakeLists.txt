@@ -29,6 +29,7 @@ add_library(nxt_renderer STATIC
     passes/frame_uniforms.cpp
     passes/post_process_pass.cpp
     passes/particle_volume_pass.cpp
+    passes/particle_volume_render_pass.cpp
     mesh/mesh_upload.cpp
     mesh/mesh_registry.cpp
     texture/texture_upload.cpp
@@ -90,6 +91,7 @@ target_sources(nxt_renderer
             descriptor/material_set.hpp
             ibl/ibl_probe.hpp
             passes/post_process_pass.hpp
+            passes/particle_volume_render_pass.hpp
 )
 
 # 같은 클래스 구현을 나눈 파일끼리만 공유하는 비공개 헤더다.

@@ -556,3 +556,61 @@ TEST_CASE("compute 갱신 패스는 Sampled→StorageWrite→Sampled 배리어�
     CHECK(result.passPlans[1].barriers[0].to == ResourceUsage::Sampled);
     CHECK(result.finalBarriers.empty());
 }
+
+TEST_CASE("compute 결과 소비 그래픽스 패스는 compute 뒤에서 배리어를 받는다 (6-A2)") {
+    RenderGraph graph;
+    const ResourceRef density = graph
+                                    .importResource("volumeDensity", rhi::ImageView{}, rhi::Format::R32G32B32A32Sfloat,
+                                                    ResourceUsage::Sampled, ResourceUsage::Sampled)
+                                    .value();
+    const ResourceRef color = importColor(graph, "color");
+    const ResourceRef depth =
+        graph.importResource("depth", rhi::ImageView{}, rhi::Format::D32SFloatS8Uint, ResourceUsage::DepthWrite)
+            .value();
+
+    // 소비자를 생산자보다 먼저 선언해도 그래프가 compute를 먼저 실행해야 한다.
+    const std::size_t scene = addPass(graph, "scene", {},
+                                      {{color, ResourceUsage::ColorAttachment}, {depth, ResourceUsage::DepthWrite}});
+    const std::size_t consume = addPass(
+        graph, "particleVolumeRender", {{density, ResourceUsage::Sampled}, {depth, ResourceUsage::DepthRead}},
+        {{color, ResourceUsage::ColorAttachment}});
+    const std::size_t update = graph.addPass(PassDesc{
+        .name = "particleVolumeUpdate",
+        .reads = {},
+        .writes = {{density, ResourceUsage::StorageWrite}},
+        .callback = std::nullopt,
+        .domain = PassDomain::Compute,
+    });
+
+    const CompileResult result = graph.compile();
+    REQUIRE(result.ok());
+    REQUIRE(result.passOrder.size() == 3);
+    CHECK(result.passOrder[0] == scene);
+    CHECK(result.passOrder[1] == update);
+    CHECK(result.passOrder[2] == consume);
+
+    const auto findBarrier = [](const nxt::renderer::PassBarrierPlan& plan, ResourceRef resource) {
+        for (const BarrierStep& step : plan.barriers) {
+            if (step.resource.index == resource.index) {
+                return &step;
+            }
+        }
+        return static_cast<const BarrierStep*>(nullptr);
+    };
+
+    const BarrierStep* densityWrite = findBarrier(result.passPlans[1], density);
+    REQUIRE(densityWrite != nullptr);
+    CHECK(densityWrite->from == std::optional<ResourceUsage>{ResourceUsage::Sampled});
+    CHECK(densityWrite->to == ResourceUsage::StorageWrite);
+
+    const BarrierStep* densityRead = findBarrier(result.passPlans[2], density);
+    REQUIRE(densityRead != nullptr);
+    CHECK(densityRead->from == std::optional<ResourceUsage>{ResourceUsage::StorageWrite});
+    CHECK(densityRead->to == ResourceUsage::Sampled);
+
+    const BarrierStep* depthRead = findBarrier(result.passPlans[2], depth);
+    REQUIRE(depthRead != nullptr);
+    CHECK(depthRead->from == std::optional<ResourceUsage>{ResourceUsage::DepthWrite});
+    CHECK(depthRead->to == ResourceUsage::DepthRead);
+    CHECK(result.finalBarriers.empty());
+}

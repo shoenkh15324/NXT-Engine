@@ -1,5 +1,6 @@
 #include <doctest/doctest.h>
 #include <nxt/renderer/passes/particle_volume_pass.hpp>
+#include <nxt/renderer/passes/particle_volume_render_pass.hpp>
 
 TEST_CASE("particle and volume update constants are the 6-A1 shader contract") {
     using namespace nxt::renderer;
@@ -59,4 +60,26 @@ TEST_CASE("particle initial state is closed-form deterministic (6-A1)") {
         }
     }
     CHECK(allInRange);
+}
+
+TEST_CASE("particle and volume slots rotate across in-flight frames (6-A2)") {
+    using namespace nxt::renderer;
+
+    CHECK(kParticleVolumeSlots == kFrameUniformSlots);
+    CHECK(kParticleVolumeSlots == 16u);
+    CHECK(ParticleVolumePass::slotForFrame(0u) == 0u);
+    CHECK(ParticleVolumePass::slotForFrame(15u) == 15u);
+    CHECK(ParticleVolumePass::slotForFrame(16u) == 0u);
+    CHECK(ParticleVolumePass::slotForFrame(17u) == 1u);
+    CHECK(ParticleVolumePass::slotForFrame(31u) == 15u);
+}
+
+TEST_CASE("particle volume render pass consume bindings follow the 6-A2 graphics contract") {
+    using namespace nxt::renderer;
+
+    CHECK(kParticleVolumeRenderSet == 0u);
+    CHECK(kParticleRenderPositionBinding == 0u);
+    CHECK(kParticleRenderDensityBinding == 1u);
+    CHECK(kParticleRenderPositionBinding == kParticlePositionBinding);
+    CHECK(kParticleRenderDensityBinding != kVolumeDensityBinding);
 }

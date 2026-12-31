@@ -2,11 +2,14 @@
 #include <cstring>
 #include <nxt/core/diagnostics/assert.hpp>
 #include <nxt/core/diagnostics/log.hpp>
+#include <nxt/core/jobs/parallel.hpp>
 #include <nxt/renderer/passes/particle_volume_pass.hpp>
 #include <span>
 #include <utility>
 
 namespace nxt::renderer {
+
+namespace jobs = ::nxt::core::jobs;
 
 ParticleState initialParticleState(std::uint32_t index) noexcept {
     const auto unit = [](std::uint32_t value, std::uint32_t divisor) noexcept {
@@ -28,7 +31,7 @@ ParticleState initialParticleState(std::uint32_t index) noexcept {
     };
 }
 
-ParticleVolumePass::ParticleVolumePass(const rhi::Device& device, bool enabled,
+ParticleVolumePass::ParticleVolumePass(const rhi::Device& device, ::nxt::core::jobs::Scheduler& scheduler, bool enabled,
                                        std::span<const std::uint32_t> particleShader,
                                        std::span<const std::uint32_t> volumeShader)
     : device_(device) {
@@ -46,14 +49,15 @@ ParticleVolumePass::ParticleVolumePass(const rhi::Device& device, bool enabled,
     createDensityImage();
     createDescriptors();
     createPipelines();
-    initializeParticles();
+    initializeParticles(scheduler);
     initializeDensity();
     enabled_ = true;
 
     NXT_LOG_INFO(Renderer, Passes,
-                 "particle volume pass created: particles={} volume={}x{} workgroups={}/{}x{} dispatches={}",
-                 kParticleCapacity, kVolumeDensityWidth, kVolumeDensityHeight, kParticleUpdateWorkgroupSize,
-                 kVolumeUpdateWorkgroupWidth, kVolumeUpdateWorkgroupHeight, kParticleVolumeDispatchCount);
+                 "particle volume pass created: particles={} volume={}x{} slots={} workgroups={}/{}x{} dispatches={}",
+                 kParticleCapacity, kVolumeDensityWidth, kVolumeDensityHeight, kParticleVolumeSlots,
+                 kParticleUpdateWorkgroupSize, kVolumeUpdateWorkgroupWidth, kVolumeUpdateWorkgroupHeight,
+                 kParticleVolumeDispatchCount);
 }
 
 ParticleVolumePass::~ParticleVolumePass() {
@@ -67,27 +71,34 @@ void ParticleVolumePass::createBuffers() {
         .usage = rhi::BufferUsage::Storage,
         .memoryProperty = rhi::MemoryProperty::HostVisible | rhi::MemoryProperty::HostCoherent,
     };
-    positionBuffer_ = rhi::createBuffer(device_, desc);
-    velocityBuffer_ = rhi::createBuffer(device_, desc);
-    positionMapped_ = rhi::mapMemory(device_, positionBuffer_.memory, 0, static_cast<size_t>(bytes));
-    velocityMapped_ = rhi::mapMemory(device_, velocityBuffer_.memory, 0, static_cast<std::size_t>(bytes));
+
+    for (std::size_t slot = 0; slot < kParticleVolumeSlots; ++slot) {
+        positionBuffers_[slot] = rhi::createBuffer(device_, desc);
+        velocityBuffers_[slot] = rhi::createBuffer(device_, desc);
+        positionMapped_[slot] =
+            rhi::mapMemory(device_, positionBuffers_[slot].memory, 0, static_cast<std::size_t>(bytes));
+        velocityMapped_[slot] =
+            rhi::mapMemory(device_, velocityBuffers_[slot].memory, 0, static_cast<std::size_t>(bytes));
+    }
 }
 
 void ParticleVolumePass::createDensityImage() {
-    densityAllocation_ =
-        rhi::createImage(device_, rhi::ImageDesc{
-                                      .extent = {.width = kVolumeDensityWidth, .height = kVolumeDensityHeight},
-                                      .format = densityFormat(),
-                                      .usage = rhi::ImageUsage::Storage | rhi::ImageUsage::Sampled,
-                                      .memoryProperty = rhi::MemoryProperty::DeviceLocal,
-                                      .mipLevels = 1,
-                                  });
-    densityView_ = rhi::createImageView(device_, rhi::ImageViewDesc{
-                                                     .image = densityAllocation_.image,
-                                                     .format = densityFormat(),
-                                                     .baseMipLevel = 0,
-                                                     .mipLevelCount = 1,
-                                                 });
+    for (std::size_t slot = 0; slot < kParticleVolumeSlots; ++slot) {
+        densityAllocations_[slot] =
+            rhi::createImage(device_, rhi::ImageDesc{
+                                          .extent = {.width = kVolumeDensityWidth, .height = kVolumeDensityHeight},
+                                          .format = densityFormat(),
+                                          .usage = rhi::ImageUsage::Storage | rhi::ImageUsage::Sampled,
+                                          .memoryProperty = rhi::MemoryProperty::DeviceLocal,
+                                          .mipLevels = 1,
+                                      });
+        densityViews_[slot] = rhi::createImageView(device_, rhi::ImageViewDesc{
+                                                                .image = densityAllocations_[slot].image,
+                                                                .format = densityFormat(),
+                                                                .baseMipLevel = 0,
+                                                                .mipLevelCount = 1,
+                                                            });
+    }
 }
 
 void ParticleVolumePass::createDescriptors() {
@@ -107,13 +118,19 @@ void ParticleVolumePass::createDescriptors() {
     }};
     setLayout_ = rhi::createDescriptorSetLayout(device_, rhi::DescriptorSetLayoutDesc{.bindings = bindings});
     pool_ = rhi::createDescriptorPool(
-        device_, rhi::DescriptorPoolDesc{.maxSets = 1u, .storageBuffers = 2u, .storageImages = 1u});
-    set_ = rhi::allocateDescriptorSet(device_, pool_, setLayout_);
+        device_, rhi::DescriptorPoolDesc{.maxSets = static_cast<std::uint32_t>(kParticleVolumeSlots),
+                                         .storageBuffers = static_cast<std::uint32_t>(kParticleVolumeSlots * 2u),
+                                         .storageImages = static_cast<std::uint32_t>(kParticleVolumeSlots)});
 
     const std::uint64_t bytes = static_cast<std::uint64_t>(kParticleCapacity) * 4u * sizeof(float);
-    rhi::updateStorageBuffer(device_, set_, kParticlePositionBinding, positionBuffer_.buffer, 0, bytes);
-    rhi::updateStorageBuffer(device_, set_, kParticleVelocityBinding, velocityBuffer_.buffer, 0, bytes);
-    rhi::updateStorageImage(device_, set_, kVolumeDensityBinding, densityView_);
+    for (std::size_t slot = 0; slot < kParticleVolumeSlots; ++slot) {
+        sets_[slot] = rhi::allocateDescriptorSet(device_, pool_, setLayout_);
+        rhi::updateStorageBuffer(device_, sets_[slot], kParticlePositionBinding, positionBuffers_[slot].buffer, 0,
+                                 bytes);
+        rhi::updateStorageBuffer(device_, sets_[slot], kParticleVelocityBinding, velocityBuffers_[slot].buffer, 0,
+                                 bytes);
+        rhi::updateStorageImage(device_, sets_[slot], kVolumeDensityBinding, densityViews_[slot]);
+    }
 }
 
 void ParticleVolumePass::createPipelines() {
@@ -146,41 +163,53 @@ void ParticleVolumePass::createPipelines() {
                                                           });
 }
 
-void ParticleVolumePass::initializeParticles() {
-    auto* positions = static_cast<float*>(positionMapped_);
-    auto* velocities = static_cast<float*>(velocityMapped_);
-    for (std::uint32_t index = 0; index < kParticleCapacity; ++index) {
-        const ParticleState state = initialParticleState(index);
-        std::memcpy(positions + (static_cast<std::size_t>(index) * 4u), state.position.data(), sizeof(state.position));
-        std::memcpy(velocities + (static_cast<std::size_t>(index) * 4u), state.velocity.data(), sizeof(state.velocity));
-    }
+void ParticleVolumePass::initializeParticles(::nxt::core::jobs::Scheduler& scheduler) {
+    const std::size_t total = kParticleVolumeSlots * static_cast<std::size_t>(kParticleCapacity);
+    jobs::parallelFor(scheduler, 0, total, [this](std::size_t, std::size_t begin, std::size_t end) {
+        for (std::size_t item = begin; item < end; ++item) {
+            const std::size_t slot = item / static_cast<std::size_t>(kParticleCapacity);
+            const std::uint32_t index = static_cast<std::uint32_t>(item % static_cast<std::size_t>(kParticleCapacity));
+            const ParticleState state = initialParticleState(index);
+
+            auto* positions = static_cast<float*>(positionMapped_[slot]);
+            auto* velocities = static_cast<float*>(velocityMapped_[slot]);
+            std::memcpy(positions + (static_cast<std::size_t>(index) * 4u), state.position.data(),
+                        sizeof(state.position));
+            std::memcpy(velocities + (static_cast<std::size_t>(index) * 4u), state.velocity.data(),
+                        sizeof(state.velocity));
+        }
+    });
 }
 
 void ParticleVolumePass::initializeDensity() {
-    // 첫 프레임 전에 볼륨 이미지를 한 번 기록하고 ShaderReadOnlyOptimal로 돌려놓는다.
-    // 그래야 매 프레임 그래프가 initialUsage=Sampled 전체를 유지할 수 있다.
+    // 첫 프레임 전에 모든 슬롯의 볼륨 이미지를 한 번 기록하고 ShaderReadOnlyOptimal로
+    // 돌려놓는다. 그래야 매 프레임 그래프가 initialUsage=Sampled 전체를 유지할 수 있다.
     const rhi::CommandBuffer commandBuffer = rhi::createCommandBuffer(device_);
     const rhi::Fence fence = rhi::createFence(device_);
     rhi::beginCommandBuffer(device_, commandBuffer);
     {
         auto encoder = rhi::CommandEncoder::create(device_, commandBuffer);
-        encoder->imageBarrier(densityAllocation_.image, rhi::ImageBarrier{
-                                                            .oldLayout = rhi::ImageLayout::Undefined,
-                                                            .newLayout = rhi::ImageLayout::General,
-                                                            .sourceStage = rhi::PipelineStage::TopOfPipe,
-                                                            .sourceAccess = rhi::Access::None,
-                                                            .destinationStage = rhi::PipelineStage::ComputeShader,
-                                                            .destinationAccess = rhi::Access::ShaderWrite,
-                                                        });
-        recordVolumeUpdate(*encoder, 0u);
-        encoder->imageBarrier(densityAllocation_.image, rhi::ImageBarrier{
-                                                            .oldLayout = rhi::ImageLayout::General,
-                                                            .newLayout = rhi::ImageLayout::ShaderReadOnlyOptimal,
-                                                            .sourceStage = rhi::PipelineStage::ComputeShader,
-                                                            .sourceAccess = rhi::Access::ShaderWrite,
-                                                            .destinationStage = rhi::PipelineStage::FragmentShader,
-                                                            .destinationAccess = rhi::Access::ShaderRead,
-                                                        });
+        for (std::size_t slot = 0; slot < kParticleVolumeSlots; ++slot) {
+            encoder->imageBarrier(densityAllocations_[slot].image,
+                                  rhi::ImageBarrier{
+                                      .oldLayout = rhi::ImageLayout::Undefined,
+                                      .newLayout = rhi::ImageLayout::General,
+                                      .sourceStage = rhi::PipelineStage::TopOfPipe,
+                                      .sourceAccess = rhi::Access::None,
+                                      .destinationStage = rhi::PipelineStage::ComputeShader,
+                                      .destinationAccess = rhi::Access::ShaderWrite,
+                                  });
+            recordVolumeUpdate(*encoder, static_cast<std::uint32_t>(slot));
+            encoder->imageBarrier(densityAllocations_[slot].image,
+                                  rhi::ImageBarrier{
+                                      .oldLayout = rhi::ImageLayout::General,
+                                      .newLayout = rhi::ImageLayout::ShaderReadOnlyOptimal,
+                                      .sourceStage = rhi::PipelineStage::ComputeShader,
+                                      .sourceAccess = rhi::Access::ShaderWrite,
+                                      .destinationStage = rhi::PipelineStage::FragmentShader,
+                                      .destinationAccess = rhi::Access::ShaderRead,
+                                  });
+        }
     }
     rhi::endCommandBuffer(device_, commandBuffer);
     rhi::resetFence(device_, fence);
@@ -191,6 +220,7 @@ void ParticleVolumePass::initializeDensity() {
 }
 
 void ParticleVolumePass::recordParticleUpdate(rhi::CommandEncoder& encoder, std::uint32_t frameIndex) const {
+    const std::size_t slot = slotForFrame(frameIndex);
     const ParticlePushConstants constants{
         .deltaTime = kParticleFixedDeltaSeconds,
         .count = kParticleCapacity,
@@ -198,12 +228,13 @@ void ParticleVolumePass::recordParticleUpdate(rhi::CommandEncoder& encoder, std:
         .reserved = 0u,
     };
     encoder.setComputePipeline(particlePipeline_);
-    encoder.bindDescriptorSet(set_, kParticleUpdateSet);
+    encoder.bindDescriptorSet(sets_[slot], kParticleUpdateSet);
     encoder.pushConstants(rhi::ShaderStage::Compute, std::as_bytes(std::span{&constants, 1}));
     encoder.dispatch(particleUpdateGroupCount(kParticleCapacity), 1u, 1u);
 }
 
 void ParticleVolumePass::recordVolumeUpdate(rhi::CommandEncoder& encoder, std::uint32_t frameIndex) const {
+    const std::size_t slot = slotForFrame(frameIndex);
     const VolumePushConstants constants{
         .width = kVolumeDensityWidth,
         .height = kVolumeDensityHeight,
@@ -211,7 +242,7 @@ void ParticleVolumePass::recordVolumeUpdate(rhi::CommandEncoder& encoder, std::u
         .deltaTime = kParticleFixedDeltaSeconds,
     };
     encoder.setComputePipeline(volumePipeline_);
-    encoder.bindDescriptorSet(set_, kParticleUpdateSet);
+    encoder.bindDescriptorSet(sets_[slot], kParticleUpdateSet);
     encoder.pushConstants(rhi::ShaderStage::Compute, std::as_bytes(std::span{&constants, 1}));
     encoder.dispatch(volumeUpdateGroupCountX(kVolumeDensityWidth), volumeUpdateGroupCountY(kVolumeDensityHeight), 1u);
 }
@@ -234,18 +265,18 @@ void ParticleVolumePass::record(rhi::CommandEncoder& encoder, std::uint32_t fram
     recordVolumeUpdate(encoder, frameIndex);
 }
 
-void ParticleVolumePass::recordBarrier(rhi::CommandEncoder& encoder) const {
+void ParticleVolumePass::recordBarrier(rhi::CommandEncoder& encoder, std::uint32_t frameIndex) const {
     if (!enabled_) {
         return;
     }
+    const std::size_t slot = slotForFrame(frameIndex);
     const rhi::BufferBarrier barrier{
         .sourceStage = rhi::PipelineStage::ComputeShader,
         .sourceAccess = rhi::Access::ShaderWrite,
         .destinationStage = rhi::PipelineStage::VertexShader,
         .destinationAccess = rhi::Access::ShaderRead,
     };
-    encoder.bufferBarrier(positionBuffer_.buffer, barrier);
-    encoder.bufferBarrier(velocityBuffer_.buffer, barrier);
+    encoder.bufferBarrier(positionBuffers_[slot].buffer, barrier);
 }
 
 void ParticleVolumePass::destroy() noexcept {
@@ -262,11 +293,13 @@ void ParticleVolumePass::destroy() noexcept {
         rhi::destroyComputePipeline(device_, volumePipeline_);
         volumePipeline_ = {};
     }
-    if (set_.valid()) {
-        rhi::freeDescriptorSet(device_, pool_, set_);
-        set_ = {};
-    }
     if (pool_.valid()) {
+        for (std::size_t slot = 0; slot < kParticleVolumeSlots; ++slot) {
+            if (sets_[slot].valid()) {
+                rhi::freeDescriptorSet(device_, pool_, sets_[slot]);
+                sets_[slot] = {};
+            }
+        }
         rhi::destroyDescriptorPool(device_, pool_);
         pool_ = {};
     }
@@ -274,29 +307,33 @@ void ParticleVolumePass::destroy() noexcept {
         rhi::destroyDescriptorSetLayout(device_, setLayout_);
         setLayout_ = {};
     }
-    if (densityView_.valid()) {
-        rhi::destroyImageView(device_, densityView_);
-        densityView_ = {};
+    for (std::size_t slot = 0; slot < kParticleVolumeSlots; ++slot) {
+        if (densityViews_[slot].valid()) {
+            rhi::destroyImageView(device_, densityViews_[slot]);
+            densityViews_[slot] = {};
+        }
+        if (densityAllocations_[slot].image.valid()) {
+            rhi::destroyImage(device_, densityAllocations_[slot]);
+            densityAllocations_[slot] = {};
+        }
     }
-    if (densityAllocation_.image.valid()) {
-        rhi::destroyImage(device_, densityAllocation_);
-        densityAllocation_ = {};
-    }
-    if (positionMapped_ != nullptr) {
-        rhi::unmapMemory(device_, positionBuffer_.memory);
-        positionMapped_ = nullptr;
-    }
-    if (velocityMapped_ != nullptr) {
-        rhi::unmapMemory(device_, velocityBuffer_.memory);
-        velocityMapped_ = nullptr;
-    }
-    if (positionBuffer_.buffer.valid()) {
-        rhi::destroyBuffer(device_, positionBuffer_);
-        positionBuffer_ = {};
-    }
-    if (velocityBuffer_.buffer.valid()) {
-        rhi::destroyBuffer(device_, velocityBuffer_);
-        velocityBuffer_ = {};
+    for (std::size_t slot = 0; slot < kParticleVolumeSlots; ++slot) {
+        if (positionMapped_[slot] != nullptr) {
+            rhi::unmapMemory(device_, positionBuffers_[slot].memory);
+            positionMapped_[slot] = nullptr;
+        }
+        if (velocityMapped_[slot] != nullptr) {
+            rhi::unmapMemory(device_, velocityBuffers_[slot].memory);
+            velocityMapped_[slot] = nullptr;
+        }
+        if (positionBuffers_[slot].buffer.valid()) {
+            rhi::destroyBuffer(device_, positionBuffers_[slot]);
+            positionBuffers_[slot] = {};
+        }
+        if (velocityBuffers_[slot].buffer.valid()) {
+            rhi::destroyBuffer(device_, velocityBuffers_[slot]);
+            velocityBuffers_[slot] = {};
+        }
     }
     if (particleShader_.valid()) {
         rhi::destroyShader(device_, particleShader_);

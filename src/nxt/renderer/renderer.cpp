@@ -148,6 +148,25 @@ PostProcessPassDesc makePostProcessPassDesc(const RendererDesc& desc) noexcept {
     };
 }
 
+/// @brief 입자·볼륨 소비 그래픽스 패스의 셰이더가 모두 준비되었는지 반환한다 (6-A2).
+[[nodiscard]]
+bool particleRenderShadersPresent(const RendererDesc& desc) noexcept {
+    return !desc.shaders.particleRenderVertex.empty() && !desc.shaders.particleRenderFragment.empty();
+}
+
+/// @brief RendererDesc에서 입자·볼륨 소비 그래픽스 패스 기술자를 만든다 (6-A2).
+[[nodiscard]]
+ParticleVolumeRenderPassDesc makeParticleVolumeRenderPassDesc(const RendererDesc& desc,
+                                                              rhi::Format offscreenColorFormat) noexcept {
+    return ParticleVolumeRenderPassDesc{
+        .colorFormat = desc.target.colorFormat,
+        .offscreenColorFormat = offscreenColorFormat,
+        .depthFormat = desc.target.depthFormat,
+        .vertexShader = desc.shaders.particleRenderVertex,
+        .fragmentShader = desc.shaders.particleRenderFragment,
+    };
+}
+
 /// @brief bindless 모드에 맞는 ScenePass 기술자를 만든다.
 [[nodiscard]]
 ScenePassDesc makeScenePassDesc(const RendererDesc& desc, bool bindless) noexcept {
@@ -231,8 +250,10 @@ Renderer::Renderer(const rhi::Device& device, jobs::Scheduler& scheduler, const 
       envPass_(device, makeEnvironmentPassDesc(desc, sceneColorFormat_, iblProbe_.skyCubemapLayout())),
       shadowPass_(device, makeShadowPassDesc(desc)),
       computePass_(device, desc.shaders.postProcessCompute),
-      particleVolumePass_(device, desc.features.compute, desc.shaders.particleUpdateCompute,
-                          desc.shaders.volumeUpdateCompute),
+      particleVolumePass_(device, scheduler, desc.features.compute && particleRenderShadersPresent(desc),
+                          desc.shaders.particleUpdateCompute, desc.shaders.volumeUpdateCompute),
+      particleVolumeRenderPass_(device, makeParticleVolumeRenderPassDesc(desc, sceneColorFormat_),
+                                particleVolumePass_),
       instanceUploader_(device),
       transientPool_(makeTransientCreateFunction(device), makeTransientDestroyFunction(device)),
       uploadQueue_(device,
@@ -376,6 +397,7 @@ Renderer::~Renderer() {
     // 파이프라인을 해제한 뒤 writer 자원을 정리한다.
     indirectGpuWriter_.destroy();
     computePass_.destroy();
+    particleVolumeRenderPass_.destroy();
     particleVolumePass_.destroy();
     transientPool_.destroyAll();
 

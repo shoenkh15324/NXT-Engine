@@ -272,6 +272,12 @@ struct EngineDesc {
     /// @brief 볼륨 밀도 갱신 compute 셰이더 SPIR-V이다 (6-A1).
     std::span<const std::uint32_t> volumeUpdateComputeShader;
 
+    /// @brief compute 입자 위치를 소비하는 그래픽스 vertex 셰이더 SPIR-V이다 (6-A2).
+    std::span<const std::uint32_t> particleRenderVertexShader;
+
+    /// @brief compute 볼륨 밀도를 소비하는 그래픽스 fragment 셰이더 SPIR-V이다 (6-A2).
+    std::span<const std::uint32_t> particleRenderFragmentShader;
+
     /// @brief postprocess fullscreen vertex 셰이더 SPIR-V이다 (5-D4).
     std::span<const std::uint32_t> postProcessVertexShader;
 

@@ -36,6 +36,8 @@ std::optional<ShaderSet> loadEngineShaders(const std::filesystem::path& shaderDi
     shaders.tonemapFragment = app::loadSpirv(shaderDir / "tonemap.frag.spv");
     shaders.particleUpdateCompute = app::loadSpirv(shaderDir / "particle_update.comp.spv");
     shaders.volumeUpdateCompute = app::loadSpirv(shaderDir / "volume_update.comp.spv");
+    shaders.particleRenderVertex = app::loadSpirv(shaderDir / "particle_volume.vert.spv");
+    shaders.particleRenderFragment = app::loadSpirv(shaderDir / "particle_volume.frag.spv");
 
     if (shaders.vertex.empty() || shaders.fragment.empty() || shaders.instancedVertex.empty() ||
         shaders.indirectVertex.empty() || shaders.indirectFragment.empty() || shaders.perTextureVertex.empty() ||
@@ -47,6 +49,7 @@ std::optional<ShaderSet> loadEngineShaders(const std::filesystem::path& shaderDi
         shaders.indirectCullCompute.empty() || shaders.iblIrradianceCompute.empty() ||
         shaders.iblPrefilterCompute.empty() || shaders.iblBrdfCompute.empty() ||
         shaders.particleUpdateCompute.empty() || shaders.volumeUpdateCompute.empty() ||
+        shaders.particleRenderVertex.empty() || shaders.particleRenderFragment.empty() ||
         shaders.postProcessVertex.empty() || shaders.bloomExtractFragment.empty() ||
         shaders.bloomBlurFragment.empty() || shaders.tonemapFragment.empty()) {
         NXT_LOG_ERROR(Engine, None, "shader load failed: {}", shaderDir.string());
@@ -100,6 +103,8 @@ engine::EngineDesc makeEngineDesc(Options& options, const ShaderSet& shaders) {
         .iblBrdfComputeShader = shaders.iblBrdfCompute,
         .particleUpdateComputeShader = shaders.particleUpdateCompute,
         .volumeUpdateComputeShader = shaders.volumeUpdateCompute,
+        .particleRenderVertexShader = shaders.particleRenderVertex,
+        .particleRenderFragmentShader = shaders.particleRenderFragment,
         .postProcessVertexShader = shaders.postProcessVertex,
         .bloomExtractFragmentShader = shaders.bloomExtractFragment,
         .bloomBlurFragmentShader = shaders.bloomBlurFragment,

@@ -20,6 +20,7 @@
 #include <nxt/renderer/passes/copy_pass.hpp>
 #include <nxt/renderer/passes/environment_pass.hpp>
 #include <nxt/renderer/passes/particle_volume_pass.hpp>
+#include <nxt/renderer/passes/particle_volume_render_pass.hpp>
 #include <nxt/renderer/passes/post_process_pass.hpp>
 #include <nxt/renderer/passes/scene_pass.hpp>
 #include <nxt/renderer/passes/shadow_pass.hpp>
@@ -471,6 +472,9 @@ private:
 
     /// @brief 입자 및 볼륨 갱신 compute 패스 리소스 소유자.
     ParticleVolumePass particleVolumePass_;
+
+    /// @brief compute가 갱신한 입자·볼륨을 소비하는 그래픽스 패스이다 (6-A2).
+    ParticleVolumeRenderPass particleVolumeRenderPass_;
 
     // --- 프레임 임시 자원 ---
 
