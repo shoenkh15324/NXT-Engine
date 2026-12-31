@@ -128,6 +128,9 @@ struct RenderFeatures {
     /// @brief 입자 및 볼륨 갱신 compute 패스와 소비 그래픽스 패스를 켤지 여부이다 (6-A1, 6-A2).
     ///        기본값은 on이다. 기본 실행에서 입자 구름이 화면에 그려진다.
     bool compute = true;
+
+    /// @brief 시뮬레이션할 입자 수이다 (6-A4). 기본값은 renderer의 kParticleCapacity와 같다.
+    std::uint32_t particleCount = 1024u;
 };
 
 /**

@@ -131,21 +131,21 @@ bool sameFrameResources(const eng::ResourceSnapshot& lhs, const eng::ResourceSna
            (lhs.bindlessAllocations == rhs.bindlessAllocations) &&
            (lhs.bindlessReallocations == rhs.bindlessReallocations) &&
            (lhs.bindlessMemoryBytes == rhs.bindlessMemoryBytes) &&
-           (lhs.iblMemoryBytes == rhs.iblMemoryBytes) &&
-           (lhs.postprocessMemoryBytes == rhs.postprocessMemoryBytes);
+           (lhs.iblMemoryBytes == rhs.iblMemoryBytes) && (lhs.postprocessMemoryBytes == rhs.postprocessMemoryBytes) &&
+           (lhs.particleMemoryBytes == rhs.particleMemoryBytes);
 }
 
 void logFrameSnapshot(const char* label, const eng::ResourceSnapshot& snapshot) {
     NXT_LOG_INFO(Engine, None,
                  "stress: {} render(transient={}B descriptors={} pipelines={} creates={} shadow={}px={}B "
                  "instances(buffers={} bytes={} allocations={}) indirect(buffers={} bytes={} allocations={}) "
-                 "bindless(allocations={} reallocations={} memory={}B) ibl={}B postprocess={}B)",
+                 "bindless(allocations={} reallocations={} memory={}B) ibl={}B postprocess={}B particles={}B)",
                  label, snapshot.transientBytes, snapshot.descriptorUpdates, snapshot.pipelineCount,
                  snapshot.pipelineCreations, snapshot.shadowResolution, snapshot.shadowMemoryBytes,
                  snapshot.instanceBufferCount, snapshot.instanceBufferBytes, snapshot.instanceAllocationCount,
                  snapshot.indirectBufferCount, snapshot.indirectBufferBytes, snapshot.indirectAllocationCount,
                  snapshot.bindlessAllocations, snapshot.bindlessReallocations, snapshot.bindlessMemoryBytes,
-                 snapshot.iblMemoryBytes, snapshot.postprocessMemoryBytes);
+                 snapshot.iblMemoryBytes, snapshot.postprocessMemoryBytes, snapshot.particleMemoryBytes);
 }
 
 const char* phaseName(int phase) noexcept {

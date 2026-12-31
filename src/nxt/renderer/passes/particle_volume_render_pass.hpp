@@ -99,6 +99,7 @@ private:
     rhi::Format depthFormat_{rhi::Format::Undefined};
     bool enabled_{false};
     bool destroyed_{false};
+    std::uint32_t capacity_{0};
 
     std::map<rhi::Format, rhi::GraphicsPipeline> pipelines_;
     rhi::DescriptorSetLayout setLayout_{};

@@ -225,7 +225,8 @@ std::string formatBenchmarkMemoryLine(const BenchmarkResult& result,
         .integer("sceneObjects", result.peakSceneObjects)
         .integer("worldObjects", result.peakWorldObjects)
         .integer("iblBytes", graphStats.iblMemoryBytes)
-        .integer("postprocessBytes", graphStats.postprocessMemoryBytes);
+        .integer("postprocessBytes", graphStats.postprocessMemoryBytes)
+        .integer("particleBytes", graphStats.particleMemoryBytes);
     return writer.finish();
 }
 

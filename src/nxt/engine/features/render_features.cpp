@@ -56,6 +56,7 @@ std::string describeRenderFeatures(const RenderFeatures& features) {
     append("postprocess", onOff(features.postprocess));
     append("exposure", std::format("{:.3g}", features.exposure));
     append("compute", onOff(features.compute));
+    append("particles", std::format("{}", features.particleCount));
 
     return line;
 }

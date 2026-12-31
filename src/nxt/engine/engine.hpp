@@ -134,6 +134,9 @@ struct ResourceSnapshot {
 
     /// @brief 후처리 transient 버퍼(hdrScene·bloom)의 예상 GPU 바이트이다 (5-D6).
     std::uint64_t postprocessMemoryBytes{0};
+
+    /// @brief 입자 버퍼와 볼륨 밀도 이미지의 예상 GPU 바이트이다 (6-A4).
+    std::uint64_t particleMemoryBytes{0};
 };
 
 /**
