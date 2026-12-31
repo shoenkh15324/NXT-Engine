@@ -10,6 +10,7 @@ using nxt::renderer::BarrierStep;
 using nxt::renderer::CompileResult;
 using nxt::renderer::GraphError;
 using nxt::renderer::PassDesc;
+using nxt::renderer::PassDomain;
 using nxt::renderer::RenderGraph;
 using nxt::renderer::ResourceAccess;
 using nxt::renderer::ResourceDesc;
@@ -481,18 +482,16 @@ TEST_CASE("Undefined로 가져온 자원은 첫 쓰기에서 전이를 받고 Sa
 
 TEST_CASE("Undefined는 패스 접근으로 거부된다 (5-D3)") {
     RenderGraph readGraph;
-    const ResourceRef readColor = readGraph
-                                      .importResource("color", rhi::ImageView{}, rhi::Format::R32G32B32A32Sfloat,
-                                                      ResourceUsage::Undefined)
-                                      .value();
+    const ResourceRef readColor =
+        readGraph.importResource("color", rhi::ImageView{}, rhi::Format::R32G32B32A32Sfloat, ResourceUsage::Undefined)
+            .value();
     (void)addPass(readGraph, "badRead", {{readColor, ResourceUsage::Undefined}}, {});
     CHECK(readGraph.compile().error == GraphError::InvalidUsage);
 
     RenderGraph writeGraph;
-    const ResourceRef writeColor = writeGraph
-                                       .importResource("color", rhi::ImageView{}, rhi::Format::R32G32B32A32Sfloat,
-                                                       ResourceUsage::Undefined)
-                                       .value();
+    const ResourceRef writeColor =
+        writeGraph.importResource("color", rhi::ImageView{}, rhi::Format::R32G32B32A32Sfloat, ResourceUsage::Undefined)
+            .value();
     (void)addPass(writeGraph, "badWrite", {}, {{writeColor, ResourceUsage::Undefined}});
     CHECK(writeGraph.compile().error == GraphError::InvalidUsage);
 }
@@ -520,4 +519,40 @@ TEST_CASE("가져오기·생성은 밉·레이어 수 메타데이터를 검증�
                         .arrayLayers = 0,
                     })
                     .has_value());
+}
+
+TEST_CASE("compute 갱신 패스는 Sampled→StorageWrite→Sampled 배리어를 계획한다 (6-A1)") {
+    RenderGraph graph;
+    const ResourceRef density = graph
+                                    .importResource("volumeDensity", rhi::ImageView{}, rhi::Format::R32G32B32A32Sfloat,
+                                                    ResourceUsage::Sampled, ResourceUsage::Sampled)
+                                    .value();
+
+    const std::size_t update = graph.addPass(PassDesc{
+        .name = "particleVolumeUpdate",
+        .reads = {},
+        .writes = {{density, ResourceUsage::StorageWrite}},
+        .callback = std::nullopt,
+        .domain = PassDomain::Compute,
+    });
+    const std::size_t consume = graph.addPass(PassDesc{
+        .name = "volumeConsumer",
+        .reads = {{density, ResourceUsage::Sampled}},
+        .writes = {},
+    });
+
+    const CompileResult result = graph.compile();
+    REQUIRE(result.ok());
+    REQUIRE(result.passOrder.size() == 2);
+    CHECK(result.passOrder[0] == update);
+    CHECK(result.passOrder[1] == consume);
+
+    REQUIRE(result.passPlans.size() == 2);
+    REQUIRE(result.passPlans[0].barriers.size() == 1);
+    CHECK(result.passPlans[0].barriers[0].from == std::optional<ResourceUsage>{ResourceUsage::Sampled});
+    CHECK(result.passPlans[0].barriers[0].to == ResourceUsage::StorageWrite);
+    REQUIRE(result.passPlans[1].barriers.size() == 1);
+    CHECK(result.passPlans[1].barriers[0].from == std::optional<ResourceUsage>{ResourceUsage::StorageWrite});
+    CHECK(result.passPlans[1].barriers[0].to == ResourceUsage::Sampled);
+    CHECK(result.finalBarriers.empty());
 }

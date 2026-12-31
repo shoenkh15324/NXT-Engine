@@ -34,6 +34,8 @@ std::optional<ShaderSet> loadEngineShaders(const std::filesystem::path& shaderDi
     shaders.bloomExtractFragment = app::loadSpirv(shaderDir / "bloom_extract.frag.spv");
     shaders.bloomBlurFragment = app::loadSpirv(shaderDir / "bloom_blur.frag.spv");
     shaders.tonemapFragment = app::loadSpirv(shaderDir / "tonemap.frag.spv");
+    shaders.particleUpdateCompute = app::loadSpirv(shaderDir / "particle_update.comp.spv");
+    shaders.volumeUpdateCompute = app::loadSpirv(shaderDir / "volume_update.comp.spv");
 
     if (shaders.vertex.empty() || shaders.fragment.empty() || shaders.instancedVertex.empty() ||
         shaders.indirectVertex.empty() || shaders.indirectFragment.empty() || shaders.perTextureVertex.empty() ||
@@ -43,8 +45,10 @@ std::optional<ShaderSet> loadEngineShaders(const std::filesystem::path& shaderDi
         shaders.gridVertex.empty() || shaders.gridFragment.empty() || shaders.shadowVertex.empty() ||
         shaders.shadowFragment.empty() || shaders.indirectCompute.empty() || shaders.postProcessCompute.empty() ||
         shaders.indirectCullCompute.empty() || shaders.iblIrradianceCompute.empty() ||
-        shaders.iblPrefilterCompute.empty() || shaders.iblBrdfCompute.empty() || shaders.postProcessVertex.empty() ||
-        shaders.bloomExtractFragment.empty() || shaders.bloomBlurFragment.empty() || shaders.tonemapFragment.empty()) {
+        shaders.iblPrefilterCompute.empty() || shaders.iblBrdfCompute.empty() ||
+        shaders.particleUpdateCompute.empty() || shaders.volumeUpdateCompute.empty() ||
+        shaders.postProcessVertex.empty() || shaders.bloomExtractFragment.empty() ||
+        shaders.bloomBlurFragment.empty() || shaders.tonemapFragment.empty()) {
         NXT_LOG_ERROR(Engine, None, "shader load failed: {}", shaderDir.string());
         return std::nullopt;
     }
@@ -94,6 +98,8 @@ engine::EngineDesc makeEngineDesc(Options& options, const ShaderSet& shaders) {
         .iblIrradianceComputeShader = shaders.iblIrradianceCompute,
         .iblPrefilterComputeShader = shaders.iblPrefilterCompute,
         .iblBrdfComputeShader = shaders.iblBrdfCompute,
+        .particleUpdateComputeShader = shaders.particleUpdateCompute,
+        .volumeUpdateComputeShader = shaders.volumeUpdateCompute,
         .postProcessVertexShader = shaders.postProcessVertex,
         .bloomExtractFragmentShader = shaders.bloomExtractFragment,
         .bloomBlurFragmentShader = shaders.bloomBlurFragment,

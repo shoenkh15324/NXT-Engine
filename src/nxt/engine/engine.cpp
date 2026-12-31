@@ -8,8 +8,8 @@
 #include <nxt/core/diagnostics/log.hpp>
 #include <nxt/core/diagnostics/profiler.hpp>
 #include <nxt/core/time/timer.hpp>
-#include <nxt/engine/features/device_features.hpp>
 #include <nxt/engine/engine.hpp>
+#include <nxt/engine/features/device_features.hpp>
 #include <nxt/engine/scene/scene_proxy_bridge.hpp>
 #include <nxt/math/aabb.hpp>
 #include <nxt/math/frustum.hpp>
@@ -99,6 +99,7 @@ renderer::RendererDesc makeRendererDesc(const EngineDesc& desc, const RenderFeat
                 .gpuCull = features.gpuCull,
                 .indirectVerify = features.indirectVerify,
                 .multiIndirect = features.multiIndirect,
+                .compute = features.compute,
             },
         .shaders =
             renderer::RendererShaderSet{
@@ -108,6 +109,8 @@ renderer::RendererDesc makeRendererDesc(const EngineDesc& desc, const RenderFeat
                 .iblIrradianceCompute = desc.iblIrradianceComputeShader,
                 .iblPrefilterCompute = desc.iblPrefilterComputeShader,
                 .iblBrdfCompute = desc.iblBrdfComputeShader,
+                .particleUpdateCompute = desc.particleUpdateComputeShader,
+                .volumeUpdateCompute = desc.volumeUpdateComputeShader,
                 .sceneVertex = desc.vertexShader,
                 .sceneFragment = desc.fragmentShader,
                 .sceneInstancedVertex = desc.instancedVertexShader,
@@ -232,6 +235,14 @@ Engine::Engine(const EngineDesc& desc, std::unique_ptr<platform::window::Window>
         NXT_LOG_WARN(Engine, None,
                      "postprocess requested but postprocess shaders are unavailable; falling back to off");
         effectiveFeatures.postprocess = false;
+    }
+
+    const bool particleVolumeShadersPresent =
+        !desc.particleUpdateComputeShader.empty() && !desc.volumeUpdateComputeShader.empty();
+    if (effectiveFeatures.compute && !particleVolumeShadersPresent) {
+        NXT_LOG_WARN(Engine, None,
+                     "compute requested but particle/volume update shaders are unavailable; falling back to off");
+        effectiveFeatures.compute = false;
     }
 
     swapchain_ = rhi::Swapchain::create(
@@ -632,7 +643,6 @@ const DirectionalLight& Engine::directionalLight() const noexcept {
 void Engine::setDirectionalLight(const DirectionalLight& light) noexcept {
     directionalLight_ = light;
 }
-
 
 Engine::PumpResult Engine::pumpFrame() {
     window_->pollEvents();

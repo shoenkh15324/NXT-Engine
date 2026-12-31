@@ -58,6 +58,7 @@ std::uint32_t Renderer::record(rhi::CommandEncoder& encoder, const FrameContext&
     indirectGpuWriter_.prepare(context, world, meshes_, textures_, bindless_, fallbackTextureIndex,
                                indirectPath_.drawBuffer(), indirectPath_.indexedDrawBuffer());
     indirectGpuWriter_.recordBarrier(encoder);
+    particleVolumePass_.recordBarrier(encoder);
 
     // offscreen 경로는 카피 대상 이미지가 있을 때만 성립한다. 없으면 직접 그리는
     // 경로로 남는다 — 스위치는 만들 때 지원 여부로 이미 걸렀으므로 여기서의
@@ -103,7 +104,7 @@ std::uint32_t Renderer::record(rhi::CommandEncoder& encoder, const FrameContext&
     const ResourceRef shadowMapResource = built.shadowMapResource;
 
     rhi::CommandEncoder* computeEncoder = nullptr;
-    if (computePass_.enabled() || indirectGpuWriter_.enabled()) {
+    if (computePass_.enabled() || indirectGpuWriter_.enabled() || particleVolumePass_.enabled()) {
         computeEncoder = computeQueue_.beginEncoder();
         if (computeEncoder != nullptr) {
             const std::uint32_t writerDispatches = indirectGpuWriter_.recordCompute(*computeEncoder);
@@ -132,7 +133,8 @@ std::uint32_t Renderer::record(rhi::CommandEncoder& encoder, const FrameContext&
 
         graph.execute(encoder, computeEncoder, context, built.compiled, transientPool_,
                       [this, &context, swapchainColor, depthResource, shadowMapResource,
-                       computeOutputResource = built.computeOutputResource, iblIrradiance = built.iblIrradiance,
+                       computeOutputResource = built.computeOutputResource,
+                       volumeDensityResource = built.volumeDensityResource, iblIrradiance = built.iblIrradiance,
                        iblPrefiltered = built.iblPrefiltered, iblBrdfLut = built.iblBrdfLut](ResourceRef ref) {
                           if (ref.index == swapchainColor.index) {
                               return context.colorImage;
@@ -145,6 +147,9 @@ std::uint32_t Renderer::record(rhi::CommandEncoder& encoder, const FrameContext&
                           }
                           if (computeOutputResource.valid() && (ref.index == computeOutputResource.index)) {
                               return computePass_.outputImage(context.frameIndex);
+                          }
+                          if (volumeDensityResource.valid() && (ref.index == volumeDensityResource.index)) {
+                              return particleVolumePass_.densityImage();
                           }
                           // 5-D3: IBL 세 이미지는 IBLProbe가 소유한다. 그래프 배리어가
                           // resolveImage로 이미지를 찾는다.
@@ -289,6 +294,20 @@ Renderer::GraphBuildResult Renderer::buildGraph(RenderGraph& graph, const FrameC
                     });
             }
         }
+        if (particleVolumePass_.enabled()) {
+            const std::optional<ResourceRef> volumeDensity = graph.importResource(
+                "volumeDensity", particleVolumePass_.densityView(), particleVolumePass_.densityFormat(),
+                ResourceUsage::Sampled, ResourceUsage::Sampled);
+            if (volumeDensity.has_value()) {
+                result.volumeDensityResource = *volumeDensity;
+                (void)particleVolumePass_.declare(
+                    graph, *volumeDensity,
+                    [this](rhi::CommandEncoder& encoder, const FrameContext& frameContext, const PassResources&) {
+                        particleVolumePass_.record(encoder, frameContext.frameIndex);
+                        computeQueue_.noteDispatch(kParticleVolumeDispatchCount);
+                    });
+            }
+        }
 
         // 5-D3: IBL 세 자원은 IBLProbe가 소유하는 persistent 이미지다. 첫 프레임은
         // Undefined로 가져와 GPU IBL 패스(iblIrradiance·iblPrefilter·iblBrdf)가
@@ -330,13 +349,14 @@ Renderer::GraphBuildResult Renderer::buildGraph(RenderGraph& graph, const FrameC
                                     .usage = ResourceUsage::StorageWrite,
                                 },
                             },
-                        .callback = [this](rhi::CommandEncoder& encoder, const FrameContext& frameContext,
-                                           const PassResources&) {
-                            if (frameContext.timestamps.pool.valid()) {
-                                encoder.writeTimestamp(frameContext.timestamps.pool, kTimestampIblBegin);
-                            }
-                            iblProbe_.recordIrradiancePass(encoder);
-                        },
+                        .callback =
+                            [this](rhi::CommandEncoder& encoder, const FrameContext& frameContext,
+                                   const PassResources&) {
+                                if (frameContext.timestamps.pool.valid()) {
+                                    encoder.writeTimestamp(frameContext.timestamps.pool, kTimestampIblBegin);
+                                }
+                                iblProbe_.recordIrradiancePass(encoder);
+                            },
                     });
                     (void)graph.addPass(PassDesc{
                         .name = "iblPrefilter",
@@ -361,13 +381,14 @@ Renderer::GraphBuildResult Renderer::buildGraph(RenderGraph& graph, const FrameC
                                     .usage = ResourceUsage::StorageWrite,
                                 },
                             },
-                        .callback = [this](rhi::CommandEncoder& encoder, const FrameContext& frameContext,
-                                           const PassResources&) {
-                            iblProbe_.recordBrdfPass(encoder);
-                            if (frameContext.timestamps.pool.valid()) {
-                                encoder.writeTimestamp(frameContext.timestamps.pool, kTimestampIblEnd);
-                            }
-                        },
+                        .callback =
+                            [this](rhi::CommandEncoder& encoder, const FrameContext& frameContext,
+                                   const PassResources&) {
+                                iblProbe_.recordBrdfPass(encoder);
+                                if (frameContext.timestamps.pool.valid()) {
+                                    encoder.writeTimestamp(frameContext.timestamps.pool, kTimestampIblEnd);
+                                }
+                            },
                     });
                 }
             }
@@ -627,6 +648,5 @@ void Renderer::logGraphStats(const RenderGraph& graph, const CompileResult& comp
         lastGraphOrder_ = order;
     }
 }
-
 
 } // namespace nxt::renderer

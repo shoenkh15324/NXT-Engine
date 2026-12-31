@@ -67,6 +67,9 @@ struct RendererFeatureDesc {
 
     /// @brief 구간별 다중 간접 draw와 오브젝트 레코드 storage buffer를 사용한다 (5-C5).
     bool multiIndirect{false};
+
+    /// @brief 입자 및 볼륨 갱신 compute 패스를 켤지 여부이다. 기본값은 off이다.
+    bool compute{false};
 };
 
 /// @brief 패스와 업로더가 소비하는 셰이더 SPIR-V 묶음이다.
@@ -88,6 +91,12 @@ struct RendererShaderSet {
 
     /// @brief IBL BRDF LUT 적분 compute 셰이더 SPIR-V 워드 배열이다 (5-D3).
     std::span<const std::uint32_t> iblBrdfCompute;
+
+    /// @brief 입자 위치 및 속도 갱신 compute 셰이더 SPIR-V 워드 배열이다.
+    std::span<const std::uint32_t> particleUpdateCompute;
+
+    /// @brief 볼륨 밀도 갱신 compute 셰이더 SPIR-V 워드 배열이다.
+    std::span<const std::uint32_t> volumeUpdateCompute;
 
     /// @brief 씬 패스 버텍스 단계 SPIR-V 워드 배열.
     std::span<const std::uint32_t> sceneVertex;

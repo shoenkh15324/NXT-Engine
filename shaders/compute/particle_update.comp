@@ -1,0 +1,42 @@
+#version 450
+
+layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
+
+// 6-A1: 입자 위치 및 속도 갱신 계약
+// binding 0 = 위치 vec4 배열, binding 1 = 속도 vec4 배열.
+layout(std430, set = 0, binding = 0) buffer ParticlePositions {
+    vec4 positions[];
+};
+
+layout(std430, set = 0, binding = 1) buffer ParticleVelocities {
+    vec4 velocities[];
+};
+
+layout(push_constant) uniform PushConstants {
+    float deltaTime;
+    uint count;
+    uint frameIndex;
+    uint reserved;
+}
+pc;
+
+void main() {
+    uint index = gl_GlobalInvocationID.x;
+    if (index >= pc.count) {
+        return;
+    }
+
+    vec4 position = positions[index];
+    vec4 velocity = velocities[index];
+
+    // 고정 스텝 이동 후 [-1, 1]^3으로 결정적으로 접는다.
+    position.xyz += velocity.xyz * pc.deltaTime;
+    position.xyz = mod(position.xyz + vec3(1.0), vec3(2.0)) - vec3(1.0);
+    position.w = 1.0f;
+
+    // 속도 w는 위상값으로만 갱신한다. 도메인 시뮬레이션은 6-A 범위 밖이다.
+    velocity.w = fract(velocity.w + pc.deltaTime);
+
+    positions[index] = position;
+    velocities[index] = velocity;
+}

@@ -1,0 +1,33 @@
+#version 450
+
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+
+// 6-A1: 볼륨 밀도 갱신 계약.
+// set 0 binding 2는 ParticleVolumePass의 RGBA32F 2D storage image와 일치해야 한다.
+layout(set = 0, binding = 2, rgba32f) uniform writeonly image2D uVolumeDensity;
+
+layout(push_constant) uniform PushConstants {
+    uint width;
+    uint height;
+    uint frameIndex;
+    float deltaTime;
+}
+pc;
+
+void main() {
+    uvec2 coord = gl_GlobalInvocationID.xy;
+    if ((coord.x >= pc.width) || (coord.y >= pc.height)) {
+        return;
+    }
+
+    vec2 uv = (vec2(coord) + vec2(0.5)) / vec2(float(pc.width), float(pc.height));
+    vec2 centered = uv * 2.0 - vec2(1.0);
+    float radial = clamp(1.0 - length(centered), 0.0, 1.0);
+
+    // frameIndex와 고정 deltaTime으로만 위상을 만들어 같은 프레임에서 결정적이다.
+    float phase = fract(float(pc.frameIndex) * pc.deltaTime);
+    float pulse = 0.75 + 0.25 * (1.0 - abs(phase * 2.0 - 1.0));
+    float density = radial * radial * pulse;
+
+    imageStore(uVolumeDensity, ivec2(coord), vec4(density, density, density, 1.0));
+}
