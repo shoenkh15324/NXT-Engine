@@ -820,6 +820,9 @@ private:
     renderer::EnvironmentPreset environmentPreset_{renderer::EnvironmentPreset::Dark};
     float gridScale_{1.0f};
 
+    /// @brief 6-B3 볼륨 전송 함수 순환의 실행 중 상태이다. 시작값은 RenderFeatures에서 온다.
+    renderer::VolumeTransferPreset volumeTransferPreset_{renderer::VolumeTransferPreset::BlueRed};
+
     /// @brief 첫 pumpFrame에서 찍는 시작 카메라 자세이다. R 키 복귀처다.
     std::optional<renderer::CameraParameters> initialCamera_{};
 

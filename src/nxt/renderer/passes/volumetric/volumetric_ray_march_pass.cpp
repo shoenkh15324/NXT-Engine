@@ -12,7 +12,7 @@
 namespace nxt::renderer {
 
 VolumetricRayMarchPass::VolumetricRayMarchPass(const rhi::Device& device, const VolumetricRayMarchPassDesc& desc,
-                                               const VolumeTexture& volume)
+                                               const VolumeTexture& volume, const VolumeTransferFunction& transfer)
     : device_(device), depthFormat_(desc.depthFormat) {
     if (!desc.enabled) {
         return;
@@ -31,8 +31,12 @@ VolumetricRayMarchPass::VolumetricRayMarchPass(const rhi::Device& device, const 
     const rhi::Shader vertexShader = rhi::createShader(device_, desc.vertexShader);
     const rhi::Shader fragmentShader = rhi::createShader(device_, desc.fragmentShader);
 
-    const std::array<rhi::DescriptorBinding, 1> bindings{{
+    const std::array<rhi::DescriptorBinding, 2> bindings{{
         {.binding = kVolumeRayMarchTextureBinding,
+         .type = rhi::DescriptorType::CombinedImageSampler,
+         .stage = rhi::ShaderStage::Fragment,
+         .count = 1},
+        {.binding = kVolumeRayMarchTransferBinding,
          .type = rhi::DescriptorType::CombinedImageSampler,
          .stage = rhi::ShaderStage::Fragment,
          .count = 1},
@@ -40,14 +44,16 @@ VolumetricRayMarchPass::VolumetricRayMarchPass(const rhi::Device& device, const 
     setLayout_ = rhi::createDescriptorSetLayout(device_, rhi::DescriptorSetLayoutDesc{.bindings = bindings});
     pool_ = rhi::createDescriptorPool(device_, rhi::DescriptorPoolDesc{
                                                    .maxSets = 1u,
-                                                   .combinedImageSamplers = 1u,
+                                                   .combinedImageSamplers = 2u,
                                                });
 
-    // 6-B1 계약: 볼륨 뷰·샘플러는 정적 자원이다. 프레임마다 바뀌지 않으므로
-    // 생성 때 한 번 묶고 프레임 기록에서는 bind만 한다.
+    // 6-B1·6-B3 계약: 볼륨 뷰·전송 함수 LUT는 모두 정적 자원이다. 프레임마다
+    // 바뀌지 않으므로 생성 때 한 번 묶고 프레임 기록에서는 bind만 한다.
     volumeSet_ = rhi::allocateDescriptorSet(device_, pool_, setLayout_);
     rhi::updateCombinedImageSampler(device_, volumeSet_, kVolumeRayMarchTextureBinding, volume.view(),
                                     volume.sampler());
+    rhi::updateCombinedImageSampler(device_, volumeSet_, kVolumeRayMarchTransferBinding, transfer.view(),
+                                    transfer.sampler());
 
     const std::array<rhi::Format, 2> colorFormats{desc.colorFormat, desc.offscreenColorFormat};
     for (std::size_t index = 0; index < colorFormats.size(); ++index) {
@@ -120,12 +126,17 @@ void VolumetricRayMarchPass::record(rhi::CommandEncoder& encoder, const rhi::Ren
         return;
     }
 
+    // 6-B3: 이번 프레임의 프리셋이 LUT 행과 텍셀 색 모드를 정한다. 모든 행이
+    // 이미 올라와 있으므로 descriptor는 그대로 두고 push constant만 바꾼다.
+    const std::uint32_t presetIndex = volumeTransferPresetIndex(context.volumeTransfer);
+    const bool texelColor = context.volumeTransfer == VolumeTransferPreset::Texel;
     const RayMarchPushConstants constants{
         .inverseViewProjection = math::inverse(context.projection * context.view),
         .volumeMin = math::Vec4{kVolumeWorldMin, kVolumeWorldMin, kVolumeWorldMin, kVolumeTransferDensityScale},
         .volumeMax = math::Vec4{kVolumeWorldMax, kVolumeWorldMax, kVolumeWorldMax, kVolumeTransferOpacityScale},
         .march = math::Vec4{static_cast<float>(target.extent.width), static_cast<float>(target.extent.height),
-                            static_cast<float>(rayMarchSteps_), kVolumeTransferColorScale},
+                            static_cast<float>(rayMarchSteps_), 0.0f},
+        .transfer = math::Vec4{static_cast<float>(presetIndex), texelColor ? 1.0f : 0.0f, 0.0f, 0.0f},
     };
     encoder.beginRenderPass(target);
     encoder.setViewport(target.extent);

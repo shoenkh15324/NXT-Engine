@@ -271,7 +271,9 @@ Renderer::Renderer(const rhi::Device& device, jobs::Scheduler& scheduler, const 
                           desc.shaders.volumeUpdateCompute),
       particleVolumeRenderPass_(device, makeParticleVolumeRenderPassDesc(desc, sceneColorFormat_), particleVolumePass_),
       volumeTexture_(device, desc.shaders.volumeSampleCompute),
-      volumetricRayMarchPass_(device, makeVolumetricRayMarchPassDesc(desc, sceneColorFormat_), volumeTexture_),
+      volumeTransferFunction_(device),
+      volumetricRayMarchPass_(device, makeVolumetricRayMarchPassDesc(desc, sceneColorFormat_), volumeTexture_,
+                              volumeTransferFunction_),
       instanceUploader_(device),
       transientPool_(makeTransientCreateFunction(device), makeTransientDestroyFunction(device)),
       uploadQueue_(device,
@@ -357,6 +359,14 @@ void Renderer::logStartupState(const RendererDesc& desc) {
                  kVolumeTextureDepth, volumeTexture_.gpuBytes(), volumeTexture_.validationMatches(),
                  kVolumeSampleProbeCount, volumeTexture_.validationMismatches(), volumeTexture_.validationMaxDelta());
 
+    // 6-B3: 전송 함수 LUT 아틀라스는 모든 프리셋 행을 미리 올려 둔다. 실행 중
+    // 전환은 descriptor 갱신 없이 push constant 행 선택으로 끝난다.
+    NXT_LOG_INFO(Renderer, Texture,
+                 "volume transfer function: presets={} lut={}x{} format=rgba32f channels=rgba(color,opacity) "
+                 "gpuBytes={} filter=linear wrap=clampToEdge",
+                 kVolumeTransferPresetCount, kVolumeTransferLutWidth, kVolumeTransferPresetCount,
+                 volumeTransferFunction_.gpuBytes());
+
     // 6-B2: 레이 마칭 패스의 최종 상태를 남긴다. 셰이더·볼륨이 준비되지 않아
     // 스스로 꺼진 경우를 기능 요청과 비교해 보이게 한다.
     if (desc.features.volumetric && !volumetricRayMarchPass_.enabled()) {
@@ -435,9 +445,10 @@ Renderer::~Renderer() {
     computePass_.destroy();
     particleVolumeRenderPass_.destroy();
     particleVolumePass_.destroy();
-    // 레이 마칭 패스의 descriptor set이 볼륨 뷰·샘플러를 참조하므로
-    // volumeTexture_보다 먼저 정리한다.
+    // 레이 마칭 패스의 descriptor set이 볼륨·전송 함수 뷰를 참조하므로
+    // volumeTexture_·volumeTransferFunction_보다 먼저 정리한다.
     volumetricRayMarchPass_.destroy();
+    volumeTransferFunction_.destroy();
     const std::uint64_t volumeTextureBytes = volumeTexture_.gpuBytes();
     volumeTexture_.destroy();
     NXT_LOG_INFO(Renderer, Texture, "gpu volume texture cleared: bytes={}", volumeTextureBytes);

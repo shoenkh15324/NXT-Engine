@@ -44,6 +44,26 @@ enum class SkyboxMode : std::uint8_t {
 [[nodiscard]]
 const char* skyboxModeName(SkyboxMode mode) noexcept;
 
+/**
+ * @brief 볼륨 전송 함수(tf) 프리셋이다. F4 키가 순환한다.
+ *
+ * EnvironmentPreset과 같은 자리에 두는 이유는 렌더러·엔진·CLI가 공유하는
+ * 프레임 계약이기 때문이다. LUT 아틀라스의 행 순서가 이 열거 순서와 같다.
+ */
+enum class VolumeTransferPreset : std::uint8_t {
+    Texel,     ///< 6-B2 원본 매핑: 색은 볼륨 텍스처 GBA, 알파는 밀도 직선 ramp이다.
+    BlueRed,   ///< 밀도를 파랑→빨강 발산 컬러맵으로 매핑한다.
+    Blackbody, ///< 밀도를 흑체 복사(검정→빨강→노랑→흰색)로 매핑한다.
+    Grayscale, ///< 밀도를 무채색 ramp로 매핑한다.
+};
+
+/// @brief 전송 함수 LUT 아틀라스의 행 수이다. 프리셋 열거 순서와 같다.
+inline constexpr std::uint32_t kVolumeTransferPresetCount = 4u;
+
+/// @brief 전송 함수 프리셋을 로그·CLI에 쓸 이름으로 바꾼다.
+[[nodiscard]]
+const char* volumeTransferPresetName(VolumeTransferPreset preset) noexcept;
+
 /// @brief 프레임 레인 timestamp query 배치이다 (4-C4, 5-D5).
 inline constexpr std::uint32_t kTimestampFrameBegin = 0;
 inline constexpr std::uint32_t kTimestampFrameEnd = 1;
@@ -135,6 +155,10 @@ struct FrameContext {
 
     /// @brief 이번 프레임의 기본 환경 상태이다 (4-A5).
     EnvironmentSettings environment{};
+
+    /// @brief 이번 프레임의 볼륨 전송 함수 프리셋이다 (6-B3). 시작값은 RenderFeatures에서
+    ///        오고 실행 중 F4 전환은 Engine이 갱신해 매 프레임 이 값으로 넘긴다.
+    VolumeTransferPreset volumeTransfer = VolumeTransferPreset::BlueRed;
 
     /**
      * @brief 이번 프레임에 그릴 visible 오브젝트 목록이다.

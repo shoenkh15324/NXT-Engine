@@ -86,7 +86,7 @@ struct RendererGraphStats {
     std::uint64_t postprocessMemoryBytes{0};
     /// @brief 입자 버퍼와 볼륨 밀도 이미지의 예상 GPU 바이트이다 (6-A4).
     std::uint64_t particleMemoryBytes{0};
-    /// @brief 정적 볼륨 텍스처가 차지하는 예상 GPU 바이트이다 (6-B1).
+    /// @brief 정적 볼륨 텍스처와 전송 함수 LUT가 차지하는 예상 GPU 바이트이다 (6-B1, 6-B3).
     std::uint64_t volumeMemoryBytes{0};
 };
 

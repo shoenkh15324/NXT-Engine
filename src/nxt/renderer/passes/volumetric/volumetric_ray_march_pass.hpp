@@ -7,6 +7,7 @@
 #include <nxt/math/mat4.hpp>
 #include <nxt/math/vec4.hpp>
 #include <nxt/renderer/graph/render_graph.hpp>
+#include <nxt/renderer/passes/volumetric/volume_transfer_function.hpp>
 #include <nxt/renderer/texture/volume_texture.hpp>
 #include <span>
 
@@ -19,6 +20,9 @@ inline constexpr std::uint32_t kVolumetricRayMarchSet = 0u;
 
 /// @brief 레이 마칭 fragment 셰이더가 읽는 sampler3D binding 번호이다 (6-B2).
 inline constexpr std::uint32_t kVolumeRayMarchTextureBinding = 0u;
+
+/// @brief 레이 마칭 fragment 셰이더가 읽는 전송 함수 LUT sampler2D binding 번호이다 (6-B3).
+inline constexpr std::uint32_t kVolumeRayMarchTransferBinding = 1u;
 
 /// @brief 기본 레이 마칭 스텝 수이다 (6-B2). 품질·성능 기준점이다.
 inline constexpr std::uint32_t kDefaultRayMarchSteps = 64u;
@@ -35,14 +39,11 @@ inline constexpr float kVolumeWorldMin = -1.0f;
 /// @brief 볼륨 텍스처가 차지하는 월드 박스 최대 좌표이다.
 inline constexpr float kVolumeWorldMax = 1.0f;
 
-/// @brief 전송 함수 기본 밀도 배율이다 (6-B2). R 채널에 곱한다.
+/// @brief LUT 색인 앞 밀도에 곱하는 정규화 배율이다 (6-B3). 1.0이면 밀도 [0,1]을 그대로 색인한다.
 inline constexpr float kVolumeTransferDensityScale = 1.0f;
 
-/// @brief 전송 함수 기본 불투명도 배율이다 (6-B2). 밀도→알파 기울기이다.
+/// @brief LUT 알파에 곱하는 불투명도 배율이다 (6-B2·6-B3). 알파 기울기 파라미터이다.
 inline constexpr float kVolumeTransferOpacityScale = 12.0f;
-
-/// @brief 전송 함수 기본 색 배율이다 (6-B2). GBA 채널에 곱한다.
-inline constexpr float kVolumeTransferColorScale = 1.0f;
 
 /// @brief 볼륨 레이 마칭 패스 생성 설정이다.
 struct VolumetricRayMarchPassDesc {
@@ -69,18 +70,20 @@ struct VolumetricRayMarchPassDesc {
 };
 
 /**
- * @brief 정적 볼륨 텍스처를 픽셀 광선 보행으로 시각화한다.
+ * @brief 정적 볼륨 텍스처를 픽셀 광선 보행으로 시각화한다 (6-B2, 6-B3).
  *
  * fullscreen triangle 한 번의 draw로 화면 전체를 덮고, 프래그먼트 셰이더가
  * 근평면·원평면 역투영으로 픽셀 광선을 만들어 월드 박스와 슬랩 교차한 뒤
- * 앞→뒤 알파 합성으로 색을 누적한다. 볼륨 뷰·샘플러는 VolumeTexture가
- * 소유한 것을 생성 때 한 번 descriptor set에 묶는다 — 정적 자원이라 프레임마다
- * 갱신할 내용이 없다. 출력은 표준 알파 블렌드로 씬 색 위에 합성된다.
+ * 앞→뒤 알파 합성으로 색을 누적한다. 볼륨 뷰·샘플러와 전송 함수 LUT는 각각
+ * VolumeTexture·VolumeTransferFunction이 소유한 것을 생성 때 한 번 descriptor
+ * set에 묶는다 — 정적 자원이라 프레임마다 갱신할 내용이 없다. 프리셋 전환은
+ * FrameContext.volumeTransfer에서 push constant 행 색인으로 즉시 반영된다.
+ * 출력은 표준 알파 블렌드로 씬 색 위에 합성된다.
  */
 class VolumetricRayMarchPass final {
 public:
     VolumetricRayMarchPass(const rhi::Device& device, const VolumetricRayMarchPassDesc& desc,
-                           const VolumeTexture& volume);
+                           const VolumeTexture& volume, const VolumeTransferFunction& transfer);
     ~VolumetricRayMarchPass();
 
     VolumetricRayMarchPass(const VolumetricRayMarchPass&) = delete;
@@ -113,22 +116,25 @@ public:
 
 private:
     /**
-     * @brief 레이 마칭 셰이더에 넘기는 push constant이다 (volume_ray_march.frag와 같은 배치, 112바이트).
+     * @brief 레이 마칭 셰이더에 넘기는 push constant이다 (volume_ray_march.frag와 같은 배치, 128바이트).
      *
-     * volumeMin.w는 밀도 배율, volumeMax.w는 불투명도 배율, march는
-     * x=화면 폭, y=화면 높이, z=스텝 수, w=색 배율이다.
+     * volumeMin.w는 LUT 색인 앞 밀도 배율, volumeMax.w는 LUT 알파 뒤 불투명도
+     * 배율, march는 x=화면 폭, y=화면 높이, z=스텝 수, w=0(예약), transfer는
+     * x=LUT 행(프리셋), y=텍셀 색 모드(1=볼륨 텍스처 GBA, 0=LUT 색)이다.
      */
     struct alignas(16) RayMarchPushConstants {
         math::Mat4 inverseViewProjection{};
         math::Vec4 volumeMin{};
         math::Vec4 volumeMax{};
         math::Vec4 march{};
+        math::Vec4 transfer{};
     };
 
     static_assert(offsetof(RayMarchPushConstants, volumeMin) == 64);
     static_assert(offsetof(RayMarchPushConstants, volumeMax) == 80);
     static_assert(offsetof(RayMarchPushConstants, march) == 96);
-    static_assert(sizeof(RayMarchPushConstants) == 112);
+    static_assert(offsetof(RayMarchPushConstants, transfer) == 112);
+    static_assert(sizeof(RayMarchPushConstants) == 128);
 
     [[nodiscard]]
     rhi::GraphicsPipeline makePipeline(const rhi::Shader& vertexShader, const rhi::Shader& fragmentShader,

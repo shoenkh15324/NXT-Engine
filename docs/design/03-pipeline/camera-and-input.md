@@ -51,16 +51,16 @@ Win32는 `GetDpiForWindow`로 96 DPI 기준 배율을 나눠 좌표를 맞추고
 입력 키는 카메라와 환경 조작에 필요한 고정 집합입니다.
 
 ```text
-W, A, S, D, Space, Shift, C, Escape, F1, F2, F3, Home, R
+W, A, S, D, Space, Shift, C, Escape, F1, F2, F3, F4, Home, R
 ```
 
 물리 키 위치 기준으로 매핑하므로 키보드 레이아웃에 따라 WASD가 달라지지 않습니다.
 
 - **Wayland**: `wl_keyboard.key`가 보통 xkb 키코드(evdev + 8)이지만 일부 환경은 raw evdev를 보냅니다. `applyKeyState()`는 먼저 8을 뺀 evdev 코드로 매핑을 시도하고 실패하면 원본 코드를 다시 시도해 두 규약을 모두 흡수합니다. 왼쪽·오른쪽 Shift를 모두 `Key::Shift`로 매핑합니다.
-- **Win32**: `WM_KEYDOWN`/`WM_KEYUP`의 가상 키 코드를 `'W'`, `VK_SPACE`, `VK_SHIFT` 계열, `VK_F1`~`VK_F3`, `VK_HOME` 등으로 매핑합니다.
+- **Win32**: `WM_KEYDOWN`/`WM_KEYUP`의 가상 키 코드를 `'W'`, `VK_SPACE`, `VK_SHIFT` 계열, `VK_F1`~`VK_F4`, `VK_HOME` 등으로 매핑합니다.
 
 같은 키가 이미 눌린 상태에서 반복 이벤트가 와도 `keyPressed`는 처음 눌림에서 한 번만 켜집니다.
-따라서 F1/F2/F3 같은 토글은 키를 누를 때 한 번만 반응합니다.
+따라서 F1~F4 같은 토글은 키를 누를 때 한 번만 반응합니다.
 
 포커스를 잃으면 눌린 키를 모두 해제하고 커서 캡처도 풉니다.
 Wayland는 `keyboardLeave`에서, Win32는 `GetForegroundWindow() != hwnd`일 때 처리합니다.
@@ -89,6 +89,7 @@ Wayland는 `keyboardLeave`에서, Win32는 `GetForegroundWindow() != hwnd`일 �
 | `F1` | grid on/off 토글 | `environment: grid=on/off` |
 | `F2` | IBL on이면 skybox 모드 `procedural → cubemap → off` 순환, IBL off이면 `procedural ↔ off` 토글 | `environment: skybox=procedural/cubemap/off` |
 | `F3` | 환경 프리셋 순환 `Dark → Neutral → Scientific → Dark` | `environment: env=...` |
+| `F4` | 볼륨 전송 함수 프리셋 순환 `texel → blue-red → blackbody → grayscale → texel` (6-B3) | `volume: tf=...` |
 | `Home` | 카메라를 `eye=(0,3,10)`, `target=(0,0,0)`, `up=(0,1,0)`로 이동 | `camera framed (Home)` |
 | `R` | 첫 프레임에 저장한 시작 카메라 자세로 복원하고 속도 배율을 1.0으로 초기화 | `camera reset (R): speed=1.0x` |
 
@@ -97,6 +98,7 @@ Wayland는 `keyboardLeave`에서, Win32는 `GetForegroundWindow() != hwnd`일 �
 `Home`은 CLI 시작 자세와 무관하게 고정된 기본 구도로 이동합니다.
 
 환경 상태는 `skyboxMode_`, `gridEnabled_`, `environmentPreset_`, `gridScale_`에 저장되고, 매 프레임 `FrameContext::environment`로 Renderer에 전달됩니다.
+볼륨 전송 함수 프리셋은 `volumeTransferPreset_`에 저장되고 `FrameContext::volumeTransfer`로 전달됩니다 (6-B3).
 `skyboxMode_`의 시작값은 `--skybox procedural|cubemap|off`(기본 `cubemap`)이고, `--ibl off`이면 cubemap 요청은 경고와 함께 `procedural`로 폴백합니다.
 `gridScale`은 실행 중 바꾸지 않고 `--grid-scale` 시작값만 씁니다.
 

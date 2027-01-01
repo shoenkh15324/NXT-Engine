@@ -24,6 +24,7 @@
 #include <nxt/renderer/passes/postprocess/post_process_pass.hpp>
 #include <nxt/renderer/passes/scene/scene_pass.hpp>
 #include <nxt/renderer/passes/shadow/shadow_pass.hpp>
+#include <nxt/renderer/passes/volumetric/volume_transfer_function.hpp>
 #include <nxt/renderer/passes/volumetric/volumetric_ray_march_pass.hpp>
 #include <nxt/renderer/renderer_desc.hpp>
 #include <nxt/renderer/renderer_stats.hpp>
@@ -484,8 +485,12 @@ private:
     /// @brief 정적 3D 볼륨 텍스처(이미지·뷰·샘플러)와 생성 시 샘플링 검증을 소유한다 (6-B1).
     VolumeTexture volumeTexture_;
 
+    /// @brief 볼륨 전송 함수 LUT 아틀라스(이미지·뷰·샘플러)를 소유한다 (6-B3).
+    ///        모든 프리셋 행을 생성 때 한 번 올린다. 실행 중 전환은 push constant 행 선택이다.
+    VolumeTransferFunction volumeTransferFunction_;
+
     /// @brief 정적 볼륨 텍스처를 레이 마칭으로 시각화하는 패스이다 (6-B2).
-    ///        volumeTexture_의 뷰·샘플러를 생성 시 descriptor에 묶는다.
+    ///        volumeTexture_·volumeTransferFunction_의 뷰·샘플러를 생성 시 descriptor에 묶는다.
     VolumetricRayMarchPass volumetricRayMarchPass_;
 
     // --- 프레임 임시 자원 ---

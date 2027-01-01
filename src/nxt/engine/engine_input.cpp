@@ -4,6 +4,7 @@
 #include <nxt/engine/engine.hpp>
 #include <nxt/math/aabb.hpp>
 #include <nxt/math/frustum.hpp>
+#include <nxt/renderer/frame/frame_context.hpp>
 #include <optional>
 
 namespace nxt::engine {
@@ -133,6 +134,13 @@ void Engine::handleEnvironmentKeys(const platform::input::InputState& state) noe
         const auto next = static_cast<int>(environmentPreset_) + 1;
         environmentPreset_ = static_cast<renderer::EnvironmentPreset>(next % 3);
         NXT_LOG_INFO(Engine, None, "environment: env={}", renderer::environmentPresetName(environmentPreset_));
+    }
+    if (state.pressed(platform::input::Key::F4)) {
+        // 6-B3: 전송 함수는 미리 올린 LUT 행 선택이라 다음 프레임에 즉시 외관이 바뀐다.
+        const auto next = static_cast<int>(volumeTransferPreset_) + 1;
+        volumeTransferPreset_ = static_cast<renderer::VolumeTransferPreset>(
+            next % static_cast<int>(renderer::kVolumeTransferPresetCount));
+        NXT_LOG_INFO(Engine, None, "volume: tf={}", renderer::volumeTransferPresetName(volumeTransferPreset_));
     }
     if (state.pressed(platform::input::Key::Home)) {
         camera_.eye = {0.0f, 3.0f, 10.0f};

@@ -231,6 +231,12 @@ bool validateOptions(const Options& options) {
         return false;
     }
 
+    // 6-B3: 전송 함수 프리셋도 레이 마칭 패스가 켜져 있을 때만 화면에 반영된다.
+    if (!options.features.volumetric && options.transferSpecified) {
+        std::fprintf(stderr, "--tf requires --volumetric on\n");
+        return false;
+    }
+
     return true;
 }
 
@@ -418,6 +424,25 @@ bool parseArguments(int argc, char* argv[], Options& options) {
              }
              options.features.rayMarchSteps = parsed;
              options.rayMarchStepsSpecified = true;
+             return true;
+         }},
+        {"--tf", 1,
+         [](Options& options, const std::vector<std::string_view>& values) {
+             const std::string_view text = values[0];
+             if (text == "texel") {
+                 options.features.transferPreset = renderer::VolumeTransferPreset::Texel;
+             } else if (text == "blue-red") {
+                 options.features.transferPreset = renderer::VolumeTransferPreset::BlueRed;
+             } else if (text == "blackbody") {
+                 options.features.transferPreset = renderer::VolumeTransferPreset::Blackbody;
+             } else if (text == "grayscale") {
+                 options.features.transferPreset = renderer::VolumeTransferPreset::Grayscale;
+             } else {
+                 std::fprintf(stderr, "invalid --tf: %.*s (expected texel, blue-red, blackbody, or grayscale)\n",
+                              static_cast<int>(text.size()), text.data());
+                 return false;
+             }
+             options.transferSpecified = true;
              return true;
          }},
         {"--async-compute", 1, featureOnOff("--async-compute", &engine::RenderFeatures::asyncCompute)},
