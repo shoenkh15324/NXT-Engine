@@ -107,11 +107,11 @@ void Engine::handleEnvironmentKeys(const platform::input::InputState& state) noe
         initialCamera_ = camera_.parameters();
     }
 
-    if (state.pressed(platform::input::Key::F1)) {
+    if (state.pressed(platform::input::Key::Digit1)) {
         gridEnabled_ = !gridEnabled_;
         NXT_LOG_INFO(Engine, None, "environment: grid={}", gridEnabled_ ? "on" : "off");
     }
-    if (state.pressed(platform::input::Key::F2)) {
+    if (state.pressed(platform::input::Key::Digit2)) {
         if (features_.ibl) {
             switch (skyboxMode_) {
                 case renderer::SkyboxMode::Procedural:
@@ -130,12 +130,12 @@ void Engine::handleEnvironmentKeys(const platform::input::InputState& state) noe
         }
         NXT_LOG_INFO(Engine, None, "environment: skybox={}", renderer::skyboxModeName(skyboxMode_));
     }
-    if (state.pressed(platform::input::Key::F3)) {
+    if (state.pressed(platform::input::Key::Digit3)) {
         const auto next = static_cast<int>(environmentPreset_) + 1;
         environmentPreset_ = static_cast<renderer::EnvironmentPreset>(next % 3);
         NXT_LOG_INFO(Engine, None, "environment: env={}", renderer::environmentPresetName(environmentPreset_));
     }
-    if (state.pressed(platform::input::Key::F5)) {
+    if (state.pressed(platform::input::Key::Digit4)) {
         // 6-B3: 전송 함수는 미리 올린 LUT 행 선택이라 다음 프레임에 즉시 외관이 바뀐다.
         const auto next = static_cast<int>(volumeTransferPreset_) + 1;
         volumeTransferPreset_ = static_cast<renderer::VolumeTransferPreset>(

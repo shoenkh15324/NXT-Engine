@@ -197,7 +197,7 @@ flowchart TD
 
 `Renderer::record`는 이 `FrameContext`를 보고 인스턴스 업로드 여부, 그림자 행렬, 렌더 그래프 패스 구성을 결정합니다.
 `--instancing off`이면 `batchList`를 null로 넘겨 일반 per-object 경로를 사용합니다.
-환경 단축키(`F1`, `F2`, `F3`, `Home`, `R`)와 카메라 입력은 렌더 직전에 `handleFrameInput()`에서 처리합니다.
+환경 단축키(`1`, `2`, `3`, `4`, `Home`, `R`)와 카메라 입력은 렌더 직전에 `handleFrameInput()`에서 처리합니다.
 
 배칭·업로드 순서는 [batching-instancing.md](../03-pipeline/batching-instancing.md), 그래프 실행은 [render-graph.md](../03-pipeline/render-graph.md), 비동기 에셋 로딩·게시는 [async-asset-loading.md](../03-pipeline/async-asset-loading.md), 입력 처리는 [camera-and-input.md](../03-pipeline/camera-and-input.md)에 이어집니다.
 
@@ -223,7 +223,7 @@ FrameLoop는 그래픽스 command buffer 기록 뒤 `Renderer::flushCompute()`�
 
 ## 5-D1·5-D2 IBL 옵션과 시점 의존 반사
 
-`RenderFeatures::ibl`(기본 on)과 `RenderFeatures::skybox`(기본 `SkyboxMode::Cubemap`)를 `--ibl on|off`, `--skybox procedural|cubemap|off`로 정한다. `--ibl off`이면 `RendererIblDesc::enabled=false`로 전달되어 zero cubemap·zero BRDF LUT·최대 LOD 0이 바인딩되고, cubemap skybox 요청은 경고 후 `procedural`로 폴백한다. `F2`는 IBL on이면 `procedural → cubemap → off`를 순환하고, off이면 `procedural ↔ off`를 토글하며 `environment: skybox=...` 로그를 남긴다. Engine은 매 프레임 카메라 월드 위치를 `FrameContext::cameraPosition`으로 넘기고, `Renderer`/`ScenePass`가 정적 IBL 자원을 재생성하지 않은 채 `FrameUniforms::cameraPosition`과 view 행렬만 갱신해 반사를 시점에 맞춘다.
+`RenderFeatures::ibl`(기본 on)과 `RenderFeatures::skybox`(기본 `SkyboxMode::Cubemap`)를 `--ibl on|off`, `--skybox procedural|cubemap|off`로 정한다. `--ibl off`이면 `RendererIblDesc::enabled=false`로 전달되어 zero cubemap·zero BRDF LUT·최대 LOD 0이 바인딩되고, cubemap skybox 요청은 경고 후 `procedural`로 폴백한다. `2` 키는 IBL on이면 `procedural → cubemap → off`를 순환하고, off이면 `procedural ↔ off`를 토글하며 `environment: skybox=...` 로그를 남긴다. Engine은 매 프레임 카메라 월드 위치를 `FrameContext::cameraPosition`으로 넘기고, `Renderer`/`ScenePass`가 정적 IBL 자원을 재생성하지 않은 채 `FrameUniforms::cameraPosition`과 view 행렬만 갱신해 반사를 시점에 맞춘다.
 
 ---
 

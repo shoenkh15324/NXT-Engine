@@ -704,7 +704,7 @@ private:
     [[nodiscard]]
     PumpResult pumpFrame();
 
-    /// @brief F1/F2/F3/F5/Home/R 단축키를 처리한다 (카메라 이동 입력과 분리, 4-A5, 6-B3).
+    /// @brief 1/2/3/4/Home/R 단축키를 처리한다 (카메라 이동 입력과 분리, 4-A5, 6-B3).
     void handleEnvironmentKeys(const platform::input::InputState& state) noexcept;
 
     /**
