@@ -51,6 +51,8 @@ TEST_CASE("sandbox options default to the latest product features (3-D0-1)") {
     CHECK(options.features.exposure == doctest::Approx(1.0f));
     CHECK(options.features.compute); // 6-A2
     CHECK(options.features.particleCount == 1024u); // 6-A4
+    CHECK(options.features.volumetric); // 6-B2
+    CHECK(options.features.rayMarchSteps == 64u); // 6-B2
 }
 
 TEST_CASE("sandbox feature switches share one definition (3-D0-1)") {
@@ -159,6 +161,39 @@ TEST_CASE("sandbox particle count is parsed (6-A4)") {
     {
         nxt::sandbox::Options options;
         CHECK_FALSE(parse(storage, {"sandbox", "--particles", "many"}, options));
+    }
+}
+
+TEST_CASE("sandbox volumetric switches are parsed (6-B2)") {
+    std::vector<std::string> storage;
+    {
+        nxt::sandbox::Options options;
+        CHECK(options.features.volumetric);
+        CHECK(options.features.rayMarchSteps == 64u);
+        REQUIRE(parse(storage, {"sandbox", "--volumetric", "off"}, options));
+        CHECK_FALSE(options.features.volumetric);
+    }
+    {
+        nxt::sandbox::Options options;
+        REQUIRE(parse(storage, {"sandbox", "--volumetric", "on"}, options));
+        CHECK(options.features.volumetric);
+    }
+    {
+        nxt::sandbox::Options options;
+        CHECK_FALSE(parse(storage, {"sandbox", "--volumetric", "maybe"}, options));
+    }
+    {
+        nxt::sandbox::Options options;
+        REQUIRE(parse(storage, {"sandbox", "--ray-march-steps", "256"}, options));
+        CHECK(options.features.rayMarchSteps == 256u);
+    }
+    {
+        nxt::sandbox::Options options;
+        CHECK_FALSE(parse(storage, {"sandbox", "--ray-march-steps", "0"}, options));
+        CHECK_FALSE(parse(storage, {"sandbox", "--ray-march-steps", "4"}, options));
+        CHECK_FALSE(parse(storage, {"sandbox", "--ray-march-steps", "600"}, options));
+        CHECK_FALSE(parse(storage, {"sandbox", "--ray-march-steps", "many"}, options));
+        CHECK_FALSE(parse(storage, {"sandbox", "--volumetric", "off", "--ray-march-steps", "64"}, options));
     }
 }
 

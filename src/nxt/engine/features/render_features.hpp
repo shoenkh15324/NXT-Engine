@@ -131,6 +131,12 @@ struct RenderFeatures {
 
     /// @brief 시뮬레이션할 입자 수이다 (6-A4). 기본값은 renderer의 kParticleCapacity와 같다.
     std::uint32_t particleCount = 1024u;
+
+    /// @brief 정적 볼륨 텍스처를 레이 마칭 패스로 시각화할지 여부이다 (6-B2). 기본값은 on이다.
+    bool volumetric = true;
+
+    /// @brief 픽셀당 레이 마칭 스텝 수이다 (6-B2). 품질·성능 트레이드오프 파라미터이다.
+    std::uint32_t rayMarchSteps = 64u;
 };
 
 /**

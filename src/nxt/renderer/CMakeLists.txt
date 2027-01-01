@@ -28,6 +28,7 @@ add_library(nxt_renderer STATIC
     passes/shadow/shadow_pass.cpp
     passes/particle/particle_volume_pass.cpp
     passes/particle/particle_volume_render_pass.cpp
+    passes/volumetric/volumetric_ray_march_pass.cpp
     passes/postprocess/compute_pass.cpp
     passes/postprocess/post_process_pass.cpp
     mesh/mesh_upload.cpp
@@ -92,6 +93,7 @@ target_sources(nxt_renderer
             passes/shadow/shadow_pass.hpp
             passes/particle/particle_volume_pass.hpp
             passes/particle/particle_volume_render_pass.hpp
+            passes/volumetric/volumetric_ray_march_pass.hpp
             passes/postprocess/compute_pass.hpp
             passes/postprocess/post_process_pass.hpp
 )

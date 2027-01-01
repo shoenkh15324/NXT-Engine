@@ -57,6 +57,7 @@ nxt_add_shaders(NXT_SCENE_SPV
     ../../shaders/postprocess/bloom_extract.frag
     ../../shaders/postprocess/bloom_blur.frag
     ../../shaders/postprocess/tonemap.frag
+    ../../shaders/volumetric/volume_ray_march.frag
 )
 
 # 생성된 .spv를 타깃 소스로 등록한다.

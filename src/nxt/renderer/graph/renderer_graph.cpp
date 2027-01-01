@@ -133,7 +133,9 @@ std::uint32_t Renderer::record(rhi::CommandEncoder& encoder, const FrameContext&
         graph.execute(encoder, computeEncoder, context, built.compiled, transientPool_,
                       [this, &context, swapchainColor, depthResource, shadowMapResource,
                        computeOutputResource = built.computeOutputResource,
-                       volumeDensityResource = built.volumeDensityResource, iblIrradiance = built.iblIrradiance,
+                       volumeDensityResource = built.volumeDensityResource,
+                       volumeTextureResource = built.volumeTextureResource,
+                       iblIrradiance = built.iblIrradiance,
                        iblPrefiltered = built.iblPrefiltered, iblBrdfLut = built.iblBrdfLut](ResourceRef ref) {
                           if (ref.index == swapchainColor.index) {
                               return context.colorImage;
@@ -149,6 +151,9 @@ std::uint32_t Renderer::record(rhi::CommandEncoder& encoder, const FrameContext&
                           }
                           if (volumeDensityResource.valid() && (ref.index == volumeDensityResource.index)) {
                               return particleVolumePass_.densityImage(context.frameNumber);
+                          }
+                          if (volumeTextureResource.valid() && (ref.index == volumeTextureResource.index)) {
+                              return volumeTexture_.image();
                           }
                           // 5-D3: IBL 세 이미지는 IBLProbe가 소유한다. 그래프 배리어가
                           // resolveImage로 이미지를 찾는다.
@@ -309,6 +314,18 @@ Renderer::GraphBuildResult Renderer::buildGraph(RenderGraph& graph, const FrameC
                         particleVolumePass_.record(encoder, frameContext.frameNumber);
                         computeQueue_.noteDispatch(kParticleVolumeDispatchCount);
                     });
+            }
+        }
+
+        std::optional<ResourceRef> volumeTextureResource;
+        if (volumetricRayMarchPass_.enabled()) {
+            // 6-B2: 정적 볼륨 텍스처는 프레임 시작·끝 모두 Sampled 상태다.
+            // 생성 때 이미 ShaderReadOnlyOptimal로 전이했으므로 첫 배리어도 생략된다.
+            volumeTextureResource =
+                graph.importResource("volumeTexture", volumeTexture_.view(), volumeTexture_.format(),
+                                      ResourceUsage::Sampled, ResourceUsage::Sampled);
+            if (volumeTextureResource.has_value()) {
+                result.volumeTextureResource = *volumeTextureResource;
             }
         }
 
@@ -492,12 +509,17 @@ Renderer::GraphBuildResult Renderer::buildGraph(RenderGraph& graph, const FrameC
             }
 
             const bool particleVolumeRenderOn = particleVolumeRenderPass_.enabled() && volumeDensity.has_value();
+            const bool volumetricRayMarchOn = volumetricRayMarchPass_.enabled() && volumeTextureResource.has_value();
             const rhi::ImageLayout consumerFinalLayout = (useOffscreenTarget || postProcessOn)
                                                              ? rhi::ImageLayout::ColorAttachmentOptimal
                                                              : rhi::ImageLayout::PresentSrc;
+            // 레이 마칭이 입자 패스 뒤에 이어지면 입자 패스는 중간 소비자다.
+            // 다음 패스가 Load로 이어받을 수 있게 첨부물 상태로 넘긴다.
+            const rhi::ImageLayout particleFinalLayout =
+                volumetricRayMarchOn ? rhi::ImageLayout::ColorAttachmentOptimal : consumerFinalLayout;
 
             const rhi::ImageLayout sceneFinalLayout =
-                (gridOn || particleVolumeRenderOn || useOffscreenTarget || postProcessOn)
+                (gridOn || particleVolumeRenderOn || volumetricRayMarchOn || useOffscreenTarget || postProcessOn)
                     ? rhi::ImageLayout::ColorAttachmentOptimal
                     : rhi::ImageLayout::PresentSrc;
             (void)pass_->declare(
@@ -519,7 +541,8 @@ Renderer::GraphBuildResult Renderer::buildGraph(RenderGraph& graph, const FrameC
                 });
 
             if (gridOn) {
-                const bool gridTargetConsumedLater = particleVolumeRenderOn || useOffscreenTarget || postProcessOn;
+                const bool gridTargetConsumedLater =
+                    particleVolumeRenderOn || volumetricRayMarchOn || useOffscreenTarget || postProcessOn;
                 (void)envPass_.declareGrid(
                     graph, sceneTarget, *depth,
                     [this, sceneTarget, sceneTargetFormat, gridTargetConsumedLater, particleVolumeRenderOn,
@@ -540,7 +563,7 @@ Renderer::GraphBuildResult Renderer::buildGraph(RenderGraph& graph, const FrameC
             if (particleVolumeRenderOn) {
                 (void)particleVolumeRenderPass_.declare(
                     graph, sceneTarget, *depth, *volumeDensity,
-                    [this, sceneTarget, sceneTargetFormat, consumerFinalLayout,
+                    [this, sceneTarget, sceneTargetFormat, particleFinalLayout,
                      clearColor](rhi::CommandEncoder& encoder, const FrameContext& frameContext,
                                  const PassResources& resources) {
                         particleVolumePass_.recordBarrier(encoder, frameContext.frameNumber);
@@ -550,8 +573,27 @@ Renderer::GraphBuildResult Renderer::buildGraph(RenderGraph& graph, const FrameC
                         target.colorLoadOp = rhi::AttachmentLoadOp::Load;
                         target.depthLoadOp = rhi::AttachmentLoadOp::Load;
                         target.storeDepth = false;
-                        target.colorFinalLayout = consumerFinalLayout;
+                        target.colorFinalLayout = particleFinalLayout;
                         particleVolumeRenderPass_.record(encoder, target, frameContext.frameNumber);
+                    });
+            }
+
+            if (volumetricRayMarchOn) {
+                (void)volumetricRayMarchPass_.declare(
+                    graph, sceneTarget, *volumeTextureResource,
+                    [this, sceneTarget, sceneTargetFormat, consumerFinalLayout,
+                     clearColor](rhi::CommandEncoder& encoder, const FrameContext& frameContext,
+                                 const PassResources& resources) {
+                        // 6-B2: 씬 색을 Load로 이어받아 볼륨을 알파 블렌드로 얹는다.
+                        // 깊이는 읽지 않으므로 후처리 패스처럼 DontCare로 붙인다.
+                        rhi::RenderPassDesc target = makeRenderPassDesc(frameContext, clearColor);
+                        target.color = resources.view(sceneTarget);
+                        target.colorFormat = sceneTargetFormat;
+                        target.colorLoadOp = rhi::AttachmentLoadOp::Load;
+                        target.depthLoadOp = rhi::AttachmentLoadOp::DontCare;
+                        target.storeDepth = false;
+                        target.colorFinalLayout = consumerFinalLayout;
+                        volumetricRayMarchPass_.record(encoder, target, frameContext);
                     });
             }
 

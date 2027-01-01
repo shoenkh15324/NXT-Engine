@@ -34,7 +34,7 @@ git show <hash> -- <핵심 파일>
 | bindless/indirect | `src/nxt/renderer/descriptor/` `bindless_heap.*`, `material_set.*` / `src/nxt/renderer/indirect/` `indirect_gpu_writer.*`, `indirect_path.*`, `indirect_buffer.*` | `nxt_renderer_tests` (indirect/descriptor 테스트) | `tools/linux/verify-module.sh renderer` |
 | assets | `src/nxt/assets/` (`gltf/*`, `loading/*`, `texture/*`, `image/*`, `ibl/*`, `types/*`) | `nxt_assets_tests` (`tests/nxt/assets/`) | `tools/linux/verify-module.sh assets` |
 | sandbox / app | `apps/sandbox/`, `apps/common/` | `nxt_sandbox_tests` (`tests/nxt/sandbox/`) | `tools/linux/verify-module.sh sandbox` |
-| shaders / content | `shaders/` (`scene/`, `scene/pertexture/`, `environment/`, `shadow/`, `compute/`, `ibl/`, `postprocess/`), `content/` | 관련 모듈 테스트 (`renderer`, `sandbox`) | `tools/linux/verify-module.sh renderer` 또는 `sandbox` |
+| shaders / content | `shaders/` (`scene/`, `scene/pertexture/`, `environment/`, `shadow/`, `compute/`, `ibl/`, `postprocess/`, `particle/`, `volumetric/`), `content/` | 관련 모듈 테스트 (`renderer`, `sandbox`) | `tools/linux/verify-module.sh renderer` 또는 `sandbox` |
 
 검증 스크립트는 `cmake --preset gcc`로 구성된 `build/gcc`가 필요하다.
 빌드 디렉터리가 없으면 `cmake --preset gcc`를 먼저 실행한다.
@@ -52,12 +52,12 @@ git show <hash> -- <핵심 파일>
 | `upload/` | `upload_queue.*`, `instance_upload.*` — 비동기 업로드 배치와 인스턴스 슬롯 링 |
 | `indirect/` | `indirect_buffer.*`, `indirect_path.*`, `indirect_gpu_writer.*`·`indirect_gpu_writer_prepare.cpp`·`indirect_gpu_writer_verify.cpp`·`indirect_gpu_writer_internal.hpp` — 간접 draw 경로와 GPU writer의 준비·기록·검증 분리(5-C5 다중 간접 구간·오브젝트 레코드, 5-C6 32,768 소스 청크·슬롯 통계, 5-C5 GPU 컬링 부채 해소 64-lane workgroup 3단계 scan/compaction 포함) |
 | `ibl/` | `ibl_probe.*` — persistent IBL 큐브맵·BRDF LUT 자원, set 5/스카이 set 0 descriptor, GPU IBL 생성 패스 기록 소유 (5-D1, 5-D3) |
-| `passes/` | 도메인별 하위 폴더: `scene/`(`scene_pass.*`·`scene_pass_record.cpp`·`scene_pass_internal.hpp`·`scene_shader_contract.*`·`object_push_constants.hpp` — ScenePass 수명/선언과 draw 기록 분리), `environment/`(`environment_pass.*`), `shadow/`(`shadow_pass.*`), `particle/`(`particle_volume_pass.*`·`particle_volume_render_pass.*`), `postprocess/`(`post_process_pass.*`·`compute_pass.*`). 루트에는 공용 기반 `render_pass.hpp`·`frame_uniforms.*`와 offscreen 카피 `copy_pass.*`를 둔다 |
+| `passes/` | 도메인별 하위 폴더: `scene/`(`scene_pass.*`·`scene_pass_record.cpp`·`scene_pass_internal.hpp`·`scene_shader_contract.*`·`object_push_constants.hpp` — ScenePass 수명/선언과 draw 기록 분리), `environment/`(`environment_pass.*`), `shadow/`(`shadow_pass.*`), `particle/`(`particle_volume_pass.*`·`particle_volume_render_pass.*`), `volumetric/`(`volumetric_ray_march_pass.*` — 정적 볼륨 레이 마칭 6-B2), `postprocess/`(`post_process_pass.*`·`compute_pass.*`). 루트에는 공용 기반 `render_pass.hpp`·`frame_uniforms.*`와 offscreen 카피 `copy_pass.*`를 둔다 |
 | `graph/` | `render_graph.*`, `transient_pool.*` — 일반 그래프 인프라, `renderer_graph.cpp` — Renderer의 프레임 그래프 구성·기록·통계 |
 | `descriptor/` | `bindless_heap.*`, `material_set.*` |
 | `mesh/`, `texture/`, `shadow/`, `camera/`, `world/` | 각 도메인 자원·계약 |
 
-`tests/nxt/renderer/`도 테스트가 존재하는 도메인에 맞춰 `camera/`, `compute/`, `descriptor/`, `graph/`, `indirect/`, `mesh/`, `passes/`(소스 하위 폴더와 같은 `scene/`·`environment/`·`particle/`), `scene/`, `shadow/`, `texture/`, `upload/`로 나눈다.
+`tests/nxt/renderer/`도 테스트가 존재하는 도메인에 맞춰 `camera/`, `compute/`, `descriptor/`, `graph/`, `indirect/`, `mesh/`, `passes/`(소스 하위 폴더와 같은 `scene/`·`environment/`·`particle/`·`volumetric/`), `scene/`, `shadow/`, `texture/`, `upload/`로 나눈다.
 
 ### 2.2 engine 폴더 구조
 

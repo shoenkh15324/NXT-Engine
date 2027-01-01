@@ -167,6 +167,22 @@ ParticleVolumeRenderPassDesc makeParticleVolumeRenderPassDesc(const RendererDesc
     };
 }
 
+/// @brief RendererDesc에서 볼륨 레이 마칭 패스 기술자를 만든다 (6-B2).
+///        vertex 단계는 postprocess의 fullscreen triangle 셰이더를 그대로 재사용한다.
+[[nodiscard]]
+VolumetricRayMarchPassDesc makeVolumetricRayMarchPassDesc(const RendererDesc& desc,
+                                                          rhi::Format offscreenColorFormat) noexcept {
+    return VolumetricRayMarchPassDesc{
+        .enabled = desc.features.volumetric,
+        .colorFormat = desc.target.colorFormat,
+        .offscreenColorFormat = offscreenColorFormat,
+        .depthFormat = desc.target.depthFormat,
+        .vertexShader = desc.shaders.postProcessVertex,
+        .fragmentShader = desc.shaders.volumeRayMarchFragment,
+        .rayMarchSteps = desc.features.rayMarchSteps,
+    };
+}
+
 /// @brief bindless 모드에 맞는 ScenePass 기술자를 만든다.
 [[nodiscard]]
 ScenePassDesc makeScenePassDesc(const RendererDesc& desc, bool bindless) noexcept {
@@ -255,6 +271,7 @@ Renderer::Renderer(const rhi::Device& device, jobs::Scheduler& scheduler, const 
                           desc.shaders.volumeUpdateCompute),
       particleVolumeRenderPass_(device, makeParticleVolumeRenderPassDesc(desc, sceneColorFormat_), particleVolumePass_),
       volumeTexture_(device, desc.shaders.volumeSampleCompute),
+      volumetricRayMarchPass_(device, makeVolumetricRayMarchPassDesc(desc, sceneColorFormat_), volumeTexture_),
       instanceUploader_(device),
       transientPool_(makeTransientCreateFunction(device), makeTransientDestroyFunction(device)),
       uploadQueue_(device,
@@ -339,6 +356,15 @@ void Renderer::logStartupState(const RendererDesc& desc) {
                  volumeTexture_.enabled() ? "on" : "off", kVolumeTextureWidth, kVolumeTextureHeight,
                  kVolumeTextureDepth, volumeTexture_.gpuBytes(), volumeTexture_.validationMatches(),
                  kVolumeSampleProbeCount, volumeTexture_.validationMismatches(), volumeTexture_.validationMaxDelta());
+
+    // 6-B2: 레이 마칭 패스의 최종 상태를 남긴다. 셰이더·볼륨이 준비되지 않아
+    // 스스로 꺼진 경우를 기능 요청과 비교해 보이게 한다.
+    if (desc.features.volumetric && !volumetricRayMarchPass_.enabled()) {
+        NXT_LOG_WARN(Renderer, Passes,
+                     "volumetric ray march requested but volume texture or shaders are unavailable; pass disabled");
+    }
+    NXT_LOG_INFO(Renderer, Passes, "volumetric ray march: enabled={} steps={}",
+                 volumetricRayMarchPass_.enabled() ? "on" : "off", volumetricRayMarchPass_.rayMarchSteps());
 }
 
 void Renderer::reserveFrameResources(const RendererDesc& desc) {
@@ -409,6 +435,9 @@ Renderer::~Renderer() {
     computePass_.destroy();
     particleVolumeRenderPass_.destroy();
     particleVolumePass_.destroy();
+    // 레이 마칭 패스의 descriptor set이 볼륨 뷰·샘플러를 참조하므로
+    // volumeTexture_보다 먼저 정리한다.
+    volumetricRayMarchPass_.destroy();
     const std::uint64_t volumeTextureBytes = volumeTexture_.gpuBytes();
     volumeTexture_.destroy();
     NXT_LOG_INFO(Renderer, Texture, "gpu volume texture cleared: bytes={}", volumeTextureBytes);

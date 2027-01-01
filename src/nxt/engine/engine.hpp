@@ -296,6 +296,9 @@ struct EngineDesc {
     /// @brief 볼륨 텍스처 샘플링 검증 compute 셰이더 SPIR-V이다 (6-B1).
     std::span<const std::uint32_t> volumeSampleComputeShader;
 
+    /// @brief 볼륨 레이 마칭 fragment 셰이더 SPIR-V이다 (6-B2). vertex는 postProcessVertexShader를 재사용한다.
+    std::span<const std::uint32_t> volumeRayMarchFragmentShader;
+
     /// @brief 컬링 잡을 실행할 worker 수이다. 0이면 hardware_concurrency()를 쓴다.
     std::size_t workerCount = 0;
 

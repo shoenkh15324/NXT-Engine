@@ -26,6 +26,7 @@ add_executable(nxt_renderer_tests
     shadow/shadow_matrix_test.cpp
     descriptor/bindless_heap_test.cpp
     passes/particle/particle_volume_contract_test.cpp
+    passes/volumetric/volumetric_ray_march_contract_test.cpp
     texture/volume_texture_contract_test.cpp
 )
 
@@ -61,6 +62,7 @@ nxt_discover_tests_by_source(nxt_renderer_tests
         shadow/shadow_matrix_test.cpp
         descriptor/bindless_heap_test.cpp
         passes/particle/particle_volume_contract_test.cpp
+        passes/volumetric/volumetric_ray_march_contract_test.cpp
         texture/volume_texture_contract_test.cpp
 )
 

@@ -84,6 +84,9 @@ struct Options {
     /// @brief --shadow를 명시했는지 여부이다. clip 공간 월드의 기본 그림자 비활성과 구분한다.
     bool shadowSpecified = false;
 
+    /// @brief --ray-march-steps를 명시했는지 여부이다 (6-B2). --volumetric off 조합 검사에 쓴다.
+    bool rayMarchStepsSpecified = false;
+
     /// @brief --camera-move로 준 월드 축 이동량이다.
     math::Vec3 cameraMove{};
 

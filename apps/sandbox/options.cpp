@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstdio>
 #include <nxt/renderer/frame/frame_context.hpp>
+#include <nxt/renderer/passes/volumetric/volumetric_ray_march_pass.hpp>
 #include <string_view>
 #include <vector>
 
@@ -223,6 +224,13 @@ bool validateOptions(const Options& options) {
         return false;
     }
 
+    // 6-B2: 스텝 수는 레이 마칭 패스가 켜져 있을 때만 화면에 반영된다.
+    // 꺼진 채로 값을 주면 조용히 무시되므로 재현성 문제를 막기 위해 거부한다.
+    if (!options.features.volumetric && options.rayMarchStepsSpecified) {
+        std::fprintf(stderr, "--ray-march-steps requires --volumetric on\n");
+        return false;
+    }
+
     return true;
 }
 
@@ -394,6 +402,22 @@ bool parseArguments(int argc, char* argv[], Options& options) {
                  return false;
              }
              options.features.particleCount = parsed;
+             return true;
+         }},
+        {"--volumetric", 1, featureOnOff("--volumetric", &engine::RenderFeatures::volumetric)},
+        {"--ray-march-steps", 1,
+         [](Options& options, const std::vector<std::string_view>& values) {
+             std::uint32_t parsed = 0;
+             if (!cli::parsePositiveCount(values[0], "--ray-march-steps", parsed)) {
+                 return false;
+             }
+             if ((parsed < renderer::kMinRayMarchSteps) || (parsed > renderer::kMaxRayMarchSteps)) {
+                 std::fprintf(stderr, "invalid --ray-march-steps: %u (expected %u..%u)\n", parsed,
+                              renderer::kMinRayMarchSteps, renderer::kMaxRayMarchSteps);
+                 return false;
+             }
+             options.features.rayMarchSteps = parsed;
+             options.rayMarchStepsSpecified = true;
              return true;
          }},
         {"--async-compute", 1, featureOnOff("--async-compute", &engine::RenderFeatures::asyncCompute)},

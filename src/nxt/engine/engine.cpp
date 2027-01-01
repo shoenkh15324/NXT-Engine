@@ -101,6 +101,8 @@ renderer::RendererDesc makeRendererDesc(const EngineDesc& desc, const RenderFeat
                 .multiIndirect = features.multiIndirect,
                 .compute = features.compute,
                 .particleCount = features.particleCount,
+                .volumetric = features.volumetric,
+                .rayMarchSteps = features.rayMarchSteps,
             },
         .shaders =
             renderer::RendererShaderSet{
@@ -136,6 +138,7 @@ renderer::RendererDesc makeRendererDesc(const EngineDesc& desc, const RenderFeat
                 .bloomBlurFragment = desc.bloomBlurFragmentShader,
                 .tonemapFragment = desc.tonemapFragmentShader,
                 .volumeSampleCompute = desc.volumeSampleComputeShader,
+                .volumeRayMarchFragment = desc.volumeRayMarchFragmentShader,
             },
         .shadow =
             renderer::RendererShadowDesc{
@@ -249,6 +252,19 @@ Engine::Engine(const EngineDesc& desc, std::unique_ptr<platform::window::Window>
                      "compute requested but particle/volume update or render shaders are unavailable; "
                      "falling back to off");
         effectiveFeatures.compute = false;
+    }
+
+    // 6-B2: 레이 마칭은 volume_sample(6-B1 검증)·volume_ray_march.frag와
+    // postprocess fullscreen vertex 셰이더를 함께 쓴다. 하나라도 없으면
+    // 조용히 꺼지는 재현성 문제를 막기 위해 여기서 끄고 경고를 남긴다.
+    const bool volumetricShadersPresent = !desc.volumeSampleComputeShader.empty() &&
+                                          !desc.volumeRayMarchFragmentShader.empty() &&
+                                          !desc.postProcessVertexShader.empty();
+    if (effectiveFeatures.volumetric && !volumetricShadersPresent) {
+        NXT_LOG_WARN(Engine, None,
+                     "volumetric requested but volume sample, ray march, or fullscreen shaders are unavailable; "
+                     "falling back to off");
+        effectiveFeatures.volumetric = false;
     }
 
     swapchain_ = rhi::Swapchain::create(

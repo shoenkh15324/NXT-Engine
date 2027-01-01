@@ -44,6 +44,7 @@ struct ShaderSet {
     std::vector<std::uint32_t> bloomBlurFragment;
     std::vector<std::uint32_t> tonemapFragment;
     std::vector<std::uint32_t> volumeSampleCompute;
+    std::vector<std::uint32_t> volumeRayMarchFragment;
 };
 
 /**
