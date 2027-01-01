@@ -229,9 +229,9 @@ major 칸은 항상 minor의 10배입니다.
 
 실행 중에는 Engine이 입력을 받아 다음을 바꿉니다.
 
-- `F1`: grid on/off
-- `F2`: `features.ibl`이 켜져 있으면 skybox 모드 `procedural → cubemap → off` 순환, 꺼져 있으면 `procedural ↔ off` 토글
-- `F3`: 프리셋 순환 (`Dark → Neutral → Scientific → Dark`)
+- `1`: grid on/off
+- `2`: `features.ibl`이 켜져 있으면 skybox 모드 `procedural → cubemap → off` 순환, 꺼져 있으면 `procedural ↔ off` 토글
+- `3`: 프리셋 순환 (`Dark → Neutral → Scientific → Dark`)
 - `Home`: 카메라를 기본 구도로 이동
 - `R`: 카메라와 속도 배율 초기화
 
@@ -280,4 +280,4 @@ shadow → sky → scene → grid → copy
 | [`shaders/environment/grid.vert`](../../../../shaders/environment/grid.vert), [`shaders/environment/grid.frag`](../../../../shaders/environment/grid.frag) | 광선-평면 교점, 선·축·원점·페이드 계산 |
 | [`src/nxt/renderer/ibl/ibl_probe.hpp`](../../../../src/nxt/renderer/ibl/ibl_probe.hpp), [`ibl_probe.cpp`](../../../../src/nxt/renderer/ibl/ibl_probe.cpp) | persistent IBL 큐브맵·BRDF LUT 자원, cubemap 스카이 descriptor set, GPU IBL 생성 파이프라인 소유 (5-D1, 5-D3) |
 | [`src/nxt/renderer/graph/renderer_graph.cpp`](../../../../src/nxt/renderer/graph/renderer_graph.cpp) | sky/grid 패스 선언, 부착물 Load/Clear·최종 layout 선택 |
-| [`src/nxt/engine/engine_input.cpp`](../../../../src/nxt/engine/engine_input.cpp) | F1/F2/F3/Home/R 입력과 `EnvironmentSettings` 갱신 |
+| [`src/nxt/engine/engine_input.cpp`](../../../../src/nxt/engine/engine_input.cpp) | 1/2/3/Home/R 입력과 `EnvironmentSettings` 갱신 |

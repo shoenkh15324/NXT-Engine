@@ -22,7 +22,7 @@ class BatchList;
 /// @brief 후처리 HDR 중간 색 형식이다.
 inline constexpr rhi::Format kHdrColorFormat = rhi::Format::R32G32B32A32Sfloat;
 
-/// @brief 환경 프리셋이다 (4-A5). F3 키가 순환한다.
+/// @brief 환경 프리셋이다 (4-A5). 3 키가 순환한다.
 enum class EnvironmentPreset : std::uint8_t {
     Dark,
     Neutral,
@@ -45,7 +45,7 @@ enum class SkyboxMode : std::uint8_t {
 const char* skyboxModeName(SkyboxMode mode) noexcept;
 
 /**
- * @brief 볼륨 전송 함수(tf) 프리셋이다. F5 키가 순환한다.
+ * @brief 볼륨 전송 함수(tf) 프리셋이다. 4 키가 순환한다.
  *
  * EnvironmentPreset과 같은 자리에 두는 이유는 렌더러·엔진·CLI가 공유하는
  * 프레임 계약이기 때문이다. LUT 아틀라스의 행 순서가 이 열거 순서와 같다.
@@ -78,7 +78,7 @@ inline constexpr std::uint32_t kFrameTimestampCount = 8;
 /**
  * @brief 이번 프레임의 기본 환경 상태이다 (4-A5).
  *
- * 시작값은 RenderFeatures에서 오고, 실행 중 F1/F2/F3 전환은 Engine이 갱신해
+ * 시작값은 RenderFeatures에서 오고, 실행 중 1/2/3 전환은 Engine이 갱신해
  * 매 프레임 이 값으로 넘긴다. gridScale은 시작 설정(--grid-scale)만으로 정해진다.
  */
 struct EnvironmentSettings {
@@ -157,7 +157,7 @@ struct FrameContext {
     EnvironmentSettings environment{};
 
     /// @brief 이번 프레임의 볼륨 전송 함수 프리셋이다 (6-B3). 시작값은 RenderFeatures에서
-    ///        오고 실행 중 F5 전환은 Engine이 갱신해 매 프레임 이 값으로 넘긴다.
+    ///        오고 실행 중 4 키 전환은 Engine이 갱신해 매 프레임 이 값으로 넘긴다.
     VolumeTransferPreset volumeTransfer = VolumeTransferPreset::BlueRed;
 
     /**

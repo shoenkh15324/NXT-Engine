@@ -264,17 +264,17 @@ void Win32Window::updateKeyState(std::uintptr_t virtualKey, bool down) noexcept 
         case VK_ESCAPE:
             setKeyState(input::Key::Escape, down);
             break;
-        case VK_F1:
-            setKeyState(input::Key::F1, down);
+        case '1':
+            setKeyState(input::Key::Digit1, down);
             break;
-        case VK_F2:
-            setKeyState(input::Key::F2, down);
+        case '2':
+            setKeyState(input::Key::Digit2, down);
             break;
-        case VK_F3:
-            setKeyState(input::Key::F3, down);
+        case '3':
+            setKeyState(input::Key::Digit3, down);
             break;
-        case VK_F5:
-            setKeyState(input::Key::F5, down);
+        case '4':
+            setKeyState(input::Key::Digit4, down);
             break;
         case VK_HOME:
             setKeyState(input::Key::Home, down);

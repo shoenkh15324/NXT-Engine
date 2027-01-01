@@ -51,7 +51,7 @@ struct RenderFeatures {
      */
     bool multipass = false;
 
-    /// @brief 배경 스카이박스 방식이다 (4-A5, 5-D1). F2로 실행 중 전환한다.
+    /// @brief 배경 스카이박스 방식이다 (4-A5, 5-D1). 2 키로 실행 중 전환한다.
     renderer::SkyboxMode skybox = renderer::SkyboxMode::Cubemap;
 
     /// @brief IBL 환경 광원을 재질과 배경에 반영할지 여부이다 (5-D1).
@@ -69,10 +69,10 @@ struct RenderFeatures {
     /// @brief BRDF LUT 한 변의 해상도이다 (5-D5 해상도 스윕용).
     std::uint32_t iblBrdfLutSize = 512;
 
-    /// @brief 기준면 그리드를 그릴지 여부이다 (4-A5). F1로 실행 중 전환한다.
+    /// @brief 기준면 그리드를 그릴지 여부이다 (4-A5). 1 키로 실행 중 전환한다.
     bool grid = true;
 
-    /// @brief 환경 색상 프리셋이다 (4-A5). F3로 순환한다.
+    /// @brief 환경 색상 프리셋이다 (4-A5). 3 키로 순환한다.
     renderer::EnvironmentPreset environmentPreset = renderer::EnvironmentPreset::Dark;
 
     /// @brief 그리드 minor 칸 한 변의 길이(미터)이다 (4-A5, --grid-scale).
@@ -138,7 +138,7 @@ struct RenderFeatures {
     /// @brief 픽셀당 레이 마칭 스텝 수이다 (6-B2). 품질·성능 트레이드오프 파라미터이다.
     std::uint32_t rayMarchSteps = 64u;
 
-    /// @brief 볼륨 전송 함수(tf) 프리셋이다 (6-B3). 시작값이고 실행 중 F5가 순환한다.
+    /// @brief 볼륨 전송 함수(tf) 프리셋이다 (6-B3). 시작값이고 실행 중 4 키가 순환한다.
     renderer::VolumeTransferPreset transferPreset = renderer::VolumeTransferPreset::BlueRed;
 };
 

@@ -34,11 +34,16 @@ constexpr std::uint32_t kXkbKeycodeOffset = 8;
 
 // 아래 evdev 코드들은 서로 8 차이가 나는 쌍이 없어야 한다. xkb 규약(evdev + 8)과
 // raw evdev 규약을 같은 표에서 해석하므로, 8 차이 쌍이 있으면 한 규약의 코드가
-// 다른 키로 잘못 매핑된다. F4(62)는 RightShift(54)와, RightShift(54)는 C(46)와
-// 겹치므로 F4·RightShift는 매핑하지 않는다(F4 대신 F5=63을 쓴다).
+// 다른 키로 잘못 매핑된다. 기능 키(F1~F4 등)는 이 조건을 깨기 쉽고(RightShift 54가
+// F4 62와, C 46이 RightShift 54와 겹친다) 일부 노트북·데스크톱에서 OS가 선점하므로
+// 기능 단축키는 숫자 1~4(evdev 2~5)를 쓴다. RightShift도 매핑하지 않는다.
 
-/// @brief WASD·상하 이동·C·Esc 등의 evdev 키코드이다.
+/// @brief WASD·상하 이동·C·Esc·단축키의 evdev 키코드이다.
 constexpr std::uint32_t kEvdevKeyEscape = 1;
+constexpr std::uint32_t kEvdevKey1 = 2;
+constexpr std::uint32_t kEvdevKey2 = 3;
+constexpr std::uint32_t kEvdevKey3 = 4;
+constexpr std::uint32_t kEvdevKey4 = 5;
 constexpr std::uint32_t kEvdevKeyW = 17;
 constexpr std::uint32_t kEvdevKeyA = 30;
 constexpr std::uint32_t kEvdevKeyS = 31;
@@ -47,10 +52,6 @@ constexpr std::uint32_t kEvdevKeyLeftShift = 42;
 constexpr std::uint32_t kEvdevKeySpace = 57;
 constexpr std::uint32_t kEvdevKeyC = 46;
 constexpr std::uint32_t kEvdevKeyR = 19;
-constexpr std::uint32_t kEvdevKeyF1 = 59;
-constexpr std::uint32_t kEvdevKeyF2 = 60;
-constexpr std::uint32_t kEvdevKeyF3 = 61;
-constexpr std::uint32_t kEvdevKeyF5 = 63;
 constexpr std::uint32_t kEvdevKeyHome = 102;
 
 /// @brief wl_pointer.button의 Linux 입력 코드(BTN_LEFT/RIGHT/MIDDLE)이다.
@@ -156,21 +157,21 @@ void WaylandWindow::applyKeyState(std::uint32_t rawKey, bool down) noexcept {
                 out = input::Key::Escape;
                 name = "Escape";
                 return true;
-            case kEvdevKeyF1:
-                out = input::Key::F1;
-                name = "F1";
+            case kEvdevKey1:
+                out = input::Key::Digit1;
+                name = "1";
                 return true;
-            case kEvdevKeyF2:
-                out = input::Key::F2;
-                name = "F2";
+            case kEvdevKey2:
+                out = input::Key::Digit2;
+                name = "2";
                 return true;
-            case kEvdevKeyF3:
-                out = input::Key::F3;
-                name = "F3";
+            case kEvdevKey3:
+                out = input::Key::Digit3;
+                name = "3";
                 return true;
-            case kEvdevKeyF5:
-                out = input::Key::F5;
-                name = "F5";
+            case kEvdevKey4:
+                out = input::Key::Digit4;
+                name = "4";
                 return true;
             case kEvdevKeyHome:
                 out = input::Key::Home;

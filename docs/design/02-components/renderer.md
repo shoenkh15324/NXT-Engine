@@ -413,7 +413,7 @@ sky의 역투영·구름·헤이즈·cubemap 샘플링과 grid의 교점·깊이
 그리드 파이프라인은 깊이 테스트를 `LessOrEqual`로 켜고 깊이 쓰기는 끄며, 알파 블렌딩을 켭니다.
 그래서 씬 오브젝트 뒤에 있는 그리드는 오브젝트에 가려지고, 바닥 위의 그리드는 바닥에 덮이지 않습니다.
 
-실행 중에는 `F1`로 그리드, `F2`로 skybox 모드(procedural·cubemap·off), `F3`으로 프리셋을 바꿉니다.
+실행 중에는 `1`로 그리드, `2`로 skybox 모드(procedural·cubemap·off), `3`으로 프리셋을, `4`로 볼륨 전송 함수 프리셋을 바꿉니다.
 `Home`은 장면 전체가 보이게 카메라를 맞추고, `R`은 시작 카메라 자세와 속도 배율 1.0으로 되돌립니다.
 이 단축키들은 `CameraController`가 아니라 `Engine::handleEnvironmentKeys`가 처리합니다.
 
@@ -576,7 +576,7 @@ draw 호출에는 배치의 `instanceCount`와 `firstInstance`를 넘깁니다.
 - 휠: 돌리 이동 또는 우클릭 중 속도 배율 조절
 - 이동은 `deltaSeconds`에 비례하고 대각 이동은 정규화해 축 이동과 같은 속도를 유지합니다.
 
-환경 토글(`F1`, `F2`, `F3`)과 초기화(`Home`, `R`)는 `CameraController`가 아니라 엔진이 처리합니다.
+환경·볼륨 토글(`1`, `2`, `3`, `4`)과 초기화(`Home`, `R`)는 `CameraController`가 아니라 엔진이 처리합니다.
 입력 키 매핑은 Wayland에서는 evdev 키코드, Win32에서는 가상 키 코드로 들어옵니다.
 
 ---
@@ -786,7 +786,7 @@ Phase 5 측정인 [phase5-d5.md](../../benchmarks/phase5/phase5-d5.md)·[phase5-
 
 `ScenePass`는 매 프레임 `FrameUniforms::cameraPosition.xyz`에 월드 카메라 위치를, `.w`에 `IBLProbe::maxPrefilterLod()`(기본 5밉 → 4.0, `--ibl off` → 0.0)를 기록한다. 프래그먼트 셰이더는 표면의 월드 위치·노멀과 이 카메라 위치로 `V`와 `R = reflect(-V, N)`를 계산해 irradiance diffuse, pre-filtered specular(roughness × `cameraPosition.w`), BRDF LUT를 샘플링한다. 첫 프레임에 한 번 구운 큐브맵은 다시 굽지 않으므로 카메라가 움직일 때 반사 방향과 하이라이트가 매 프레임 갱신된다.
 
-`EnvironmentPass`의 sky는 `SkyboxMode::Procedural`(절차적 하늘), `Cubemap`(pre-filtered cubemap), `Off`(sky 패스 미선언) 중 하나를 그린다. 시작값은 `--skybox procedural|cubemap|off`(기본 `cubemap`)이고 `F2`로 바꾼다. `--skybox procedural`은 배경 하늘 경로만 바꾸며 재질의 set 5 IBL 반사는 그대로 유지한다. 상세 절차는 [scene-pass.md](../03-pipeline/passes/scene-pass.md) §8.2와 [environment-pass.md](../03-pipeline/passes/environment-pass.md) §2에 있다.
+`EnvironmentPass`의 sky는 `SkyboxMode::Procedural`(절차적 하늘), `Cubemap`(pre-filtered cubemap), `Off`(sky 패스 미선언) 중 하나를 그린다. 시작값은 `--skybox procedural|cubemap|off`(기본 `cubemap`)이고 `2` 키로 바꾼다. `--skybox procedural`은 배경 하늘 경로만 바꾸며 재질의 set 5 IBL 반사는 그대로 유지한다. 상세 절차는 [scene-pass.md](../03-pipeline/passes/scene-pass.md) §8.2와 [environment-pass.md](../03-pipeline/passes/environment-pass.md) §2에 있다.
 
 ## 5-D4 HDR 후처리 패스
 
