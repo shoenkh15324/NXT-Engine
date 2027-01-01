@@ -135,3 +135,53 @@ TEST_CASE("volume initial data is deterministic and x-fastest (6-B1)") {
     }
     CHECK(allInRange);
 }
+
+TEST_CASE("volume resolution sweep contract follows size formulas (6-B4)") {
+    using namespace nxt::renderer;
+
+    CHECK(kDefaultVolumeTextureSize == 32u);
+    CHECK(kMinVolumeTextureSize == 8u);
+    CHECK(kMaxVolumeTextureSize == 128u);
+
+    // 해상도 공식이 6-B1 기본 상수와 일치한다.
+    CHECK(volumeTextureVoxelCount(32u) == kVolumeTextureVoxelCount);
+    CHECK(volumeTextureBytesFor(32u) == kVolumeTextureBytes);
+    CHECK(volumeTextureFloatCountFor(32u) == kVolumeTextureFloatCount);
+    CHECK(volumeTextureBytesFor(16u) == 65536u);
+    CHECK(volumeTextureBytesFor(64u) == 4194304u);
+    CHECK(volumeTextureBytesFor(128u) == 33554432u);
+    CHECK(VolumeTexture::memoryBytesFor(16u) == 65536u);
+    CHECK(VolumeTexture::memoryBytesFor(64u) == 4194304u);
+
+    // 클램프는 하한·상한 밖만 자른다.
+    CHECK(clampVolumeTextureSize(1u) == kMinVolumeTextureSize);
+    CHECK(clampVolumeTextureSize(8u) == 8u);
+    CHECK(clampVolumeTextureSize(64u) == 64u);
+    CHECK(clampVolumeTextureSize(1000u) == kMaxVolumeTextureSize);
+
+    // 프로브 좌표가 volume_sample.comp의 probeCoordinate(size)와 같은 공식이다.
+    const VolumeProbeTexel corner16 = volumeProbeTexel(1u, 16u);
+    CHECK(corner16.x == 15u);
+    CHECK(corner16.y == 15u);
+    CHECK(corner16.z == 15u);
+    const VolumeProbeTexel center64 = volumeProbeTexel(2u, 64u);
+    CHECK(center64.x == 32u);
+    CHECK(center64.y == 32u);
+    CHECK(center64.z == 32u);
+    const VolumeProbeTexel clamped16 = volumeProbeTexel(3u, 16u);
+    CHECK(clamped16.x == 0u);
+    CHECK(clamped16.y == 15u);
+    CHECK(clamped16.z == 8u);
+
+    // 해상도별 초기 데이터는 결정적이고 크기 공식과 같다.
+    const std::vector<float> data16 = makeInitialVolumeData(16u);
+    CHECK(data16.size() == volumeTextureFloatCountFor(16u));
+    CHECK(data16 == makeInitialVolumeData(16u));
+
+    const VolumeTexel corner16Texel = initialVolumeTexel(0u, 0u, 0u, 16u);
+    CHECK(corner16Texel.density == doctest::Approx(0.0f));
+    CHECK(corner16Texel.color[0] == doctest::Approx(0.03125f));
+    const VolumeTexel center16Texel = initialVolumeTexel(8u, 8u, 8u, 16u);
+    CHECK(center16Texel.density > 0.5f);
+    CHECK(center16Texel.density < 1.0f);
+}

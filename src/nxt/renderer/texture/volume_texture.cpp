@@ -23,10 +23,10 @@ static_assert(sizeof(VolumeSamplePushConstants) == 16u, "volume sample push cons
 
 } // namespace
 
-VolumeTexel initialVolumeTexel(std::uint32_t x, std::uint32_t y, std::uint32_t z) noexcept {
-    const float cx = (((static_cast<float>(x) + 0.5f) / static_cast<float>(kVolumeTextureWidth)) * 2.0f) - 1.0f;
-    const float cy = (((static_cast<float>(y) + 0.5f) / static_cast<float>(kVolumeTextureHeight)) * 2.0f) - 1.0f;
-    const float cz = (((static_cast<float>(z) + 0.5f) / static_cast<float>(kVolumeTextureDepth)) * 2.0f) - 1.0f;
+VolumeTexel initialVolumeTexel(std::uint32_t x, std::uint32_t y, std::uint32_t z, std::uint32_t size) noexcept {
+    const float cx = (((static_cast<float>(x) + 0.5f) / static_cast<float>(size)) * 2.0f) - 1.0f;
+    const float cy = (((static_cast<float>(y) + 0.5f) / static_cast<float>(size)) * 2.0f) - 1.0f;
+    const float cz = (((static_cast<float>(z) + 0.5f) / static_cast<float>(size)) * 2.0f) - 1.0f;
     const float distance = std::sqrt((cx * cx) + (cy * cy) + (cz * cz));
     const float radial = std::max(0.0f, 1.0f - distance);
 
@@ -36,15 +36,14 @@ VolumeTexel initialVolumeTexel(std::uint32_t x, std::uint32_t y, std::uint32_t z
     };
 }
 
-std::vector<float> makeInitialVolumeData() {
-    std::vector<float> data(kVolumeTextureFloatCount, 0.0f);
-    for (std::uint32_t z = 0; z < kVolumeTextureDepth; ++z) {
-        for (std::uint32_t y = 0; y < kVolumeTextureHeight; ++y) {
-            for (std::uint32_t x = 0; x < kVolumeTextureWidth; ++x) {
-                const std::array<float, 4> packed = packVolumeTexel(initialVolumeTexel(x, y, z));
+std::vector<float> makeInitialVolumeData(std::uint32_t size) {
+    std::vector<float> data(volumeTextureFloatCountFor(size), 0.0f);
+    for (std::uint32_t z = 0; z < size; ++z) {
+        for (std::uint32_t y = 0; y < size; ++y) {
+            for (std::uint32_t x = 0; x < size; ++x) {
+                const std::array<float, 4> packed = packVolumeTexel(initialVolumeTexel(x, y, z, size));
                 const std::size_t base =
-                    (((static_cast<std::size_t>(z) * kVolumeTextureHeight) + y) * kVolumeTextureWidth + x) *
-                    kVolumeTextureChannels;
+                    (((static_cast<std::size_t>(z) * size) + y) * size + x) * kVolumeTextureChannels;
                 for (std::uint32_t channel = 0; channel < kVolumeTextureChannels; ++channel) {
                     data[base + channel] = packed[channel];
                 }
@@ -54,8 +53,9 @@ std::vector<float> makeInitialVolumeData() {
     return data;
 }
 
-VolumeTexture::VolumeTexture(const rhi::Device& device, std::span<const std::uint32_t> samplerShader)
-    : device_(device) {
+VolumeTexture::VolumeTexture(const rhi::Device& device, std::span<const std::uint32_t> samplerShader,
+                             std::uint32_t size)
+    : device_(device), size_(clampVolumeTextureSize(size)) {
     if (samplerShader.empty()) {
         NXT_LOG_WARN(Renderer, Texture, "volume sample shader is unavailable; volume texture disabled");
         return;
@@ -63,14 +63,14 @@ VolumeTexture::VolumeTexture(const rhi::Device& device, std::span<const std::uin
 
     allocation_ =
         rhi::createImage(device_, rhi::ImageDesc{
-                                      .extent = {.width = kVolumeTextureWidth, .height = kVolumeTextureHeight},
+                                      .extent = {.width = size_, .height = size_},
                                       .format = format(),
                                       .usage = rhi::ImageUsage::Sampled | rhi::ImageUsage::TransferDst,
                                       .memoryProperty = rhi::MemoryProperty::DeviceLocal,
                                       .mipLevels = 1,
                                       .arrayLayers = 1,
                                       .cubemap = false,
-                                      .depth = kVolumeTextureDepth,
+                                      .depth = size_,
                                       .volume = true,
                                   });
     view_ = rhi::createImageView(device_, rhi::ImageViewDesc{
@@ -91,7 +91,7 @@ VolumeTexture::VolumeTexture(const rhi::Device& device, std::span<const std::uin
     NXT_LOG_INFO(Renderer, Texture,
                  "volume texture created: size={}x{}x{} format=rgba32f channels=rgba(density,color) bytes={} "
                  "filter=linear wrap=clampToEdge",
-                 kVolumeTextureWidth, kVolumeTextureHeight, kVolumeTextureDepth, kVolumeTextureBytes);
+                 size_, size_, size_, volumeTextureBytesFor(size_));
 }
 
 VolumeTexture::~VolumeTexture() {
@@ -115,16 +115,17 @@ void VolumeTexture::submitOnce(const std::function<void(rhi::CommandEncoder&)>& 
 }
 
 void VolumeTexture::uploadInitialData() {
-    const std::vector<float> data = makeInitialVolumeData();
+    const std::uint64_t bytes = volumeTextureBytesFor(size_);
+    const std::vector<float> data = makeInitialVolumeData(size_);
     const rhi::BufferAllocation staging = rhi::createBuffer(
         device_, rhi::BufferDesc{
-                     .size = kVolumeTextureBytes,
+                     .size = bytes,
                      .usage = rhi::BufferUsage::TransferSrc,
                      .memoryProperty = rhi::MemoryProperty::HostVisible | rhi::MemoryProperty::HostCoherent,
                  });
-    auto* mapped = static_cast<std::byte*>(
-        rhi::mapMemory(device_, staging.memory, 0, static_cast<std::size_t>(kVolumeTextureBytes)));
-    std::memcpy(mapped, data.data(), static_cast<std::size_t>(kVolumeTextureBytes));
+    auto* mapped =
+        static_cast<std::byte*>(rhi::mapMemory(device_, staging.memory, 0, static_cast<std::size_t>(bytes)));
+    std::memcpy(mapped, data.data(), static_cast<std::size_t>(bytes));
     rhi::unmapMemory(device_, staging.memory);
 
     submitOnce([&](rhi::CommandEncoder& encoder) {
@@ -146,7 +147,7 @@ void VolumeTexture::uploadInitialData() {
                 .bufferImageHeight = 0,
                 .mipLevel = 0,
                 .imageOffset = rhi::Offset3D{0, 0, 0},
-                .imageExtent = rhi::Extent3D{kVolumeTextureWidth, kVolumeTextureHeight, kVolumeTextureDepth},
+                .imageExtent = rhi::Extent3D{size_, size_, size_},
                 .baseArrayLayer = 0,
                 .layerCount = 1,
             });
@@ -212,9 +213,9 @@ void VolumeTexture::validateSamples(std::span<const std::uint32_t> sampleShader)
                                                                               });
 
     const VolumeSamplePushConstants constants{
-        .width = kVolumeTextureWidth,
-        .height = kVolumeTextureHeight,
-        .depth = kVolumeTextureDepth,
+        .width = size_,
+        .height = size_,
+        .depth = size_,
         .probeCount = kVolumeSampleProbeCount,
     };
     submitOnce([&](rhi::CommandEncoder& encoder) {
@@ -229,8 +230,9 @@ void VolumeTexture::validateSamples(std::span<const std::uint32_t> sampleShader)
     std::uint32_t mismatches = 0u;
     float maxDelta = 0.0f;
     for (std::uint32_t probe = 0u; probe < kVolumeSampleProbeCount; ++probe) {
-        const VolumeProbeTexel texel = volumeProbeTexel(probe);
-        const std::array<float, 4> expected = packVolumeTexel(initialVolumeTexel(texel.x, texel.y, texel.z));
+        const VolumeProbeTexel texel = volumeProbeTexel(probe, size_);
+        const std::array<float, 4> expected =
+            packVolumeTexel(initialVolumeTexel(texel.x, texel.y, texel.z, size_));
         const std::size_t base = static_cast<std::size_t>(probe) * kVolumeTextureChannels;
         float delta = 0.0f;
         for (std::uint32_t channel = 0u; channel < kVolumeTextureChannels; ++channel) {

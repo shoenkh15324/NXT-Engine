@@ -26,6 +26,9 @@ TEST_CASE("benchmark log formatter preserves timing tokens (5-C2)") {
     summary.computeGpuP95Ms = 0.1;
     summary.computeTimed = true;
     summary.computeDispatches = 1;
+    summary.volumetricGpuMs = 0.02;
+    summary.volumetricGpuP95Ms = 0.04;
+    summary.volumetricTimed = true;
     summary.segments[0] = nxt::engine::SegmentSummary{
         .name = "record",
         .medianMs = 1.0,
@@ -51,6 +54,15 @@ TEST_CASE("benchmark log formatter preserves timing tokens (5-C2)") {
     CHECK(frameLine.find("compute p50=0.05 p95=0.10ms") != std::string::npos);
     CHECK(frameLine.find("computeQueue=on") != std::string::npos);
     CHECK(frameLine.find("draws=4") != std::string::npos);
+
+    const std::string timingLine = nxt::engine::formatBenchmarkTimingLine(summary, graph);
+    CHECK(timingLine.find("volumetricGpu p50=0.020 p95=0.040ms") != std::string::npos);
+
+    nxt::engine::BenchmarkResult result;
+    result.summary = summary;
+    graph.volumeMemoryBytes = 4210688;
+    const std::string memoryLine = nxt::engine::formatBenchmarkMemoryLine(result, graph);
+    CHECK(memoryLine.find("volumeBytes=4210688") != std::string::npos);
 
     const std::string segments = nxt::engine::formatSegmentsLine(summary, 2);
     CHECK(segments == "record p50=1.00 p95=2.00ms");

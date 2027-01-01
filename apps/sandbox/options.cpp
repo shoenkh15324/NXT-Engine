@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <nxt/renderer/frame/frame_context.hpp>
 #include <nxt/renderer/passes/volumetric/volumetric_ray_march_pass.hpp>
+#include <nxt/renderer/texture/volume_texture.hpp>
 #include <string_view>
 #include <vector>
 
@@ -237,6 +238,12 @@ bool validateOptions(const Options& options) {
         return false;
     }
 
+    // 6-B4: 볼륨 해상도도 레이 마칭 패스가 켜져 있을 때만 화면 품질에 반영된다.
+    if (!options.features.volumetric && options.volumeSizeSpecified) {
+        std::fprintf(stderr, "--volume-size requires --volumetric on\n");
+        return false;
+    }
+
     return true;
 }
 
@@ -424,6 +431,21 @@ bool parseArguments(int argc, char* argv[], Options& options) {
              }
              options.features.rayMarchSteps = parsed;
              options.rayMarchStepsSpecified = true;
+             return true;
+         }},
+        {"--volume-size", 1,
+         [](Options& options, const std::vector<std::string_view>& values) {
+             std::uint32_t parsed = 0;
+             if (!cli::parsePositiveCount(values[0], "--volume-size", parsed)) {
+                 return false;
+             }
+             if ((parsed < renderer::kMinVolumeTextureSize) || (parsed > renderer::kMaxVolumeTextureSize)) {
+                 std::fprintf(stderr, "invalid --volume-size: %u (expected %u..%u)\n", parsed,
+                              renderer::kMinVolumeTextureSize, renderer::kMaxVolumeTextureSize);
+                 return false;
+             }
+             options.features.volumeSize = parsed;
+             options.volumeSizeSpecified = true;
              return true;
          }},
         {"--tf", 1,

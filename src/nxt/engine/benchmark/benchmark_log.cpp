@@ -176,6 +176,11 @@ std::string formatBenchmarkTimingLine(const FrameSummary& summary,
     } else {
         writer.token("postprocessGpu n/a");
     }
+    if (summary.volumetricTimed) {
+        appendTiming(writer, "volumetricGpu", summary.volumetricGpuMs, summary.volumetricGpuP95Ms, 3);
+    } else {
+        writer.token("volumetricGpu n/a");
+    }
     appendTiming(writer, "uploadCpu", summary.uploadCpuMs, summary.uploadCpuP95Ms, 3);
     if (summary.uploadTimed) {
         appendTiming(writer, "uploadGpu", summary.uploadGpuMs, summary.uploadGpuP95Ms, 3);
@@ -226,7 +231,8 @@ std::string formatBenchmarkMemoryLine(const BenchmarkResult& result,
         .integer("worldObjects", result.peakWorldObjects)
         .integer("iblBytes", graphStats.iblMemoryBytes)
         .integer("postprocessBytes", graphStats.postprocessMemoryBytes)
-        .integer("particleBytes", graphStats.particleMemoryBytes);
+        .integer("particleBytes", graphStats.particleMemoryBytes)
+        .integer("volumeBytes", graphStats.volumeMemoryBytes);
     return writer.finish();
 }
 

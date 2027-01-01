@@ -79,6 +79,9 @@ struct RendererFeatureDesc {
 
     /// @brief 픽셀당 레이 마칭 스텝 수이다 (6-B2). 품질과 성능을 트레이드오프한다.
     std::uint32_t rayMarchSteps{64u};
+
+    /// @brief 정적 볼륨 텍스처의 한 변 복셀 수이다 (6-B4). 해상도 스윕과 메모리 비교에 쓴다.
+    std::uint32_t volumeSize{32u};
 };
 
 /// @brief 패스와 업로더가 소비하는 셰이더 SPIR-V 묶음이다.

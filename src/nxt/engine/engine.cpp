@@ -103,6 +103,7 @@ renderer::RendererDesc makeRendererDesc(const EngineDesc& desc, const RenderFeat
                 .particleCount = features.particleCount,
                 .volumetric = features.volumetric,
                 .rayMarchSteps = features.rayMarchSteps,
+                .volumeSize = features.volumeSize,
             },
         .shaders =
             renderer::RendererShaderSet{

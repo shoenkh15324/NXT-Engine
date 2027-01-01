@@ -129,6 +129,11 @@ std::uint32_t Renderer::record(rhi::CommandEncoder& encoder, const FrameContext&
             encoder.writeTimestamp(context.timestamps.pool, kTimestampPostProcessBegin);
             encoder.writeTimestamp(context.timestamps.pool, kTimestampPostProcessEnd);
         }
+        if (!volumetricRayMarchPass_.enabled() && context.timestamps.pool.valid()) {
+            // 6-B4: 레이 마칭 off 프레임도 volumetric 구간 timestamp를 0으로 채워 조회 가능하게 한다.
+            encoder.writeTimestamp(context.timestamps.pool, kTimestampVolumetricBegin);
+            encoder.writeTimestamp(context.timestamps.pool, kTimestampVolumetricEnd);
+        }
 
         graph.execute(encoder, computeEncoder, context, built.compiled, transientPool_,
                       [this, &context, swapchainColor, depthResource, shadowMapResource,
@@ -185,6 +190,8 @@ std::uint32_t Renderer::record(rhi::CommandEncoder& encoder, const FrameContext&
             }
             encoder.writeTimestamp(context.timestamps.pool, kTimestampPostProcessBegin);
             encoder.writeTimestamp(context.timestamps.pool, kTimestampPostProcessEnd);
+            encoder.writeTimestamp(context.timestamps.pool, kTimestampVolumetricBegin);
+            encoder.writeTimestamp(context.timestamps.pool, kTimestampVolumetricEnd);
         }
         // 5-D3: 그래프를 쓰지 않는 폴백에서도 IBL을 1회 생성해야 set 5 샘플링이
         // Undefined layout에서 검증 오류를 내지 않는다. 배리어까지 포함해 직접 기록한다.
@@ -586,6 +593,9 @@ Renderer::GraphBuildResult Renderer::buildGraph(RenderGraph& graph, const FrameC
                                  const PassResources& resources) {
                         // 6-B2: 씬 색을 Load로 이어받아 볼륨을 알파 블렌드로 얹는다.
                         // 깊이는 읽지 않으므로 후처리 패스처럼 DontCare로 붙인다.
+                        if (frameContext.timestamps.pool.valid()) {
+                            encoder.writeTimestamp(frameContext.timestamps.pool, kTimestampVolumetricBegin);
+                        }
                         rhi::RenderPassDesc target = makeRenderPassDesc(frameContext, clearColor);
                         target.color = resources.view(sceneTarget);
                         target.colorFormat = sceneTargetFormat;
@@ -594,6 +604,9 @@ Renderer::GraphBuildResult Renderer::buildGraph(RenderGraph& graph, const FrameC
                         target.storeDepth = false;
                         target.colorFinalLayout = consumerFinalLayout;
                         volumetricRayMarchPass_.record(encoder, target, frameContext);
+                        if (frameContext.timestamps.pool.valid()) {
+                            encoder.writeTimestamp(frameContext.timestamps.pool, kTimestampVolumetricEnd);
+                        }
                     });
             }
 
