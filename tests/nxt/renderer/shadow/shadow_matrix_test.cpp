@@ -2,7 +2,7 @@
 #include <doctest/doctest.h>
 #include <nxt/math/aabb.hpp>
 #include <nxt/math/vec3.hpp>
-#include <nxt/renderer/passes/shadow_pass.hpp>
+#include <nxt/renderer/passes/shadow/shadow_pass.hpp>
 #include <nxt/renderer/shadow/shadow_matrix.hpp>
 
 namespace {

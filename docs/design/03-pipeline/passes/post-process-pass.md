@@ -301,8 +301,8 @@ void main() {
 
 | 파일 | 역할 |
 |------|------|
-| `src/nxt/renderer/passes/post_process_pass.hpp` | PostProcessPass 선언 |
-| `src/nxt/renderer/passes/post_process_pass.cpp` | PostProcessPass 구현 |
+| `src/nxt/renderer/passes/postprocess/post_process_pass.hpp` | PostProcessPass 선언 |
+| `src/nxt/renderer/passes/postprocess/post_process_pass.cpp` | PostProcessPass 구현 |
 | `src/nxt/renderer/graph/renderer_graph.cpp` | transient 자원 생성과 4패스 선언 |
 | `shaders/postprocess/postprocess.vert` | 공통 fullscreen triangle vertex shader |
 | `shaders/postprocess/bloom_extract.frag` | bright 영역 추출 |

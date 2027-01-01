@@ -3,7 +3,7 @@
 #include <nxt/core/diagnostics/assert.hpp>
 #include <nxt/core/diagnostics/log.hpp>
 #include <nxt/core/jobs/parallel.hpp>
-#include <nxt/renderer/passes/particle_volume_pass.hpp>
+#include <nxt/renderer/passes/particle/particle_volume_pass.hpp>
 #include <span>
 #include <utility>
 

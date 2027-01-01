@@ -272,8 +272,8 @@ shadow → sky → scene → grid → copy
 
 | 파일 | 역할 |
 |---|---|
-| [`src/nxt/renderer/passes/environment_pass.hpp`](../../../../src/nxt/renderer/passes/environment_pass.hpp) | 환경 색상표, push constant·uniform 배치, 공개 API |
-| [`src/nxt/renderer/passes/environment_pass.cpp`](../../../../src/nxt/renderer/passes/environment_pass.cpp) | sky·grid 파이프라인 생성, 선언, 렌더 기록 |
+| [`src/nxt/renderer/passes/environment/environment_pass.hpp`](../../../../src/nxt/renderer/passes/environment/environment_pass.hpp) | 환경 색상표, push constant·uniform 배치, 공개 API |
+| [`src/nxt/renderer/passes/environment/environment_pass.cpp`](../../../../src/nxt/renderer/passes/environment/environment_pass.cpp) | sky·grid 파이프라인 생성, 선언, 렌더 기록 |
 | [`shaders/environment/sky.vert`](../../../../shaders/environment/sky.vert), [`shaders/environment/sky.frag`](../../../../shaders/environment/sky.frag) | fullscreen 삼각형, 역투영 방향, 하늘·구름 계산 |
 | [`shaders/environment/sky_cubemap.frag`](../../../../shaders/environment/sky_cubemap.frag) | pre-filtered environment cubemap 스카이박스 샘플링 (5-D1) |
 | [`shaders/ibl/ibl_irradiance.comp`](../../../../shaders/ibl/ibl_irradiance.comp), [`ibl_prefilter.comp`](../../../../shaders/ibl/ibl_prefilter.comp), [`ibl_brdf.comp`](../../../../shaders/ibl/ibl_brdf.comp) | GPU IBL 패스: irradiance·pre-filtered·BRDF LUT 적분 (5-D3) |

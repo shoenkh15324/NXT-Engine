@@ -1,7 +1,7 @@
 #include <array>
 #include <nxt/core/diagnostics/assert.hpp>
 #include <nxt/core/diagnostics/log.hpp>
-#include <nxt/renderer/passes/compute_pass.hpp>
+#include <nxt/renderer/passes/postprocess/compute_pass.hpp>
 #include <utility>
 
 namespace nxt::renderer {

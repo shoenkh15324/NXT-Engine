@@ -289,7 +289,7 @@ rhi::SamplerDesc{
 |------|------|
 | `src/nxt/renderer/ibl/ibl_probe.hpp` | IBLProbe 선언 |
 | `src/nxt/renderer/ibl/ibl_probe.cpp` | IBLProbe 구현 (리소스·파이프라인·기록) |
-| `src/nxt/renderer/passes/environment_pass.cpp` | sky cubemap 렌더링 |
+| `src/nxt/renderer/passes/environment/environment_pass.cpp` | sky cubemap 렌더링 |
 | `shaders/ibl/ibl_irradiance.comp` | irradiance 생성 |
 | `shaders/ibl/ibl_prefilter.comp` | pre-filtered cubemap 생성 |
 | `shaders/ibl/ibl_brdf.comp` | BRDF LUT 생성 |

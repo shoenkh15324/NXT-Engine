@@ -187,8 +187,8 @@ gain 이미지는 **persistent** 자원입니다. 그래프에는 `importResourc
 
 | 파일 | 역할 |
 |------|------|
-| `src/nxt/renderer/passes/compute_pass.hpp` | ComputePass 선언 |
-| `src/nxt/renderer/passes/compute_pass.cpp` | ComputePass 구현 |
+| `src/nxt/renderer/passes/postprocess/compute_pass.hpp` | ComputePass 선언 |
+| `src/nxt/renderer/passes/postprocess/compute_pass.cpp` | ComputePass 구현 |
 | `src/nxt/renderer/compute/compute_queue.hpp` | ComputeQueue 선언 |
 | `src/nxt/renderer/compute/compute_queue.cpp` | ComputeQueue 구현 |
 | `shaders/compute/postprocess_gain.comp` | 게인 계산 compute 셰이더 |

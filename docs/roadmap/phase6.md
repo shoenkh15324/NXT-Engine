@@ -71,7 +71,7 @@ Phase 5 인계 → 6-A → [게이트 A] → 6-B → [게이트 B] → 6-C → [
 - Phase 5의 렌더 그래프 · 재질 · 그림자 · 인스턴싱 계약이 닫혀 있어야 한다.
 - Phase 5 기준선(per-object vs instanced, 그림자 해상도·bias, bindless·간접·IBL·후처리·compute 비용)을 같은 빌드·환경에서 다시 잴 수 있어야 한다.
   IBL·후처리 기준선은 [phase5-d5.md](../benchmarks/phase5/phase5-d5.md), 유지보수 게이트는 [phase5-d6.md](../benchmarks/phase5/phase5-d6.md)에 있다.
-- `src/nxt/renderer/graph/render_graph.hpp`, `src/nxt/renderer/passes/render_pass.hpp`, `src/nxt/renderer/passes/compute_pass.hpp`, `src/nxt/renderer/compute/compute_queue.hpp`, `src/nxt/assets/types/cpu_material.hpp`(`MaterialDesc`), `src/nxt/engine/scene/material_snapshot.hpp`, `src/nxt/renderer/descriptor/material_set.hpp`가 Phase 5까지의 계약대로 구현되어 있어야 한다.
+- `src/nxt/renderer/graph/render_graph.hpp`, `src/nxt/renderer/passes/render_pass.hpp`, `src/nxt/renderer/passes/postprocess/compute_pass.hpp`, `src/nxt/renderer/compute/compute_queue.hpp`, `src/nxt/assets/types/cpu_material.hpp`(`MaterialDesc`), `src/nxt/engine/scene/material_snapshot.hpp`, `src/nxt/renderer/descriptor/material_set.hpp`가 Phase 5까지의 계약대로 구현되어 있어야 한다.
 - 과학 시각화는 Compute와 볼류메트릭을 전제로 하므로, Phase 5가 끝나지 않았다면 6-A만 먼저 만들지 않는다.
 - 6-D의 탐색·조작은 [phase7.md](phase7.md)의 7-A(입력·피킹·UI)와 7-B(시뮬레이션 시간·상태)를 재사용한다.
   7-A/B 없이 6-D를 먼저 만들지 않는다.

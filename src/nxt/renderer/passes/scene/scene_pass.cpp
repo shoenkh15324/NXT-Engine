@@ -8,10 +8,10 @@
 #include <nxt/math/mat4.hpp>
 #include <nxt/renderer/mesh/mesh.hpp>
 #include <nxt/renderer/passes/frame_uniforms.hpp>
-#include <nxt/renderer/passes/object_push_constants.hpp>
-#include <nxt/renderer/passes/scene_pass.hpp>
-#include <nxt/renderer/passes/scene_pass_internal.hpp>
-#include <nxt/renderer/passes/scene_shader_contract.hpp>
+#include <nxt/renderer/passes/scene/object_push_constants.hpp>
+#include <nxt/renderer/passes/scene/scene_pass.hpp>
+#include <nxt/renderer/passes/scene/scene_pass_internal.hpp>
+#include <nxt/renderer/passes/scene/scene_shader_contract.hpp>
 #include <nxt/renderer/shadow/shadow_params.hpp>
 #include <span>
 #include <utility>

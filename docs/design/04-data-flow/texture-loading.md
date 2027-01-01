@@ -195,5 +195,5 @@ Debug 빌드는 Vulkan 검증 레이어를 자동으로 켭니다.
 | `src/nxt/renderer/texture/texture_sampler.hpp` | set/binding 번호, base color sampler 설정 |
 | `src/nxt/graphics/rhi/resource/sampler.hpp` | RHI Sampler |
 | `src/nxt/graphics/rhi/resource/descriptor.hpp` | descriptor layout/pool/set |
-| `src/nxt/renderer/passes/scene_pass_record.cpp` | 오브젝트별 set binding, UV 입력 |
+| `src/nxt/renderer/passes/scene/scene_pass_record.cpp` | 오브젝트별 set binding, UV 입력 |
 | `shaders/scene/scene.vert`, `shaders/scene/scene.frag` | UV 전달, sampler2D sampling |

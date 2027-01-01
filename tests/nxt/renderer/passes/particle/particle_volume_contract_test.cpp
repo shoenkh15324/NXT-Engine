@@ -1,6 +1,6 @@
 #include <doctest/doctest.h>
-#include <nxt/renderer/passes/particle_volume_pass.hpp>
-#include <nxt/renderer/passes/particle_volume_render_pass.hpp>
+#include <nxt/renderer/passes/particle/particle_volume_pass.hpp>
+#include <nxt/renderer/passes/particle/particle_volume_render_pass.hpp>
 #include <nxt/renderer/renderer_desc.hpp>
 
 TEST_CASE("particle and volume update constants are the 6-A1 shader contract") {

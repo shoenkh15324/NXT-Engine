@@ -2,7 +2,7 @@
 #include <cstdint>
 #include <map>
 #include <nxt/renderer/descriptor/material_set.hpp>
-#include <nxt/renderer/passes/scene_shader_contract.hpp>
+#include <nxt/renderer/passes/scene/scene_shader_contract.hpp>
 #include <nxt/renderer/shadow/shadow_params.hpp>
 #include <optional>
 #include <set>

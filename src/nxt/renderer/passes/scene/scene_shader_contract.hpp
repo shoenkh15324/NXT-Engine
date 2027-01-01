@@ -2,7 +2,7 @@
 
 #include <cstdint>
 #include <nxt/renderer/passes/frame_uniforms.hpp>
-#include <nxt/renderer/passes/object_push_constants.hpp>
+#include <nxt/renderer/passes/scene/object_push_constants.hpp>
 #include <nxt/renderer/texture/texture_sampler.hpp>
 #include <optional>
 #include <span>

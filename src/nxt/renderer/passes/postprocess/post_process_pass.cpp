@@ -4,7 +4,7 @@
 #include <nxt/core/diagnostics/assert.hpp>
 #include <nxt/core/diagnostics/log.hpp>
 #include <nxt/math/vec4.hpp>
-#include <nxt/renderer/passes/post_process_pass.hpp>
+#include <nxt/renderer/passes/postprocess/post_process_pass.hpp>
 #include <span>
 #include <utility>
 

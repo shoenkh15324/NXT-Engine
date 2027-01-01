@@ -103,14 +103,14 @@ flowchart TD
 | `RendererGraphStats` | `renderer_stats.hpp` | `Renderer::GraphStats` 별칭이 가리키는 프레임 통계입니다. |
 | `IndirectDrawPath` | `indirect/indirect_path.hpp`, `indirect_path.cpp` | 간접 인수 CPU 버퍼·GPU 업로더·제출 뷰와 간접 통계를 묶습니다 (5-B2). |
 | `IndirectGpuWriter` | `indirect/indirect_gpu_writer.hpp`, `indirect_gpu_writer.cpp`·`prepare.cpp`·`verify.cpp` | GPU 컬링·다중 간접 슬롯과 compute dispatch, CPU 준비, 동기 검증을 담당합니다 (5-C4~C6). |
-| `ComputePass` | `passes/compute_pass.hpp`, `compute_pass.cpp` | 프레임 슬롯별 후처리 gain 이미지를 compute로 생성합니다 (5-C3). |
-| `PostProcessPass` | `passes/post_process_pass.hpp`, `post_process_pass.cpp` | HDR bloom 추출·blur·ACES tonemap 패스와 파이프라인을 소유합니다 (5-D4). |
+| `ComputePass` | `passes/postprocess/compute_pass.hpp`, `compute_pass.cpp` | 프레임 슬롯별 후처리 gain 이미지를 compute로 생성합니다 (5-C3). |
+| `PostProcessPass` | `passes/postprocess/post_process_pass.hpp`, `post_process_pass.cpp` | HDR bloom 추출·blur·ACES tonemap 패스와 파이프라인을 소유합니다 (5-D4). |
 | `RenderGraph` | `graph/render_graph.hpp`, `graph/render_graph.cpp` | 패스 읽기·쓰기 선언, 의존성 컴파일, 배리어 계획, transient 수명 계산을 합니다. |
 | `TransientPool` | `graph/transient_pool.hpp`, `graph/transient_pool.cpp` | 형식·크기·용도가 같은 transient 이미지를 재사용합니다. |
-| `ScenePass` | `passes/scene_pass.hpp`, `passes/scene_pass.cpp`, `passes/scene_pass_record.cpp`, `passes/scene_pass_internal.hpp` | `scene_pass.cpp`는 수명·파이프라인·그래프 선언을, `scene_pass_record.cpp`는 GPU cull·다중 간접·간접·다중 드로우·인스턴스·일반 draw 기록을 담당합니다. |
-| `EnvironmentPass` | `passes/environment_pass.hpp`, `passes/environment_pass.cpp` | 절차적 하늘·cubemap 스카이박스와 그리드를 그립니다. |
+| `ScenePass` | `passes/scene/scene_pass.hpp`, `passes/scene/scene_pass.cpp`, `passes/scene/scene_pass_record.cpp`, `passes/scene/scene_pass_internal.hpp` | `scene_pass.cpp`는 수명·파이프라인·그래프 선언을, `scene_pass_record.cpp`는 GPU cull·다중 간접·간접·다중 드로우·인스턴스·일반 draw 기록을 담당합니다. |
+| `EnvironmentPass` | `passes/environment/environment_pass.hpp`, `passes/environment/environment_pass.cpp` | 절차적 하늘·cubemap 스카이박스와 그리드를 그립니다. |
 | `IBLProbe` | `ibl/ibl_probe.hpp`, `ibl/ibl_probe.cpp` | persistent IBL 큐브맵·BRDF LUT 자원, set 5·스카이 set 0, GPU IBL 생성 파이프라인을 소유합니다 (5-D1, 5-D3). |
-| `ShadowPass` | `passes/shadow_pass.hpp`, `passes/shadow_pass.cpp` | 빛 시점의 깊이 전용 그림자 맵을 만듭니다. |
+| `ShadowPass` | `passes/shadow/shadow_pass.hpp`, `passes/shadow/shadow_pass.cpp` | 빛 시점의 깊이 전용 그림자 맵을 만듭니다. |
 | `CopyPass` | `passes/copy_pass.hpp`, `passes/copy_pass.cpp` | offscreen 색 이미지를 swapchain 이미지로 복사합니다. |
 | `BatchList` | `scene/batch_list.hpp`, `scene/batch_list.cpp` | visible 목록을 배치로 묶고 연속된 `InstanceData` 배열을 만듭니다. |
 | `InstanceUploader` | `upload/instance_upload.hpp`, `upload/instance_upload.cpp` | 프레임 슬롯별 persistent mapped 인스턴스 버퍼를 관리합니다. |
@@ -715,14 +715,14 @@ Phase 5 측정인 [phase5-d5.md](../../benchmarks/phase5/phase5-d5.md)·[phase5-
 | `src/nxt/renderer/ibl/ibl_probe.hpp` / `ibl_probe.cpp` | persistent IBL 큐브맵·BRDF LUT 자원, set 5·스카이 set 0, GPU IBL 생성 파이프라인 소유 (5-D1, 5-D3) |
 | `src/nxt/renderer/graph/render_graph.hpp` / `render_graph.cpp` | 패스 선언, 컴파일, 배리어, 수명 계산 |
 | `src/nxt/renderer/graph/transient_pool.hpp` / `transient_pool.cpp` | transient 이미지 풀 |
-| `src/nxt/renderer/passes/scene_pass.hpp` / `scene_pass.cpp` | 씬 패스 수명·파이프라인 생성·그래프 선언·셰이더 계약 연결 |
-| `src/nxt/renderer/passes/scene_pass_record.cpp` / `scene_pass_internal.hpp` | 씬 패스 draw 기록 경로(간접·다중·인스턴스·일반)와 같은 클래스 구현끼리 공유하는 내부 상수 |
-| `src/nxt/renderer/passes/environment_pass.hpp` / `environment_pass.cpp` | 스카이박스와 그리드 |
-| `src/nxt/renderer/passes/shadow_pass.hpp` / `shadow_pass.cpp` | 그림자 맵과 깊이 패스 |
+| `src/nxt/renderer/passes/scene/scene_pass.hpp` / `scene_pass.cpp` | 씬 패스 수명·파이프라인 생성·그래프 선언·셰이더 계약 연결 |
+| `src/nxt/renderer/passes/scene/scene_pass_record.cpp` / `scene_pass_internal.hpp` | 씬 패스 draw 기록 경로(간접·다중·인스턴스·일반)와 같은 클래스 구현끼리 공유하는 내부 상수 |
+| `src/nxt/renderer/passes/environment/environment_pass.hpp` / `environment_pass.cpp` | 스카이박스와 그리드 |
+| `src/nxt/renderer/passes/shadow/shadow_pass.hpp` / `shadow_pass.cpp` | 그림자 맵과 깊이 패스 |
 | `src/nxt/renderer/passes/copy_pass.hpp` / `copy_pass.cpp` | offscreen에서 swapchain으로 복사 |
 | `src/nxt/renderer/passes/frame_uniforms.hpp` / `frame_uniforms.cpp` | 프레임 공통 uniform |
-| `src/nxt/renderer/passes/object_push_constants.hpp` | 오브젝트 push constant |
-| `src/nxt/renderer/passes/scene_shader_contract.hpp` / `scene_shader_contract.cpp` | 셰이더 인터페이스 검증 |
+| `src/nxt/renderer/passes/scene/object_push_constants.hpp` | 오브젝트 push constant |
+| `src/nxt/renderer/passes/scene/scene_shader_contract.hpp` / `scene_shader_contract.cpp` | 셰이더 인터페이스 검증 |
 | `src/nxt/renderer/shadow/shadow_matrix.hpp` / `shadow_matrix.cpp` | 방향광 그림자 행렬과 상수 |
 | `src/nxt/renderer/world/scene_proxy.hpp` / `world/world.hpp` | 렌더 월드와 SceneProxy |
 | `src/nxt/renderer/mesh/` | MeshRegistry, MeshUploader |
