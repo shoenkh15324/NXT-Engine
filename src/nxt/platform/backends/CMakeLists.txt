@@ -10,8 +10,6 @@ if(WIN32)
         PRIVATE
             windows/log_sink/win32_console_log_sink.cpp
             windows/log_sink/win32_file_log_sink.cpp
-            windows/win32_event_pump.cpp
-            windows/win32_input.cpp
             windows/win32_window.cpp
     )
 
@@ -25,8 +23,6 @@ if(WIN32)
             FILES
                 windows/log_sink/win32_console_log_sink.hpp
                 windows/log_sink/win32_file_log_sink.hpp
-                windows/win32_event_pump.hpp
-                windows/win32_input.hpp
                 windows/win32_window.hpp
     )
 elseif(UNIX AND NOT APPLE)
