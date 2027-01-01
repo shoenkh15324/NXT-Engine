@@ -39,6 +39,7 @@ std::optional<ShaderSet> loadEngineShaders(const std::filesystem::path& shaderDi
     shaders.particleRenderVertex = app::loadSpirv(shaderDir / "particle_volume.vert.spv");
     shaders.particleRenderFragment = app::loadSpirv(shaderDir / "particle_volume.frag.spv");
     shaders.volumeSampleCompute = app::loadSpirv(shaderDir / "volume_sample.comp.spv");
+    shaders.volumeRayMarchFragment = app::loadSpirv(shaderDir / "volume_ray_march.frag.spv");
 
     if (shaders.vertex.empty() || shaders.fragment.empty() || shaders.instancedVertex.empty() ||
         shaders.indirectVertex.empty() || shaders.indirectFragment.empty() || shaders.perTextureVertex.empty() ||
@@ -52,7 +53,8 @@ std::optional<ShaderSet> loadEngineShaders(const std::filesystem::path& shaderDi
         shaders.particleUpdateCompute.empty() || shaders.volumeUpdateCompute.empty() ||
         shaders.particleRenderVertex.empty() || shaders.particleRenderFragment.empty() ||
         shaders.postProcessVertex.empty() || shaders.bloomExtractFragment.empty() ||
-        shaders.bloomBlurFragment.empty() || shaders.tonemapFragment.empty() || shaders.volumeSampleCompute.empty()) {
+        shaders.bloomBlurFragment.empty() || shaders.tonemapFragment.empty() ||
+        shaders.volumeSampleCompute.empty() || shaders.volumeRayMarchFragment.empty()) {
         NXT_LOG_ERROR(Engine, None, "shader load failed: {}", shaderDir.string());
         return std::nullopt;
     }
@@ -111,6 +113,7 @@ engine::EngineDesc makeEngineDesc(Options& options, const ShaderSet& shaders) {
         .bloomBlurFragmentShader = shaders.bloomBlurFragment,
         .tonemapFragmentShader = shaders.tonemapFragment,
         .volumeSampleComputeShader = shaders.volumeSampleCompute,
+        .volumeRayMarchFragmentShader = shaders.volumeRayMarchFragment,
         .workerCount = options.workerCount,
         .contentRoot = options.contentRoot,
         .loadWorkerCount = options.loadWorkerCount,

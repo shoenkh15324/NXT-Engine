@@ -34,6 +34,8 @@ TEST_CASE("RenderFeatures defaults are the product defaults (3-D0-1)") {
     CHECK(features.exposure == doctest::Approx(1.0f)); // 5-D4
     CHECK(features.compute); // 6-A2
     CHECK(features.particleCount == 1024u); // 6-A4
+    CHECK(features.volumetric); // 6-B2
+    CHECK(features.rayMarchSteps == 64u);   // 6-B2
     CHECK(features.iblIrradianceSize == 32u);    // 5-D5
     CHECK(features.iblPrefilterSize == 128u);    // 5-D5
     CHECK(features.iblPrefilterMipLevels == 5u); // 5-D5
@@ -47,7 +49,8 @@ TEST_CASE("describeRenderFeatures is the single settings line (3-D0-1)") {
           "multipass=off skybox=cubemap ibl=on grid=on env=dark gridScale=1 lighting=on shadow=off shadowSize=2048 "
           "shadowPcf=on "
           "instancing=off multidraw=off bindless=on indirect=off gpuCull=off indirectVerify=off multiIndirect=off "
-          "asyncCompute=off transferQueue=off postprocess=on exposure=1 compute=on particles=1024");
+          "asyncCompute=off transferQueue=off postprocess=on exposure=1 compute=on particles=1024 volumetric=on "
+          "rayMarchSteps=64");
 
     nxt::engine::RenderFeatures custom = features;
     custom.culling = false;
@@ -75,6 +78,8 @@ TEST_CASE("describeRenderFeatures is the single settings line (3-D0-1)") {
     custom.compute = false;
     custom.particleCount = 4096u;
     custom.exposure = 2.5f;
+    custom.volumetric = false; // 6-B2
+    custom.rayMarchSteps = 256u; // 6-B2
     CHECK(nxt::engine::describeRenderFeatures(custom).find("culling=off") != std::string::npos);
     CHECK(nxt::engine::describeRenderFeatures(custom).find("depth=off") != std::string::npos);
     CHECK(nxt::engine::describeRenderFeatures(custom).find("view=2d") != std::string::npos);
@@ -99,5 +104,7 @@ TEST_CASE("describeRenderFeatures is the single settings line (3-D0-1)") {
     CHECK(nxt::engine::describeRenderFeatures(custom).find("postprocess=off") != std::string::npos);
     CHECK(nxt::engine::describeRenderFeatures(custom).find("compute=off") != std::string::npos);
     CHECK(nxt::engine::describeRenderFeatures(custom).find("particles=4096") != std::string::npos);
+    CHECK(nxt::engine::describeRenderFeatures(custom).find("volumetric=off") != std::string::npos);
+    CHECK(nxt::engine::describeRenderFeatures(custom).find("rayMarchSteps=256") != std::string::npos);
     CHECK(nxt::engine::describeRenderFeatures(custom).find("exposure=2.5") != std::string::npos);
 }

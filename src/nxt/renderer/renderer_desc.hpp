@@ -73,6 +73,12 @@ struct RendererFeatureDesc {
 
     /// @brief 시뮬레이션할 입자 수이다 (6-A4). 기본값은 particle_volume_pass.hpp의 kParticleCapacity와 같다.
     std::uint32_t particleCount{1024u};
+
+    /// @brief 정적 볼륨 텍스처를 레이 마칭 패스로 시각화할지 여부이다 (6-B2). 기본값은 on이다.
+    bool volumetric{true};
+
+    /// @brief 픽셀당 레이 마칭 스텝 수이다 (6-B2). 품질과 성능을 트레이드오프한다.
+    std::uint32_t rayMarchSteps{64u};
 };
 
 /// @brief 패스와 업로더가 소비하는 셰이더 SPIR-V 묶음이다.
@@ -172,6 +178,10 @@ struct RendererShaderSet {
 
     /// @brief 볼륨 텍스처 샘플링 검증 compute 셰이더 SPIR-V 워드 배열이다 (6-B1).
     std::span<const std::uint32_t> volumeSampleCompute;
+
+    /// @brief 볼륨 레이 마칭 fragment 셰이더 SPIR-V 워드 배열이다 (6-B2).
+    ///        vertex 단계는 postProcessVertex의 fullscreen triangle를 재사용한다.
+    std::span<const std::uint32_t> volumeRayMarchFragment;
 };
 
 /// @brief 방향광 그림자 맵 설정이다.

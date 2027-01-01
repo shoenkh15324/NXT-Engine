@@ -24,6 +24,7 @@
 #include <nxt/renderer/passes/postprocess/post_process_pass.hpp>
 #include <nxt/renderer/passes/scene/scene_pass.hpp>
 #include <nxt/renderer/passes/shadow/shadow_pass.hpp>
+#include <nxt/renderer/passes/volumetric/volumetric_ray_march_pass.hpp>
 #include <nxt/renderer/renderer_desc.hpp>
 #include <nxt/renderer/renderer_stats.hpp>
 #include <nxt/renderer/scene/draw_list.hpp>
@@ -330,6 +331,9 @@ private:
         /// @brief 가져온 볼륨 밀도 이미지 자원이다. compute 패스가 꺼져 있으면 무효 참조이다.
         ResourceRef volumeDensityResource{};
 
+        /// @brief 가져온 정적 볼륨 텍스처 자원이다 (6-B2). 레이 마칭 패스가 꺼져 있으면 무효 참조이다.
+        ResourceRef volumeTextureResource{};
+
         /// @brief 가져온 IBL irradiance 큐브맵 자원이다 (5-D3). IBL이 없으면 무효이다.
         ResourceRef iblIrradiance{};
 
@@ -479,6 +483,10 @@ private:
 
     /// @brief 정적 3D 볼륨 텍스처(이미지·뷰·샘플러)와 생성 시 샘플링 검증을 소유한다 (6-B1).
     VolumeTexture volumeTexture_;
+
+    /// @brief 정적 볼륨 텍스처를 레이 마칭으로 시각화하는 패스이다 (6-B2).
+    ///        volumeTexture_의 뷰·샘플러를 생성 시 descriptor에 묶는다.
+    VolumetricRayMarchPass volumetricRayMarchPass_;
 
     // --- 프레임 임시 자원 ---
 

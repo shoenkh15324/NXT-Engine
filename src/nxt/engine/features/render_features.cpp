@@ -57,6 +57,8 @@ std::string describeRenderFeatures(const RenderFeatures& features) {
     append("exposure", std::format("{:.3g}", features.exposure));
     append("compute", onOff(features.compute));
     append("particles", std::format("{}", features.particleCount));
+    append("volumetric", onOff(features.volumetric));
+    append("rayMarchSteps", std::format("{}", features.rayMarchSteps));
 
     return line;
 }
