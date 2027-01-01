@@ -1,0 +1,256 @@
+#pragma once
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <functional>
+#include <nxt/graphics/rhi/rhi.hpp>
+#include <span>
+#include <vector>
+
+namespace nxt::renderer {
+
+namespace rhi = ::nxt::graphics::rhi;
+
+/// @brief 볼륨 텍스처 가로 복셀 수이다 (6-B1). 정적 볼륨 하나의 고정 해상도이다.
+inline constexpr std::uint32_t kVolumeTextureWidth = 32u;
+
+/// @brief 볼륨 텍스처 세로 복셀 수이다 (6-B1).
+inline constexpr std::uint32_t kVolumeTextureHeight = 32u;
+
+/// @brief 볼륨 텍스처 깊이(슬라이스 수)이다 (6-B1).
+inline constexpr std::uint32_t kVolumeTextureDepth = 32u;
+
+/// @brief 복셀당 채널 수이다. R=밀도, G=색 R, B=색 G, A=색 B 순서이다 (6-B1).
+inline constexpr std::uint32_t kVolumeTextureChannels = 4u;
+
+/// @brief 볼륨 전체 복셀 수이다 (32 × 32 × 32 = 32,768).
+inline constexpr std::uint32_t kVolumeTextureVoxelCount =
+    kVolumeTextureWidth * kVolumeTextureHeight * kVolumeTextureDepth;
+
+/// @brief RGBA32F 텍셀 하나의 바이트 수이다 (4채널 × 4바이트 = 16).
+inline constexpr std::uint32_t kVolumeTextureTexelBytes =
+    kVolumeTextureChannels * static_cast<std::uint32_t>(sizeof(float));
+
+/// @brief 볼륨 이미지가 차지하는 GPU 바이트이다 (32,768 × 16 = 524,288).
+inline constexpr std::uint64_t kVolumeTextureBytes =
+    static_cast<std::uint64_t>(kVolumeTextureVoxelCount) * kVolumeTextureTexelBytes;
+
+/// @brief CPU 초기 데이터가 담는 float 수이다 (32,768 × 4 = 131,072).
+inline constexpr std::size_t kVolumeTextureFloatCount =
+    static_cast<std::size_t>(kVolumeTextureVoxelCount) * static_cast<std::size_t>(kVolumeTextureChannels);
+
+/// @brief 샘플링 검증 compute 셰이더의 descriptor set 번호이다.
+inline constexpr std::uint32_t kVolumeSampleSet = 0u;
+
+/// @brief 검증 셰이더가 읽는 sampler3D binding 번호이다.
+inline constexpr std::uint32_t kVolumeSampleSamplerBinding = 0u;
+
+/// @brief 검증 셰이더가 프로브 결과를 쓰는 storage buffer binding 번호이다.
+inline constexpr std::uint32_t kVolumeSampleOutputBinding = 1u;
+
+/// @brief 샘플링 검증 프로브 수이다. volume_sample.comp의 프로브 분기와 같아야 한다.
+inline constexpr std::uint32_t kVolumeSampleProbeCount = 4u;
+
+/// @brief 검증 셰이더의 local_size_x이다. 프로브 수 이상이어야 한다.
+inline constexpr std::uint32_t kVolumeSampleWorkgroupSize = 4u;
+
+/// @brief 프로브 결과가 차지하는 float 수이다 (4프로브 × RGBA 4 = 16).
+inline constexpr std::uint32_t kVolumeSampleOutputFloats = kVolumeSampleProbeCount * kVolumeTextureChannels;
+
+/// @brief 프로브 결과 storage buffer 크기(바이트)이다 (16 × 4 = 64).
+inline constexpr std::uint64_t kVolumeSampleOutputBytes =
+    static_cast<std::uint64_t>(kVolumeSampleOutputFloats) * sizeof(float);
+
+/// @brief GPU 샘플 값과 CPU 기대 값의 허용 오차이다.
+inline constexpr float kVolumeSampleTolerance = 1.0e-4f;
+
+static_assert(kVolumeSampleWorkgroupSize >= kVolumeSampleProbeCount, "volume sample workgroup must cover every probe.");
+static_assert(kVolumeTextureTexelBytes == 16u, "RGBA32F texel must be 16 bytes.");
+
+/**
+ * @brief 볼륨 텍셀 하나의 CPU 값이다.
+ *
+ * R 채널은 밀도, GBA 채널은 색(RGB)을 담는다. 6-B3의 전송 함수(tf)와 컬러맵은
+ * 이 채널을 입력으로 밀도->색·투명도를 계산한다.
+ */
+struct VolumeTexel {
+    /// @brief 밀도이다. 0 이상 1 이하이다.
+    float density = 0.0f;
+
+    /// @brief 색 RGB 성분이다. 각 성분은 0 이상 1 이하이다.
+    std::array<float, 3> color{};
+};
+
+/// @brief 텍셀을 GPU가 읽는 RGBA32F 채널 순서로 담는다. R=밀도, GBA=색이다.
+[[nodiscard]]
+constexpr std::array<float, 4> packVolumeTexel(const VolumeTexel& texel) noexcept {
+    return std::array<float, 4>{texel.density, texel.color[0], texel.color[1], texel.color[2]};
+}
+
+/// @brief 복셀 좌표만으로 결정적 초기 밀도·색을 계산한다.
+[[nodiscard]]
+VolumeTexel initialVolumeTexel(std::uint32_t x, std::uint32_t y, std::uint32_t z) noexcept;
+
+/**
+ * @brief 초기 정적 볼륨 데이터를 x->y->z 순서로 만든다.
+ *
+ * 배치는 3D 복사가 빈틈없다고 보는 순서와 같다: x가 가장 빠르고, 그 다음 y,
+ * 마지막이 z 슬라이스였다. 크기는 kVolumeTextureBytes와 같다.
+ */
+[[nodiscard]]
+std::vector<float> makeInitialVolumeData();
+
+/**
+ * @brief 샘플링 검증 프로브가 기대하는 텍셀 좌표이다.
+ *
+ * 프로브 0·1·2는 텍셀 중심을 샘플해 그 텍셀 값이 그대로 나와야 한다.
+ * 프로브 3은 범위 밖 (u=-0.5, v=1.5, w=중앙)을 샘플해 ClampToEdge 래핑이
+ * (x=0, y=height-1, z=depth/2) 텍셀에 고정되는지 확인한다. volume_sample.comp의
+ * 프로브 분기와 같은 좌표여야 한다.
+ */
+struct VolumeProbeTexel {
+    std::uint32_t x = 0;
+    std::uint32_t y = 0;
+    std::uint32_t z = 0;
+};
+
+/// @brief 프로브 번호에 따른 기대 텍셀 좌표이다.
+[[nodiscard]]
+constexpr VolumeProbeTexel volumeProbeTexel(std::uint32_t probe) noexcept {
+    switch (probe) {
+        case 0u:
+            return VolumeProbeTexel{.x = 0u, .y = 0u, .z = 0u};
+        case 1u:
+            return VolumeProbeTexel{
+                .x = kVolumeTextureWidth - 1u, .y = kVolumeTextureHeight - 1u, .z = kVolumeTextureDepth - 1u};
+        case 2u:
+            return VolumeProbeTexel{
+                .x = kVolumeTextureWidth / 2u, .y = kVolumeTextureHeight / 2u, .z = kVolumeTextureDepth / 2u};
+        default:
+            return VolumeProbeTexel{.x = 0u, .y = kVolumeTextureHeight - 1u, .z = kVolumeTextureDepth / 2u};
+    }
+}
+
+/**
+ * @brief 3D 볼륨 텍스처의 sampler 설정이다.
+ *
+ * 필터는 Linear(텍셀 중심에서는 정확히 그 텍셀 값), 밉 선택은 Nearest(밉 1단계),
+ * U·V·W 래핑은 모두 ClampToEdge이다. 깊이 비교는 쓰지 않는다.
+ */
+[[nodiscard]]
+constexpr rhi::SamplerDesc volumeSamplerDesc() noexcept {
+    return rhi::SamplerDesc{
+        .magFilter = rhi::Filter::Linear,
+        .minFilter = rhi::Filter::Linear,
+        .mipmapMode = rhi::MipmapMode::Nearest,
+        .addressU = rhi::AddressMode::ClampToEdge,
+        .addressV = rhi::AddressMode::ClampToEdge,
+        .addressW = rhi::AddressMode::ClampToEdge,
+    };
+}
+
+/**
+ * @brief 정적 3D 볼륨 텍스처의 이미지·뷰·샘플러와 샘플링 검증을 소유한다.
+ *
+ * 생성 때 CPU 초기 데이터를 스테이징 buffer에서 3D 이미지로 복사하고
+ * ShaderReadOnlyOptimal로 전이한 뒤, 검증 compute 셰이더로 네 지점을 샘플해
+ * CPU 기대 값과 비교한다. 결과는 로그로 남고 validationMismatches()로 읽는다.
+ * 검증용 shader·pipeline·descriptor·buffer는 생성 안에서만 쓰고 정리하며,
+ * 남는 것은 3D image·view·sampler이다.
+ *
+ * 6-A의 2D 64x64 밀도 이미지 16슬롯과 별개인 정적 볼륨 하나의 계약이다.
+ * 6-B2의 레이 마칭 패스가 이 view와 sampler를 소비한다.
+ *
+ * @note 수명을 가진 객체다. device·작업 queue보다 먼저 파괴해야 한다.
+ */
+class VolumeTexture final {
+public:
+    VolumeTexture(const rhi::Device& device, std::span<const std::uint32_t> samplerShader);
+    ~VolumeTexture();
+
+    VolumeTexture(const VolumeTexture&) = delete;
+    VolumeTexture& operator=(const VolumeTexture&) = delete;
+    VolumeTexture(VolumeTexture&&) = delete;
+    VolumeTexture& operator=(VolumeTexture&&) = delete;
+
+    /// @brief 볼륨 텍스처가 만들어졌고 사용 가능한지 반환한다.
+    [[nodiscard]]
+    bool enabled() const noexcept {
+        return enabled_;
+    }
+
+    /// @brief 볼륨 텍스처 형식이다. RGBA32F이며 R=밀도, GBA=색이다.
+    [[nodiscard]]
+    static constexpr rhi::Format format() noexcept {
+        return rhi::Format::R32G32B32A32Sfloat;
+    }
+
+    /// @brief 활성 볼륨 텍스처 하나의 차지하는 GPU 바이트이다.
+    [[nodiscard]]
+    static constexpr std::uint64_t memoryBytesFor() noexcept {
+        return kVolumeTextureBytes;
+    }
+
+    /// @brief 실제로 잡아 둔 GPU 바이트이다. 비활성이면 0이다.
+    [[nodiscard]]
+    std::uint64_t gpuBytes() const noexcept {
+        return enabled_ ? memoryBytesFor() : 0u;
+    }
+
+    /// @brief 볼륨 3D 이미지이다. RenderGraph 배리어의 resolveImage에 쓴다.
+    [[nodiscard]]
+    rhi::Image image() const noexcept {
+        return allocation_.image;
+    }
+
+    /// @brief 볼륨 3D 이미지 뷰이다. 6-B2 레이 마칭 패스가 샘플링에 쓴다.
+    [[nodiscard]]
+    rhi::ImageView view() const noexcept {
+        return view_;
+    }
+
+    /// @brief 볼륨 텍스처 sampler이다. volumeSamplerDesc() 설정을 따른다.
+    [[nodiscard]]
+    rhi::Sampler sampler() const noexcept {
+        return sampler_;
+    }
+
+    /// @brief 검증 프로브 중 기대 값과 일치한 수이다.
+    [[nodiscard]]
+    std::uint32_t validationMatches() const noexcept {
+        return validationMatches_;
+    }
+
+    /// @brief 검증 프로브 중 기대 값과 어긋난 수이다. 0이면 검증 통과다.
+    [[nodiscard]]
+    std::uint32_t validationMismatches() const noexcept {
+        return validationMismatches_;
+    }
+
+    /// @brief 검증 프로브에서 관측한 최대 절대 오차이다.
+    [[nodiscard]]
+    float validationMaxDelta() const noexcept {
+        return validationMaxDelta_;
+    }
+
+    /// @brief 이미지·뷰·샘플러를 해제한다. device.waitIdle() 뒤에 호출한다.
+    void destroy() noexcept;
+
+private:
+    void uploadInitialData();
+    void validateSamples(std::span<const std::uint32_t> sampleShader);
+    void submitOnce(const std::function<void(rhi::CommandEncoder&)>& record);
+
+    const rhi::Device& device_;
+    bool enabled_{false};
+    bool destroyed_{false};
+    rhi::ImageAllocation allocation_{};
+    rhi::ImageView view_{};
+    rhi::Sampler sampler_{};
+    std::uint32_t validationMatches_{0};
+    std::uint32_t validationMismatches_{0};
+    float validationMaxDelta_{0.0f};
+};
+
+} // namespace nxt::renderer

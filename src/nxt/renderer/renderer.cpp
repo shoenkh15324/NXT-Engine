@@ -253,8 +253,8 @@ Renderer::Renderer(const rhi::Device& device, jobs::Scheduler& scheduler, const 
       particleVolumePass_(device, scheduler, desc.features.compute && particleRenderShadersPresent(desc),
                           desc.features.particleCount, desc.shaders.particleUpdateCompute,
                           desc.shaders.volumeUpdateCompute),
-      particleVolumeRenderPass_(device, makeParticleVolumeRenderPassDesc(desc, sceneColorFormat_),
-                                particleVolumePass_),
+      particleVolumeRenderPass_(device, makeParticleVolumeRenderPassDesc(desc, sceneColorFormat_), particleVolumePass_),
+      volumeTexture_(device, desc.shaders.volumeSampleCompute),
       instanceUploader_(device),
       transientPool_(makeTransientCreateFunction(device), makeTransientDestroyFunction(device)),
       uploadQueue_(device,
@@ -330,6 +330,15 @@ void Renderer::logStartupState(const RendererDesc& desc) {
     }
     NXT_LOG_INFO(Renderer, None, "postprocess: enabled={} exposure={:.2f}", postProcessPass_.enabled() ? "on" : "off",
                  postProcessPass_.exposure());
+    if (!volumeTexture_.enabled()) {
+        NXT_LOG_WARN(Renderer, Texture, "volume texture disabled: volume sample shader is unavailable");
+    }
+    NXT_LOG_INFO(Renderer, Texture,
+                 "volume texture: enabled={} size={}x{}x{} format=rgba32f channels=rgba(density,color) gpuBytes={} "
+                 "filter=linear wrap=clampToEdge validation=matched={}/{} mismatched={} maxDelta={:.6f}",
+                 volumeTexture_.enabled() ? "on" : "off", kVolumeTextureWidth, kVolumeTextureHeight,
+                 kVolumeTextureDepth, volumeTexture_.gpuBytes(), volumeTexture_.validationMatches(),
+                 kVolumeSampleProbeCount, volumeTexture_.validationMismatches(), volumeTexture_.validationMaxDelta());
 }
 
 void Renderer::reserveFrameResources(const RendererDesc& desc) {
@@ -400,6 +409,9 @@ Renderer::~Renderer() {
     computePass_.destroy();
     particleVolumeRenderPass_.destroy();
     particleVolumePass_.destroy();
+    const std::uint64_t volumeTextureBytes = volumeTexture_.gpuBytes();
+    volumeTexture_.destroy();
+    NXT_LOG_INFO(Renderer, Texture, "gpu volume texture cleared: bytes={}", volumeTextureBytes);
     transientPool_.destroyAll();
 
     textureUploader_.reset();

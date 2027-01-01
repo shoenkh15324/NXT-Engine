@@ -95,7 +95,8 @@ struct DrawIndexedCommand {
  *
  * bufferRowLength와 bufferImageHeight가 0이면 데이터가 밉 크기에 맞춰
  * 빈틈없이 채워졌다고 본다. 2-B2는 CpuImage의 행 우선 RGBA8 데이터를 그대로
- * 올리므로 둘 다 0을 쓴다.
+ * 올리므로 둘 다 0을 쓴다. 6-B1의 3D 볼륨 복사도 x가 가장 빠르고 y, z 슬라이스
+ * 순서로 빈틈없이 채운 buffer를 그대로 올린다.
  */
 struct BufferImageCopy {
     /// @brief 원본 buffer 안의 시작 바이트이다. 4바이트 배수여야 한다.
@@ -110,16 +111,16 @@ struct BufferImageCopy {
     /// @brief 복사 대상 밉 단계이다.
     std::uint32_t mipLevel = 0;
 
-    /// @brief 대상 이미지 안의 시작 위치이다.
-    Offset2D imageOffset{};
+    /// @brief 대상 이미지 안의 시작 위치이다. 3D 이미지는 z를 쓴다.
+    Offset3D imageOffset{};
 
-    /// @brief 복사할 픽셀 크기이다. 0이면 안 된다.
-    Extent2D imageExtent;
+    /// @brief 복사할 픽셀 크기이다. 0이면 안 된다. 2D 이미지는 depth가 1이다.
+    Extent3D imageExtent;
 
-    /// @brief 복사 대상의 시작 배열 레이어이다.
+    /// @brief 복사 대상의 시작 배열 레이어이다. 3D 이미지는 0이어야 한다.
     std::uint32_t baseArrayLayer = 0;
 
-    /// @brief 복사할 배열 레이어 수이다. 1 이상이어야 한다.
+    /// @brief 복사할 배열 레이어 수이다. 1 이상이어야 한다. 3D 이미지는 1이다.
     std::uint32_t layerCount = 1;
 };
 
@@ -128,6 +129,7 @@ struct BufferImageCopy {
  *
  * oldLayout이 Undefined인 첫 전이는 sourceStage = TopOfPipe,
  * sourceAccess = None을 쓴다. 2-B2는 색 이미지만 다루므로 aspect는 항상 color다.
+ * 3D 볼륨 이미지는 layerCount=1이 이미지 전체 깊이를 덮는다.
  */
 struct ImageBarrier {
     /// @brief 전이 전 layout이다.

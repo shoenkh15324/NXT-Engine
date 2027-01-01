@@ -30,6 +30,7 @@
 #include <nxt/renderer/texture/texture_registry.hpp>
 #include <nxt/renderer/texture/texture_sampler.hpp>
 #include <nxt/renderer/texture/texture_upload.hpp>
+#include <nxt/renderer/texture/volume_texture.hpp>
 #include <nxt/renderer/upload/instance_upload.hpp>
 #include <nxt/renderer/upload/upload_queue.hpp>
 #include <nxt/renderer/world/world.hpp>
@@ -475,6 +476,9 @@ private:
 
     /// @brief compute가 갱신한 입자·볼륨을 소비하는 그래픽스 패스이다 (6-A2).
     ParticleVolumeRenderPass particleVolumeRenderPass_;
+
+    /// @brief 정적 3D 볼륨 텍스처(이미지·뷰·샘플러)와 생성 시 샘플링 검증을 소유한다 (6-B1).
+    VolumeTexture volumeTexture_;
 
     // --- 프레임 임시 자원 ---
 

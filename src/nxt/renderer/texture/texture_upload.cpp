@@ -240,8 +240,8 @@ std::optional<GpuTexture> TextureUploader::upload(const TextureUploadData& data)
                                        .bufferRowLength = 0,
                                        .bufferImageHeight = 0,
                                        .mipLevel = 0,
-                                       .imageOffset = {},
-                                       .imageExtent = {plan.width, plan.height},
+                                       .imageOffset = rhi::Offset3D{0, 0, 0},
+                                       .imageExtent = rhi::Extent3D{plan.width, plan.height, 1u},
                                    });
         encoder->imageBarrier(image.image, rhi::ImageBarrier{
                                                .oldLayout = rhi::ImageLayout::TransferDstOptimal,
@@ -302,8 +302,8 @@ std::optional<GpuTexture> TextureUploader::upload(const TextureUploadData& data)
                                        .bufferRowLength = 0,
                                        .bufferImageHeight = 0,
                                        .mipLevel = 0,
-                                       .imageOffset = {},
-                                       .imageExtent = {plan.width, plan.height},
+                                       .imageOffset = rhi::Offset3D{0, 0, 0},
+                                       .imageExtent = rhi::Extent3D{plan.width, plan.height, 1u},
                                    });
 
         encoder->imageBarrier(image.image, rhi::ImageBarrier{

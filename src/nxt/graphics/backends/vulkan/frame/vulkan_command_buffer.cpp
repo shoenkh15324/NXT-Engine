@@ -6,8 +6,8 @@
 #include <nxt/core/diagnostics/log.hpp>
 #include <nxt/graphics/backends/vulkan/common/vulkan_check.hpp>
 #include <nxt/graphics/backends/vulkan/common/vulkan_types.hpp>
-#include <nxt/graphics/backends/vulkan/frame/vulkan_render_pass.hpp>
 #include <nxt/graphics/backends/vulkan/core/vulkan_device.hpp>
+#include <nxt/graphics/backends/vulkan/frame/vulkan_render_pass.hpp>
 #include <nxt/graphics/rhi/core/device.hpp>
 #include <nxt/graphics/rhi/frame/command_buffer.hpp>
 #include <vector>
@@ -239,7 +239,8 @@ public:
         NXT_ASSERT_MSG(source.valid(), "유효하지 않은 source buffer에서 이미지로 복사하려 했다.");
         NXT_ASSERT_MSG(destination.valid(), "유효하지 않은 destination image로 복사하려 했다.");
         NXT_ASSERT_MSG((region.bufferOffset % 4) == 0, "buffer-to-image copy의 offset은 4바이트 배수여야 한다.");
-        NXT_ASSERT_MSG((region.imageExtent.width > 0) && (region.imageExtent.height > 0),
+        NXT_ASSERT_MSG((region.imageExtent.width > 0) && (region.imageExtent.height > 0) &&
+                           (region.imageExtent.depth > 0),
                        "buffer-to-image copy의 크기가 0이다.");
         NXT_ASSERT_MSG(region.layerCount > 0, "buffer-to-image copy의 레이어 범위가 0이다.");
 
@@ -251,9 +252,12 @@ public:
         copy.imageSubresource.mipLevel = region.mipLevel;
         copy.imageSubresource.baseArrayLayer = region.baseArrayLayer;
         copy.imageSubresource.layerCount = region.layerCount;
-        copy.imageOffset = vk::Offset3D{static_cast<std::int32_t>(region.imageOffset.x),
-                                        static_cast<std::int32_t>(region.imageOffset.y), 0};
-        copy.imageExtent = vk::Extent3D{region.imageExtent.width, region.imageExtent.height, 1};
+        copy.imageOffset = vk::Offset3D{
+            static_cast<std::int32_t>(region.imageOffset.x),
+            static_cast<std::int32_t>(region.imageOffset.y),
+            static_cast<std::int32_t>(region.imageOffset.z),
+        };
+        copy.imageExtent = vk::Extent3D{region.imageExtent.width, region.imageExtent.height, region.imageExtent.depth};
 
         commandBuffer_.copyBufferToImage(toVkHandle<vk::Buffer>(source), toVkHandle<vk::Image>(destination),
                                          toVulkan(rhi::ImageLayout::TransferDstOptimal), 1, &copy);
@@ -265,7 +269,8 @@ public:
         NXT_ASSERT_MSG(source.valid(), "유효하지 않은 source image에서 캡처하려 했다.");
         NXT_ASSERT_MSG(destination.valid(), "유효하지 않은 destination buffer로 캡처하려 했다.");
         NXT_ASSERT_MSG((region.bufferOffset % 4) == 0, "image-to-buffer copy의 offset은 4바이트 배수여야 한다.");
-        NXT_ASSERT_MSG((region.imageExtent.width > 0) && (region.imageExtent.height > 0),
+        NXT_ASSERT_MSG((region.imageExtent.width > 0) && (region.imageExtent.height > 0) &&
+                           (region.imageExtent.depth > 0),
                        "image-to-buffer copy의 크기가 0이다.");
         NXT_ASSERT_MSG(region.layerCount > 0, "image-to-buffer copy의 레이어 범위가 0이다.");
 
@@ -277,9 +282,12 @@ public:
         copy.imageSubresource.mipLevel = region.mipLevel;
         copy.imageSubresource.baseArrayLayer = region.baseArrayLayer;
         copy.imageSubresource.layerCount = region.layerCount;
-        copy.imageOffset = vk::Offset3D{static_cast<std::int32_t>(region.imageOffset.x),
-                                        static_cast<std::int32_t>(region.imageOffset.y), 0};
-        copy.imageExtent = vk::Extent3D{region.imageExtent.width, region.imageExtent.height, 1};
+        copy.imageOffset = vk::Offset3D{
+            static_cast<std::int32_t>(region.imageOffset.x),
+            static_cast<std::int32_t>(region.imageOffset.y),
+            static_cast<std::int32_t>(region.imageOffset.z),
+        };
+        copy.imageExtent = vk::Extent3D{region.imageExtent.width, region.imageExtent.height, region.imageExtent.depth};
 
         commandBuffer_.copyImageToBuffer(toVkHandle<vk::Image>(source), toVulkan(rhi::ImageLayout::TransferSrcOptimal),
                                          toVkHandle<vk::Buffer>(destination), 1, &copy);

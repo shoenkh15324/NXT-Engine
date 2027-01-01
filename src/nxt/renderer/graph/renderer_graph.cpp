@@ -224,6 +224,8 @@ std::uint32_t Renderer::record(rhi::CommandEncoder& encoder, const FrameContext&
     stats.postprocessMemoryBytes =
         postProcessPass_.enabled() ? PostProcessPass::transientMemoryBytes(context.extent) : 0u;
     stats.particleMemoryBytes = particleVolumePass_.memoryBytes();
+    stats.volumeMemoryBytes = volumeTexture_.gpuBytes();
+
     const bool multiIndirectActive = indirectGpuWriter_.multiIndirect() && indirectGpuWriter_.ready();
     if (multiIndirectActive) {
         const std::size_t segmentCount = indirectGpuWriter_.multiSegments().size();
@@ -296,8 +298,7 @@ Renderer::GraphBuildResult Renderer::buildGraph(RenderGraph& graph, const FrameC
             }
         }
         if (particleVolumePass_.enabled()) {
-            volumeDensity = graph.importResource("volumeDensity",
-                                                 particleVolumePass_.densityView(context.frameNumber),
+            volumeDensity = graph.importResource("volumeDensity", particleVolumePass_.densityView(context.frameNumber),
                                                  particleVolumePass_.densityFormat(), ResourceUsage::Sampled,
                                                  ResourceUsage::Sampled);
             if (volumeDensity.has_value()) {
@@ -530,9 +531,8 @@ Renderer::GraphBuildResult Renderer::buildGraph(RenderGraph& graph, const FrameC
                         target.colorLoadOp = rhi::AttachmentLoadOp::Load;
                         target.depthLoadOp = rhi::AttachmentLoadOp::Load;
                         target.storeDepth = particleVolumeRenderOn;
-                        target.colorFinalLayout = gridTargetConsumedLater
-                                                      ? rhi::ImageLayout::ColorAttachmentOptimal
-                                                      : rhi::ImageLayout::PresentSrc;
+                        target.colorFinalLayout = gridTargetConsumedLater ? rhi::ImageLayout::ColorAttachmentOptimal
+                                                                          : rhi::ImageLayout::PresentSrc;
                         envPass_.recordGrid(encoder, target, frameContext);
                     });
             }

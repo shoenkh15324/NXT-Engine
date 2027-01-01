@@ -14,8 +14,7 @@ Sampler createSampler(const Device& device, const SamplerDesc& desc) {
     createInfo.mipmapMode = vulkan::toVulkan(desc.mipmapMode);
     createInfo.addressModeU = vulkan::toVulkan(desc.addressU);
     createInfo.addressModeV = vulkan::toVulkan(desc.addressV);
-    // 2차원 텍스처라 W wrap은 쓰이지 않는다. U를 그대로 두어 기본값을 유지한다.
-    createInfo.addressModeW = vulkan::toVulkan(desc.addressU);
+    createInfo.addressModeW = vulkan::toVulkan(desc.addressW);
     createInfo.mipLodBias = 0.0f;
 
     // 2-B는 anisotropy·compare를 쓰지 않는다 (texture-contract.md §3.2).
@@ -35,9 +34,10 @@ Sampler createSampler(const Device& device, const SamplerDesc& desc) {
     VK_CHECK(created.result);
 
     const Sampler sampler = vulkan::fromVkHandle<SamplerTag>(created.value);
-    NXT_LOG_DEBUG(Graphics, Vulkan, "sampler created: sampler={:#x} mag={} min={} mip={}", sampler.value(),
-                  vk::to_string(createInfo.magFilter), vk::to_string(createInfo.minFilter),
-                  vk::to_string(createInfo.mipmapMode));
+    NXT_LOG_DEBUG(Graphics, Vulkan, "sampler created: sampler={:#x} mag={} min={} mip={} wrap={}/{}/{}",
+                  sampler.value(), vk::to_string(createInfo.magFilter), vk::to_string(createInfo.minFilter),
+                  vk::to_string(createInfo.mipmapMode), vk::to_string(createInfo.addressModeU),
+                  vk::to_string(createInfo.addressModeV), vk::to_string(createInfo.addressModeW));
     return sampler;
 }
 

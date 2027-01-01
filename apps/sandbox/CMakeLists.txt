@@ -47,6 +47,7 @@ nxt_add_shaders(NXT_SCENE_SPV
     ../../shaders/compute/indirect_cull.comp
     ../../shaders/compute/particle_update.comp
     ../../shaders/compute/volume_update.comp
+    ../../shaders/compute/volume_sample.comp
     ../../shaders/particle/particle_volume.vert
     ../../shaders/particle/particle_volume.frag
     ../../shaders/ibl/ibl_irradiance.comp

@@ -16,8 +16,8 @@ std::unique_ptr<FrameLoop> FrameLoop::create(const rhi::Device& device, rhi::Swa
                                              ComputeFlushFunction computeFlush) {
     NXT_ASSERT_MSG(record != nullptr, "그릴 내용을 기록할 함수가 없다.");
     // make_unique는 private 생성자를 못 부른다. 여기서만 new를 쓴다 (rhi factory와 같은 이유)
-    return std::unique_ptr<FrameLoop>(new FrameLoop(device, swapchain, std::move(record), std::move(uploadFlush),
-                                                    std::move(computeFlush)));
+    return std::unique_ptr<FrameLoop>(
+        new FrameLoop(device, swapchain, std::move(record), std::move(uploadFlush), std::move(computeFlush)));
 }
 
 FrameLoop::FrameLoop(const rhi::Device& device, rhi::Swapchain& swapchain, RecordFunction record,
@@ -203,8 +203,11 @@ void FrameLoop::recordCapture(rhi::CommandEncoder& encoder, std::uint32_t imageI
                                         .destinationStage = rhi::PipelineStage::Transfer,
                                         .destinationAccess = rhi::Access::TransferRead,
                                     });
-        encoder.copyImageToBuffer(image, rhi::BufferImageCopy{.imageExtent = swapchain_.extent()},
-                                  captureBuffer_.buffer);
+        const rhi::Extent2D captureExtent = swapchain_.extent();
+        encoder.copyImageToBuffer(
+            image,
+            rhi::BufferImageCopy{.imageExtent = rhi::Extent3D{captureExtent.width, captureExtent.height, 1u}},
+            captureBuffer_.buffer);
         encoder.imageBarrier(image, rhi::ImageBarrier{.oldLayout = rhi::ImageLayout::TransferSrcOptimal,
                                                       .newLayout = rhi::ImageLayout::PresentSrc,
                                                       .sourceStage = rhi::PipelineStage::Transfer,
