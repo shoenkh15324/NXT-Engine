@@ -25,7 +25,7 @@ git show <hash> -- <핵심 파일>
 
 | 모듈 | 주요 소스 | 테스트 타깃 | 빠른 검증 |
 |---|---|---|---|
-| core / jobs | `src/nxt/core/` (`jobs/*`, `concurrency/*`, `event/*`, `memory/*`, `diagnostics/*`, `handle/*`, `containers/*`, `time/*`) | `nxt_core_tests`, `nxt_core_stress_tests` (`tests/nxt/core/`) | `tools/linux/verify-module.sh core` (stress: `core-stress`) |
+| core / jobs | `src/nxt/core/` (`jobs/*`, `concurrency/*`, `event/*`, `memory/*`, `diagnostics/*`, `handle/*`, `time/*`) | `nxt_core_tests`, `nxt_core_stress_tests` (`tests/nxt/core/`) | `tools/linux/verify-module.sh core` (stress: `core-stress`) |
 | math | `src/nxt/math/` | `nxt_math_tests` (`tests/nxt/math/`) | `tools/linux/verify-module.sh math` |
 | platform | `src/nxt/platform/` (`window/*`, `input/*`, `filesystem/*`, `backends/*`) | `nxt_platform_tests` (`tests/nxt/platform/`) | `tools/linux/verify-module.sh platform` |
 | graphics / RHI | `src/nxt/graphics/rhi/`, `src/nxt/graphics/backends/vulkan/` | `nxt_graphics_tests` (`tests/nxt/graphics/`) | `tools/linux/verify-module.sh graphics` |

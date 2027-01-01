@@ -17,7 +17,6 @@
 | **event** | `event`, `event_queue`, `dispatcher` | 이벤트 게시·소비·핸들러 디스패치입니다. 엔진이 프레임 경계에서 이벤트를 처리할 때 씁니다. |
 | **handle** | `handle`, `handle_manager` | 세대가 있는 핸들입니다. 해제된 핸들을 잘못 쓰면 조용히 통과하지 않고 거부할 수 있습니다. |
 | **time** | `time`, `timer` | 현재 시각과 경과 시간 측정입니다. 입력 dt 계산과 계측에 씁니다. |
-| **containers** | `intrusive_list` | 내부 연결 리스트 컨테이너입니다. |
 
 ---
 
@@ -40,4 +39,3 @@
 | `src/nxt/core/event/` | `event.hpp`, `event_queue.hpp`, `dispatcher.hpp` |
 | `src/nxt/core/handle/` | `handle.hpp`, `handle_manager.hpp` |
 | `src/nxt/core/time/` | `time.hpp`, `timer.hpp` |
-| `src/nxt/core/containers/` | `intrusive_list.hpp` |
