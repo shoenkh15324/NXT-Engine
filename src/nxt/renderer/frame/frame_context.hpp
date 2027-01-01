@@ -45,7 +45,7 @@ enum class SkyboxMode : std::uint8_t {
 const char* skyboxModeName(SkyboxMode mode) noexcept;
 
 /**
- * @brief 볼륨 전송 함수(tf) 프리셋이다. F4 키가 순환한다.
+ * @brief 볼륨 전송 함수(tf) 프리셋이다. F5 키가 순환한다.
  *
  * EnvironmentPreset과 같은 자리에 두는 이유는 렌더러·엔진·CLI가 공유하는
  * 프레임 계약이기 때문이다. LUT 아틀라스의 행 순서가 이 열거 순서와 같다.
@@ -157,7 +157,7 @@ struct FrameContext {
     EnvironmentSettings environment{};
 
     /// @brief 이번 프레임의 볼륨 전송 함수 프리셋이다 (6-B3). 시작값은 RenderFeatures에서
-    ///        오고 실행 중 F4 전환은 Engine이 갱신해 매 프레임 이 값으로 넘긴다.
+    ///        오고 실행 중 F5 전환은 Engine이 갱신해 매 프레임 이 값으로 넘긴다.
     VolumeTransferPreset volumeTransfer = VolumeTransferPreset::BlueRed;
 
     /**

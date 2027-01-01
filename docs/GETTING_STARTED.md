@@ -329,7 +329,7 @@ Debug 빌드는 검증 레이어를 자동으로 켭니다.
 > 캡처 중이 아닐 때는 마우스 회전이 적용되지 않습니다.
 > 환경 단축키는 카메라 입력과 분리돼 있습니다 (4-A5): `F1` 그리드 토글, `F2` skybox 모드 순환
 > (IBL on이면 procedural→cubemap→off, off이면 procedural↔off),
-> `F3` 프리셋 순환(dark→neutral→scientific), `F4` 볼륨 전송 함수 순환(texel→blue-red→blackbody→grayscale, 6-B3),
+> `F3` 프리셋 순환(dark→neutral→scientific), `F5` 볼륨 전송 함수 순환(texel→blue-red→blackbody→grayscale, 6-B3),
 > `Home` 전체 프레이밍, `R` 시작 자세와 속도 배율 1.0 복귀.
 
 ### 4.5 출력 이해하기
