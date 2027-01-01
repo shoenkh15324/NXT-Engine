@@ -229,7 +229,7 @@ std::uint32_t Renderer::record(rhi::CommandEncoder& encoder, const FrameContext&
     stats.postprocessMemoryBytes =
         postProcessPass_.enabled() ? PostProcessPass::transientMemoryBytes(context.extent) : 0u;
     stats.particleMemoryBytes = particleVolumePass_.memoryBytes();
-    stats.volumeMemoryBytes = volumeTexture_.gpuBytes();
+    stats.volumeMemoryBytes = volumeTexture_.gpuBytes() + volumeTransferFunction_.gpuBytes();
 
     const bool multiIndirectActive = indirectGpuWriter_.multiIndirect() && indirectGpuWriter_.ready();
     if (multiIndirectActive) {

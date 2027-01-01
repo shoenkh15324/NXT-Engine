@@ -25,7 +25,6 @@ TEST_CASE("volumetric ray march constants are the 6-B2 shader contract") {
     // 전송 함수 배율은 양수여야 화면에 볼륨이 보인다.
     CHECK(kVolumeTransferDensityScale > 0.0f);
     CHECK(kVolumeTransferOpacityScale > 0.0f);
-    CHECK(kVolumeTransferColorScale > 0.0f);
 
     // 기능·패스 기술자의 기본값이 계약 상수와 일치한다.
     const RendererFeatureDesc features{};

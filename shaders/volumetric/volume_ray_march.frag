@@ -1,16 +1,20 @@
 #version 450
 
 // 6-B2: 카메라 광선을 정적 볼륨 텍스처의 월드 박스 구간으로 보행하며 색과
-// 불투명도를 누적한다. 밀도(R)·색(GBA)의 전송 함수 매핑은 push constant
-// 배율로 한다(6-B3에서 1D LUT·컬러맵으로 확장한다).
+// 불투명도를 누적한다.
+// 6-B3: 전송 함수(tf)는 밀도를 색인하는 2D LUT다. 가로축이 밀도 [0,1]이고
+// 세로 행이 프리셋(texel·blue-red·blackbody·grayscale)이다. 행을 push constant로
+// 골라 실행 중 즉시 외관을 바꾼다.
 layout(set = 0, binding = 0) uniform sampler3D uVolume;
+layout(set = 0, binding = 1) uniform sampler2D uTransfer;
 
-// volumetric_ray_march_pass.hpp의 RayMarchPushConstants와 같은 배치이다.
+// volumetric_ray_march_pass.hpp의 RayMarchPushConstants와 같은 배치이다 (128바이트).
 layout(push_constant) uniform RayMarchPush {
     mat4 inverseViewProjection; // 근평면/원평면 역투영으로 픽셀 광선을 만든다.
-    vec4 volumeMin;             // xyz=박스 최소 월드 좌표, w=밀도 배율
-    vec4 volumeMax;             // xyz=박스 최대 월드 좌표, w=불투명도 배율
-    vec4 march;                 // x=화면 폭, y=화면 높이, z=스텝 수, w=색 배율
+    vec4 volumeMin;             // xyz=박스 최소 월드 좌표, w=LUT 색인 앞 밀도 배율
+    vec4 volumeMax;             // xyz=박스 최대 월드 좌표, w=LUT 알파 뒤 불투명도 배율
+    vec4 march;                 // x=화면 폭, y=화면 높이, z=스텝 수, w=0(예약)
+    vec4 transfer;              // x=LUT 행(프리셋), y=텍셀 색 모드(1=텍스처 GBA, 0=LUT)
 }
 pc;
 
@@ -91,10 +95,15 @@ void main() {
         // 면 근처의 반올림 오차는 ClampToEdge 샘플러가 흡수한다.
         const vec3 uvw = (world - pc.volumeMin.xyz) / (pc.volumeMax.xyz - pc.volumeMin.xyz);
         const vec4 texel = texture(uVolume, uvw);
-        // 전송 함수: R=밀도, GBA=색. 배율이 곧 밀도→불투명도·색 매핑이다.
-        const float density = max(texel.r * pc.volumeMin.w, 0.0);
-        const vec3 albedo = max(texel.gba * pc.march.w, vec3(0.0));
-        const float alpha = clamp(density * pc.volumeMax.w, 0.0, 1.0);
+        // 전송 함수: 밀도(R)를 정규화해 LUT 색인으로 쓴다. LUT는 256×4 아틀라스로
+        // 가로가 밀도 [0,1], 세로 행이 프리셋이다. 행 v는 (행+0.5)/4 — 4행 아틀라스의
+        // 정확한 텍셀 중심이라 세로 보간이 일어나지 않는다(프리셋 수는 계약 상수).
+        const float t = clamp(texel.r * pc.volumeMin.w, 0.0, 1.0);
+        const vec4 tf = texture(uTransfer, vec2(t, (pc.transfer.x + 0.5) * 0.25));
+        // 텍셀 프리셋은 색만 볼륨 텍스처 GBA에서 가져온다. 알파는 모든 프리셋이
+        // LUT ramp × 불투명도 배율로 통일한다.
+        const vec3 albedo = (pc.transfer.y > 0.5) ? max(texel.gba, vec3(0.0)) : max(tf.rgb, vec3(0.0));
+        const float alpha = clamp(tf.a * pc.volumeMax.w, 0.0, 1.0);
         colorSum += (transmittance * alpha) * albedo;
         transmittance *= (1.0 - alpha);
     }

@@ -273,6 +273,9 @@ void Win32Window::updateKeyState(std::uintptr_t virtualKey, bool down) noexcept 
         case VK_F3:
             setKeyState(input::Key::F3, down);
             break;
+        case VK_F4:
+            setKeyState(input::Key::F4, down);
+            break;
         case VK_HOME:
             setKeyState(input::Key::Home, down);
             break;

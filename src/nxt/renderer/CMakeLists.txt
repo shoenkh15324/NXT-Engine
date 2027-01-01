@@ -31,6 +31,7 @@ add_library(nxt_renderer STATIC
     passes/volumetric/volumetric_ray_march_pass.cpp
     passes/postprocess/compute_pass.cpp
     passes/postprocess/post_process_pass.cpp
+    passes/volumetric/volume_transfer_function.cpp
     mesh/mesh_upload.cpp
     mesh/mesh_registry.cpp
     texture/texture_upload.cpp
@@ -96,6 +97,7 @@ target_sources(nxt_renderer
             passes/volumetric/volumetric_ray_march_pass.hpp
             passes/postprocess/compute_pass.hpp
             passes/postprocess/post_process_pass.hpp
+            passes/volumetric/volume_transfer_function.hpp
 )
 
 # 같은 클래스 구현을 나눈 파일끼리만 공유하는 비공개 헤더다.

@@ -53,6 +53,7 @@ TEST_CASE("sandbox options default to the latest product features (3-D0-1)") {
     CHECK(options.features.particleCount == 1024u); // 6-A4
     CHECK(options.features.volumetric); // 6-B2
     CHECK(options.features.rayMarchSteps == 64u); // 6-B2
+    CHECK(options.features.transferPreset == nxt::renderer::VolumeTransferPreset::BlueRed); // 6-B3
 }
 
 TEST_CASE("sandbox feature switches share one definition (3-D0-1)") {
@@ -161,6 +162,30 @@ TEST_CASE("sandbox particle count is parsed (6-A4)") {
     {
         nxt::sandbox::Options options;
         CHECK_FALSE(parse(storage, {"sandbox", "--particles", "many"}, options));
+    }
+}
+
+TEST_CASE("sandbox volume transfer function is parsed (6-B3)") {
+    std::vector<std::string> storage;
+    {
+        nxt::sandbox::Options options;
+        REQUIRE(parse(storage, {"sandbox", "--tf", "blackbody"}, options));
+        CHECK(options.features.transferPreset == nxt::renderer::VolumeTransferPreset::Blackbody);
+    }
+    {
+        nxt::sandbox::Options options;
+        REQUIRE(parse(storage, {"sandbox", "--tf", "grayscale"}, options));
+        CHECK(options.features.transferPreset == nxt::renderer::VolumeTransferPreset::Grayscale);
+    }
+    {
+        nxt::sandbox::Options options;
+        REQUIRE(parse(storage, {"sandbox", "--tf", "texel"}, options));
+        CHECK(options.features.transferPreset == nxt::renderer::VolumeTransferPreset::Texel);
+    }
+    {
+        nxt::sandbox::Options options;
+        CHECK_FALSE(parse(storage, {"sandbox", "--tf", "rainbow"}, options));
+        CHECK_FALSE(parse(storage, {"sandbox", "--volumetric", "off", "--tf", "blue-red"}, options));
     }
 }
 

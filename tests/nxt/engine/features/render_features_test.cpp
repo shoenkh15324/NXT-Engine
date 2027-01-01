@@ -36,6 +36,7 @@ TEST_CASE("RenderFeatures defaults are the product defaults (3-D0-1)") {
     CHECK(features.particleCount == 1024u); // 6-A4
     CHECK(features.volumetric); // 6-B2
     CHECK(features.rayMarchSteps == 64u);   // 6-B2
+    CHECK(features.transferPreset == nxt::renderer::VolumeTransferPreset::BlueRed); // 6-B3
     CHECK(features.iblIrradianceSize == 32u);    // 5-D5
     CHECK(features.iblPrefilterSize == 128u);    // 5-D5
     CHECK(features.iblPrefilterMipLevels == 5u); // 5-D5
@@ -50,7 +51,7 @@ TEST_CASE("describeRenderFeatures is the single settings line (3-D0-1)") {
           "shadowPcf=on "
           "instancing=off multidraw=off bindless=on indirect=off gpuCull=off indirectVerify=off multiIndirect=off "
           "asyncCompute=off transferQueue=off postprocess=on exposure=1 compute=on particles=1024 volumetric=on "
-          "rayMarchSteps=64");
+          "rayMarchSteps=64 tf=blue-red");
 
     nxt::engine::RenderFeatures custom = features;
     custom.culling = false;
@@ -80,6 +81,7 @@ TEST_CASE("describeRenderFeatures is the single settings line (3-D0-1)") {
     custom.exposure = 2.5f;
     custom.volumetric = false; // 6-B2
     custom.rayMarchSteps = 256u; // 6-B2
+    custom.transferPreset = nxt::renderer::VolumeTransferPreset::Blackbody; // 6-B3
     CHECK(nxt::engine::describeRenderFeatures(custom).find("culling=off") != std::string::npos);
     CHECK(nxt::engine::describeRenderFeatures(custom).find("depth=off") != std::string::npos);
     CHECK(nxt::engine::describeRenderFeatures(custom).find("view=2d") != std::string::npos);
@@ -106,5 +108,6 @@ TEST_CASE("describeRenderFeatures is the single settings line (3-D0-1)") {
     CHECK(nxt::engine::describeRenderFeatures(custom).find("particles=4096") != std::string::npos);
     CHECK(nxt::engine::describeRenderFeatures(custom).find("volumetric=off") != std::string::npos);
     CHECK(nxt::engine::describeRenderFeatures(custom).find("rayMarchSteps=256") != std::string::npos);
+    CHECK(nxt::engine::describeRenderFeatures(custom).find("tf=blackbody") != std::string::npos);
     CHECK(nxt::engine::describeRenderFeatures(custom).find("exposure=2.5") != std::string::npos);
 }

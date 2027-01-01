@@ -330,6 +330,7 @@ Engine::Engine(const EngineDesc& desc, std::unique_ptr<platform::window::Window>
     gridEnabled_ = desc.features.grid;
     environmentPreset_ = desc.features.environmentPreset;
     gridScale_ = desc.features.gridScale;
+    volumeTransferPreset_ = desc.features.transferPreset;
     cachedView_ = camera_.view();
     cachedProjection_ = makeProjection(camera_, features_);
     cachedFrustum_ = math::Frustum::fromViewProjection(cachedProjection_ * cachedView_);
@@ -462,6 +463,7 @@ std::uint32_t Engine::recordFrame(rhi::CommandEncoder& encoder, const FrameTarge
             .view = view,
             .projection = projection,
             .environment = {skyboxMode_, gridEnabled_, environmentPreset_, gridScale_},
+            .volumeTransfer = volumeTransferPreset_,
             .drawList = drawList_.objects(),
             .batchList = (features_.instancing && !features_.multiIndirect) ? &batchList_ : nullptr,
             .lightDirection = lightDirView,
