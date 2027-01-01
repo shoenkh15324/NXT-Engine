@@ -40,8 +40,11 @@ struct SamplerDesc {
     /// @brief U가 범위를 벗어날 때 읽는 방식이다.
     AddressMode addressU = AddressMode::Repeat;
 
-    /// @brief V가 범위를 벗어날 때 읽는 방식이다. W는 2차원이라 U를 따른다.
+    /// @brief V가 범위를 벗어날 때 읽는 방식이다.
     AddressMode addressV = AddressMode::Repeat;
+
+    /// @brief W가 범위를 벗어날 때 읽는 방식이다. 3D 볼륨 텍스처의 z축에 쓴다.
+    AddressMode addressW = AddressMode::Repeat;
 
     /// @brief 깊이 비교 샘플러로 쓸지 여부이다. true면 compareOp로 비교한다.
     bool compareEnabled = false;

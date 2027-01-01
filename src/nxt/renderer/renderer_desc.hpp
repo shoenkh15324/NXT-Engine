@@ -169,6 +169,9 @@ struct RendererShaderSet {
 
     /// @brief ACES tonemap·bloom 합성 fragment 셰이더 SPIR-V 워드 배열이다 (5-D4).
     std::span<const std::uint32_t> tonemapFragment;
+
+    /// @brief 볼륨 텍스처 샘플링 검증 compute 셰이더 SPIR-V 워드 배열이다 (6-B1).
+    std::span<const std::uint32_t> volumeSampleCompute;
 };
 
 /// @brief 방향광 그림자 맵 설정이다.

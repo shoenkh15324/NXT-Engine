@@ -75,6 +75,23 @@ struct ImageDesc {
 
     /// @brief 큐브맵 이미지인지 여부이다. true면 arrayLayers는 6이어야 한다.
     bool cubemap = false;
+
+    /**
+     * @brief 깊이(슬라이스 수)이다.
+     *
+     * volume이 false인 2D 이미지는 1이어야 한다. volume이 true면 1 이상이어야 하고
+     * extent의 가로·세로와 함께 3D 볼륨 크기를 이룬다.
+     */
+    std::uint32_t depth = 1;
+
+    /**
+     * @brief 3D 볼륨 이미지인지 여부이다.
+     *
+     * true면 Vulkan imageType이 3D가 된다. 3D 이미지는 arrayLayers=1, cubemap=false여야
+     * 한다. 3D 이미지의 배리어와 복사는 레이어 1개(layerCount=1)로 이미지 전체 깊이를
+     * 덮는다.
+     */
+    bool volume = false;
 };
 
 /**
@@ -154,6 +171,10 @@ struct ImageViewDesc {
 
     /// @brief 큐브맵 view인지 여부이다.
     bool cubemap = false;
+
+    /// @brief 3D 볼륨 view인지 여부이다.
+    ///        true면 cubemap=false, arrayLayerCount=1이어야 한다.
+    bool volume = false;
 };
 
 /**

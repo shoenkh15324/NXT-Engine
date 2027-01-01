@@ -135,6 +135,7 @@ renderer::RendererDesc makeRendererDesc(const EngineDesc& desc, const RenderFeat
                 .bloomExtractFragment = desc.bloomExtractFragmentShader,
                 .bloomBlurFragment = desc.bloomBlurFragmentShader,
                 .tonemapFragment = desc.tonemapFragmentShader,
+                .volumeSampleCompute = desc.volumeSampleComputeShader,
             },
         .shadow =
             renderer::RendererShadowDesc{

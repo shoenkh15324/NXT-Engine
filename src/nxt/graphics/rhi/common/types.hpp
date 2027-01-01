@@ -22,4 +22,28 @@ struct Offset2D {
     std::uint32_t y = 0;
 };
 
+/// @brief 3차원 이미지(볼륨 텍스처)나 3D 복사 영역의 크기이다. 복셀 단위이다.
+struct Extent3D {
+    /// @brief 가로 길이.
+    std::uint32_t width = 0;
+
+    /// @brief 세로 길이.
+    std::uint32_t height = 0;
+
+    /// @brief 깊이(슬라이스 수)이다. 2차원 복사 영역에서는 1이다.
+    std::uint32_t depth = 1;
+};
+
+/// @brief 3차원 이미지 안의 위치이다. 복셀 단위이다.
+struct Offset3D {
+    /// @brief 가로 위치.
+    std::uint32_t x = 0;
+
+    /// @brief 세로 위치.
+    std::uint32_t y = 0;
+
+    /// @brief 깊이 위치.
+    std::uint32_t z = 0;
+};
+
 } // namespace nxt::graphics::rhi

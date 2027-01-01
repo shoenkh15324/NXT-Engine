@@ -34,6 +34,7 @@ add_library(nxt_renderer STATIC
     mesh/mesh_registry.cpp
     texture/texture_upload.cpp
     texture/texture_registry.cpp
+    texture/volume_texture.cpp
     graph/render_graph.cpp
     graph/transient_pool.cpp
     graph/renderer_graph.cpp
@@ -71,6 +72,7 @@ target_sources(nxt_renderer
             texture/texture_upload.hpp
             texture/texture_registry.hpp
             texture/texture_sampler.hpp
+            texture/volume_texture.hpp
             world/scene_proxy.hpp
             world/world.hpp
             passes/render_pass.hpp

@@ -1,0 +1,45 @@
+#version 450
+
+// 6-B1: 볼륨 텍스처 샘플링 검증 계약.
+// set 0 binding 0은 VolumeTexture의 3D view(RGBA32F)와 sampler3D를 묶는다.
+// set 0 binding 1은 프로브 결과(vec4 x 4)를 받는 storage buffer이다.
+layout(local_size_x = 4, local_size_y = 1, local_size_z = 1) in;
+
+layout(set = 0, binding = 0) uniform sampler3D uVolume;
+
+layout(set = 0, binding = 1) buffer VolumeSampleOutput {
+    vec4 values[];
+}
+uOutput;
+
+layout(push_constant) uniform PushConstants {
+    uint width;
+    uint height;
+    uint depth;
+    uint probeCount;
+}
+pc;
+
+// volumeProbeTexel(probe)와 같은 텍셀을 정규화 좌표로 가리킨다.
+// 프로브 0·1·2는 텍셀 중심, 프로브 3은 범위 밖 좌표로 ClampToEdge를 확인한다.
+vec3 probeCoordinate(uint probe) {
+    vec3 size = vec3(float(pc.width), float(pc.height), float(pc.depth));
+    if (probe == 0u) {
+        return vec3(0.5) / size;
+    }
+    if (probe == 1u) {
+        return (size - vec3(0.5)) / size;
+    }
+    if (probe == 2u) {
+        return (floor(size * 0.5) + vec3(0.5)) / size;
+    }
+    return vec3(-0.5, 1.5, (floor(float(pc.depth) * 0.5) + 0.5) / float(pc.depth));
+}
+
+void main() {
+    uint probe = gl_GlobalInvocationID.x;
+    if (probe >= pc.probeCount) {
+        return;
+    }
+    uOutput.values[probe] = texture(uVolume, probeCoordinate(probe));
+}
