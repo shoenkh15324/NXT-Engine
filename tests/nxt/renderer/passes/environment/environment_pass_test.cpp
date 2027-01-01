@@ -2,7 +2,7 @@
 #include <doctest/doctest.h>
 #include <nxt/assets/ibl/ibl_probe_data.hpp>
 #include <nxt/renderer/ibl/ibl_probe.hpp>
-#include <nxt/renderer/passes/environment_pass.hpp>
+#include <nxt/renderer/passes/environment/environment_pass.hpp>
 #include <string_view>
 
 namespace {

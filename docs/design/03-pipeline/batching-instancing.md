@@ -320,7 +320,7 @@ per-object 경로와 같고, 깊이 on/off 모두 출력이 유지됩니다. Sce
 |---|---|
 | [`src/nxt/renderer/scene/batch_list.hpp`](../../../src/nxt/renderer/scene/batch_list.hpp), [`batch_list.cpp`](../../../src/nxt/renderer/scene/batch_list.cpp) | `BatchKey`, `InstanceData`, `Batch`, 두 번 훑기 배칭 |
 | [`src/nxt/renderer/upload/instance_upload.hpp`](../../../src/nxt/renderer/upload/instance_upload.hpp), [`instance_upload.cpp`](../../../src/nxt/renderer/upload/instance_upload.cpp) | 16슬롯 ring, capacity 계획, 매핑 복사, `reserveAll` |
-| [`src/nxt/renderer/passes/scene_pass_record.cpp`](../../../src/nxt/renderer/passes/scene_pass_record.cpp) | 인스턴스 경로 선택, binding 1, `firstInstance` draw |
+| [`src/nxt/renderer/passes/scene/scene_pass_record.cpp`](../../../src/nxt/renderer/passes/scene/scene_pass_record.cpp) | 인스턴스 경로 선택, binding 1, `firstInstance` draw |
 | [`src/nxt/renderer/graph/renderer_graph.cpp`](../../../src/nxt/renderer/graph/renderer_graph.cpp) | 프레임별 upload/clear, 인스턴스 통계 수집 |
 | [`src/nxt/engine/engine.cpp`](../../../src/nxt/engine/engine.cpp) | `features.instancing`일 때 `buildBatches()` 호출과 `FrameContext` 연결 |
 | [`shaders/scene/scene_instanced.vert`](../../../shaders/scene/scene_instanced.vert) | per-instance 행렬 네 열과 색 입력 |

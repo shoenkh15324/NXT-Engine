@@ -1,7 +1,7 @@
 #include <array>
 #include <nxt/core/diagnostics/assert.hpp>
 #include <nxt/core/diagnostics/log.hpp>
-#include <nxt/renderer/passes/particle_volume_render_pass.hpp>
+#include <nxt/renderer/passes/particle/particle_volume_render_pass.hpp>
 #include <span>
 #include <utility>
 

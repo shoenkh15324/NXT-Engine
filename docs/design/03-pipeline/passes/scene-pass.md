@@ -429,17 +429,17 @@ swapchain이 sRGB 형식이므로 최종 출력 인코딩은 하드웨어가 맡
 
 | 파일 | 역할 |
 |---|---|
-| [`src/nxt/renderer/passes/scene_pass.hpp`](../../../../src/nxt/renderer/passes/scene_pass.hpp) | 공개 API, `ScenePassResources`(간접 뷰 포함), `ScenePassStats`(`indirectDraws` 포함), 파이프라인 키 |
-| [`src/nxt/renderer/passes/scene_pass.cpp`](../../../../src/nxt/renderer/passes/scene_pass.cpp) | 파이프라인 생성, 수명 관리, 그래프 선언 |
-| [`src/nxt/renderer/passes/scene_pass_record.cpp`](../../../../src/nxt/renderer/passes/scene_pass_record.cpp) / [`scene_pass_internal.hpp`](../../../../src/nxt/renderer/passes/scene_pass_internal.hpp) | 공유 per-object(일반·간접)·multiDraw·인스턴스·GPU cull·다중 간접 기록과 내부 공유 상수 |
+| [`src/nxt/renderer/passes/scene/scene_pass.hpp`](../../../../src/nxt/renderer/passes/scene/scene_pass.hpp) | 공개 API, `ScenePassResources`(간접 뷰 포함), `ScenePassStats`(`indirectDraws` 포함), 파이프라인 키 |
+| [`src/nxt/renderer/passes/scene/scene_pass.cpp`](../../../../src/nxt/renderer/passes/scene/scene_pass.cpp) | 파이프라인 생성, 수명 관리, 그래프 선언 |
+| [`src/nxt/renderer/passes/scene/scene_pass_record.cpp`](../../../../src/nxt/renderer/passes/scene/scene_pass_record.cpp) / [`scene_pass_internal.hpp`](../../../../src/nxt/renderer/passes/scene/scene_pass_internal.hpp) | 공유 per-object(일반·간접)·multiDraw·인스턴스·GPU cull·다중 간접 기록과 내부 공유 상수 |
 | [`src/nxt/renderer/indirect/indirect_buffer.hpp`](../../../../src/nxt/renderer/indirect/indirect_buffer.hpp) / [`indirect_buffer.cpp`](../../../../src/nxt/renderer/indirect/indirect_buffer.cpp) | 간접 인수 CPU 계약과 GPU 업로더 (5-B1, 5-B2) |
 | [`src/nxt/renderer/indirect/indirect_path.hpp`](../../../../src/nxt/renderer/indirect/indirect_path.hpp) / [`indirect_path.cpp`](../../../../src/nxt/renderer/indirect/indirect_path.cpp) | visible 목록 → 간접 인수 준비·GPU 업로드·통계 (5-B2) |
 | [`src/nxt/renderer/indirect/indirect_gpu_writer.hpp`](../../../../src/nxt/renderer/indirect/indirect_gpu_writer.hpp) / [`indirect_gpu_writer.cpp`](../../../../src/nxt/renderer/indirect/indirect_gpu_writer.cpp) / [`indirect_gpu_writer_prepare.cpp`](../../../../src/nxt/renderer/indirect/indirect_gpu_writer_prepare.cpp) / [`indirect_gpu_writer_verify.cpp`](../../../../src/nxt/renderer/indirect/indirect_gpu_writer_verify.cpp) / [`indirect_gpu_writer_internal.hpp`](../../../../src/nxt/renderer/indirect/indirect_gpu_writer_internal.hpp) | GPU 컬링·다중 간접 슬롯 기록, CPU 준비, 동기 검증, 32,768 소스 청크 dispatch, 64-lane workgroup 3단계 scan/compaction, 슬롯 통계 (5-C4~5-C6, 5-C5 부채 해소) |
 | [`shaders/compute/indirect_cull.comp`](../../../../shaders/compute/indirect_cull.comp) | GPU 프러스텀 컬링·shared memory exclusive scan 기반 순서 보존 compaction compute 셰이더 (5-C4~5-C6, 5-C5 부채 해소) |
 | [`src/nxt/renderer/passes/frame_uniforms.hpp`](../../../../src/nxt/renderer/passes/frame_uniforms.hpp) | set 0 `FrameUniforms` 배치 |
-| [`src/nxt/renderer/passes/object_push_constants.hpp`](../../../../src/nxt/renderer/passes/object_push_constants.hpp) | 80바이트 bindless / 96바이트 per-texture push constant 배치 |
+| [`src/nxt/renderer/passes/scene/object_push_constants.hpp`](../../../../src/nxt/renderer/passes/scene/object_push_constants.hpp) | 80바이트 bindless / 96바이트 per-texture push constant 배치 |
 | [`src/nxt/renderer/descriptor/material_set.hpp`](../../../../src/nxt/renderer/descriptor/material_set.hpp) / [`material_set.cpp`](../../../../src/nxt/renderer/descriptor/material_set.cpp) | set 1 bindless 텍스처·재질 배열과 재질 UBO |
-| [`src/nxt/renderer/passes/scene_shader_contract.cpp`](../../../../src/nxt/renderer/passes/scene_shader_contract.cpp) | SPIR-V 계약 검증 |
+| [`src/nxt/renderer/passes/scene/scene_shader_contract.cpp`](../../../../src/nxt/renderer/passes/scene/scene_shader_contract.cpp) | SPIR-V 계약 검증 |
 | [`shaders/scene/scene.vert`](../../../../shaders/scene/scene.vert), [`shaders/scene/scene_instanced.vert`](../../../../shaders/scene/scene_instanced.vert) | 정점 변환과 인스턴스 속성 |
 | [`shaders/scene/scene.frag`](../../../../shaders/scene/scene.frag) | bindless 재질·조명·그림자 계산과 채널 스왑 |
 | [`shaders/scene/pertexture/scene_pertexture.vert`](../../../../shaders/scene/pertexture/scene_pertexture.vert), [`shaders/scene/pertexture/scene_pertexture_instanced.vert`](../../../../shaders/scene/pertexture/scene_pertexture_instanced.vert), [`shaders/scene/pertexture/scene_pertexture.frag`](../../../../shaders/scene/pertexture/scene_pertexture.frag) | per-texture 대체 셰이더 (5-A4) |

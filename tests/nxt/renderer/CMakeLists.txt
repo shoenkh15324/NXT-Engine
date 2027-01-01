@@ -17,15 +17,15 @@ add_executable(nxt_renderer_tests
     texture/texture_budget_test.cpp
     camera/camera_controller_test.cpp
     camera/projection_test.cpp
-    passes/object_push_constants_test.cpp
-    passes/scene_shader_contract_test.cpp
-    passes/environment_pass_test.cpp
+    passes/scene/object_push_constants_test.cpp
+    passes/scene/scene_shader_contract_test.cpp
+    passes/environment/environment_pass_test.cpp
     passes/frame_uniforms_test.cpp
     graph/render_graph_test.cpp
     graph/transient_pool_test.cpp
     shadow/shadow_matrix_test.cpp
     descriptor/bindless_heap_test.cpp
-    passes/particle_volume_contract_test.cpp
+    passes/particle/particle_volume_contract_test.cpp
     texture/volume_texture_contract_test.cpp
 )
 
@@ -52,15 +52,15 @@ nxt_discover_tests_by_source(nxt_renderer_tests
         texture/texture_budget_test.cpp
         camera/camera_controller_test.cpp
         camera/projection_test.cpp
-        passes/object_push_constants_test.cpp
-        passes/scene_shader_contract_test.cpp
-        passes/environment_pass_test.cpp
+        passes/scene/object_push_constants_test.cpp
+        passes/scene/scene_shader_contract_test.cpp
+        passes/environment/environment_pass_test.cpp
         passes/frame_uniforms_test.cpp
         graph/render_graph_test.cpp
         graph/transient_pool_test.cpp
         shadow/shadow_matrix_test.cpp
         descriptor/bindless_heap_test.cpp
-        passes/particle_volume_contract_test.cpp
+        passes/particle/particle_volume_contract_test.cpp
         texture/volume_texture_contract_test.cpp
 )
 

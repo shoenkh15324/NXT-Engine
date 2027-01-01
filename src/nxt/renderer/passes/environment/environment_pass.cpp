@@ -1,7 +1,7 @@
 #include <array>
 #include <cstring>
 #include <nxt/core/diagnostics/assert.hpp>
-#include <nxt/renderer/passes/environment_pass.hpp>
+#include <nxt/renderer/passes/environment/environment_pass.hpp>
 #include <utility>
 #include <vector>
 

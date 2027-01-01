@@ -441,11 +441,11 @@ Phase 5에서는 Phase 4의 기본 렌더 경로 위에 다음 기능이 추가�
 |---|---|---|
 | 1 | [batch_list.hpp](../../../src/nxt/renderer/scene/batch_list.hpp) | 배치 키와 인스턴스 데이터가 무엇인지 먼저 이해합니다. |
 | 2 | [instance_upload.hpp](../../../src/nxt/renderer/upload/instance_upload.hpp) | 인스턴스 데이터가 GPU로 어떻게 올라가는지 봅니다. |
-| 3 | [scene_pass.hpp](../../../src/nxt/renderer/passes/scene_pass.hpp) | 일반 경로와 인스턴스 경로가 draw를 어떻게 기록하는지 봅니다. |
+| 3 | [scene_pass.hpp](../../../src/nxt/renderer/passes/scene/scene_pass.hpp) | 일반 경로와 인스턴스 경로가 draw를 어떻게 기록하는지 봅니다. |
 | 4 | [renderer_graph.cpp](../../../src/nxt/renderer/graph/renderer_graph.cpp) | 인스턴스 업로드, 그래프 구성, 패스 기록을 봅니다. |
 | 5 | [render_graph.hpp](../../../src/nxt/renderer/graph/render_graph.hpp) | 패스 선언과 컴파일 규칙을 봅니다. |
-| 6 | [shadow_pass.cpp](../../../src/nxt/renderer/passes/shadow_pass.cpp) | 그림자 패스가 깊이를 어떻게 기록하는지 봅니다. |
-| 7 | [environment_pass.cpp](../../../src/nxt/renderer/passes/environment_pass.cpp) | 하늘과 그리드 패스를 봅니다. |
+| 6 | [shadow_pass.cpp](../../../src/nxt/renderer/passes/shadow/shadow_pass.cpp) | 그림자 패스가 깊이를 어떻게 기록하는지 봅니다. |
+| 7 | [environment_pass.cpp](../../../src/nxt/renderer/passes/environment/environment_pass.cpp) | 하늘과 그리드 패스를 봅니다. |
 | 8 | [shaders/scene/scene.frag](../../../shaders/scene/scene.frag) | Lambert + GGX와 그림자 샘플링을 봅니다. |
 | 9 | [shaders/scene/scene_instanced.vert](../../../shaders/scene/scene_instanced.vert) | 인스턴스 속성이 정점 셰이더에 어떻게 들어오는지 봅니다. |
 | 10 | [engine.cpp](../../../src/nxt/engine/engine.cpp) | 프레임마다 컬링, 배치, FrameContext가 어떻게 이어지는지 봅니다. |

@@ -257,7 +257,7 @@ FrameLoop는 그래픽스 command buffer 기록 뒤 `Renderer::flushCompute()`�
 | `src/nxt/renderer/world/scene_proxy.hpp` | SceneProxy 구조 |
 | `src/nxt/renderer/scene/batch_list.hpp` | BatchList·InstanceData 선언 |
 | `src/nxt/renderer/upload/instance_upload.hpp` | InstanceUploader 선언 |
-| `src/nxt/renderer/passes/scene_pass.hpp` | ScenePass 선언 |
-| `src/nxt/renderer/passes/environment_pass.hpp` | EnvironmentPass 선언 |
-| `src/nxt/renderer/passes/shadow_pass.hpp` | ShadowPass 선언 |
+| `src/nxt/renderer/passes/scene/scene_pass.hpp` | ScenePass 선언 |
+| `src/nxt/renderer/passes/environment/environment_pass.hpp` | EnvironmentPass 선언 |
+| `src/nxt/renderer/passes/shadow/shadow_pass.hpp` | ShadowPass 선언 |
 | `src/nxt/renderer/graph/render_graph.hpp` | RenderGraph 선언 |

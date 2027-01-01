@@ -4,7 +4,7 @@
 #include <memory>
 #include <nxt/core/diagnostics/assert.hpp>
 #include <nxt/core/diagnostics/log.hpp>
-#include <nxt/renderer/passes/shadow_pass.hpp>
+#include <nxt/renderer/passes/shadow/shadow_pass.hpp>
 #include <nxt/renderer/renderer.hpp>
 #include <nxt/renderer/scene/batch_list.hpp>
 #include <nxt/renderer/scene/draw_list.hpp>

@@ -1,6 +1,6 @@
 #include <cstddef>
 #include <doctest/doctest.h>
-#include <nxt/renderer/passes/object_push_constants.hpp>
+#include <nxt/renderer/passes/scene/object_push_constants.hpp>
 #include <type_traits>
 
 namespace {

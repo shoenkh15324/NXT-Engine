@@ -19,17 +19,17 @@ add_library(nxt_renderer STATIC
     camera/camera.cpp
     camera/camera_controller.cpp
     world/world.cpp
-    passes/scene_shader_contract.cpp
-    passes/scene_pass.cpp
-    passes/scene_pass_record.cpp
-    passes/environment_pass.cpp
-    passes/compute_pass.cpp
     passes/copy_pass.cpp
-    passes/shadow_pass.cpp
     passes/frame_uniforms.cpp
-    passes/post_process_pass.cpp
-    passes/particle_volume_pass.cpp
-    passes/particle_volume_render_pass.cpp
+    passes/scene/scene_shader_contract.cpp
+    passes/scene/scene_pass.cpp
+    passes/scene/scene_pass_record.cpp
+    passes/environment/environment_pass.cpp
+    passes/shadow/shadow_pass.cpp
+    passes/particle/particle_volume_pass.cpp
+    passes/particle/particle_volume_render_pass.cpp
+    passes/postprocess/compute_pass.cpp
+    passes/postprocess/post_process_pass.cpp
     mesh/mesh_upload.cpp
     mesh/mesh_registry.cpp
     texture/texture_upload.cpp
@@ -76,24 +76,24 @@ target_sources(nxt_renderer
             world/scene_proxy.hpp
             world/world.hpp
             passes/render_pass.hpp
-            passes/scene_pass.hpp
-            passes/environment_pass.hpp
-            passes/compute_pass.hpp
             passes/copy_pass.hpp
-            passes/shadow_pass.hpp
             passes/frame_uniforms.hpp
-            passes/object_push_constants.hpp
             shadow/shadow_params.hpp
-            passes/scene_shader_contract.hpp
-            passes/particle_volume_pass.hpp
             graph/render_graph.hpp
             graph/transient_pool.hpp
             shadow/shadow_matrix.hpp
             descriptor/bindless_heap.hpp
             descriptor/material_set.hpp
             ibl/ibl_probe.hpp
-            passes/post_process_pass.hpp
-            passes/particle_volume_render_pass.hpp
+            passes/scene/scene_pass.hpp
+            passes/scene/scene_shader_contract.hpp
+            passes/scene/object_push_constants.hpp
+            passes/environment/environment_pass.hpp
+            passes/shadow/shadow_pass.hpp
+            passes/particle/particle_volume_pass.hpp
+            passes/particle/particle_volume_render_pass.hpp
+            passes/postprocess/compute_pass.hpp
+            passes/postprocess/post_process_pass.hpp
 )
 
 # 같은 클래스 구현을 나눈 파일끼리만 공유하는 비공개 헤더다.
@@ -103,7 +103,7 @@ target_sources(nxt_renderer
         TYPE HEADERS
         BASE_DIRS "${PROJECT_SOURCE_DIR}/src"
         FILES
-            passes/scene_pass_internal.hpp
+            passes/scene/scene_pass_internal.hpp
             indirect/indirect_gpu_writer_internal.hpp
 )
 

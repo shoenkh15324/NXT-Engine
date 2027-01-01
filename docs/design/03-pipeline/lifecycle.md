@@ -145,9 +145,9 @@ Phase 4·5 유지보수 게이트에서 300프레임 수명 stress와 scene 전�
 - [`src/nxt/engine/engine.cpp`](../../../src/nxt/engine/engine.cpp) — `~Engine()`
 - [`src/nxt/engine/frame/frame_loop.cpp`](../../../src/nxt/engine/frame/frame_loop.cpp) — `recreate()`, `~FrameLoop()`
 - [`src/nxt/renderer/renderer.cpp`](../../../src/nxt/renderer/renderer.cpp) — `~Renderer()`
-- [`src/nxt/renderer/passes/shadow_pass.cpp`](../../../src/nxt/renderer/passes/shadow_pass.cpp) — `destroy()`
-- [`src/nxt/renderer/passes/environment_pass.cpp`](../../../src/nxt/renderer/passes/environment_pass.cpp) — `destroy()`
+- [`src/nxt/renderer/passes/shadow/shadow_pass.cpp`](../../../src/nxt/renderer/passes/shadow/shadow_pass.cpp) — `destroy()`
+- [`src/nxt/renderer/passes/environment/environment_pass.cpp`](../../../src/nxt/renderer/passes/environment/environment_pass.cpp) — `destroy()`
 - [`src/nxt/renderer/ibl/ibl_probe.cpp`](../../../src/nxt/renderer/ibl/ibl_probe.cpp) — `destroy()` (패스 파이프라인 해제 뒤)
-- [`src/nxt/renderer/passes/scene_pass.cpp`](../../../src/nxt/renderer/passes/scene_pass.cpp) — `destroy()`
+- [`src/nxt/renderer/passes/scene/scene_pass.cpp`](../../../src/nxt/renderer/passes/scene/scene_pass.cpp) — `destroy()`
 - [`src/nxt/renderer/upload/instance_upload.cpp`](../../../src/nxt/renderer/upload/instance_upload.cpp) — `destroy()`
 - [`src/nxt/renderer/graph/transient_pool.cpp`](../../../src/nxt/renderer/graph/transient_pool.cpp) — `destroyAll()`

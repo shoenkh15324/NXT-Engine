@@ -230,7 +230,7 @@ tools/compare_frames.py gpu_cull.ppm cpu_path.ppm
 | **Indirect Buffer** | `src/nxt/renderer/indirect/indirect_buffer.*` |
 | **Indirect Path** | `src/nxt/renderer/indirect/indirect_path.*` |
 | **GPU Writer** | `src/nxt/renderer/indirect/indirect_gpu_writer.*` / `prepare.cpp` / `verify.cpp` |
-| **ScenePass 기록** | `src/nxt/renderer/passes/scene_pass_record.cpp` |
+| **ScenePass 기록** | `src/nxt/renderer/passes/scene/scene_pass_record.cpp` |
 | **Compute 셰이더** | `shaders/compute/indirect_cull.comp` / `indirect_compact.comp` |
 | **씬 셰이더** | `shaders/scene/scene_indirect.*`, `scene_pertexture_indirect.*` |
 

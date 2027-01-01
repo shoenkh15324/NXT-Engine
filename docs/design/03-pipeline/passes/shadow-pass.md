@@ -307,8 +307,8 @@ Clip 공간 회귀 월드(`--objects`)에서는 World 공간 캐스터가 없으
 
 | 파일 | 역할 |
 |---|---|
-| [`src/nxt/renderer/passes/shadow_pass.hpp`](../../../../src/nxt/renderer/passes/shadow_pass.hpp) | 그림자 패스 API, 형식·메모리 계산, 샘플러 설정 |
-| [`src/nxt/renderer/passes/shadow_pass.cpp`](../../../../src/nxt/renderer/passes/shadow_pass.cpp) | 자원·파이프라인 생성, 깊이 기록, 그래프 선언 |
+| [`src/nxt/renderer/passes/shadow/shadow_pass.hpp`](../../../../src/nxt/renderer/passes/shadow/shadow_pass.hpp) | 그림자 패스 API, 형식·메모리 계산, 샘플러 설정 |
+| [`src/nxt/renderer/passes/shadow/shadow_pass.cpp`](../../../../src/nxt/renderer/passes/shadow/shadow_pass.cpp) | 자원·파이프라인 생성, 깊이 기록, 그래프 선언 |
 | [`src/nxt/renderer/shadow/shadow_matrix.cpp`](../../../../src/nxt/renderer/shadow/shadow_matrix.cpp) | 캐스터 경계와 방향광 직교 행렬·텍셀 스냅 계산 |
 | [`src/nxt/renderer/shadow/shadow_params.hpp`](../../../../src/nxt/renderer/shadow/shadow_params.hpp) | bias 상수, `ShadowParams` 112바이트 배치, set 2 번호 |
 | [`src/nxt/renderer/renderer.cpp`](../../../../src/nxt/renderer/renderer.cpp) | set 2 descriptor·fallback 생성, shadow pass 리소스 준비 |

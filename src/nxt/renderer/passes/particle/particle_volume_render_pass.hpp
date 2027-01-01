@@ -5,7 +5,7 @@
 #include <map>
 #include <nxt/graphics/rhi/rhi.hpp>
 #include <nxt/renderer/graph/render_graph.hpp>
-#include <nxt/renderer/passes/particle_volume_pass.hpp>
+#include <nxt/renderer/passes/particle/particle_volume_pass.hpp>
 #include <span>
 
 namespace nxt::renderer {
