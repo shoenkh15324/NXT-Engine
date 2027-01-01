@@ -28,7 +28,7 @@ enum class Key : std::uint8_t {
     F1,
     F2,
     F3,
-    F4,
+    F5,
     Home,
     R,
     Count, ///< 배열 크기 계산용. 실제 키가 아니다.

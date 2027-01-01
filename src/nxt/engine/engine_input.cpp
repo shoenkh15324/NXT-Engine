@@ -135,7 +135,7 @@ void Engine::handleEnvironmentKeys(const platform::input::InputState& state) noe
         environmentPreset_ = static_cast<renderer::EnvironmentPreset>(next % 3);
         NXT_LOG_INFO(Engine, None, "environment: env={}", renderer::environmentPresetName(environmentPreset_));
     }
-    if (state.pressed(platform::input::Key::F4)) {
+    if (state.pressed(platform::input::Key::F5)) {
         // 6-B3: 전송 함수는 미리 올린 LUT 행 선택이라 다음 프레임에 즉시 외관이 바뀐다.
         const auto next = static_cast<int>(volumeTransferPreset_) + 1;
         volumeTransferPreset_ = static_cast<renderer::VolumeTransferPreset>(

@@ -32,6 +32,11 @@ namespace {
 /// @brief wl_keyboard.key의 xkb 키코드에서 evdev 키코드를 빼는 값이다.
 constexpr std::uint32_t kXkbKeycodeOffset = 8;
 
+// 아래 evdev 코드들은 서로 8 차이가 나는 쌍이 없어야 한다. xkb 규약(evdev + 8)과
+// raw evdev 규약을 같은 표에서 해석하므로, 8 차이 쌍이 있으면 한 규약의 코드가
+// 다른 키로 잘못 매핑된다. F4(62)는 RightShift(54)와, RightShift(54)는 C(46)와
+// 겹치므로 F4·RightShift는 매핑하지 않는다(F4 대신 F5=63을 쓴다).
+
 /// @brief WASD·상하 이동·C·Esc 등의 evdev 키코드이다.
 constexpr std::uint32_t kEvdevKeyEscape = 1;
 constexpr std::uint32_t kEvdevKeyW = 17;
@@ -39,14 +44,13 @@ constexpr std::uint32_t kEvdevKeyA = 30;
 constexpr std::uint32_t kEvdevKeyS = 31;
 constexpr std::uint32_t kEvdevKeyD = 32;
 constexpr std::uint32_t kEvdevKeyLeftShift = 42;
-constexpr std::uint32_t kEvdevKeyRightShift = 54;
 constexpr std::uint32_t kEvdevKeySpace = 57;
 constexpr std::uint32_t kEvdevKeyC = 46;
 constexpr std::uint32_t kEvdevKeyR = 19;
 constexpr std::uint32_t kEvdevKeyF1 = 59;
 constexpr std::uint32_t kEvdevKeyF2 = 60;
 constexpr std::uint32_t kEvdevKeyF3 = 61;
-constexpr std::uint32_t kEvdevKeyF4 = 62;
+constexpr std::uint32_t kEvdevKeyF5 = 63;
 constexpr std::uint32_t kEvdevKeyHome = 102;
 
 /// @brief wl_pointer.button의 Linux 입력 코드(BTN_LEFT/RIGHT/MIDDLE)이다.
@@ -116,7 +120,8 @@ void WaylandWindow::setCursorCaptured(bool captured) {
 void WaylandWindow::applyKeyState(std::uint32_t rawKey, bool down) noexcept {
     // wl_keyboard.key는 보통 xkb 키코드(evdev + 8)지만, 일부 컴포지터/환경은
     // raw evdev를 그대로 보낸다. 두 규약을 모두 시도해 환경 차이를 흡수한다.
-    // 우리가 쓰는 소수 키 집합에서는 두 해석이 겹치지 않아 순서대로 시도하면 된다.
+    // 이 표의 evdev 코드들은 서로 8 차이가 없도록 유지한다(위 주석 참조). 그래야
+    // 한 규약의 코드가 다른 규약의 키로 오인되지 않는다.
     const auto mapCode = [](std::uint32_t code, input::Key& out, const char*& name) noexcept {
         switch (code) {
             case kEvdevKeyW:
@@ -143,10 +148,6 @@ void WaylandWindow::applyKeyState(std::uint32_t rawKey, bool down) noexcept {
                 out = input::Key::Shift;
                 name = "LeftShift";
                 return true;
-            case kEvdevKeyRightShift:
-                out = input::Key::Shift;
-                name = "RightShift";
-                return true;
             case kEvdevKeyC:
                 out = input::Key::C;
                 name = "C";
@@ -167,9 +168,9 @@ void WaylandWindow::applyKeyState(std::uint32_t rawKey, bool down) noexcept {
                 out = input::Key::F3;
                 name = "F3";
                 return true;
-            case kEvdevKeyF4:
-                out = input::Key::F4;
-                name = "F4";
+            case kEvdevKeyF5:
+                out = input::Key::F5;
+                name = "F5";
                 return true;
             case kEvdevKeyHome:
                 out = input::Key::Home;
