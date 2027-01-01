@@ -158,6 +158,7 @@ ResourceSnapshot Engine::resourceSnapshot() const noexcept {
         .iblMemoryBytes = graph.iblMemoryBytes,
         .postprocessMemoryBytes = graph.postprocessMemoryBytes,
         .particleMemoryBytes = graph.particleMemoryBytes,
+        .volumeMemoryBytes = graph.volumeMemoryBytes,
     };
 }
 

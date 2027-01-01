@@ -40,6 +40,45 @@ inline constexpr std::uint64_t kVolumeTextureBytes =
 inline constexpr std::size_t kVolumeTextureFloatCount =
     static_cast<std::size_t>(kVolumeTextureVoxelCount) * static_cast<std::size_t>(kVolumeTextureChannels);
 
+/// @brief 볼륨 해상도(한 변 복셀 수) 기본값이다 (6-B4). 6-B1의 32³ 계약을 유지한다.
+inline constexpr std::uint32_t kDefaultVolumeTextureSize = kVolumeTextureWidth;
+
+/// @brief 볼륨 해상도 하한이다 (6-B4). 검증 프로브 네 개가 성립하는 최소 크기이다.
+inline constexpr std::uint32_t kMinVolumeTextureSize = 8u;
+
+/// @brief 볼륨 해상도 상한이다 (6-B4). 128³ RGBA32F = 32MiB이다.
+inline constexpr std::uint32_t kMaxVolumeTextureSize = 128u;
+
+/// @brief 한 변이 size인 정육면체 볼륨의 복셀 수이다 (6-B4).
+[[nodiscard]]
+constexpr std::uint32_t volumeTextureVoxelCount(std::uint32_t size) noexcept {
+    return size * size * size;
+}
+
+/// @brief 한 변이 size인 볼륨 이미지의 GPU 바이트이다 (6-B4).
+[[nodiscard]]
+constexpr std::uint64_t volumeTextureBytesFor(std::uint32_t size) noexcept {
+    return static_cast<std::uint64_t>(volumeTextureVoxelCount(size)) * kVolumeTextureTexelBytes;
+}
+
+/// @brief 한 변이 size인 볼륨 초기 데이터의 float 수이다 (6-B4).
+[[nodiscard]]
+constexpr std::size_t volumeTextureFloatCountFor(std::uint32_t size) noexcept {
+    return static_cast<std::size_t>(volumeTextureVoxelCount(size)) * static_cast<std::size_t>(kVolumeTextureChannels);
+}
+
+/// @brief 해상도를 [kMinVolumeTextureSize, kMaxVolumeTextureSize] 범위로 자른다 (6-B4).
+[[nodiscard]]
+constexpr std::uint32_t clampVolumeTextureSize(std::uint32_t size) noexcept {
+    if (size < kMinVolumeTextureSize) {
+        return kMinVolumeTextureSize;
+    }
+    return (size > kMaxVolumeTextureSize) ? kMaxVolumeTextureSize : size;
+}
+
+static_assert(kVolumeTextureBytes == volumeTextureBytesFor(kVolumeTextureWidth),
+              "기본 32^3 바이트 상수와 해상도 공식이 어긋난다.");
+
 /// @brief 샘플링 검증 compute 셰이더의 descriptor set 번호이다.
 inline constexpr std::uint32_t kVolumeSampleSet = 0u;
 
@@ -88,18 +127,21 @@ constexpr std::array<float, 4> packVolumeTexel(const VolumeTexel& texel) noexcep
     return std::array<float, 4>{texel.density, texel.color[0], texel.color[1], texel.color[2]};
 }
 
-/// @brief 복셀 좌표만으로 결정적 초기 밀도·색을 계산한다.
+/// @brief 복셀 좌표와 해상도만으로 결정적 초기 밀도·색을 계산한다 (6-B4: size 인자).
 [[nodiscard]]
-VolumeTexel initialVolumeTexel(std::uint32_t x, std::uint32_t y, std::uint32_t z) noexcept;
+VolumeTexel initialVolumeTexel(std::uint32_t x, std::uint32_t y, std::uint32_t z,
+                               std::uint32_t size = kDefaultVolumeTextureSize) noexcept;
 
 /**
  * @brief 초기 정적 볼륨 데이터를 x->y->z 순서로 만든다.
  *
  * 배치는 3D 복사가 빈틈없다고 보는 순서와 같다: x가 가장 빠르고, 그 다음 y,
- * 마지막이 z 슬라이스였다. 크기는 kVolumeTextureBytes와 같다.
+ * 마지막이 z 슬라이스였다. 크기는 volumeTextureBytesFor(size)와 같다.
+ *
+ * @param[in] size 한 변 복셀 수. 기본값은 32이다 (6-B4 해상도 스윕).
  */
 [[nodiscard]]
-std::vector<float> makeInitialVolumeData();
+std::vector<float> makeInitialVolumeData(std::uint32_t size = kDefaultVolumeTextureSize);
 
 /**
  * @brief 샘플링 검증 프로브가 기대하는 텍셀 좌표이다.
@@ -115,20 +157,23 @@ struct VolumeProbeTexel {
     std::uint32_t z = 0;
 };
 
-/// @brief 프로브 번호에 따른 기대 텍셀 좌표이다.
+/**
+ * @brief 프로브 번호에 따른 기대 텍셀 좌표이다 (6-B4: 해상도 인자).
+ *
+ * volume_sample.comp의 probeCoordinate()와 같은 공식이다. size는 정육면체 한 변이다.
+ */
 [[nodiscard]]
-constexpr VolumeProbeTexel volumeProbeTexel(std::uint32_t probe) noexcept {
+constexpr VolumeProbeTexel volumeProbeTexel(std::uint32_t probe,
+                                            std::uint32_t size = kDefaultVolumeTextureSize) noexcept {
     switch (probe) {
         case 0u:
             return VolumeProbeTexel{.x = 0u, .y = 0u, .z = 0u};
         case 1u:
-            return VolumeProbeTexel{
-                .x = kVolumeTextureWidth - 1u, .y = kVolumeTextureHeight - 1u, .z = kVolumeTextureDepth - 1u};
+            return VolumeProbeTexel{.x = size - 1u, .y = size - 1u, .z = size - 1u};
         case 2u:
-            return VolumeProbeTexel{
-                .x = kVolumeTextureWidth / 2u, .y = kVolumeTextureHeight / 2u, .z = kVolumeTextureDepth / 2u};
+            return VolumeProbeTexel{.x = size / 2u, .y = size / 2u, .z = size / 2u};
         default:
-            return VolumeProbeTexel{.x = 0u, .y = kVolumeTextureHeight - 1u, .z = kVolumeTextureDepth / 2u};
+            return VolumeProbeTexel{.x = 0u, .y = size - 1u, .z = size / 2u};
     }
 }
 
@@ -166,7 +211,12 @@ constexpr rhi::SamplerDesc volumeSamplerDesc() noexcept {
  */
 class VolumeTexture final {
 public:
-    VolumeTexture(const rhi::Device& device, std::span<const std::uint32_t> samplerShader);
+    /**
+     * @param[in] size 한 변 복셀 수이다 (6-B4). [kMinVolumeTextureSize, kMaxVolumeTextureSize]로 자른다.
+     *                 기본값은 32이다.
+     */
+    VolumeTexture(const rhi::Device& device, std::span<const std::uint32_t> samplerShader,
+                  std::uint32_t size = kDefaultVolumeTextureSize);
     ~VolumeTexture();
 
     VolumeTexture(const VolumeTexture&) = delete;
@@ -186,16 +236,22 @@ public:
         return rhi::Format::R32G32B32A32Sfloat;
     }
 
-    /// @brief 활성 볼륨 텍스처 하나의 차지하는 GPU 바이트이다.
+    /// @brief 한 변이 size인 볼륨 텍스처가 차지하는 GPU 바이트이다 (6-B4).
     [[nodiscard]]
-    static constexpr std::uint64_t memoryBytesFor() noexcept {
-        return kVolumeTextureBytes;
+    static constexpr std::uint64_t memoryBytesFor(std::uint32_t size = kDefaultVolumeTextureSize) noexcept {
+        return volumeTextureBytesFor(size);
+    }
+
+    /// @brief 클램프된 실제 볼륨 해상도(한 변 복셀 수)이다 (6-B4).
+    [[nodiscard]]
+    std::uint32_t size() const noexcept {
+        return size_;
     }
 
     /// @brief 실제로 잡아 둔 GPU 바이트이다. 비활성이면 0이다.
     [[nodiscard]]
     std::uint64_t gpuBytes() const noexcept {
-        return enabled_ ? memoryBytesFor() : 0u;
+        return enabled_ ? volumeTextureBytesFor(size_) : 0u;
     }
 
     /// @brief 볼륨 3D 이미지이다. RenderGraph 배리어의 resolveImage에 쓴다.
@@ -243,6 +299,7 @@ private:
     void submitOnce(const std::function<void(rhi::CommandEncoder&)>& record);
 
     const rhi::Device& device_;
+    std::uint32_t size_{kDefaultVolumeTextureSize};
     bool enabled_{false};
     bool destroyed_{false};
     rhi::ImageAllocation allocation_{};

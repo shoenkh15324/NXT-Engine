@@ -331,3 +331,27 @@ TEST_CASE("IBL·후처리 GPU 표본은 timed 표본만 집계한다 (5-D5)") {
     CHECK_FALSE(untimedOnly.summary().iblTimed);
     CHECK_FALSE(untimedOnly.summary().postprocessTimed);
 }
+
+TEST_CASE("볼륨 레이 마칭 GPU 표본은 timed 표본만 집계한다 (6-B4)") {
+    engine::FrameStats stats{0};
+
+    engine::FrameSample untimed = makeSample(1);
+    engine::FrameSample timed = makeSample(1);
+    timed.volumetricTimed = true;
+    timed.volumetricGpuNs = 2 * kMs;
+    engine::FrameSample timedSlower = makeSample(1);
+    timedSlower.volumetricTimed = true;
+    timedSlower.volumetricGpuNs = 6 * kMs;
+    stats.add(untimed);
+    stats.add(timed);
+    stats.add(timedSlower);
+
+    const engine::FrameSummary summary = stats.summary();
+    CHECK(summary.volumetricTimed);
+    CHECK(summary.volumetricGpuMs == doctest::Approx(4.0));
+    CHECK(summary.volumetricGpuP95Ms == doctest::Approx(6.0));
+
+    engine::FrameStats untimedOnly{0};
+    untimedOnly.add(untimed);
+    CHECK_FALSE(untimedOnly.summary().volumetricTimed);
+}

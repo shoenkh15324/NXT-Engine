@@ -431,6 +431,11 @@ void FrameLoop::completePendingSample(std::uint32_t frameIndex, const rhi::Times
             device_, timestamps, renderer::kTimestampPostProcessBegin, renderer::kTimestampPostProcessEnd);
         pending.sample.postprocessGpuNs = postprocessNs.value_or(0);
         pending.sample.postprocessTimed = postprocessNs.has_value();
+
+        const std::optional<std::uint64_t> volumetricNs = rhi::readElapsedNs(
+            device_, timestamps, renderer::kTimestampVolumetricBegin, renderer::kTimestampVolumetricEnd);
+        pending.sample.volumetricGpuNs = volumetricNs.value_or(0);
+        pending.sample.volumetricTimed = volumetricNs.has_value();
     } else {
         // timestamp를 못 쓰는 GPU에서는 fence wait를 GPU 시간의 근사치로 쓴다.
         // (phase1.md §5.1). 로그는 이 값을 "~"로 표시한다.
@@ -438,6 +443,8 @@ void FrameLoop::completePendingSample(std::uint32_t frameIndex, const rhi::Times
         pending.sample.gpuApproximate = true;
         pending.sample.shadowGpuNs = 0;
         pending.sample.shadowTimed = false;
+        pending.sample.volumetricGpuNs = 0;
+        pending.sample.volumetricTimed = false;
     }
 
     stats_.add(pending.sample);

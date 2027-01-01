@@ -31,7 +31,7 @@ Phase 5가 완료(5-D6 게이트 통과)되어 6-A 착수 가능하다.
     - [6-B1 — 볼륨 텍스처 계약 (완료)](#6-b1--볼륨-텍스처-계약-완료)
     - [6-B2 — 레이 마칭 패스 (완료)](#6-b2--레이-마칭-패스-완료)
     - [6-B3 — 전송 함수(tf) · 컬러맵 (완료)](#6-b3--전송-함수tf--컬러맵-완료)
-    - [6-B4 — 볼류메트릭 측정](#6-b4--볼류메트릭-측정)
+    - [6-B4 — 볼류메트릭 측정 (완료)](#6-b4--볼류메트릭-측정-완료)
   - [6-C — 과학 데이터 파이프라인](#6-c--과학-데이터-파이프라인)
     - [6-C1 — 데이터 포맷 파서](#6-c1--데이터-포맷-파서)
     - [6-C2 — 볼륨 데이터 → 볼류메트릭 패스 연결](#6-c2--볼륨-데이터--볼류메트릭-패스-연결)
@@ -233,12 +233,13 @@ GPU 볼륨 텍스처 · 입자 버퍼
   tf를 실시간으로 변경할 수 있게 한다.
 - **완료 조건:** tf 변경이 볼륨 외관에 즉시 반영되고, 컬러맵이 과학 데이터 해석에 적합하다.
 
-### 6-B4 — 볼류메트릭 측정
+### 6-B4 — 볼류메트릭 측정 (완료)
 
 - **목표:** 레이 마칭 스텝 수·볼륨 해상도가 비용과 품질에 미치는 영향을 분리한다.
 - **작업 내용:** `--volumetric on|off`, 스텝 수 스윕, 볼륨 해상도 스윕을 잰다.
   `volumetric ms`, `ray march steps`, `gpu frame`, `memory`를 기록한다.
 - **완료 조건:** 비교 표와 기본값이 정해지고, 기본 설정이 프레임 예산 안에 있다.
+- **구현:** 레이 마칭 패스 timestamp(`volumetricGpu` 타임스탬프 구간 8/9, `FrameSummary::volumetricGpuMs`)를 추가하고, `--volume-size N` 옵션과 런타임 볼륨 해상도(`VolumeTexture` 해상도 인자·`RendererFeatureDesc::volumeSize`)를 연결했다. 벤치마크 설정·로그·JSON에 `volumetric`·`rayMarchSteps`·`volumeSize`·`transfer`·`volumeMemoryBytes`·`volumetricGpu`·`volumeBytes`를 기록하고 `ResourceSnapshot::volumeMemoryBytes`를 stress에 연결했다. [phase6-b4.md](../benchmarks/phase6/phase6-b4.md)에 RelWithDebInfo 30/60 `--volumetric on/off`·스텝 수 스윕(8~256)·볼륨 해상도 스윕(16³~128³) 표, Debug 90/300 검증 오류 0, 300프레임 frame-lifetime stress(`baselineRestored=true`, `volume=540672B` 고정)를 기록했다. 기본값은 `volumetric=on`, `rayMarchSteps=64`, `volumeSize=32`, `tf=blue-red`로 정했다(기본 GPU 프레임 p50 1.400ms, `volumetricGpu` 0.941ms로 16.67ms 예산 안이며, 비용은 스텝 수에 선형·해상도는 메모리에만 영향을 준다).
 
 **게이트 B — 과학 데이터 파이프라인을 넣을 것인가**
 

@@ -73,7 +73,9 @@ inline constexpr std::uint32_t kTimestampIblBegin = 4;
 inline constexpr std::uint32_t kTimestampIblEnd = 5;
 inline constexpr std::uint32_t kTimestampPostProcessBegin = 6;
 inline constexpr std::uint32_t kTimestampPostProcessEnd = 7;
-inline constexpr std::uint32_t kFrameTimestampCount = 8;
+inline constexpr std::uint32_t kTimestampVolumetricBegin = 8;
+inline constexpr std::uint32_t kTimestampVolumetricEnd = 9;
+inline constexpr std::uint32_t kFrameTimestampCount = 10;
 
 /**
  * @brief 이번 프레임의 기본 환경 상태이다 (4-A5).

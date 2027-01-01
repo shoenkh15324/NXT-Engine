@@ -138,6 +138,9 @@ struct RenderFeatures {
     /// @brief 픽셀당 레이 마칭 스텝 수이다 (6-B2). 품질·성능 트레이드오프 파라미터이다.
     std::uint32_t rayMarchSteps = 64u;
 
+    /// @brief 정적 볼륨 텍스처의 한 변 복셀 수이다 (6-B4). 해상도 스윕 파라미터이다.
+    std::uint32_t volumeSize = 32u;
+
     /// @brief 볼륨 전송 함수(tf) 프리셋이다 (6-B3). 시작값이고 실행 중 4 키가 순환한다.
     renderer::VolumeTransferPreset transferPreset = renderer::VolumeTransferPreset::BlueRed;
 };

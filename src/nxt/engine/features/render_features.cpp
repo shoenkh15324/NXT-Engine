@@ -59,6 +59,7 @@ std::string describeRenderFeatures(const RenderFeatures& features) {
     append("particles", std::format("{}", features.particleCount));
     append("volumetric", onOff(features.volumetric));
     append("rayMarchSteps", std::format("{}", features.rayMarchSteps));
+    append("volumeSize", std::format("{}", features.volumeSize));
     append("tf", renderer::volumeTransferPresetName(features.transferPreset));
 
     return line;

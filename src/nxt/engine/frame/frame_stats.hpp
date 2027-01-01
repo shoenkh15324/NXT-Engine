@@ -101,6 +101,12 @@ struct FrameSample {
     /// @brief 이번 표본에서 후처리 패스 timestamp를 읽었는지 여부이다 (5-D5).
     bool postprocessTimed{false};
 
+    /// @brief 볼륨 레이 마칭 패스 GPU 시간(나노초)이다 (6-B4).
+    std::uint64_t volumetricGpuNs{0};
+
+    /// @brief 이번 표본에서 레이 마칭 패스 timestamp를 읽었는지 여부이다 (6-B4).
+    bool volumetricTimed{false};
+
     /// @brief 이 프레임의 CPU 구간 표본이다.
     core::diag::FrameSamples segments{};
 
@@ -230,6 +236,13 @@ struct FrameSummary {
 
     /// @brief 후처리 패스 timestamp 표본을 하나 이상 읽었는지 여부이다 (5-D5).
     bool postprocessTimed{false};
+
+    /// @brief 볼륨 레이 마칭 패스 GPU 시간 중앙값·p95(ms)이다 (6-B4).
+    double volumetricGpuMs{0.0};
+    double volumetricGpuP95Ms{0.0};
+
+    /// @brief 레이 마칭 패스 timestamp 표본을 하나 이상 읽었는지 여부이다 (6-B4).
+    bool volumetricTimed{false};
 
     /// @brief 구간별 중앙값 · p95이다. 이름은 가장 최근 표본에서 가져온다.
     FrameSegmentSummaries segments{};

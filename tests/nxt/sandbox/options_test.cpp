@@ -53,6 +53,7 @@ TEST_CASE("sandbox options default to the latest product features (3-D0-1)") {
     CHECK(options.features.particleCount == 1024u); // 6-A4
     CHECK(options.features.volumetric); // 6-B2
     CHECK(options.features.rayMarchSteps == 64u); // 6-B2
+    CHECK(options.features.volumeSize == 32u); // 6-B4
     CHECK(options.features.transferPreset == nxt::renderer::VolumeTransferPreset::BlueRed); // 6-B3
 }
 
@@ -186,6 +187,28 @@ TEST_CASE("sandbox volume transfer function is parsed (6-B3)") {
         nxt::sandbox::Options options;
         CHECK_FALSE(parse(storage, {"sandbox", "--tf", "rainbow"}, options));
         CHECK_FALSE(parse(storage, {"sandbox", "--volumetric", "off", "--tf", "blue-red"}, options));
+    }
+}
+
+TEST_CASE("sandbox volume resolution is parsed (6-B4)") {
+    std::vector<std::string> storage;
+    {
+        nxt::sandbox::Options options;
+        REQUIRE(parse(storage, {"sandbox", "--volume-size", "64"}, options));
+        CHECK(options.features.volumeSize == 64u);
+    }
+    {
+        nxt::sandbox::Options options;
+        REQUIRE(parse(storage, {"sandbox", "--volume-size", "16"}, options));
+        CHECK(options.features.volumeSize == 16u);
+    }
+    {
+        nxt::sandbox::Options options;
+        CHECK_FALSE(parse(storage, {"sandbox", "--volume-size", "0"}, options));
+        CHECK_FALSE(parse(storage, {"sandbox", "--volume-size", "4"}, options));
+        CHECK_FALSE(parse(storage, {"sandbox", "--volume-size", "256"}, options));
+        CHECK_FALSE(parse(storage, {"sandbox", "--volume-size", "many"}, options));
+        CHECK_FALSE(parse(storage, {"sandbox", "--volumetric", "off", "--volume-size", "32"}, options));
     }
 }
 
@@ -921,4 +944,41 @@ TEST_CASE("sandbox benchmark report json includes compute metrics (5-C3)") {
     CHECK(json.find("\"particleMemoryBytes\":1572864") != std::string::npos);
     CHECK(json.find("\"compute\":\"on\"") != std::string::npos);
     CHECK(json.find("\"particles\":1024") != std::string::npos);
+}
+
+TEST_CASE("sandbox benchmark report json includes volumetric metrics (6-B4)") {
+    std::vector<std::string> storage;
+    nxt::sandbox::Options options;
+    REQUIRE(parse(storage,
+                  {"sandbox", "--benchmark", "--scene", "demo", "--volumetric", "on", "--ray-march-steps", "128",
+                   "--volume-size", "64", "--tf", "blackbody"},
+                  options));
+
+    nxt::engine::BenchmarkResult result;
+    result.summary.frames = 5;
+    result.summary.volumetricGpuMs = 0.125;
+    result.summary.volumetricGpuP95Ms = 0.25;
+    result.summary.volumetricTimed = true;
+    result.graphStats.volumeMemoryBytes = 4210688;
+
+    nxt::sandbox::BenchmarkReportInfo info;
+    info.fixtureHash = 0x77aaULL;
+    const nxt::renderer::Camera camera;
+
+    const std::filesystem::path path =
+        std::filesystem::temp_directory_path() / "nxt_sandbox_report_6b4_volumetric_test.json";
+    REQUIRE(nxt::sandbox::writeBenchmarkReportJson(path, options, result, info, camera));
+
+    std::ifstream input(path, std::ios::binary);
+    REQUIRE(input.good());
+    const std::string json((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
+    input.close();
+    std::filesystem::remove(path);
+
+    CHECK(json.find("\"volumetricGpuMs\":{\"p50\":0.125,\"p95\":0.250,\"timed\":true}") != std::string::npos);
+    CHECK(json.find("\"volumeMemoryBytes\":4210688") != std::string::npos);
+    CHECK(json.find("\"volumetric\":\"on\"") != std::string::npos);
+    CHECK(json.find("\"rayMarchSteps\":128") != std::string::npos);
+    CHECK(json.find("\"volumeSize\":64") != std::string::npos);
+    CHECK(json.find("\"transfer\":\"blackbody\"") != std::string::npos);
 }

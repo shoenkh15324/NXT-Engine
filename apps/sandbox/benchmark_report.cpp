@@ -5,6 +5,7 @@
 #include <format>
 #include <fstream>
 #include <nxt/engine/features/device_features.hpp>
+#include <nxt/renderer/frame/frame_context.hpp>
 #include <nxt/renderer/shadow/shadow_params.hpp>
 #include <string>
 #include <string_view>
@@ -201,6 +202,10 @@ std::string settingsJson(const Options& options, const BenchmarkReportInfo& info
     object.stringField("transferQueue", options.features.transferQueue ? "on" : "off");
     object.stringField("compute", options.features.compute ? "on" : "off");
     object.number("particles", "{}", options.features.particleCount);
+    object.stringField("volumetric", options.features.volumetric ? "on" : "off");
+    object.number("rayMarchSteps", "{}", options.features.rayMarchSteps);
+    object.number("volumeSize", "{}", options.features.volumeSize);
+    object.stringField("transfer", renderer::volumeTransferPresetName(options.features.transferPreset));
     return object.finish();
 }
 
@@ -268,6 +273,7 @@ std::string resultJson(const engine::BenchmarkResult& result) {
     object.number("iblMemoryBytes", "{}", graph.iblMemoryBytes);
     object.number("postprocessMemoryBytes", "{}", graph.postprocessMemoryBytes);
     object.number("particleMemoryBytes", "{}", graph.particleMemoryBytes);
+    object.number("volumeMemoryBytes", "{}", graph.volumeMemoryBytes);
     return object.finish();
 }
 
@@ -364,6 +370,8 @@ bool writeBenchmarkReportJson(const std::filesystem::path& path, const Options& 
                   stageGpuTimingJson(summary.iblGpuMs, summary.iblGpuP95Ms, summary.iblTimed));
     root.rawField("postprocessGpuMs", stageGpuTimingJson(summary.postprocessGpuMs, summary.postprocessGpuP95Ms,
                                                         summary.postprocessTimed));
+    root.rawField("volumetricGpuMs", stageGpuTimingJson(summary.volumetricGpuMs, summary.volumetricGpuP95Ms,
+                                                        summary.volumetricTimed));
     root.rawField("segments", segmentsArrayJson(summary));
     root.rawField("assets", assetsJson(result.assetTotals));
     root.rawField("peak", peakJson(result));

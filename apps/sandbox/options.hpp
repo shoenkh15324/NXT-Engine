@@ -90,6 +90,9 @@ struct Options {
     /// @brief --tf를 명시했는지 여부이다 (6-B3). --volumetric off 조합 검사에 쓴다.
     bool transferSpecified = false;
 
+    /// @brief --volume-size를 명시했는지 여부이다 (6-B4). --volumetric off 조합 검사에 쓴다.
+    bool volumeSizeSpecified = false;
+
     /// @brief --camera-move로 준 월드 축 이동량이다.
     math::Vec3 cameraMove{};
 

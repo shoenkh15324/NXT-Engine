@@ -124,6 +124,7 @@ FrameSummary FrameStats::summary() const noexcept {
     WindowValues shadowGpu;
     WindowValues iblGpu;
     WindowValues postprocessGpu;
+    WindowValues volumetricGpu;
     std::array<WindowValues, core::diag::kMaxSamplesPerFrame> segmentValues{};
 
     for (std::size_t index = 0; index < count_; ++index) {
@@ -165,6 +166,10 @@ FrameSummary FrameStats::summary() const noexcept {
             result.postprocessTimed = true;
             postprocessGpu.add(sample.postprocessGpuNs);
         }
+        if (sample.volumetricTimed) {
+            result.volumetricTimed = true;
+            volumetricGpu.add(sample.volumetricGpuNs);
+        }
 
         for (std::size_t slot = 0; (slot < sample.segmentCount) && (slot < segmentValues.size()); ++slot) {
             segmentValues[slot].add(sample.segments[slot].ns);
@@ -182,6 +187,7 @@ FrameSummary FrameStats::summary() const noexcept {
     shadowGpu.sort();
     iblGpu.sort();
     postprocessGpu.sort();
+    volumetricGpu.sort();
 
     const std::size_t newestIndex = (next_ + kCapacity - 1) % kCapacity;
     const FrameSample& newest = samples_[newestIndex];
@@ -212,6 +218,8 @@ FrameSummary FrameStats::summary() const noexcept {
     result.iblGpuP95Ms = p95Ms(iblGpu);
     result.postprocessGpuMs = medianMs(postprocessGpu);
     result.postprocessGpuP95Ms = p95Ms(postprocessGpu);
+    result.volumetricGpuMs = medianMs(volumetricGpu);
+    result.volumetricGpuP95Ms = p95Ms(volumetricGpu);
     result.drawCalls = newest.drawCalls;
 
     // 구간 순서는 빌드마다 고정이다. 이름은 가장 최근 표본에서 가져와 통계에 붙인다.

@@ -270,7 +270,7 @@ Renderer::Renderer(const rhi::Device& device, jobs::Scheduler& scheduler, const 
                           desc.features.particleCount, desc.shaders.particleUpdateCompute,
                           desc.shaders.volumeUpdateCompute),
       particleVolumeRenderPass_(device, makeParticleVolumeRenderPassDesc(desc, sceneColorFormat_), particleVolumePass_),
-      volumeTexture_(device, desc.shaders.volumeSampleCompute),
+      volumeTexture_(device, desc.shaders.volumeSampleCompute, desc.features.volumeSize),
       volumeTransferFunction_(device),
       volumetricRayMarchPass_(device, makeVolumetricRayMarchPassDesc(desc, sceneColorFormat_), volumeTexture_,
                               volumeTransferFunction_),
@@ -352,12 +352,13 @@ void Renderer::logStartupState(const RendererDesc& desc) {
     if (!volumeTexture_.enabled()) {
         NXT_LOG_WARN(Renderer, Texture, "volume texture disabled: volume sample shader is unavailable");
     }
+    const std::uint32_t volumeSize = volumeTexture_.size();
     NXT_LOG_INFO(Renderer, Texture,
                  "volume texture: enabled={} size={}x{}x{} format=rgba32f channels=rgba(density,color) gpuBytes={} "
                  "filter=linear wrap=clampToEdge validation=matched={}/{} mismatched={} maxDelta={:.6f}",
-                 volumeTexture_.enabled() ? "on" : "off", kVolumeTextureWidth, kVolumeTextureHeight,
-                 kVolumeTextureDepth, volumeTexture_.gpuBytes(), volumeTexture_.validationMatches(),
-                 kVolumeSampleProbeCount, volumeTexture_.validationMismatches(), volumeTexture_.validationMaxDelta());
+                 volumeTexture_.enabled() ? "on" : "off", volumeSize, volumeSize, volumeSize,
+                 volumeTexture_.gpuBytes(), volumeTexture_.validationMatches(), kVolumeSampleProbeCount,
+                 volumeTexture_.validationMismatches(), volumeTexture_.validationMaxDelta());
 
     // 6-B3: 전송 함수 LUT 아틀라스는 모든 프리셋 행을 미리 올려 둔다. 실행 중
     // 전환은 descriptor 갱신 없이 push constant 행 선택으로 끝난다.
