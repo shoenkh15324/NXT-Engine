@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <nxt/assets/dataset/data_parameter.hpp>
 #include <nxt/core/diagnostics/log.hpp>
 #include <nxt/engine/engine.hpp>
 #include <nxt/graphics/rhi/rhi.hpp>
@@ -211,6 +212,9 @@ struct Options {
 
     /// @brief --data-path로 준 데이터셋 파일 경로이다 (6-C1).
     std::filesystem::path dataPath{};
+
+    /// @brief CLI가 검증·적용할 중립 데이터·시각화 파라미터 상태이다 (6-C5).
+    assets::dataset::DataParameterState dataParameters{};
 
     /// @brief 전환·종료 스트레스 모드로 실행할지 여부이다 (2-C5).
     bool stress = false;

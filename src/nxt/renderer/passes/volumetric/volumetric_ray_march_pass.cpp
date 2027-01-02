@@ -104,6 +104,10 @@ rhi::GraphicsPipeline VolumetricRayMarchPass::makePipeline(const rhi::Shader& ve
     return rhi::createGraphicsPipeline(device_, desc);
 }
 
+void VolumetricRayMarchPass::setRayMarchSteps(std::uint32_t steps) noexcept {
+    rayMarchSteps_ = std::clamp(steps, 1u, kMaxRayMarchSteps);
+}
+
 void VolumetricRayMarchPass::rebindVolume(rhi::ImageView view, rhi::Sampler sampler) noexcept {
     if (!enabled_ || !volumeSet_.valid()) {
         return;

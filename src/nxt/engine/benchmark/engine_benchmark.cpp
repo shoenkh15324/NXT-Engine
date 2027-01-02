@@ -101,6 +101,7 @@ BenchmarkResult Engine::runBenchmark(std::size_t warmupFrames, std::size_t frame
     benchmarkResult.assetTotals = assetLoader_->totals();
     benchmarkResult.dataset = assetLoader_->latestDatasetStatus();
     benchmarkResult.datasetTiming = assetLoader_->lastDatasetTiming();
+    benchmarkResult.dataParameters = dataParameterProvider_->state();
     benchmarkResult.transferFunction = transferFunction();
     benchmarkResult.transferFunctionHash = transferFunctionHash();
     benchmarkResult.transferFunctionKey = transferFunctionKey();
@@ -127,6 +128,7 @@ BenchmarkResult Engine::runBenchmark(std::size_t warmupFrames, std::size_t frame
     NXT_LOG_INFO(Engine, FrameLoop, "{}", formatBenchmarkAssetsLine(benchmarkResult));
     NXT_LOG_INFO(Engine, FrameLoop, "{}", formatBenchmarkDatasetLine(benchmarkResult));
     NXT_LOG_INFO(Engine, FrameLoop, "{}", formatBenchmarkDatasetTimingLine(benchmarkResult));
+    NXT_LOG_INFO(Engine, FrameLoop, "{}", formatBenchmarkDataParametersLine(benchmarkResult));
     NXT_LOG_INFO(Engine, FrameLoop, "{}", formatBenchmarkTransferFunctionLine(benchmarkResult));
     NXT_LOG_INFO(Engine, FrameLoop, "{}", formatBenchmarkMemoryLine(benchmarkResult, graphStats));
 

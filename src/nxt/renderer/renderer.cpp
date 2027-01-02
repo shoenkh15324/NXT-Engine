@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstring>
@@ -704,6 +705,15 @@ VolumeUploadResult Renderer::appendVolumeUpload(std::span<const std::byte> bytes
 
 void Renderer::cancelVolumeUpload() noexcept {
     volumeTexture_.cancelUpload();
+}
+
+void Renderer::setVolumeRayMarchSteps(std::uint32_t steps) noexcept {
+    const std::uint32_t clamped = std::clamp(steps, kMinRayMarchSteps, kMaxRayMarchSteps);
+    if (volumetricRayMarchPass_.rayMarchSteps() == clamped) {
+        return;
+    }
+    volumetricRayMarchPass_.setRayMarchSteps(clamped);
+    NXT_LOG_INFO(Renderer, Passes, "volumetric ray march steps updated: steps={}", clamped);
 }
 
 std::uint64_t Renderer::transferFunctionUploadBytes() const noexcept {

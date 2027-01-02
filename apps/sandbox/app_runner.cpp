@@ -47,14 +47,16 @@ DatasetOutcome reportDatasetResult(const engine::Engine& engine, const Options& 
                          "dataset metadata: path={} format={} dims={}x{}x{} scalar={} channels={} min={:.6g} "
                          "max={:.6g} spacing={:.6g},{:.6g},{:.6g} unit={} axes={} coordinateSystem={} transfer={} "
                          "fileBytes={} hash={:016x} state=ready progressKnown={} progress={:.3f} readBytes={} "
-                         "uploadBytes={}",
+                         "uploadBytes={} id={} generation={} error=none errorCategory=none stage=none "
+                         "messageKey=none recoverable=no totalBytes={} totalUploadBytes={}",
                          path, assets::dataset::toString(metadata.format), metadata.dims[0], metadata.dims[1],
                          metadata.dims[2], assets::dataset::toString(metadata.scalarType), metadata.channels,
                          metadata.valueMin, metadata.valueMax, metadata.voxelSpacing[0], metadata.voxelSpacing[1],
                          metadata.voxelSpacing[2], unit, assets::dataset::toString(metadata.axisOrder),
                          assets::dataset::toString(metadata.coordinateSystem), metadata.recommendedTransfer,
                          metadata.fileBytes, metadata.contentHash, status.progressKnown ? "yes" : "no",
-                         status.progress, status.readBytes, status.uploadedBytes);
+                         status.progress, status.readBytes, status.uploadedBytes, status.id.value,
+                         status.generation, status.totalBytes, status.totalUploadBytes);
         }
         return DatasetOutcome::Ready;
     }
@@ -63,22 +65,29 @@ DatasetOutcome reportDatasetResult(const engine::Engine& engine, const Options& 
         (status.state == assets::dataset::DatasetState::Cancelled)) {
         NXT_LOG_ERROR(Assets, Loaders,
                       "dataset failed: id={} path={} state={} error={} category={} stage={} messageKey={} "
-                      "recoverable={} progressKnown={} progress={:.3f} readBytes={} uploadBytes={}",
+                      "recoverable={} progressKnown={} progress={:.3f} readBytes={} uploadBytes={} generation={} "
+                      "totalBytes={} totalUploadBytes={}",
                       id.value, path, assets::dataset::toString(status.state),
                       assets::dataset::toString(status.error.code),
                       assets::dataset::toString(assets::dataset::categoryOf(status.error.code)),
                       assets::dataset::toString(status.error.stage), status.error.messageKey(),
                       status.error.recoverable() ? "yes" : "no", status.progressKnown ? "yes" : "no",
-                      status.progress, status.readBytes, status.uploadedBytes);
+                      status.progress, status.readBytes, status.uploadedBytes, status.generation,
+                      status.totalBytes, status.totalUploadBytes);
         return DatasetOutcome::Failed;
     }
 
     NXT_LOG_WARN(Assets, Loaders,
-                 "dataset still loading at exit: id={} path={} state={} stage={} progressKnown={} progress={:.3f} "
-                 "readBytes={} uploadBytes={}",
+                 "dataset still loading at exit: id={} path={} state={} error={} category={} stage={} messageKey={} "
+                 "recoverable={} progressKnown={} progress={:.3f} readBytes={} uploadBytes={} generation={} "
+                 "totalBytes={} totalUploadBytes={}",
                  id.value, path, assets::dataset::toString(status.state),
-                 assets::dataset::toString(status.stage), status.progressKnown ? "yes" : "no", status.progress,
-                 status.readBytes, status.uploadedBytes);
+                 assets::dataset::toString(status.error.code),
+                 assets::dataset::toString(assets::dataset::categoryOf(status.error.code)),
+                 assets::dataset::toString(status.error.stage), status.error.messageKey(),
+                 status.error.recoverable() ? "yes" : "no", status.progressKnown ? "yes" : "no", status.progress,
+                 status.readBytes, status.uploadedBytes, status.generation, status.totalBytes,
+                 status.totalUploadBytes);
     return DatasetOutcome::Pending;
 }
 

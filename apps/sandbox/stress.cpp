@@ -298,9 +298,16 @@ bool runFrameLifetimeStress(eng::Engine& engine, const Options& options) {
             const assets::dataset::DatasetStatus status = engine.datasetStatus(datasetId);
             if ((status.state == assets::dataset::DatasetState::Failed) ||
                 (status.state == assets::dataset::DatasetState::Cancelled)) {
-                NXT_LOG_ERROR(Engine, None, "stress: dataset failed during loading state={} error={}",
+                NXT_LOG_ERROR(Engine, None,
+                              "stress: dataset failed during loading state={} error={} errorCategory={} stage={} "
+                              "messageKey={} recoverable={} progressKnown={} progress={:.3f} readBytes={} "
+                              "uploadBytes={}",
                               assets::dataset::toString(status.state),
-                              assets::dataset::toString(status.error.code));
+                              assets::dataset::toString(status.error.code),
+                              assets::dataset::toString(assets::dataset::categoryOf(status.error.code)),
+                              assets::dataset::toString(status.error.stage), status.error.messageKey(),
+                              status.error.recoverable() ? "yes" : "no", status.progressKnown ? "yes" : "no",
+                              status.progress, status.readBytes, status.uploadedBytes);
                 return false;
             }
             if (status.state == assets::dataset::DatasetState::Ready) {
@@ -315,14 +322,20 @@ bool runFrameLifetimeStress(eng::Engine& engine, const Options& options) {
 
         const eng::AssetLoader::DatasetTiming& timing = engine.lastDatasetTiming();
         const eng::ResourceSnapshot readySnapshot = engine.resourceSnapshot();
+        const assets::dataset::DatasetStatus readyStatus = engine.datasetStatus(datasetId);
         NXT_LOG_INFO(Engine, None,
                      "stress: dataset ready loadingFrames={} requestLatency={:.3f}ms ready={:.3f}ms upload={:.3f}ms "
                      "uploadCpu={:.3f}ms uploadGpu={:.3f}ms uploadFrames={} maxLoadingFrame={:.3f}ms "
-                     "datasetCpuBytes={} volumeBytes={}",
+                     "datasetCpuBytes={} volumeBytes={} state={} error={} errorCategory={} progressKnown={} "
+                     "progress={:.3f} readBytes={} uploadBytes={}",
                      datasetLoadingFrames, nsToMs(timing.requestLatencyNs), nsToMs(timing.requestToReadyNs),
                      nsToMs(timing.uploadNs), nsToMs(timing.uploadCpuNs), nsToMs(timing.uploadGpuNs),
                      timing.uploadFrames, nsToMs(datasetMaxFrameNs), readySnapshot.datasetCpuBytes,
-                     readySnapshot.volumeMemoryBytes);
+                     readySnapshot.volumeMemoryBytes, assets::dataset::toString(readyStatus.state),
+                     assets::dataset::toString(readyStatus.error.code),
+                     assets::dataset::toString(assets::dataset::categoryOf(readyStatus.error.code)),
+                     readyStatus.progressKnown ? "yes" : "no", readyStatus.progress, readyStatus.readBytes,
+                     readyStatus.uploadedBytes);
         if (!sameFrameResources(readySnapshot, baseline)) {
             logFrameSnapshot("frame-ready", readySnapshot);
             logFrameSnapshot("frame-expected", baseline);

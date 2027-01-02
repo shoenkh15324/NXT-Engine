@@ -428,6 +428,8 @@ sky의 역투영·구름·헤이즈·cubemap 샘플링과 grid의 교점·깊이
 - GPU `VolumeTransferFunction`은 256×1 RGBA32F 활성 LUT 이미지 하나를 소유합니다. `Engine::setTransferFunction()`/`setTransferFunctionPreset()`이 검증 후 예약하고 `Engine::pumpFrame()` 안의 `pumpTransferFunctionUpload()`가 `tfUploadBytesPerFrame` 예산 안에서 LUT를 생성·스테이징한다. 완료 프레임에 GPU 유휴를 기다려 LUT 이미지를 원자적으로 덮어쓰고 활성 모델·해시를 교체하며, 그 전까지 이전 LUT와 모델을 유지합니다. 잘못된 모델은 활성 상태를 바꾸지 않고 거부됩니다.
 - `--tf`가 7개 프리셋을, `--tf-upload-bytes`가 프레임당 LUT 예산(기본 4096B)을 정합니다. 벤치마크 로그 `benchmark: transfer function`과 JSON `transferFunction` 객체에 키·해시·LUT 해상도·컬러맵·업로드 상태를 기록합니다.
 - tf 제어점 UI 편집기는 6-D2 범위입니다.
+- 6-C5: `Renderer::setVolumeRayMarchSteps()`/`VolumetricRayMarchPass::setRayMarchSteps()`는 파이프라인을 다시 만들지 않고
+  다음 프레임 push constant의 스텝 수만 갱신합니다. 중립 `nxt.volume.rayMarchSteps` Live 변경의 렌더러 연결점입니다.
 
 ---
 

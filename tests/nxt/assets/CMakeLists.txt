@@ -12,6 +12,8 @@ set(NXT_ASSETS_TEST_SOURCES
     dataset/dataset_parser_test.cpp
     dataset/dataset_service_test.cpp
     dataset/dataset_volume_mapping_test.cpp
+    dataset/data_parameter_test.cpp
+    dataset/dataset_reference_test.cpp
     loading/async_dataset_loader_test.cpp
 )
 

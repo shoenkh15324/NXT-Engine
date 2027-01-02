@@ -4,6 +4,8 @@
 
 #include <cmath>
 #include <cstdio>
+#include <limits>
+#include <nxt/assets/dataset/data_parameter.hpp>
 #include <nxt/renderer/frame/frame_context.hpp>
 #include <nxt/renderer/passes/volumetric/volumetric_ray_march_pass.hpp>
 #include <nxt/renderer/texture/volume_texture.hpp>
@@ -15,6 +17,88 @@ namespace nxt::sandbox {
 namespace cli = ::nxt::app::cli;
 
 namespace {
+
+[[nodiscard]]
+std::string_view trimText(std::string_view text) noexcept {
+    while (!text.empty() && ((text.front() == ' ') || (text.front() == '\t'))) {
+        text.remove_prefix(1u);
+    }
+    while (!text.empty() && ((text.back() == ' ') || (text.back() == '\t'))) {
+        text.remove_suffix(1u);
+    }
+    return text;
+}
+
+/// @brief CLI 텍스트 하나를 중립 파라미터 경로로 검증·저장한다 (6-C5).
+[[nodiscard]]
+bool setDataParameterFromText(Options& options, std::string_view key, std::string_view text) {
+    const assets::dataset::DataParameterDescriptor* descriptor =
+        assets::dataset::findDataParameterDescriptorByKey(key);
+    if (descriptor == nullptr) {
+        std::fprintf(stderr, "unknown data parameter: %.*s\n", static_cast<int>(key.size()), key.data());
+        return false;
+    }
+    assets::dataset::DataParameterValue value{};
+    assets::dataset::DataParameterError error =
+        assets::dataset::parseDataParameterValue(*descriptor, text, value);
+    if (!error.ok()) {
+        std::fprintf(stderr, "invalid data parameter %.*s: %.*s (%s)\n", static_cast<int>(descriptor->key.size()),
+                     descriptor->key.data(), static_cast<int>(text.size()), text.data(),
+                     assets::dataset::toString(error.code).data());
+        return false;
+    }
+    error = options.dataParameters.set(descriptor->id, value);
+    if (!error.ok()) {
+        std::fprintf(stderr, "rejected data parameter %.*s: %s\n", static_cast<int>(descriptor->key.size()),
+                     descriptor->key.data(), assets::dataset::toString(error.code).data());
+        return false;
+    }
+    switch (descriptor->id) {
+        case assets::dataset::DataParameterId::VolumeSize:
+            options.volumeSizeSpecified = true;
+            break;
+        case assets::dataset::DataParameterId::RayMarchSteps:
+            options.rayMarchStepsSpecified = true;
+            break;
+        case assets::dataset::DataParameterId::TransferFunctionPreset:
+            options.transferSpecified = true;
+            break;
+        default:
+            break;
+    }
+    return true;
+}
+
+/// @brief 중립 파라미터 상태를 기존 RenderFeatures 표시 필드와 동기화한다 (6-C5).
+[[nodiscard]]
+bool syncDataParameterFeatures(Options& options) {
+    assets::dataset::DataParameterValue value{};
+    if (options.dataParameters.get(assets::dataset::DataParameterId::VolumeSize, value).ok()) {
+        const auto* size = std::get_if<std::int64_t>(&value);
+        if ((size != nullptr) && (*size >= 0) &&
+            (*size <= static_cast<std::int64_t>(std::numeric_limits<std::uint32_t>::max()))) {
+            options.features.volumeSize = static_cast<std::uint32_t>(*size);
+        }
+    }
+    if (options.dataParameters.get(assets::dataset::DataParameterId::RayMarchSteps, value).ok()) {
+        const auto* steps = std::get_if<std::int64_t>(&value);
+        if ((steps != nullptr) && (*steps >= 0) &&
+            (*steps <= static_cast<std::int64_t>(std::numeric_limits<std::uint32_t>::max()))) {
+            options.features.rayMarchSteps = static_cast<std::uint32_t>(*steps);
+        }
+    }
+    if (options.dataParameters.get(assets::dataset::DataParameterId::TransferFunctionPreset, value).ok()) {
+        const auto* name = std::get_if<std::string>(&value);
+        if (name != nullptr) {
+            const std::optional<renderer::TransferFunctionPreset> preset =
+                renderer::transferFunctionPresetFromName(*name);
+            if (preset.has_value()) {
+                options.features.transferPreset = *preset;
+            }
+        }
+    }
+    return true;
+}
 
 /// @brief 파싱이 끝난 뒤 옵션 조합이 서로 맞는지 검증한다.
 bool validateOptions(const Options& options) {
@@ -440,14 +524,7 @@ bool parseArguments(int argc, char* argv[], Options& options) {
              if (!cli::parsePositiveCount(values[0], "--ray-march-steps", parsed)) {
                  return false;
              }
-             if ((parsed < renderer::kMinRayMarchSteps) || (parsed > renderer::kMaxRayMarchSteps)) {
-                 std::fprintf(stderr, "invalid --ray-march-steps: %u (expected %u..%u)\n", parsed,
-                              renderer::kMinRayMarchSteps, renderer::kMaxRayMarchSteps);
-                 return false;
-             }
-             options.features.rayMarchSteps = parsed;
-             options.rayMarchStepsSpecified = true;
-             return true;
+             return setDataParameterFromText(options, "nxt.volume.rayMarchSteps", values[0]);
          }},
         {"--volume-size", 1,
          [](Options& options, const std::vector<std::string_view>& values) {
@@ -455,14 +532,7 @@ bool parseArguments(int argc, char* argv[], Options& options) {
              if (!cli::parsePositiveCount(values[0], "--volume-size", parsed)) {
                  return false;
              }
-             if ((parsed < renderer::kMinVolumeTextureSize) || (parsed > renderer::kMaxVolumeTextureSize)) {
-                 std::fprintf(stderr, "invalid --volume-size: %u (expected %u..%u)\n", parsed,
-                              renderer::kMinVolumeTextureSize, renderer::kMaxVolumeTextureSize);
-                 return false;
-             }
-             options.features.volumeSize = parsed;
-             options.volumeSizeSpecified = true;
-             return true;
+             return setDataParameterFromText(options, "nxt.volume.resolution", values[0]);
          }},
         {"--data", 1, featureOnOff("--data", &engine::RenderFeatures::data)},
         {"--data-path", 1,
@@ -474,20 +544,32 @@ bool parseArguments(int argc, char* argv[], Options& options) {
              options.dataPath = values[0];
              return true;
          }},
+        {"--data-param", 1,
+         [](Options& options, const std::vector<std::string_view>& values) {
+             const std::string_view text = values[0];
+             const std::size_t equals = text.find('=');
+             if ((equals == std::string_view::npos) || (equals == 0u)) {
+                 std::fprintf(stderr, "--data-param expects KEY=VALUE\n");
+                 return false;
+             }
+             const std::string_view key = trimText(text.substr(0u, equals));
+             const std::string_view value = trimText(text.substr(equals + 1u));
+             if (key.empty() || value.empty()) {
+                 std::fprintf(stderr, "--data-param expects KEY=VALUE\n");
+                 return false;
+             }
+             return setDataParameterFromText(options, key, value);
+         }},
         {"--tf", 1,
          [](Options& options, const std::vector<std::string_view>& values) {
              const std::string_view text = values[0];
-             const std::optional<renderer::TransferFunctionPreset> preset =
-                 renderer::transferFunctionPresetFromName(text);
-             if (!preset.has_value()) {
+             if (!setDataParameterFromText(options, "nxt.tf.preset", text)) {
                  std::fprintf(stderr,
                               "invalid --tf: %.*s (expected texel, blue-red, blackbody, grayscale, bone, "
                               "soft-tissue, or air)\n",
                               static_cast<int>(text.size()), text.data());
                  return false;
              }
-             options.features.transferPreset = *preset;
-             options.transferSpecified = true;
              return true;
          }},
         {"--tf-upload-bytes", 1,
@@ -753,6 +835,9 @@ bool parseArguments(int argc, char* argv[], Options& options) {
     };
 
     if (!cli::parseArgumentsWithSpecs(argc, argv, options, kSpecs)) {
+        return false;
+    }
+    if (!syncDataParameterFeatures(options)) {
         return false;
     }
 

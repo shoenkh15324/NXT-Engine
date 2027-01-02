@@ -120,3 +120,17 @@ TEST_CASE("describeRenderFeatures is the single settings line (3-D0-1)") {
     custom.transferPreset = nxt::renderer::VolumeTransferPreset::Bone; // 6-C3
     CHECK(nxt::engine::describeRenderFeatures(custom).find("tf=bone") != std::string::npos);
 }
+
+TEST_CASE("RenderFeatures defaults agree with the neutral data parameter descriptors (6-C5)") {
+    using namespace nxt::assets::dataset;
+
+    const nxt::engine::RenderFeatures features{};
+    nxt::assets::dataset::DataParameterState state;
+    CHECK(std::get<std::int64_t>(state.value(DataParameterId::RayMarchSteps)) ==
+          static_cast<std::int64_t>(features.rayMarchSteps));
+    CHECK(std::get<std::int64_t>(state.value(DataParameterId::VolumeSize)) ==
+          static_cast<std::int64_t>(features.volumeSize));
+    CHECK(std::get<std::string>(state.value(DataParameterId::TransferFunctionPreset)) ==
+          std::string{nxt::renderer::volumeTransferPresetName(features.transferPreset)});
+    CHECK(std::get<std::string>(state.value(DataParameterId::ColormapPreset)) == "blue-red");
+}

@@ -6,7 +6,7 @@
 
 **상태**: 계획 초안.
 Phase 5 완료(5-D6 게이트 통과)로 6-A 착수 조건이 충족됐고, **6-A1~6-A4와 6-B1~6-B4는 완료**되었다.
-**6-C1(데이터 포맷 파서·메타데이터)도 완료**되었고, 6-C2부터 이어간다. 6-D는 **6-C 게이트 C와 Phase 7-A/B 게이트 A/B**가 모두 닫힌 뒤 착수한다.
+**6-C1~6-C5(데이터 파서·볼륨 연결·TF 모델·측정·상태/파라미터 계약)도 완료**되었다. 6-D는 **6-C 게이트 C와 Phase 7-A/B 게이트 A/B**가 모두 닫힌 뒤 착수한다.
 도메인 확장(천문학·FITS/HDF5/DICOM·고급 볼륨)은 Phase 8이다.
 아래에서 `(완료)`가 없는 항목은 완료된 기능을 뜻하지 않는다.
 
@@ -42,7 +42,7 @@ Phase 5 완료(5-D6 게이트 통과)로 6-A 착수 조건이 충족됐고, **6-
     - [6-C2 — 볼륨 데이터 → 볼류메트릭 패스 연결·로딩 상태](#6-c2--볼륨-데이터--볼류메트릭-패스-연결로딩-상태)
     - [6-C3 — 전송 함수(tf)·컬러맵 데이터 모델](#6-c3--전송-함수tf컬러맵-데이터-모델)
     - [6-C4 — 과학 데이터 측정](#6-c4--과학-데이터-측정)
-    - [6-C5 — 데이터 상태·파라미터 UI 연계 계약](#6-c5--데이터-상태파라미터-ui-연계-계약)
+    - [6-C5 — 데이터 상태·파라미터 UI 연계 계약 (완료)](#6-c5--데이터-상태파라미터-ui-연계-계약-완료)
   - [7. 6-D — 과학 데이터 탐색 환경](#7-6-d--과학-데이터-탐색-환경)
     - [6-D1 — Dataset Browser·데이터셋 교체](#6-d1--dataset-browser데이터셋-교체)
     - [6-D2 — Transfer Function·Color Map 편집기](#6-d2--transfer-functioncolor-map-편집기)
@@ -352,7 +352,7 @@ UI는 데이터 계층·렌더러 내부를 직접 호출하지 않고 Property/
 - UI·위젯·외부 UI 타입에 의존하지 않는다. GUI 연계는 중립 상태·파라미터 계약과 6-C5로 정의한다.
 - `--data on|off`, `--data-path <경로>`로 같은 빌드에서 비교한다. 헤드리스도 같은 경로를 쓴다.
 
-**순서**: 6-C1 (완료) → 6-C2 (완료) → 6-C3 (완료) → 6-C4 (완료) → 6-C5
+**순서**: 6-C1 (완료) → 6-C2 (완료) → 6-C3 (완료) → 6-C4 (완료) → 6-C5 (완료)
 
 ### 6-C1 — 데이터 포맷 파서·메타데이터 (완료)
 
@@ -402,7 +402,7 @@ UI는 데이터 계층·렌더러 내부를 직접 호출하지 않고 Property/
   요청 반환 지연이 데이터 크기와 무관하고, 로딩 중 프레임 정지가 없으며, 300프레임 뒤 자원이 기준 상태로 돌아온다.
 - **구현:** `AssetLoader::DatasetTiming`으로 `requestLatency`·`requestToCpuReady`·`dataset ready`·`dataset upload`·`upload CPU/GPU`·`uploadFrames`를 계측하고 `AssetTotals::datasetUploadDeferred`, `peakDatasetCpuBytes`(CpuReady 고수위), `peakVolumeMemoryBytes`를 추가해 `benchmark: dataset timing` 로그·JSON `dataset`/`assets`/`peak`에 기록했다. `tools/make_dataset_sweep.py`로 8³~128³ raw3 float32·256³ uint8(64MiB decoded)·32³ CSV/131KiB 스윕을 생성하고, `--stress --data on --data-path PATH`로 데이터셋 로딩 프레임·Ready 후 기준선·300프레임 수명을 검증하도록 확장했다. 측정에서 발견한 업로드마다 검증 compute 파이프라인을 재생성하는 비용은 `VolumeTexture`의 검증 파이프라인·descriptor·출력 buffer 재사용으로 줄였다. RelWithDebInfo 30/60 및 Debug 90/300 측정 결과는 [phase6-c4.md](../benchmarks/phase6/phase6-c4.md)에 표로 기록했다(요청 반환 0.004~0.005ms 데이터 크기 무관, 64MiB 디코딩 Ready 129ms·dropped 0, 16³~128³ volGpu 0.13~0.15ms 고정, 64KiB~16MiB 예산 uploadFrames 64→1·deferred 63→0, 로딩 중 fps 57.8/정상 60.9, 300프레임 stress baselineRestored=true·검증 오류 0). 기본값은 업로드 예산 16MiB·`--volume-size 32`·`DatasetLimits` 유지로 정했다.
 
-### 6-C5 — 데이터 상태·파라미터 UI 연계 계약
+### 6-C5 — 데이터 상태·파라미터 UI 연계 계약 (완료)
 
 - **목표:** 6-D·Phase 8 데이터 UI와 헤드리스가 같은 계약으로 데이터·파라미터를 다루도록 중립 인터페이스를 고정한다.
 - **작업 내용:** §2.1의 `DatasetMetadata`·`DatasetState`·`DatasetError`·`DatasetService` 읽기/요청/취소/교체 API와 상태 스냅숏을 문서화·구현한다.
@@ -415,6 +415,18 @@ UI는 데이터 계층·렌더러 내부를 직접 호출하지 않고 Property/
   상태·오류·진행률·파라미터 서술이 단위 테스트로 고정되며,
   같은 데이터·파라미터를 CLI·헤드리스·(6-D 이후) GUI가 같은 경로로 적용한다.
   계약 문서가 `docs/design/`에 갱신되고, 6-D·8-C가 재사용할 확장점이 명시된다.
+- **구현:** `DatasetService`에 `request/replace/cancel/snapshot/activeSnapshot` 의미 API를 추가하고,
+  `src/nxt/assets/dataset/data_parameter.hpp/.cpp`에 18개 중립 `DataParameterDescriptor`(키·타입·범위·옵션·기본값·적용 분류·단위),
+  `DataParameterState`(교차 필드 검증 포함), 결정적 `nxt-data-parameters 1` 직렬화·파싱, `DataParameterProvider`(검증 후 callback 적용)를
+  구현했다. `dataset_reference.hpp/.cpp`는 프로젝트용 `DatasetReference`(경로·해시·메타데이터 요약)와
+  `PresetReference`(key·출처·파라미터 해시) 스키마·직렬화·검증을 제공한다. `Engine::dataParameterProvider()`·
+  `EngineDesc::dataParameters`·`Engine::setDataParameter()`로 CLI·헤드리스 시작 설정과 Live 변경(ray march step은
+  다음 프레임 push constant, TF 프리셋·컬러맵은 기존 예산 LUT 업로드)을 연결했고 `--data-param KEY=VALUE`가 같은
+  descriptor 검증 경로를 쓴다. 데이터셋 상태·오류·진행률 로그/JSON 필드를 `id/generation/errorCategory/messageKey/recoverable`
+  및 전체 메타데이터까지 맞추고 `benchmark: data parameters`·JSON `dataParameters`를 추가했다. 계약 표·확장점은
+  [dataset-contract.md](../assets/dataset-contract.md) §11~§13과 [data-parameters.md](../design/03-pipeline/data-parameters.md)에 정리했고,
+  데이터 계층은 `nxt_assets`에서 UI/Editor 헤더 없이 컴파일된다(단위 테스트 `data_parameter_test`, `dataset_reference_test`,
+  `benchmark_log_test`, `options_test` 통과).
 
 **게이트 C — 과학 데이터 탐색 환경을 넣을 것인가**
 

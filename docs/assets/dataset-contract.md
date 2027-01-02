@@ -1,18 +1,22 @@
-# 데이터셋 입력·상태 계약 (6-C1·6-C2)
+# 데이터셋 입력·상태·파라미터 계약 (6-C1·6-C2·6-C5)
 
-> [phase6.md](../roadmap/phase6.md) 6-C1·6-C2의 산출물이다.
+> [phase6.md](../roadmap/phase6.md) 6-C1·6-C2·6-C5의 산출물이다.
 > 계약을 바꿔야 하면 이 문서, fixture, `dataset_contract.hpp`, fixture manifest를 같은 커밋에서 갱신한다.
 > - 계약 코드: `src/nxt/assets/dataset/dataset_contract.hpp` - 파서: `src/nxt/assets/dataset/dataset_parser.hpp`/`.cpp`
 > - 상태 기계: `src/nxt/assets/dataset/dataset_service.hpp`/`.cpp` - 볼륨 매핑: `src/nxt/assets/dataset/dataset_volume_mapping.hpp`/`.cpp`
+> - 중립 파라미터: `src/nxt/assets/dataset/data_parameter.hpp`/`.cpp` - 참조 스키마: `src/nxt/assets/dataset/dataset_reference.hpp`/`.cpp`
 > - CPU 결과: `src/nxt/assets/types/cpu_dataset.hpp` - fixture: `tests/fixtures/dataset/`, `tests/nxt/assets/dataset/dataset_fixture_manifest.hpp`
 > - fixture 안내: `tests/fixtures/dataset/README.md` - 계약 검증: `tests/nxt/assets/dataset/dataset_contract_test.cpp`
 > - 상태·매핑 검증: `tests/nxt/assets/dataset/dataset_service_test.cpp`, `tests/nxt/assets/dataset/dataset_volume_mapping_test.cpp`
+> - 파라미터·참조 검증: `tests/nxt/assets/dataset/data_parameter_test.cpp`, `tests/nxt/assets/dataset/dataset_reference_test.cpp`
+> - 설계 문서: [data-parameters.md](../design/03-pipeline/data-parameters.md)
 
 ## 1. 범위
 
 6-C1은 **텍스트 헤더 + 스칼라 3D 배열** 하나를 읽어 CPU 샘플과 메타데이터로 바꾸는 경계를 검증한다.
 6-C2는 그 CPU 데이터를 프레임 예산 안에서 GPU 볼륨 텍스처로 올려 볼류메트릭 패스에 연결하고,
 요청·교체·취소·진행률·오류 상태를 중립 계약으로 제공한다(§7).
+6-C5는 6-D·Phase 8 UI가 공유할 중립 파라미터·provider·프로젝트 참조 계약을 고정한다(§11~§13).
 
 - 형식: `.raw`(raw3), `.csv`
 - 스칼라 타입: `uint8`, `uint16`, `int16`, `float32`
@@ -170,6 +174,8 @@ transfer=blue-red
 - `DatasetService`(`src/nxt/assets/dataset/dataset_service.hpp`)는 메인 스레드에서
   `beginRequest/markLoading/markReadProgress/markUploading/markUploadProgress/markReady/markFailed/markCancelled`
   와 읽기 전용 `status/latestStatus/activeStatus`를 제공한다. 렌더러·UI 타입을 참조하지 않는다.
+ 6-C5 의미 API `request`·`replace`·`cancel`·`snapshot`·`activeSnapshot`은 같은 상태 기계를 그대로
+  노출한다(`request/replace`는 진행 중 요청만 취소하고 활성 `Ready` 데이터셋을 유지한다).
 - 진행률은 분모를 알 때만(`progressKnown == true`) 유효하다. 파싱 전에는 모름이고,
   업로드 중에는 `uploadedBytes / totalUploadBytes`, `Ready`면 1이다.
 
@@ -209,12 +215,18 @@ transfer=blue-red
 
 - `--data on|off` (기본 off)과 `--data-path PATH`는 함께 써야 한다.
 - `--data on`은 `--data-path`가 없으면 거부되고, `--data-path`만 주면 `--data off`여도 거부된다.
-- `--stress`, `--feature-report`와 함께 쓸 수 없다.
+- `--stress`는 `--data on --data-path PATH`와 함께 써서 frame-lifetime 로딩·300프레임 수명 검증을 포함할 수 있다.
+  `--feature-report`와는 함께 쓸 수 없다.
+- `--data-param KEY=VALUE`(반복 가능, 6-C5)는 중립 파라미터 직렬화 키를 같은 descriptor 검증 경로로 적용한다.
+  `--ray-march-steps`·`--volume-size`·`--tf`도 같은 `DataParameterState` 경로를 쓴다.
 - 실행 종료까지 데이터셋이 `Ready`가 아니면 실패로 처리한다(`Failed`·`Cancelled`·미완료).
-- 벤치마크 로그·JSON의 자산 총계에 `datasetCompleted`·`datasetFailed`·`datasetUploads`·`datasetUploadBytes`가 추가된다.
-- 벤치마크 로그에는 `benchmark: dataset state=... error=... stage=... progressKnown=... progress=... readBytes=... uploadBytes=...` 줄이 남고,
-  JSON에는 같은 값을 담은 `dataset` 객체가 추가된다. 요청·업로드 시작·완료·취소·실패는 `Assets.Loaders` 로그에도 같은 코드로 남는다.
-- JSON `settings`에 `data`, `dataPath`가 기록된다.
+- 벤치마크 로그·JSON의 자산 총계에 `datasetCompleted`·`datasetFailed`·`datasetUploads`·`datasetUploadBytes`·`datasetDeferred`가 추가된다.
+- 벤치마크 로그 `benchmark: dataset`은 `state/error/stage/progressKnown/progress/readBytes/uploadBytes/totalBytes/totalUploadBytes`와
+  `id/generation/errorCategory/messageKey/recoverable`을 남긴다. JSON `dataset` 객체도 같은 필드와 메타데이터 전체
+  (format·dims·scalarType·channels·valueMin/Max·spacing·unit·axes·coordinateSystem·transfer·formatVersion·fileBytes·hash·
+  voxelCount)를 담는다. 요청·업로드 시작·완료·취소·실패는 `Assets.Loaders` 로그에도 같은 코드와 필드로 남는다.
+- JSON `settings`에 `data`, `dataPath`가, top-level `dataParameters`에 중립 파라미터 키·값이 기록되고
+  `benchmark: data parameters` 로그도 같은 키·값을 남긴다.
 - `datasetFailed`가 1 이상이면 리포트 상태가 `asset-failed`가 된다.
 
 ## 9. Fixture
@@ -248,3 +260,77 @@ transfer=blue-red
 fixture를 바꾸면 manifest와 이 문서의 해시를 같은 커밋에서 갱신한다.
 헤더 지시자·상한·오류 코드를 바꾸면 `dataset_contract.hpp`, 파서, 테스트, 이 문서를
 함께 갱신한다.
+
+## 11. 데이터·시각화 파라미터 계약 (6-C5)
+
+중립 계약은 `src/nxt/assets/dataset/data_parameter.hpp`/`.cpp`에 있다. 데이터 계층은
+Editor/UI 라이브러리·위젯 타입을 포함하지 않는다. `DataParameterDescriptor`는 값 타입,
+범위, 옵션, 기본값, 적용 분류, 단위, 직렬화 키(`key`), 표시/메시 키(`labelKey`), 설명을
+제공하고 `DataParameterState`는 같은 descriptor로 검증·직렬화·파싱한다.
+
+| 직렬화 키 | 타입 | 기본값 | 범위·옵션 | 적용 분류 | 검증 규칙 |
+|---|---|---|---|---|---|
+| `nxt.data.normalization.min` | float | `0` | 유한수 | Live | `max > min` |
+| `nxt.data.normalization.max` | float | `1` | 유한수 | Live | `max > min` |
+| `nxt.data.normalization.clamp` | bool | `on` | `on/off` | Live | 불리언 |
+| `nxt.data.normalization.gamma` | float | `1` | `0.1..8.0` | Live | 유한·범위 |
+| `nxt.tf.preset` | enum | `blue-red` | `texel`·`blue-red`·`blackbody`·`grayscale`·`bone`·`soft-tissue`·`air` | Live | 옵션 이름 |
+| `nxt.tf.colormap` | enum | `blue-red` | `blue-red`·`blackbody`·`grayscale`·`viridis` | Live | 옵션 이름 |
+| `nxt.volume.resolution` | int | `32` | `8..128` voxels | Rebuild | 정수·범위 |
+| `nxt.volume.rayMarchSteps` | int | `64` | `8..512` steps | Live | 정수·범위 |
+| `nxt.volume.rayMarchMaxDistance` | float | `1.0` | `0.01..1.0` fraction | Live | 유한·범위 |
+| `nxt.volume.densityScale` | float | `1.0` | `0..8` | Live | 유한·범위 |
+| `nxt.volume.absorption` | float | `1.0` | `0..8` | Live | 유한·범위 |
+| `nxt.volume.scattering` | float | `1.0` | `0..8` | Live | 유한·범위 |
+| `nxt.volume.clipping.enabled` | bool | `off` | `on/off` | Live | 불리언 |
+| `nxt.volume.clipping.planeNormal` | float3 | `0,0,1` | 유한수 | Live | 영벡터 금지 |
+| `nxt.volume.clipping.planeDistance` | float | `0` | `-16..16` | Live | 유한·범위 |
+| `nxt.volume.clipping.boxMin` | float3 | `-1,-1,-1` | 각 축 `-16..16` | Live | 각 축 `min <= max` |
+| `nxt.volume.clipping.boxMax` | float3 | `1,1,1` | 각 축 `-16..16` | Live | 각 축 `min <= max` |
+| `nxt.volume.samplingQuality` | enum | `medium` | `low`·`medium`·`high` | Live | 옵션 이름 |
+
+- 타입 불일치·비유한수·범위 초과·잘못된 enum·영벡터·교차 필드(정규화 `min>=max`,
+  클리핑 박스 `min>max`)는 `DataParameterError {code, id, key}`로 거부하고 기존 상태를
+  바꾸지 않는다.
+- `DataParameterState` 직렬화는 `nxt-data-parameters 1`과 descriptor 순서의 `key=value` 줄이다.
+  bool은 `on/off`, float3은 `x,y,z`이며 잘못된 버전·미지 키·누락·중복·파싱 오류를 거부한다.
+- `DataParameterProvider`는 `descriptors/read/readByKey/write/writeByKey/state`를 제공한다.
+  apply callback이 있으면 검증된 변경만 엔진 apply 경로로 넘기고 callback 오류 시 상태를
+  바꾸지 않는다. `Engine::dataParameterProvider()`가 이 adapter를 소유하며,
+  `Engine::setDataParameter`/`EngineDesc::dataParameters`가 CLI·헤드리스·향후 GUI의 공통 경로다.
+- 6-C5에서 즉시 엔진에 연결되는 Live 항목은 `rayMarchSteps`(다음 프레임 push constant),
+  `tf.preset`·`tf.colormap`(기존 예산 LUT 업로드 경로)이다. 나머지 Live 항목과 Rebuild 항목은
+  중립 상태·검증·직렬화가 먼저 고정되고, 6-D2/D3/D4가 렌더러·정규화·재생성 경로를 이어 붙인다.
+  CLI·EngineDesc 초기화는 모든 descriptor 값을 검증해 시작 설정에 적용한다.
+
+## 12. 프로젝트 데이터셋·프리셋 참조 스키마 (6-C5)
+
+`src/nxt/assets/dataset/dataset_reference.hpp`/`.cpp`가 7-A9 프로젝트 저장이 재사용할 중립 스키마를 제공한다.
+
+- `DatasetMetadataSummary`: `format`, `dims`, `scalarType`, `channels`, `valueMin`, `valueMax`,
+  `voxelSpacing`, `unit`, `axisOrder`, `coordinateSystem`, `recommendedTransfer`, `formatVersion`,
+  `fileBytes`, `contentHash`.
+- `DatasetReference { schemaVersion=1, path, contentHash, summary }`:
+  `summarizeDatasetMetadata`·`makeDatasetReference`·`datasetReferenceMatches`로 만들고 검증한다.
+  텍스트 직렬화는 `nxt-dataset-ref 1` 헤더와 `path/hash/format/dims/scalar/channels/valueMin/valueMax/
+  spacing/unit/axes/coordinateSystem/transfer/formatVersion/fileBytes` 키다(7-A9 JSON도 같은 키를 쓴다).
+- `PresetReference { schemaVersion=1, key, source(builtin|user|project), parametersHash }`:
+  `makePresetReference`가 `DataParameterState` 직렬화의 FNV-1a 64를 `parametersHash`로 기록한다.
+  텍스트 직렬화는 `nxt-preset-ref 1` 헤더와 `key/source/parametersHash` 키다.
+- 프리셋 내용은 7-A9 Preset 저장소가 소유하고 프로젝트 참조는 식별자·출처·해시만 저장한다.
+  데이터셋 파일이 사라지거나 해시·요약이 다르면 프로젝트 로딩은 누락/불일치 오류를 표시하고
+  나머지 씬 상태를 보존한다.
+
+## 13. 6-D·Phase 8 재사용 확장점 (6-C5)
+
+- **7-A7 PropertyRegistry**: `DataParameterProvider::descriptors()`를 순회해 중립 descriptor를
+  `PropertyDescriptor`(타입·단위·범위·열거·적용 분류·직렬화 키·설명)로 변환하고, `PropertyChange`는
+  `provider.write(id, value)`로 보낸다. UI는 provider/상태만 참조하고 렌더러·GPU 핸들을 모른다.
+- **6-D1 Dataset Browser**: `DatasetService`의 `request/replace/cancel/snapshot`과
+  `DatasetStatus`의 state/stage/progress/error/metadata를 표시하고, 프로젝트에는 `DatasetReference`를 저장한다.
+- **6-D2/D3/D4**: TF/컬러맵·정규화·해상도 재생성·density/absorption/scattering·클리핑·샘플링 품질의
+  렌더러 적용을 provider callback 또는 Engine apply 경로에 추가한다. 기존 descriptor 키·타입·기본값·
+  적용 분류를 바꾸지 않고 적용 구현만 확장한다.
+- **8-C**: FITS·HDF5·DICOM 어댑터는 `DatasetFormat`·`DatasetMetadataSummary`·`DatasetService` 계약을
+  확장하고 같은 `DataParameterProvider`·참조 스키마를 재사용한다. 도메인 전용 파라미터는 새 key를
+  추가하되 기존 키 의미를 바꾸지 않는다.
