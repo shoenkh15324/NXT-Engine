@@ -72,8 +72,40 @@ TEST_CASE("benchmark assets line includes dataset counters (6-C1)") {
     nxt::engine::BenchmarkResult result;
     result.assetTotals.datasetCompleted = 2;
     result.assetTotals.datasetFailed = 1;
+    result.assetTotals.datasetUploads = 2;
+    result.assetTotals.datasetUploadBytes = 1048576;
 
     const std::string line = nxt::engine::formatBenchmarkAssetsLine(result);
     CHECK(line.find("datasetCompleted=2") != std::string::npos);
     CHECK(line.find("datasetFailed=1") != std::string::npos);
+    CHECK(line.find("datasetUploads=2") != std::string::npos);
+    CHECK(line.find("datasetUploadBytes=1048576") != std::string::npos);
+}
+
+TEST_CASE("benchmark dataset line includes state progress bytes and error (6-C2)") {
+    nxt::engine::BenchmarkResult result;
+    result.dataset.state = nxt::assets::dataset::DatasetState::Uploading;
+    result.dataset.stage = nxt::assets::dataset::DatasetStage::Upload;
+    result.dataset.progressKnown = true;
+    result.dataset.progress = 0.5f;
+    result.dataset.readBytes = 168;
+    result.dataset.totalBytes = 168;
+    result.dataset.uploadedBytes = 524288;
+    result.dataset.totalUploadBytes = 1048576;
+
+    const std::string uploading = nxt::engine::formatBenchmarkDatasetLine(result);
+    CHECK(uploading.starts_with("benchmark: dataset state=uploading error=none stage=upload progressKnown=on "));
+    CHECK(uploading.find("progress=0.500") != std::string::npos);
+    CHECK(uploading.find("readBytes=168") != std::string::npos);
+    CHECK(uploading.find("uploadBytes=524288") != std::string::npos);
+    CHECK(uploading.find("totalUploadBytes=1048576") != std::string::npos);
+
+    result.dataset.state = nxt::assets::dataset::DatasetState::Failed;
+    result.dataset.error = nxt::assets::dataset::DatasetError{
+        .code = nxt::assets::dataset::DatasetErrorCode::UploadFailed,
+        .stage = nxt::assets::dataset::DatasetStage::Upload,
+    };
+    const std::string failed = nxt::engine::formatBenchmarkDatasetLine(result);
+    CHECK(failed.find("state=failed") != std::string::npos);
+    CHECK(failed.find("error=upload_failed") != std::string::npos);
 }

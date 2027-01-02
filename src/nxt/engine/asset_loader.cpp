@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <array>
 #include <format>
+#include <nxt/assets/dataset/dataset_volume_mapping.hpp>
 #include <nxt/assets/loading/async_asset_loader.hpp>
 #include <nxt/assets/texture/texture_contract.hpp>
 #include <nxt/assets/types/cpu_image.hpp>
@@ -31,6 +32,14 @@ constexpr std::size_t kMaxPendingMeshes = 16;
 
 /// @brief GPU 업로드를 기다리는 텍스처 요청의 상한이다.
 constexpr std::size_t kMaxPendingTextures = 16;
+
+/// @brief 데이터셋 볼륨 업로드 한 번에 변환·스테이징하는 최대 바이트이다.
+///        프레임 예산을 넘지 않게 하면서 큰 scratch 할당을 제한한다 (6-C2).
+constexpr std::uint64_t kDatasetUploadChunkBytes = 1024ull * 1024ull;
+
+/// @brief RGBA32F 볼륨 텍셀 하나의 바이트 수이다.
+constexpr std::uint64_t kDatasetVolumeTexelBytes =
+    static_cast<std::uint64_t>(assets::dataset::kDatasetVolumeChannels) * sizeof(float);
 
 /// @brief 나노초를 밀리초 실수로 바꾼다. 지연 로그에 쓴다.
 constexpr double nsToMs(std::uint64_t ns) noexcept {
@@ -176,30 +185,98 @@ assets::TextureHandle AssetLoader::requestTexture(std::string path, assets::Asse
     return handle;
 }
 
-assets::DatasetHandle AssetLoader::requestDataset(std::string path) {
+assets::dataset::DatasetId AssetLoader::requestDataset(std::string path) {
+    // 교체: 진행 중인 이전 요청만 취소한다. 활성 볼륨은 새 요청이 Ready가 될 때까지 유지된다.
+    if (pendingDataset_.has_value()) {
+        cancelPendingDataset();
+    }
+
+    const assets::dataset::DatasetId id = datasetService_.beginRequest(path);
+    core::time::Timer requestTimer;
+
     // 데이터셋은 씬에 묶지 않는다(세대 0). 씬 전환과 무관하게 완료를 반영한다.
-    const assets::DatasetHandle handle = assetLoader_->requestDataset(std::move(path), 0);
+    const assets::DatasetHandle handle = assetLoader_->requestDataset(path, 0);
     if (!handle.valid()) {
-        NXT_LOG_ERROR(Assets, Loaders, "dataset request rejected: loader busy");
-        return handle;
+        NXT_LOG_ERROR(Assets, Loaders, "dataset request rejected: id={} loader busy path={}", id.value, path);
+        (void)datasetService_.markFailed(id, assets::dataset::DatasetError{
+                                                   .code = assets::dataset::DatasetErrorCode::MemoryLimitExceeded,
+                                                   .stage = assets::dataset::DatasetStage::Parse,
+                                               });
+        return id;
     }
 
     (void)assetManager_.setOwnership<assets::CpuDataset>(handle, assets::AssetOwnership::App);
-    datasetHandles_.push_back(handle);
-    return handle;
+    (void)datasetService_.markLoading(id);
+    pendingDataset_ = PendingDataset{
+        .id = id,
+        .handle = handle,
+        .requestTimer = requestTimer,
+        .uploadTimer = core::time::Timer{},
+    };
+
+    NXT_LOG_INFO(Assets, Loaders, "dataset request: id={} generation={} path={} state=loading stage=parse",
+                 id.value, datasetService_.generation(), path);
+    return id;
 }
 
-const assets::CpuDataset* AssetLoader::resolveDataset(assets::DatasetHandle handle) const noexcept {
-    return assetManager_.resolve<assets::CpuDataset>(handle);
+assets::dataset::DatasetStatus AssetLoader::datasetStatus(assets::dataset::DatasetId id) const noexcept {
+    return datasetService_.status(id);
 }
 
-std::optional<assets::dataset::DatasetError> AssetLoader::datasetError(assets::DatasetHandle handle) const noexcept {
-    return assetManager_.error<assets::CpuDataset>(handle);
+assets::dataset::DatasetStatus AssetLoader::latestDatasetStatus() const noexcept {
+    return datasetService_.latestStatus();
 }
 
-void AssetLoader::unloadDataset(assets::DatasetHandle handle) noexcept {
-    (void)assetManager_.unload<assets::CpuDataset>(handle);
-    std::erase(datasetHandles_, handle);
+assets::dataset::DatasetStatus AssetLoader::activeDatasetStatus() const noexcept {
+    return datasetService_.activeStatus();
+}
+
+bool AssetLoader::cancelDataset(assets::dataset::DatasetId id) noexcept {
+    if (pendingDataset_.has_value() && (pendingDataset_->id == id)) {
+        cancelPendingDataset();
+        return true;
+    }
+    return datasetService_.markCancelled(id);
+}
+
+void AssetLoader::cancelPendingDataset() noexcept {
+    if (!pendingDataset_.has_value()) {
+        return;
+    }
+    const assets::dataset::DatasetId id = pendingDataset_->id;
+    if (pendingDataset_->uploadStarted) {
+        renderer_.cancelVolumeUpload();
+    }
+    if (pendingDataset_->handle.valid()) {
+        (void)assetManager_.unload<assets::CpuDataset>(pendingDataset_->handle);
+    }
+    (void)datasetService_.markCancelled(id);
+    pendingDataset_.reset();
+    NXT_LOG_INFO(Assets, Loaders, "dataset cancelled: id={} path={} state=cancelled",
+                 id.value, datasetService_.status(id).sourcePath);
+}
+
+void AssetLoader::failPendingDataset(assets::dataset::DatasetError error, const char* detail) {
+    if (!pendingDataset_.has_value()) {
+        return;
+    }
+    const assets::dataset::DatasetId id = pendingDataset_->id;
+    const std::string path = datasetService_.status(id).sourcePath;
+    (void)datasetService_.markFailed(id, error);
+    if (pendingDataset_->uploadStarted) {
+        renderer_.cancelVolumeUpload();
+    }
+    if (pendingDataset_->handle.valid()) {
+        (void)assetManager_.unload<assets::CpuDataset>(pendingDataset_->handle);
+    }
+    pendingDataset_.reset();
+
+    NXT_LOG_ERROR(Assets, Loaders,
+                  "dataset upload failed: id={} path={} state=failed error={} category={} stage={} messageKey={} "
+                  "detail={}",
+                  id.value, path, assets::dataset::toString(error.code),
+                  assets::dataset::toString(assets::dataset::categoryOf(error.code)),
+                  assets::dataset::toString(error.stage), error.messageKey(), detail);
 }
 
 renderer::TextureHandle AssetLoader::findGpuTexture(assets::TextureHandle handle) const noexcept {
@@ -276,14 +353,12 @@ void AssetLoader::shutdown() {
         pendingMeshes_.clear();
     }
 
-    // 데이터셋은 GPU 업로드가 없으므로(6-C1) 요청해 둔 CPU 자산을 여기서 정리한다.
-    if (!datasetHandles_.empty()) {
-        NXT_LOG_INFO(Assets, Loaders, "shutdown: unloading datasets={}", datasetHandles_.size());
-        for (const assets::DatasetHandle handle : datasetHandles_) {
-            (void)assetManager_.unload<assets::CpuDataset>(handle);
-        }
-        datasetHandles_.clear();
+    // 데이터셋: 진행 중인 업로드와 CPU 요청을 취소한다. 활성 GPU 볼륨은 renderer가 정리한다.
+    if (pendingDataset_.has_value()) {
+        NXT_LOG_INFO(Assets, Loaders, "shutdown: cancelling pending dataset id={}", pendingDataset_->id.value);
+        cancelPendingDataset();
     }
+    datasetService_.clear();
 
     const assets::AssetManagerStats assetStats = assetManager_.stats();
     NXT_ASSERT(assetStats.liveRequests == 0);
@@ -325,6 +400,158 @@ void AssetLoader::pump() {
                         .uploadsLeft = assets::gltf::kGltfBudgets.uploadsPerFrame};
     pumpTextures(budget);
     pumpMeshes(budget);
+    pumpDatasets(budget);
+}
+
+void AssetLoader::pumpDatasets(UploadBudget& budget) {
+    if (!pendingDataset_.has_value()) {
+        return;
+    }
+    PendingDataset& pending = *pendingDataset_;
+    const std::optional<assets::AssetState> state = assetManager_.state<assets::CpuDataset>(pending.handle);
+
+    if (!state) {
+        // 요청이 외부에서 unload됐다. 스테이징만 정리하고 활성 볼륨은 유지한다.
+        if (pending.uploadStarted) {
+            renderer_.cancelVolumeUpload();
+        }
+        (void)datasetService_.markCancelled(pending.id);
+        pendingDataset_.reset();
+        return;
+    }
+
+    if (*state == assets::AssetState::Failed) {
+        const std::optional<assets::dataset::DatasetError> error =
+            assetManager_.error<assets::CpuDataset>(pending.handle);
+        const assets::dataset::DatasetError failure =
+            error.value_or(assets::dataset::DatasetError{
+                .code = assets::dataset::DatasetErrorCode::MalformedValue,
+                .stage = assets::dataset::DatasetStage::Parse,
+            });
+        (void)datasetService_.markFailed(pending.id, failure);
+        if (pending.uploadStarted) {
+            renderer_.cancelVolumeUpload();
+        }
+        (void)assetManager_.unload<assets::CpuDataset>(pending.handle);
+        pendingDataset_.reset();
+        return;
+    }
+
+    if (*state != assets::AssetState::CpuReady) {
+        return;
+    }
+
+    const assets::CpuDataset* dataset = assetManager_.resolve<assets::CpuDataset>(pending.handle);
+    if (dataset == nullptr) {
+        return;
+    }
+
+    if (!pending.uploadStarted) {
+        if (budget.bytesLeft < kDatasetVolumeTexelBytes) {
+            ++assetTotals_.uploadDeferred;
+            return;
+        }
+        const std::uint64_t totalUploadBytes = renderer_.volumeUploadBytes();
+        if ((totalUploadBytes == 0) || !renderer_.beginVolumeUpload(totalUploadBytes)) {
+            ++assetTotals_.datasetFailed;
+            ++assetTotals_.uploadDropped;
+            failPendingDataset(assets::dataset::DatasetError{
+                                   .code = assets::dataset::DatasetErrorCode::UploadFailed,
+                                   .stage = assets::dataset::DatasetStage::Upload,
+                               },
+                               "volume upload could not start");
+            return;
+        }
+
+        const assets::dataset::DatasetMetadata& metadata = dataset->metadata;
+        (void)datasetService_.markUploading(pending.id, metadata, metadata.fileBytes, metadata.fileBytes,
+                                            totalUploadBytes);
+        pending.uploadStarted = true;
+        pending.totalUploadBytes = totalUploadBytes;
+        pending.uploadedBytes = 0;
+        pending.uploadTimer.reset();
+
+        NXT_LOG_INFO(Assets, Loaders,
+                     "dataset upload start: id={} path={} state=uploading stage=upload dims={}x{}x{} "
+                     "totalUploadBytes={} targetSize={}",
+                     pending.id.value, metadata.sourcePath.string(), metadata.dims[0], metadata.dims[1],
+                     metadata.dims[2], totalUploadBytes, renderer_.volumeTextureSize());
+    }
+
+    while (pending.uploadedBytes < pending.totalUploadBytes) {
+        if (budget.bytesLeft < kDatasetVolumeTexelBytes) {
+            ++assetTotals_.uploadDeferred;
+            return;
+        }
+
+        const std::uint64_t remaining = pending.totalUploadBytes - pending.uploadedBytes;
+        const std::uint64_t budgetChunkBytes = std::min({budget.bytesLeft, remaining, kDatasetUploadChunkBytes});
+        const std::uint64_t chunkVoxels = budgetChunkBytes / kDatasetVolumeTexelBytes;
+        if (chunkVoxels == 0) {
+            ++assetTotals_.uploadDeferred;
+            return;
+        }
+
+        const std::size_t floatCount =
+            static_cast<std::size_t>(chunkVoxels) * assets::dataset::kDatasetVolumeChannels;
+        datasetScratch_.resize(floatCount);
+        const std::uint64_t firstVoxel = pending.uploadedBytes / kDatasetVolumeTexelBytes;
+        const std::size_t mapped = assets::dataset::mapDatasetVolumeRange(
+            *dataset, renderer_.volumeTextureSize(), firstVoxel, chunkVoxels, datasetScratch_);
+        if (mapped != chunkVoxels) {
+            ++assetTotals_.datasetFailed;
+            ++assetTotals_.uploadDropped;
+            failPendingDataset(assets::dataset::DatasetError{
+                                   .code = assets::dataset::DatasetErrorCode::UploadFailed,
+                                   .stage = assets::dataset::DatasetStage::Upload,
+                               },
+                               "dataset volume mapping failed");
+            return;
+        }
+
+        const nxt::renderer::VolumeUploadResult appended =
+            renderer_.appendVolumeUpload(std::as_bytes(std::span{datasetScratch_}));
+        if (!appended.ok || (appended.consumedBytes == 0)) {
+            ++assetTotals_.datasetFailed;
+            ++assetTotals_.uploadDropped;
+            failPendingDataset(assets::dataset::DatasetError{
+                                   .code = assets::dataset::DatasetErrorCode::UploadFailed,
+                                   .stage = assets::dataset::DatasetStage::Upload,
+                               },
+                               "volume upload failed");
+            return;
+        }
+
+        pending.uploadedBytes += appended.consumedBytes;
+        budget.bytesLeft -= appended.consumedBytes;
+        (void)datasetService_.markUploadProgress(pending.id, pending.uploadedBytes);
+
+        if (appended.completed) {
+            const assets::dataset::DatasetId id = pending.id;
+            const std::string path{datasetService_.status(id).sourcePath};
+            const std::uint64_t uploadedBytes = pending.uploadedBytes;
+            const double uploadMs = nsToMs(pending.uploadTimer.elapsedNs());
+            const double requestToReadyMs = nsToMs(pending.requestTimer.elapsedNs());
+            (void)datasetService_.markReady(id);
+
+            NXT_LOG_INFO(Assets, Loaders,
+                         "dataset upload complete: id={} path={} state=ready stage=none progress=1.000 "
+                         "readBytes={} uploadBytes={} upload={:.3f}ms requestToReady={:.3f}ms",
+                         id.value, path, datasetService_.status(id).readBytes, uploadedBytes, uploadMs,
+                         requestToReadyMs);
+
+            ++assetTotals_.uploads;
+            ++assetTotals_.datasetUploads;
+            assetTotals_.uploadBytes += uploadedBytes;
+            assetTotals_.datasetUploadBytes += uploadedBytes;
+
+            // GPU 게시가 끝났으므로 CPU 사본과 요청 소유권을 즉시 정리한다.
+            const assets::DatasetHandle handle = pending.handle;
+            pendingDataset_.reset();
+            (void)assetManager_.unload<assets::CpuDataset>(handle);
+            return;
+        }
+    }
 }
 
 void AssetLoader::pumpTextures(UploadBudget& budget) {

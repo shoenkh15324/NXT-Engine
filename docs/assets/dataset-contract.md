@@ -1,14 +1,18 @@
-# 데이터셋 입력 계약 (6-C1)
+# 데이터셋 입력·상태 계약 (6-C1·6-C2)
 
-> [phase6.md](../roadmap/phase6.md) 6-C1의 산출물이다.
+> [phase6.md](../roadmap/phase6.md) 6-C1·6-C2의 산출물이다.
 > 계약을 바꿔야 하면 이 문서, fixture, `dataset_contract.hpp`, fixture manifest를 같은 커밋에서 갱신한다.
 > - 계약 코드: `src/nxt/assets/dataset/dataset_contract.hpp` - 파서: `src/nxt/assets/dataset/dataset_parser.hpp`/`.cpp`
+> - 상태 기계: `src/nxt/assets/dataset/dataset_service.hpp`/`.cpp` - 볼륨 매핑: `src/nxt/assets/dataset/dataset_volume_mapping.hpp`/`.cpp`
 > - CPU 결과: `src/nxt/assets/types/cpu_dataset.hpp` - fixture: `tests/fixtures/dataset/`, `tests/nxt/assets/dataset/dataset_fixture_manifest.hpp`
 > - fixture 안내: `tests/fixtures/dataset/README.md` - 계약 검증: `tests/nxt/assets/dataset/dataset_contract_test.cpp`
+> - 상태·매핑 검증: `tests/nxt/assets/dataset/dataset_service_test.cpp`, `tests/nxt/assets/dataset/dataset_volume_mapping_test.cpp`
 
 ## 1. 범위
 
 6-C1은 **텍스트 헤더 + 스칼라 3D 배열** 하나를 읽어 CPU 샘플과 메타데이터로 바꾸는 경계를 검증한다.
+6-C2는 그 CPU 데이터를 프레임 예산 안에서 GPU 볼륨 텍스처로 올려 볼류메트릭 패스에 연결하고,
+요청·교체·취소·진행률·오류 상태를 중립 계약으로 제공한다(§7).
 
 - 형식: `.raw`(raw3), `.csv`
 - 스칼라 타입: `uint8`, `uint16`, `int16`, `float32`
@@ -128,12 +132,14 @@ transfer=blue-red
 | `invalid_spacing` | data | 복셀 간격이 세 양의 유한수가 아님 |
 | `invalid_metadata` | data | `unit`·`axes`·`transfer` 값 규칙 위반 |
 | `memory_limit_exceeded` | budget | 복셀 수·디코딩 바이트 상한 초과 |
+| `upload_failed` | upload | GPU 볼륨 업로드 시작·매핑·검증 실패 (6-C2) |
+| `cancelled` | cancelled | 취소·교체·stale 완료로 폐기 (6-C2) |
 
 - 부분 성공은 없다. 첫 오류 하나만 보고하고 `detail`에 상세 문자열을 남긴다.
-- `stage`는 6-C1에서 항상 `parse`다.
-- 6-C1의 오류는 모두 복구 가능(`recoverable() == true`)이다.
+- `stage`는 파싱 오류가 `parse`, 업로드 오류가 `upload`다. 6-C1 파싱 단계 계약은 그대로다.
+- 모든 데이터셋 오류는 복구 가능(`recoverable() == true`)이다.
   다른 데이터셋을 요청하거나 파일을 고쳐 다시 요청하면 계속 진행할 수 있다.
-- 실패한 요청은 `Failed` 상태와 오류 코드를 남기며 샘플 바이트를 0으로 유지한다.
+- 파싱 실패한 요청은 `Failed` 상태와 오류 코드를 남기며 샘플 바이트를 0으로 유지한다.
 
 ## 6. 비동기 로딩 경로
 
@@ -150,17 +156,68 @@ transfer=blue-red
 메인 스레드는 파일 크기에 비례해 기다리지 않는다.
 파일 경로는 `contentRoot` 기준이 아니라 호출자가 준 파일시스템 경로를 그대로 쓴다.
 
-## 7. CLI와 리포트
+6-C2부터 파싱 완료(`CpuReady`)는 곧바로 `Uploading`으로 이어지고, GPU 업로드가 끝나
+`Ready`가 되어야 활성 볼륨이 교체된다. CPU 샘플은 업로드가 끝나면 즉시 해제된다.
+
+## 7. 데이터셋 상태·업로드 계약 (6-C2)
+
+### 7.1 상태·식별자
+
+- `DatasetId`는 요청마다 1부터 증가하는 안정적 식별자이고 `DatasetGeneration`은 교체마다 1 증가한다.
+- `DatasetState`: `Idle → Queued → Loading(parse) → Uploading → Ready`, 또는 `Failed`/`Cancelled`.
+- `DatasetStatus`는 상태·단계·진행률 가능 여부·진행률(0..1)·읽은/전체 파일 바이트·
+  올린/전체 업로드 바이트·메타데이터·`DatasetError`를 담는다.
+- `DatasetService`(`src/nxt/assets/dataset/dataset_service.hpp`)는 메인 스레드에서
+  `beginRequest/markLoading/markReadProgress/markUploading/markUploadProgress/markReady/markFailed/markCancelled`
+  와 읽기 전용 `status/latestStatus/activeStatus`를 제공한다. 렌더러·UI 타입을 참조하지 않는다.
+- 진행률은 분모를 알 때만(`progressKnown == true`) 유효하다. 파싱 전에는 모름이고,
+  업로드 중에는 `uploadedBytes / totalUploadBytes`, `Ready`면 1이다.
+
+### 7.2 교체·취소·실패 의미
+
+- 새 요청이 들어오면 진행 중(Queued/Loading/Uploading)인 이전 요청은 `Cancelled`로 끝내고
+  새 `DatasetId`를 발급한다. 이미 `Ready`인 활성 데이터셋은 유지한다.
+- 새 데이터셋이 `Ready`가 되는 순간에만 활성 볼륨을 원자적으로 교체한다.
+  업로드 중·취소·실패 동안에는 이전 활성 볼륨을 계속 렌더한다.
+- 첫 `Ready` 전에는 볼륨 텍스처 생성 시의 초기 절차적 볼륨이 대체 값으로 보인다.
+- 취소·교체로 폐기된 요청은 스테이징·미완성 GPU 자원과 CPU 요청을 즉시 해제하고,
+  늦게 도착한 완료(stale)는 상태를 바꾸지 않으며 오류로 세지 않는다.
+- 업로드 시작·매핑·검증 실패는 `Failed` 상태와 `upload_failed`(`stage=upload`) 오류로 남는다.
+  검증 불일치 시 새 이미지만 버리고 이전 활성 볼륨을 유지한다.
+
+### 7.3 스칼라 → 볼륨 매핑
+
+- `dataset_volume_mapping.hpp`가 중립 CPU 매핑을 담당한다.
+- 스칼라 값은 `metadata.valueMin/valueMax` 기준으로 `[0,1]`에 선형 정규화하고 범위 밖은 클램프한다.
+  `valueSpan() == 0`인 상수 데이터는 `0.5`를 쓴다.
+- 대상 해상도는 렌더러 볼륨 텍스처의 정육면체 한 변(기본 32, `kMinVolumeTextureSize..kMaxVolumeTextureSize`)이다.
+  비정육면체 데이터셋도 복셀 중심 최근접 매핑 `s = (target * sourceDim) / targetSize`로 리샘플한다.
+- 텍셀 RGBA는 `R = 정규화 밀도`, `GBA = 같은 밀도의 회색`이다.
+  따라서 R을 LUT로 색인하는 모든 TF 프리셋(texel·blue-red·blackbody·grayscale)이 데이터와 TF 변경에 반응한다.
+
+### 7.4 프레임 예산 업로드와 검증
+
+- `AssetLoader::requestDataset()`이 `DatasetId`를 반환하고 `AssetLoader::pump()`의
+  `pumpDatasets()`가 업로드 바이트 예산(`uploadBytesPerFrame`) 안에서 매핑·스테이징 복사를 슬라이스로 수행한다.
+  업로드 중에도 프레임이 진행되고, 예산이 모자라면 `uploadDeferred`로 다음 프레임에 미룬다.
+- `Renderer::beginVolumeUpload/appendVolumeUpload/cancelVolumeUpload`가 볼륨 텍스처 스테이징을 제어한다.
+  마지막 슬라이스에서 새 3D 이미지를 복사·샘플링 검증(`validationMismatches() == 0`)한 뒤
+  `device.waitIdle()` 뒤에 이전 이미지·뷰를 해제하고 레이 마칭 descriptor를 새 view로 다시 묶는다.
+- 업로드 완료 시 CPU 데이터셋은 `AssetManager`에서 해제되고 `datasetUploads`·`datasetUploadBytes`가 누적된다.
+
+## 8. CLI와 리포트
 
 - `--data on|off` (기본 off)과 `--data-path PATH`는 함께 써야 한다.
 - `--data on`은 `--data-path`가 없으면 거부되고, `--data-path`만 주면 `--data off`여도 거부된다.
 - `--stress`, `--feature-report`와 함께 쓸 수 없다.
-- 실행 종료까지 데이터셋이 `CpuReady`가 아니면 실패로 처리한다(`Failed`·미완료).
-- 벤치마크 로그·JSON의 자산 총계에 `datasetCompleted`·`datasetFailed`가 추가된다.
+- 실행 종료까지 데이터셋이 `Ready`가 아니면 실패로 처리한다(`Failed`·`Cancelled`·미완료).
+- 벤치마크 로그·JSON의 자산 총계에 `datasetCompleted`·`datasetFailed`·`datasetUploads`·`datasetUploadBytes`가 추가된다.
+- 벤치마크 로그에는 `benchmark: dataset state=... error=... stage=... progressKnown=... progress=... readBytes=... uploadBytes=...` 줄이 남고,
+  JSON에는 같은 값을 담은 `dataset` 객체가 추가된다. 요청·업로드 시작·완료·취소·실패는 `Assets.Loaders` 로그에도 같은 코드로 남는다.
 - JSON `settings`에 `data`, `dataPath`가 기록된다.
 - `datasetFailed`가 1 이상이면 리포트 상태가 `asset-failed`가 된다.
 
-## 8. Fixture
+## 9. Fixture
 
 파일 바이트 전체에 FNV-1a 64(offset basis `0xcbf29ce484222325`, prime `0x100000001b3`)를
 적용한다. 테스트가 manifest와 이 표의 경로·해시·오류를 대조한다.
@@ -186,7 +243,7 @@ transfer=blue-red
 | `fixtures/dataset/invalid_metadata.raw` | 61 | `0x4bef82afd6ce06fa` | `invalid_metadata` | 지원하지 않는 axes |
 | `fixtures/dataset/missing_dataset.raw` | - | - | `file_not_found` | 의도적으로 없는 파일 |
 
-## 9. 수정 규칙
+## 10. 수정 규칙
 
 fixture를 바꾸면 manifest와 이 문서의 해시를 같은 커밋에서 갱신한다.
 헤더 지시자·상한·오류 코드를 바꾸면 `dataset_contract.hpp`, 파서, 테스트, 이 문서를

@@ -214,9 +214,26 @@ std::string formatBenchmarkAssetsLine(const BenchmarkResult& result) {
         .integer("uploads", totals.uploads)
         .integer("meshUploads", totals.meshUploads)
         .integer("textureUploads", totals.textureUploads)
+        .integer("datasetUploads", totals.datasetUploads)
         .integer("bytes", totals.uploadBytes)
+        .integer("datasetUploadBytes", totals.datasetUploadBytes)
         .integer("deferred", totals.uploadDeferred)
         .integer("dropped", totals.uploadDropped);
+    return writer.finish();
+}
+
+std::string formatBenchmarkDatasetLine(const BenchmarkResult& result) {
+    const assets::dataset::DatasetStatus& status = result.dataset;
+    FieldWriter writer("benchmark: dataset ");
+    writer.text("state", assets::dataset::toString(status.state))
+        .text("error", assets::dataset::toString(status.error.code))
+        .text("stage", assets::dataset::toString(status.stage))
+        .boolean("progressKnown", status.progressKnown)
+        .real("progress", status.progress, 3)
+        .integer("readBytes", status.readBytes)
+        .integer("uploadBytes", status.uploadedBytes)
+        .integer("totalBytes", status.totalBytes)
+        .integer("totalUploadBytes", status.totalUploadBytes);
     return writer.finish();
 }
 

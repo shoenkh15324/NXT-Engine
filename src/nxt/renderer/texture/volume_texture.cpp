@@ -60,6 +60,7 @@ VolumeTexture::VolumeTexture(const rhi::Device& device, std::span<const std::uin
         NXT_LOG_WARN(Renderer, Texture, "volume sample shader is unavailable; volume texture disabled");
         return;
     }
+    samplerShader_.assign(samplerShader.begin(), samplerShader.end());
 
     allocation_ =
         rhi::createImage(device_, rhi::ImageDesc{
@@ -86,7 +87,12 @@ VolumeTexture::VolumeTexture(const rhi::Device& device, std::span<const std::uin
     sampler_ = rhi::createSampler(device_, volumeSamplerDesc());
 
     uploadInitialData();
-    validateSamples(samplerShader);
+    ProbeExpectation initialExpected{};
+    for (std::uint32_t probe = 0u; probe < kVolumeSampleProbeCount; ++probe) {
+        const VolumeProbeTexel texel = volumeProbeTexel(probe, size_);
+        initialExpected[probe] = packVolumeTexel(initialVolumeTexel(texel.x, texel.y, texel.z, size_));
+    }
+    validateSamples(view_, initialExpected);
     enabled_ = true;
     NXT_LOG_INFO(Renderer, Texture,
                  "volume texture created: size={}x{}x{} format=rgba32f channels=rgba(density,color) bytes={} "
@@ -165,8 +171,8 @@ void VolumeTexture::uploadInitialData() {
     rhi::destroyBuffer(device_, staging);
 }
 
-void VolumeTexture::validateSamples(std::span<const std::uint32_t> sampleShader) {
-    const rhi::Shader shader = rhi::createShader(device_, sampleShader);
+void VolumeTexture::validateSamples(rhi::ImageView targetView, const ProbeExpectation& expected) {
+    const rhi::Shader shader = rhi::createShader(device_, samplerShader_);
     const std::array<rhi::DescriptorBinding, 2> bindings{{
         {.binding = kVolumeSampleSamplerBinding,
          .type = rhi::DescriptorType::CombinedImageSampler,
@@ -195,7 +201,7 @@ void VolumeTexture::validateSamples(std::span<const std::uint32_t> sampleShader)
     void* mapped = rhi::mapMemory(device_, output.memory, 0, static_cast<std::size_t>(kVolumeSampleOutputBytes));
     std::memset(mapped, 0, static_cast<std::size_t>(kVolumeSampleOutputBytes));
 
-    rhi::updateCombinedImageSampler(device_, set, kVolumeSampleSamplerBinding, view_, sampler_);
+    rhi::updateCombinedImageSampler(device_, set, kVolumeSampleSamplerBinding, targetView, sampler_);
     rhi::updateStorageBuffer(device_, set, kVolumeSampleOutputBinding, output.buffer, 0, kVolumeSampleOutputBytes);
 
     const std::array<rhi::PushConstantRange, 1> pushConstantRanges{{
@@ -231,23 +237,24 @@ void VolumeTexture::validateSamples(std::span<const std::uint32_t> sampleShader)
     float maxDelta = 0.0f;
     for (std::uint32_t probe = 0u; probe < kVolumeSampleProbeCount; ++probe) {
         const VolumeProbeTexel texel = volumeProbeTexel(probe, size_);
-        const std::array<float, 4> expected =
-            packVolumeTexel(initialVolumeTexel(texel.x, texel.y, texel.z, size_));
+        const std::array<float, 4>& expectedValues = expected[probe];
         const std::size_t base = static_cast<std::size_t>(probe) * kVolumeTextureChannels;
         float delta = 0.0f;
         for (std::uint32_t channel = 0u; channel < kVolumeTextureChannels; ++channel) {
-            delta = std::max(delta, std::fabs(observed[base + channel] - expected[channel]));
+            delta = std::max(delta, std::fabs(observed[base + channel] - expectedValues[channel]));
         }
         maxDelta = std::max(maxDelta, delta);
         if (delta <= kVolumeSampleTolerance) {
             ++matches;
         } else {
             ++mismatches;
-            NXT_LOG_ERROR(Renderer, Texture,
-                          "volume sample mismatch: probe={} texel=({},{},{}) observed=({:.5f},{:.5f},{:.5f},{:.5f}) "
-                          "expected=({:.5f},{:.5f},{:.5f},{:.5f}) delta={:.6f}",
-                          probe, texel.x, texel.y, texel.z, observed[base], observed[base + 1u], observed[base + 2u],
-                          observed[base + 3u], expected[0], expected[1], expected[2], expected[3], delta);
+            NXT_LOG_ERROR(
+                Renderer, Texture,
+                "volume sample mismatch: probe={} texel=({},{},{}) observed=({:.5f},{:.5f},{:.5f},{:.5f}) "
+                "expected=({:.5f},{:.5f},{:.5f},{:.5f}) delta={:.6f}",
+                probe, texel.x, texel.y, texel.z, observed[base], observed[base + 1u], observed[base + 2u],
+                observed[base + 3u], expectedValues[0], expectedValues[1], expectedValues[2], expectedValues[3],
+                delta);
         }
     }
 
@@ -269,11 +276,203 @@ void VolumeTexture::validateSamples(std::span<const std::uint32_t> sampleShader)
                  kVolumeSampleProbeCount, matches, mismatches, maxDelta, kVolumeSampleTolerance, mismatches);
 }
 
+bool VolumeTexture::beginUpload(std::uint64_t totalBytes) {
+    if (!enabled_ || destroyed_ || uploadActive_) {
+        return false;
+    }
+    const std::uint64_t expectedBytes = volumeTextureBytesFor(size_);
+    if (totalBytes != expectedBytes) {
+        return false;
+    }
+
+    uploadStaging_ = rhi::createBuffer(device_, rhi::BufferDesc{
+                                                    .size = totalBytes,
+                                                    .usage = rhi::BufferUsage::TransferSrc,
+                                                    .memoryProperty = rhi::MemoryProperty::HostVisible |
+                                                                      rhi::MemoryProperty::HostCoherent,
+                                                });
+    uploadMapped_ =
+        rhi::mapMemory(device_, uploadStaging_.memory, 0, static_cast<std::size_t>(totalBytes));
+    uploadTotalBytes_ = totalBytes;
+    uploadWrittenBytes_ = 0;
+    uploadActive_ = true;
+    return true;
+}
+
+bool VolumeTexture::appendUpload(std::span<const std::byte> bytes) {
+    if (!uploadActive_ || (uploadMapped_ == nullptr)) {
+        return false;
+    }
+    const std::uint64_t remaining = uploadTotalBytes_ - uploadWrittenBytes_;
+    if (static_cast<std::uint64_t>(bytes.size()) > remaining) {
+        return false;
+    }
+    if (!bytes.empty()) {
+        auto* destination = static_cast<std::byte*>(uploadMapped_) + uploadWrittenBytes_;
+        std::memcpy(destination, bytes.data(), bytes.size());
+    }
+    uploadWrittenBytes_ += static_cast<std::uint64_t>(bytes.size());
+    return true;
+}
+
+bool VolumeTexture::commitUpload() {
+    if (!enabled_ || destroyed_ || !uploadComplete() || (uploadMapped_ == nullptr)) {
+        return false;
+    }
+
+    // 스테이징 CPU 데이터에서 검증 프로브 기대 값을 먼저 읽는다.
+    ProbeExpectation expected{};
+    const auto* stagedFloats = static_cast<const float*>(uploadMapped_);
+    for (std::uint32_t probe = 0u; probe < kVolumeSampleProbeCount; ++probe) {
+        const VolumeProbeTexel texel = volumeProbeTexel(probe, size_);
+        const std::size_t texelIndex =
+            (static_cast<std::size_t>(texel.z) * size_ + texel.y) * size_ + texel.x;
+        const std::size_t base = texelIndex * kVolumeTextureChannels;
+        for (std::uint32_t channel = 0u; channel < kVolumeTextureChannels; ++channel) {
+            expected[probe][channel] = stagedFloats[base + channel];
+        }
+    }
+
+    rhi::unmapMemory(device_, uploadStaging_.memory);
+    uploadMapped_ = nullptr;
+
+    pendingAllocation_ =
+        rhi::createImage(device_, rhi::ImageDesc{
+                                      .extent = {.width = size_, .height = size_},
+                                      .format = format(),
+                                      .usage = rhi::ImageUsage::Sampled | rhi::ImageUsage::TransferDst,
+                                      .memoryProperty = rhi::MemoryProperty::DeviceLocal,
+                                      .mipLevels = 1,
+                                      .arrayLayers = 1,
+                                      .cubemap = false,
+                                      .depth = size_,
+                                      .volume = true,
+                                  });
+    pendingView_ = rhi::createImageView(device_, rhi::ImageViewDesc{
+                                                     .image = pendingAllocation_.image,
+                                                     .format = format(),
+                                                     .baseMipLevel = 0,
+                                                     .mipLevelCount = 1,
+                                                     .baseArrayLayer = 0,
+                                                     .arrayLayerCount = 1,
+                                                     .cubemap = false,
+                                                     .volume = true,
+                                                 });
+
+    submitOnce([&](rhi::CommandEncoder& encoder) {
+        encoder.imageBarrier(pendingAllocation_.image, rhi::ImageBarrier{
+                                                           .oldLayout = rhi::ImageLayout::Undefined,
+                                                           .newLayout = rhi::ImageLayout::TransferDstOptimal,
+                                                           .sourceStage = rhi::PipelineStage::TopOfPipe,
+                                                           .sourceAccess = rhi::Access::None,
+                                                           .destinationStage = rhi::PipelineStage::Transfer,
+                                                           .destinationAccess = rhi::Access::TransferWrite,
+                                                           .baseMipLevel = 0,
+                                                           .mipLevelCount = 1,
+                                                       });
+        encoder.copyBufferToImage(
+            uploadStaging_.buffer, pendingAllocation_.image,
+            rhi::BufferImageCopy{
+                .bufferOffset = 0,
+                .bufferRowLength = 0,
+                .bufferImageHeight = 0,
+                .mipLevel = 0,
+                .imageOffset = rhi::Offset3D{0, 0, 0},
+                .imageExtent = rhi::Extent3D{size_, size_, size_},
+                .baseArrayLayer = 0,
+                .layerCount = 1,
+            });
+        encoder.imageBarrier(pendingAllocation_.image, rhi::ImageBarrier{
+                                                           .oldLayout = rhi::ImageLayout::TransferDstOptimal,
+                                                           .newLayout = rhi::ImageLayout::ShaderReadOnlyOptimal,
+                                                           .sourceStage = rhi::PipelineStage::Transfer,
+                                                           .sourceAccess = rhi::Access::TransferWrite,
+                                                           .destinationStage = rhi::PipelineStage::ComputeShader,
+                                                           .destinationAccess = rhi::Access::ShaderRead,
+                                                           .baseMipLevel = 0,
+                                                           .mipLevelCount = 1,
+                                                       });
+    });
+
+    const std::uint32_t previousMatches = validationMatches_;
+    const std::uint32_t previousMismatches = validationMismatches_;
+    const float previousMaxDelta = validationMaxDelta_;
+    validateSamples(pendingView_, expected);
+    if (validationMismatches_ != 0u) {
+        const std::uint32_t failedMismatches = validationMismatches_;
+        validationMatches_ = previousMatches;
+        validationMismatches_ = previousMismatches;
+        validationMaxDelta_ = previousMaxDelta;
+        NXT_LOG_ERROR(Renderer, Texture,
+                      "volume upload validation failed: size={}x{}x{} mismatched={}; keeping previous volume",
+                      size_, size_, size_, failedMismatches);
+        destroyPendingImage();
+        destroyStaging();
+        return false;
+    }
+
+    // 이전 볼륨 view를 참조하는 제출이 끝난 뒤에 이미지·뷰를 바꾼다.
+    // 호출자는 반환 후 새 view로 descriptor를 다시 묶는다.
+    device_.waitIdle();
+    if (view_.valid()) {
+        rhi::destroyImageView(device_, view_);
+        view_ = {};
+    }
+    if (allocation_.image.valid()) {
+        rhi::destroyImage(device_, allocation_);
+        allocation_ = {};
+    }
+    allocation_ = pendingAllocation_;
+    view_ = pendingView_;
+    pendingAllocation_ = {};
+    pendingView_ = {};
+    destroyStaging();
+
+    NXT_LOG_INFO(Renderer, Texture,
+                 "volume texture replaced: size={}x{}x{} bytes={} validation=matched={}/{} mismatched={} "
+                 "maxDelta={:.6f}",
+                 size_, size_, size_, volumeTextureBytesFor(size_), validationMatches_, kVolumeSampleProbeCount,
+                 validationMismatches_, validationMaxDelta_);
+    return true;
+}
+
+void VolumeTexture::cancelUpload() noexcept {
+    destroyPendingImage();
+    destroyStaging();
+}
+
+void VolumeTexture::destroyPendingImage() noexcept {
+    if (pendingView_.valid()) {
+        rhi::destroyImageView(device_, pendingView_);
+        pendingView_ = {};
+    }
+    if (pendingAllocation_.image.valid()) {
+        rhi::destroyImage(device_, pendingAllocation_);
+        pendingAllocation_ = {};
+    }
+}
+
+void VolumeTexture::destroyStaging() noexcept {
+    if ((uploadMapped_ != nullptr) && uploadStaging_.buffer.valid()) {
+        rhi::unmapMemory(device_, uploadStaging_.memory);
+        uploadMapped_ = nullptr;
+    }
+    if (uploadStaging_.buffer.valid()) {
+        rhi::destroyBuffer(device_, uploadStaging_);
+        uploadStaging_ = {};
+    }
+    uploadTotalBytes_ = 0;
+    uploadWrittenBytes_ = 0;
+    uploadActive_ = false;
+}
+
 void VolumeTexture::destroy() noexcept {
     if (destroyed_) {
         return;
     }
     destroyed_ = true;
+
+    cancelUpload();
 
     // 검증용 descriptor set은 생성 안에서 이미 해제했다. 여기에는 장수 자원만 남는다.
     if (sampler_.valid()) {
@@ -288,6 +487,7 @@ void VolumeTexture::destroy() noexcept {
         rhi::destroyImage(device_, allocation_);
         allocation_ = {};
     }
+    samplerShader_.clear();
     enabled_ = false;
 }
 

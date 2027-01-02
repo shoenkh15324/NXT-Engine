@@ -315,9 +315,27 @@ std::string assetsJson(const engine::AssetLoader::AssetTotals& totals) {
     object.number("uploads", "{}", totals.uploads);
     object.number("meshUploads", "{}", totals.meshUploads);
     object.number("textureUploads", "{}", totals.textureUploads);
+    object.number("datasetUploads", "{}", totals.datasetUploads);
     object.number("bytes", "{}", totals.uploadBytes);
+    object.number("datasetUploadBytes", "{}", totals.datasetUploadBytes);
     object.number("deferred", "{}", totals.uploadDeferred);
     object.number("dropped", "{}", totals.uploadDropped);
+    return object.finish();
+}
+
+[[nodiscard]]
+std::string datasetJson(const engine::BenchmarkResult& result) {
+    const ::nxt::assets::dataset::DatasetStatus& status = result.dataset;
+    JsonObject object;
+    object.stringField("state", ::nxt::assets::dataset::toString(status.state));
+    object.stringField("error", ::nxt::assets::dataset::toString(status.error.code));
+    object.stringField("stage", ::nxt::assets::dataset::toString(status.stage));
+    object.boolField("progressKnown", status.progressKnown);
+    object.number("progress", "{:.3f}", status.progress);
+    object.number("readBytes", "{}", status.readBytes);
+    object.number("uploadedBytes", "{}", status.uploadedBytes);
+    object.number("totalBytes", "{}", status.totalBytes);
+    object.number("totalUploadBytes", "{}", status.totalUploadBytes);
     return object.finish();
 }
 
@@ -379,6 +397,7 @@ bool writeBenchmarkReportJson(const std::filesystem::path& path, const Options& 
                                                         summary.volumetricTimed));
     root.rawField("segments", segmentsArrayJson(summary));
     root.rawField("assets", assetsJson(result.assetTotals));
+    root.rawField("dataset", datasetJson(result));
     root.rawField("peak", peakJson(result));
 
     std::ofstream output(path, std::ios::binary | std::ios::trunc);

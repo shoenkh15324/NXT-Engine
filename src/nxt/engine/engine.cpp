@@ -611,20 +611,24 @@ assets::TextureHandle Engine::requestTexture(std::string path, assets::AssetOwne
     return assetLoader_->requestTexture(std::move(path), ownership, sceneGeneration_);
 }
 
-assets::DatasetHandle Engine::requestDataset(std::string path) {
+assets::dataset::DatasetId Engine::requestDataset(std::string path) {
     return assetLoader_->requestDataset(std::move(path));
 }
 
-const assets::CpuDataset* Engine::dataset(assets::DatasetHandle handle) const noexcept {
-    return assetLoader_->resolveDataset(handle);
+assets::dataset::DatasetStatus Engine::datasetStatus(assets::dataset::DatasetId id) const noexcept {
+    return assetLoader_->datasetStatus(id);
 }
 
-std::optional<assets::dataset::DatasetError> Engine::datasetError(assets::DatasetHandle handle) const noexcept {
-    return assetLoader_->datasetError(handle);
+assets::dataset::DatasetStatus Engine::latestDatasetStatus() const noexcept {
+    return assetLoader_->latestDatasetStatus();
 }
 
-void Engine::unloadDataset(assets::DatasetHandle handle) noexcept {
-    assetLoader_->unloadDataset(handle);
+assets::dataset::DatasetStatus Engine::activeDatasetStatus() const noexcept {
+    return assetLoader_->activeDatasetStatus();
+}
+
+bool Engine::cancelDataset(assets::dataset::DatasetId id) noexcept {
+    return assetLoader_->cancelDataset(id);
 }
 
 std::size_t Engine::unloadScene() noexcept {

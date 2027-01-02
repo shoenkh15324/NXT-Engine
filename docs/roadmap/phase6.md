@@ -352,7 +352,7 @@ UI는 데이터 계층·렌더러 내부를 직접 호출하지 않고 Property/
 - UI·위젯·외부 UI 타입에 의존하지 않는다. GUI 연계는 중립 상태·파라미터 계약과 6-C5로 정의한다.
 - `--data on|off`, `--data-path <경로>`로 같은 빌드에서 비교한다. 헤드리스도 같은 경로를 쓴다.
 
-**순서**: 6-C1 (완료) → 6-C2 → 6-C3 → 6-C4 → 6-C5
+**순서**: 6-C1 (완료) → 6-C2 (완료) → 6-C3 → 6-C4 → 6-C5
 
 ### 6-C1 — 데이터 포맷 파서·메타데이터 (완료)
 
@@ -367,7 +367,7 @@ UI는 데이터 계층·렌더러 내부를 직접 호출하지 않고 Property/
   메인 스레드가 파일 크기에 비례해 멈추지 않으며, 메타데이터가 동일 입력에 결정적이다.
 - **구현:** `src/nxt/assets/dataset/dataset_contract.hpp`·`dataset_parser.hpp/.cpp`에 텍스트 헤더 + raw3/CSV 파서, `DatasetMetadata`·`DatasetError`·`DatasetLimits` 계약을 추가하고 `CpuDataset`을 `AssetManager`·`AsyncAssetLoader`의 worker/완료 이벤트/`AssetLoader::pump()` 경로에 연결했다(요청은 App 소유·세대 0, unload 후 완료는 stale 폐기). `Engine::requestDataset()`·`AssetLoader::pump()`·`--data on|off`/`--data-path PATH` CLI와 벤치마크 로그·JSON(`datasetCompleted`/`datasetFailed`, `data`/`dataPath`)을 연결했으며, `datasetFailed > 0`이면 리포트 상태가 `asset-failed`가 된다. 계약·fixture 안내는 [dataset-contract.md](../assets/dataset-contract.md), fixture 17종과 해시는 `tests/fixtures/dataset/`, 테스트는 `tests/nxt/assets/dataset/`·`loading/async_dataset_loader_test.cpp`에 있다.
 
-### 6-C2 — 볼륨 데이터 → 볼류메트릭 패스 연결·로딩 상태
+### 6-C2 — 볼륨 데이터 → 볼류메트릭 패스 연결·로딩 상태 (완료)
 
 - **목표:** CPU에서 읽은 볼륨 데이터를 GPU 볼륨 텍스처로 업로드하고, 교체·진행률·취소·오류 상태를 제공한다.
 - **작업 내용:** 6-B의 볼륨 텍스처에 데이터를 업로드하고, 전송 함수(tf)로 과학 데이터 값을 색·투명도에 매핑한다.
@@ -378,6 +378,7 @@ UI는 데이터 계층·렌더러 내부를 직접 호출하지 않고 Property/
 - **완료 조건:** 외부 데이터 파일이 볼류메트릭 패스에 반영되고, tf 변경에 따라 외관이 바뀌며,
   업로드 중에도 프레임이 진행되고, 취소·교체가 자원 누수 없이 이전/새 데이터를 일관되게 유지하며,
   실패가 구조적 오류로 남고 검증 오류가 0이다.
+- **구현:** `dataset_contract.hpp`에 `DatasetState`·`DatasetStatus`·`DatasetId`/`DatasetGeneration`, `UploadFailed`/`Cancelled` 오류 코드와 `Upload` 단계를 추가하고, 중립 상태 기계 `DatasetService`(`src/nxt/assets/dataset/dataset_service.*`)와 스칼라 정규화·정육면체 리샘플 매핑(`dataset_volume_mapping.*`, `valueMin/valueMax` 정규화·상수 범위 0.5·R=밀도/GBA=회색)을 만들었다. `VolumeTexture`·`Renderer`는 스테이징 버퍼에 프레임 예산 슬라이스로 데이터를 받고 완료 시 새 3D 이미지를 복사·샘플링 검증한 뒤 `device.waitIdle()` 후 활성 이미지·뷰를 원자적으로 교체하며 `VolumetricRayMarchPass` descriptor를 재바인딩한다(검증 불일치·취소 시 새 자원만 정리하고 이전 볼륨 유지). `AssetLoader::requestDataset()`이 `DatasetId`를 반환하고 `pumpDatasets()`가 `AssetLoader::pump()` 예산 안에서 매핑·업로드·진행률 갱신·취소/교체/stale 폐기·CPU 해제를 수행하며, 준비 전에는 초기 절차적 볼륨이 대체 값으로 유지된다. `Engine::datasetStatus()`·`cancelDataset()`과 `--data` 경로 로그·벤치마크 `benchmark: dataset` 줄·JSON `dataset` 객체(`state`/`error`/`stage`/`progress`/`readBytes`/`uploadedBytes`) 및 `datasetUploads`/`datasetUploadBytes` 자산 총계를 연결했고, 계약·상태·매핑·리포트 테스트를 추가했다. 계약 상세는 [dataset-contract.md](../assets/dataset-contract.md) §7에 있다.
 
 ### 6-C3 — 전송 함수(tf)·컬러맵 데이터 모델
 

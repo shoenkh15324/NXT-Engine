@@ -37,6 +37,7 @@
 #include <nxt/renderer/upload/upload_queue.hpp>
 #include <nxt/renderer/world/world.hpp>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -234,6 +235,36 @@ public:
     TextureRegistryStats textureStats() const noexcept {
         return textures_.stats();
     }
+
+    // --- 6-C2: 데이터셋 볼륨 업로드 ---
+
+    /// @brief 활성 볼륨 텍스처가 받을 전체 업로드 바이트이다. 비활성이면 0이다.
+    [[nodiscard]]
+    std::uint64_t volumeUploadBytes() const noexcept;
+
+    /// @brief 활성 볼륨 텍스처의 한 변 복셀 수이다.
+    [[nodiscard]]
+    std::uint32_t volumeTextureSize() const noexcept;
+
+    /**
+     * @brief 새 볼륨 데이터 업로드를 시작한다. 기존 활성 볼륨은 유지한다.
+     *
+     * totalBytes는 volumeUploadBytes()와 같아야 한다.
+     */
+    [[nodiscard]]
+    bool beginVolumeUpload(std::uint64_t totalBytes);
+
+    /**
+     * @brief 업로드 조각을 받아 스테이징에 쓰고, 마지막 조각이면 교체까지 완료한다.
+     *
+     * 마지막 조각에서 복사·검증·원자적 교체와 레이 마칭 descriptor 재바인딩을
+     * 수행한다. 실패하면 새 자원만 정리하고 기존 볼륨을 유지한다.
+     */
+    [[nodiscard]]
+    VolumeUploadResult appendVolumeUpload(std::span<const std::byte> bytes);
+
+    /// @brief 진행 중인 볼륨 업로드를 취소하고 스테이징 자원을 해제한다.
+    void cancelVolumeUpload() noexcept;
 
     /**
      * @brief bindless 힙의 종류별 용량·할당·최대 사용량이다 (5-A1, 5-A2).

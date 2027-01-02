@@ -103,6 +103,14 @@ public:
         return rayMarchSteps_;
     }
 
+    /**
+     * @brief 볼륨 descriptor binding을 새 이미지 뷰·샘플러로 다시 묶는다 (6-C2).
+     *
+     * 데이터셋 교체가 활성 볼륨 이미지를 바꾼 뒤에 부른다. 이전 view를 참조하는
+     * 제출이 남아 있으면 안 되므로 GPU가 유휴 상태일 때만 호출한다.
+     */
+    void rebindVolume(rhi::ImageView view, rhi::Sampler sampler) noexcept;
+
     /// @brief RenderGraph에 레이 마칭 패스를 선언한다.
     [[nodiscard]]
     std::size_t declare(RenderGraph& graph, ResourceRef colorAttachment, ResourceRef volumeTexture,

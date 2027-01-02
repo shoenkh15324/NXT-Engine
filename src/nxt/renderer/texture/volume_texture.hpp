@@ -104,6 +104,24 @@ inline constexpr std::uint64_t kVolumeSampleOutputBytes =
 /// @brief GPU 샘플 값과 CPU 기대 값의 허용 오차이다.
 inline constexpr float kVolumeSampleTolerance = 1.0e-4f;
 
+/**
+ * @brief 볼륨 업로드 한 슬라이스의 결과이다 (6-C2).
+ *
+ * AssetLoader가 프레임 예산만큼 바이트를 넘기면 consumedBytes를 예산에서 빼고,
+ * completed가 참이면 새 데이터가 활성 볼륨이 됐다는 뜻이다. ok가 거짓이면
+ * 업로드를 중단하고 취소해야 한다.
+ */
+struct VolumeUploadResult {
+    /// @brief 이번 호출이 성공했는지 여부이다.
+    bool ok{false};
+
+    /// @brief 전체 업로드가 끝나 활성 볼륨이 교체됐는지 여부이다.
+    bool completed{false};
+
+    /// @brief 실제로 받아들인 바이트 수이다.
+    std::uint64_t consumedBytes{0};
+};
+
 static_assert(kVolumeSampleWorkgroupSize >= kVolumeSampleProbeCount, "volume sample workgroup must cover every probe.");
 static_assert(kVolumeTextureTexelBytes == 16u, "RGBA32F texel must be 16 bytes.");
 
@@ -290,13 +308,63 @@ public:
         return validationMaxDelta_;
     }
 
+    // --- 6-C2: 예산 기반 런타임 업로드·원자적 교체 ---
+
+    /**
+     * @brief 새 볼륨 데이터를 받을 스테이징 buffer를 준비한다.
+     *
+     * 기존 활성 이미지는 그대로 유지한다. 전체 크기는 현재 볼륨
+     * `volumeTextureBytesFor(size())`와 정확히 같아야 한다. 진행 중 업로드가
+     * 있거나 텍스처가 비활성이면 false이다.
+     */
+    [[nodiscard]]
+    bool beginUpload(std::uint64_t totalBytes);
+
+    /**
+     * @brief 스테이징 buffer에 데이터 조각을 덧붙인다.
+     *
+     * 나머지 용량을 넘으면 아무것도 쓰지 않고 false이다.
+     */
+    [[nodiscard]]
+    bool appendUpload(std::span<const std::byte> bytes);
+
+    /// @brief 업로드가 진행 중인지 반환한다.
+    [[nodiscard]]
+    bool uploadActive() const noexcept {
+        return uploadActive_;
+    }
+
+    /// @brief 전체 바이트가 스테이징에 모였는지 반환한다.
+    [[nodiscard]]
+    bool uploadComplete() const noexcept {
+        return uploadActive_ && (uploadWrittenBytes_ == uploadTotalBytes_);
+    }
+
+    /**
+     * @brief 스테이징 데이터를 새 3D 이미지로 복사·검증한 뒤 활성 볼륨을 교체한다.
+     *
+     * 새 이미지를 먼저 TransferDst→ShaderReadOnly로 전이하고 샘플링 검증을
+     * 수행한다. 검증 불일치나 준비 오류면 새 자원만 정리하고 기존 활성 볼륨을
+     * 유지한 채 false를 돌려준다. 성공하면 이전 이미지·뷰를 device.waitIdle()
+     * 뒤에 해제한다 — 호출자가 돌아온 뒤 새 view로 descriptor를 다시 묶어야 한다.
+     */
+    [[nodiscard]]
+    bool commitUpload();
+
+    /// @brief 진행 중인 업로드(스테이징·미완성 이미지)를 버린다. 활성 볼륨은 유지한다.
+    void cancelUpload() noexcept;
+
     /// @brief 이미지·뷰·샘플러를 해제한다. device.waitIdle() 뒤에 호출한다.
     void destroy() noexcept;
 
 private:
+    using ProbeExpectation = std::array<std::array<float, kVolumeTextureChannels>, kVolumeSampleProbeCount>;
+
     void uploadInitialData();
-    void validateSamples(std::span<const std::uint32_t> sampleShader);
+    void validateSamples(rhi::ImageView targetView, const ProbeExpectation& expected);
     void submitOnce(const std::function<void(rhi::CommandEncoder&)>& record);
+    void destroyPendingImage() noexcept;
+    void destroyStaging() noexcept;
 
     const rhi::Device& device_;
     std::uint32_t size_{kDefaultVolumeTextureSize};
@@ -308,6 +376,20 @@ private:
     std::uint32_t validationMatches_{0};
     std::uint32_t validationMismatches_{0};
     float validationMaxDelta_{0.0f};
+
+    /// @brief 런타임 업로드 검증에 재사용할 샘플링 검증 셰이더이다.
+    std::vector<std::uint32_t> samplerShader_{};
+
+    /// @brief 업로드 스테이징 buffer와 매핑 주소이다.
+    rhi::BufferAllocation uploadStaging_{};
+    void* uploadMapped_{nullptr};
+    std::uint64_t uploadTotalBytes_{0};
+    std::uint64_t uploadWrittenBytes_{0};
+    bool uploadActive_{false};
+
+    /// @brief 교체 대기 중인 새 이미지와 뷰이다.
+    rhi::ImageAllocation pendingAllocation_{};
+    rhi::ImageView pendingView_{};
 };
 
 } // namespace nxt::renderer

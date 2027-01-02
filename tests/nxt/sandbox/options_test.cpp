@@ -1075,3 +1075,72 @@ TEST_CASE("sandbox benchmark report json includes dataset settings and counters 
     CHECK(json.starts_with("{\"status\":\"asset-failed\""));
     CHECK(json.find("\"datasetFailed\":1") != std::string::npos);
 }
+
+TEST_CASE("sandbox benchmark report json includes dataset upload state and counters (6-C2)") {
+    std::vector<std::string> storage;
+    nxt::sandbox::Options options;
+    REQUIRE(parse(storage,
+                  {"sandbox", "--benchmark", "--scene", "demo", "--data", "on", "--data-path",
+                   "fixtures/dataset/scalar_4x3x2.csv"},
+                  options));
+
+    nxt::engine::BenchmarkResult result;
+    result.assetTotals.datasetCompleted = 1;
+    result.assetTotals.datasetUploads = 1;
+    result.assetTotals.datasetUploadBytes = 524288;
+    result.assetTotals.uploads = 1;
+    result.assetTotals.uploadBytes = 524288;
+    result.dataset.id = nxt::assets::dataset::DatasetId{1};
+    result.dataset.state = nxt::assets::dataset::DatasetState::Ready;
+    result.dataset.stage = nxt::assets::dataset::DatasetStage::None;
+    result.dataset.progressKnown = true;
+    result.dataset.progress = 1.0f;
+    result.dataset.readBytes = 168;
+    result.dataset.totalBytes = 168;
+    result.dataset.uploadedBytes = 524288;
+    result.dataset.totalUploadBytes = 524288;
+
+    nxt::sandbox::BenchmarkReportInfo info;
+    info.fixtureHash = 0x1234ULL;
+    const nxt::renderer::Camera camera;
+
+    const std::filesystem::path path =
+        std::filesystem::temp_directory_path() / "nxt_sandbox_report_6c2_dataset_test.json";
+    REQUIRE(nxt::sandbox::writeBenchmarkReportJson(path, options, result, info, camera));
+
+    std::ifstream input(path, std::ios::binary);
+    REQUIRE(input.good());
+    std::string json((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
+    input.close();
+    std::filesystem::remove(path);
+
+    CHECK(json.starts_with("{\"status\":\"ok\""));
+    CHECK(json.find("\"datasetUploads\":1") != std::string::npos);
+    CHECK(json.find("\"datasetUploadBytes\":524288") != std::string::npos);
+    CHECK(json.find("\"state\":\"ready\"") != std::string::npos);
+    CHECK(json.find("\"error\":\"none\"") != std::string::npos);
+    CHECK(json.find("\"progressKnown\":true") != std::string::npos);
+    CHECK(json.find("\"progress\":1.000") != std::string::npos);
+    CHECK(json.find("\"readBytes\":168") != std::string::npos);
+    CHECK(json.find("\"uploadedBytes\":524288") != std::string::npos);
+    CHECK(json.find("\"totalUploadBytes\":524288") != std::string::npos);
+
+    result.dataset.state = nxt::assets::dataset::DatasetState::Failed;
+    result.dataset.stage = nxt::assets::dataset::DatasetStage::Upload;
+    result.dataset.error = nxt::assets::dataset::DatasetError{
+        .code = nxt::assets::dataset::DatasetErrorCode::UploadFailed,
+        .stage = nxt::assets::dataset::DatasetStage::Upload,
+    };
+    result.dataset.progress = 0.5f;
+    REQUIRE(nxt::sandbox::writeBenchmarkReportJson(path, options, result, info, camera));
+    std::ifstream failedInput(path, std::ios::binary);
+    REQUIRE(failedInput.good());
+    json.assign((std::istreambuf_iterator<char>(failedInput)), std::istreambuf_iterator<char>());
+    failedInput.close();
+    std::filesystem::remove(path);
+
+    CHECK(json.find("\"state\":\"failed\"") != std::string::npos);
+    CHECK(json.find("\"error\":\"upload_failed\"") != std::string::npos);
+    CHECK(json.find("\"stage\":\"upload\"") != std::string::npos);
+    CHECK(json.find("\"progress\":0.500") != std::string::npos);
+}

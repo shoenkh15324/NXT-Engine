@@ -185,3 +185,12 @@ TEST_CASE("volume resolution sweep contract follows size formulas (6-B4)") {
     CHECK(center16Texel.density > 0.5f);
     CHECK(center16Texel.density < 1.0f);
 }
+
+TEST_CASE("volume upload result defaults to not started (6-C2)") {
+    using namespace nxt::renderer;
+
+    const VolumeUploadResult result{};
+    CHECK_FALSE(result.ok);
+    CHECK_FALSE(result.completed);
+    CHECK(result.consumedBytes == 0u);
+}

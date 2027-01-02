@@ -667,6 +667,41 @@ void Renderer::destroyTexture(TextureHandle handle) noexcept {
     textures_.remove(device_, handle);
 }
 
+std::uint64_t Renderer::volumeUploadBytes() const noexcept {
+    return volumeTexture_.enabled() ? volumeTexture_.gpuBytes() : 0u;
+}
+
+std::uint32_t Renderer::volumeTextureSize() const noexcept {
+    return volumeTexture_.size();
+}
+
+bool Renderer::beginVolumeUpload(std::uint64_t totalBytes) {
+    return volumeTexture_.beginUpload(totalBytes);
+}
+
+VolumeUploadResult Renderer::appendVolumeUpload(std::span<const std::byte> bytes) {
+    VolumeUploadResult result{};
+    if (!volumeTexture_.appendUpload(bytes)) {
+        return result;
+    }
+    result.ok = true;
+    result.consumedBytes = static_cast<std::uint64_t>(bytes.size());
+    if (!volumeTexture_.uploadComplete()) {
+        return result;
+    }
+    if (!volumeTexture_.commitUpload()) {
+        result.ok = false;
+        return result;
+    }
+    volumetricRayMarchPass_.rebindVolume(volumeTexture_.view(), volumeTexture_.sampler());
+    result.completed = true;
+    return result;
+}
+
+void Renderer::cancelVolumeUpload() noexcept {
+    volumeTexture_.cancelUpload();
+}
+
 void Renderer::destroyMeshDeferred(MeshHandle handle, std::optional<std::uint32_t> frameIndex) noexcept {
     if (!deletion_ || !frameIndex) {
         meshes_.remove(device_, handle);

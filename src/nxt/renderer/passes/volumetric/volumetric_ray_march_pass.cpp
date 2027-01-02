@@ -104,6 +104,13 @@ rhi::GraphicsPipeline VolumetricRayMarchPass::makePipeline(const rhi::Shader& ve
     return rhi::createGraphicsPipeline(device_, desc);
 }
 
+void VolumetricRayMarchPass::rebindVolume(rhi::ImageView view, rhi::Sampler sampler) noexcept {
+    if (!enabled_ || !volumeSet_.valid()) {
+        return;
+    }
+    rhi::updateCombinedImageSampler(device_, volumeSet_, kVolumeRayMarchTextureBinding, view, sampler);
+}
+
 std::size_t VolumetricRayMarchPass::declare(RenderGraph& graph, ResourceRef colorAttachment, ResourceRef volumeTexture,
                                             PassCallback callback) const {
     return graph.addPass(PassDesc{
