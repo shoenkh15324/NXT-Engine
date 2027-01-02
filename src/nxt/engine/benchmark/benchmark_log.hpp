@@ -30,6 +30,12 @@ std::string formatBenchmarkTimingLine(const FrameSummary& summary,
 std::string formatBenchmarkAssetsLine(const BenchmarkResult& result);
 
 /**
+ * @brief 마지막 데이터셋 상태·진행률·바이트·오류를 key=value 한 줄로 만든다 (6-C2).
+ */
+[[nodiscard]]
+std::string formatBenchmarkDatasetLine(const BenchmarkResult& result);
+
+/**
  * @brief 메모리 피크 통계를 key=value 한 줄로 만든다.
  */
 [[nodiscard]]

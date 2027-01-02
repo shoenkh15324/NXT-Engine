@@ -5,6 +5,7 @@
 #include <filesystem>
 #include <memory>
 #include <nxt/assets/dataset/dataset_contract.hpp>
+#include <nxt/assets/dataset/dataset_service.hpp>
 #include <nxt/assets/loading/asset_manager.hpp>
 #include <nxt/assets/loading/async_asset_loader.hpp>
 #include <nxt/assets/types/asset_type.hpp>
@@ -15,6 +16,7 @@
 #include <nxt/engine/scene/scene.hpp>
 #include <nxt/renderer/mesh/mesh_handle.hpp>
 #include <nxt/renderer/texture/texture_handle.hpp>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
@@ -107,27 +109,40 @@ public:
                                          uint32_t sceneGeneration = 0);
 
     /**
-     * @brief 데이터셋 파일을 비동기로 파싱 요청한다 (6-C1).
+     * @brief 데이터셋 파일을 비동기로 요청하고 상태 식별자를 반환한다 (6-C1·6-C2).
      *
      * 경로는 contentRoot 기준이 아니라 호출자가 준 파일시스템 경로를 그대로 쓴다.
-     * 씬 세대에 묶지 않으므로 씬 전환과 무관하게 완료를 반영한다.
+     * 교체 의미: 진행 중인 이전 요청은 취소되지만 이미 Ready인 활성 볼륨은 새
+     * 데이터셋 업로드가 끝날 때까지 유지된다. 파싱은 로딩 worker가 하고 GPU
+     * 업로드는 pump()의 프레임 예산 안에서 진행된다.
      *
      * @param[in] path 데이터셋 파일 경로(.raw 또는 .csv).
-     * @return CPU 데이터셋 요청 핸들. 거부되면 무효 핸들.
+     * @return 새 데이터셋 식별자. 로더가 바쁘면 Failed 상태의 식별자를 돌려준다.
      */
     [[nodiscard]]
-    assets::DatasetHandle requestDataset(std::string path);
+    assets::dataset::DatasetId requestDataset(std::string path);
 
-    /// @brief CpuReady인 데이터셋을 반환한다. 아니면 nullptr.
+    /// @brief 지정한 데이터셋 요청의 상태 스냅숏을 반환한다 (6-C2).
     [[nodiscard]]
-    const assets::CpuDataset* resolveDataset(assets::DatasetHandle handle) const noexcept;
+    assets::dataset::DatasetStatus datasetStatus(assets::dataset::DatasetId id) const noexcept;
 
-    /// @brief Failed 데이터셋의 오류를 반환한다. 아니면 nullopt.
+    /// @brief 마지막 요청의 상태 스냅숏을 반환한다.
     [[nodiscard]]
-    std::optional<assets::dataset::DatasetError> datasetError(assets::DatasetHandle handle) const noexcept;
+    assets::dataset::DatasetStatus latestDatasetStatus() const noexcept;
 
-    /// @brief 지정한 데이터셋 핸들의 CPU 자산을 해제한다.
-    void unloadDataset(assets::DatasetHandle handle) noexcept;
+    /// @brief 현재 활성(Ready) 데이터셋의 상태 스냅숏을 반환한다.
+    [[nodiscard]]
+    assets::dataset::DatasetStatus activeDatasetStatus() const noexcept;
+
+    /**
+     * @brief 진행 중인 데이터셋 요청을 취소한다 (6-C2).
+     *
+     * 스테이징·미완성 GPU 자원과 CPU 요청을 해제하고 이전 활성 볼륨은 유지한다.
+     * 이미 Ready인 활성 데이터셋은 취소할 수 없다.
+     *
+     * @return 취소했으면 true.
+     */
+    bool cancelDataset(assets::dataset::DatasetId id) noexcept;
 
     /**
      * @brief CPU 재질 서술을 등록하고 핸들을 반환한다.
@@ -236,7 +251,9 @@ public:
         std::uint64_t uploads{0};
         std::uint64_t meshUploads{0};
         std::uint64_t textureUploads{0};
+        std::uint64_t datasetUploads{0};
         std::uint64_t uploadBytes{0};
+        std::uint64_t datasetUploadBytes{0};
         std::uint64_t uploadDeferred{0};
         std::uint64_t uploadDropped{0};
     };
@@ -292,6 +309,17 @@ private:
         renderer::TextureHandle gpu{};
     };
 
+    /// @brief 파싱·업로드 중인 데이터셋 요청이다 (6-C2). 동시에 하나만 둔다.
+    struct PendingDataset {
+        assets::dataset::DatasetId id{};
+        assets::DatasetHandle handle{};
+        bool uploadStarted{false};
+        std::uint64_t totalUploadBytes{0};
+        std::uint64_t uploadedBytes{0};
+        core::time::Timer requestTimer;
+        core::time::Timer uploadTimer;
+    };
+
     /// @brief 한 번의 pump()에서 쓸 수 있는 GPU 업로드 예산이다.
     struct UploadBudget {
         /// @brief 남은 스테이징 바이트 한도.
@@ -306,6 +334,15 @@ private:
 
     /// @brief 준비된 메시를 예산 안에서 GPU에 올리고 World에 게시한다.
     void pumpMeshes(UploadBudget& budget);
+
+    /// @brief 준비된 데이터셋을 프레임 예산 안에서 볼륨 텍스처로 올린다 (6-C2).
+    void pumpDatasets(UploadBudget& budget);
+
+    /// @brief 진행 중인 데이터셋 요청과 GPU 스테이징을 취소·해제한다.
+    void cancelPendingDataset() noexcept;
+
+    /// @brief 진행 중인 데이터셋 업로드를 구조적 오류로 실패 처리한다.
+    void failPendingDataset(assets::dataset::DatasetError error, const char* detail);
 
     renderer::Renderer& renderer_;
     renderer::World& world_;
@@ -324,8 +361,10 @@ private:
     std::vector<PendingTexture> pendingTextures_;
     std::vector<TextureBinding> textureBindings_;
 
-    /// @brief 요청한 데이터셋 핸들이다 (6-C1). 종료 시 남은 자산을 정리한다.
-    std::vector<assets::DatasetHandle> datasetHandles_;
+    /// @brief 데이터셋 요청·교체·취소 상태를 관리한다 (6-C2).
+    assets::dataset::DatasetService datasetService_;
+    std::optional<PendingDataset> pendingDataset_;
+    std::vector<float> datasetScratch_;
 
     AssetTotals assetTotals_{};
 

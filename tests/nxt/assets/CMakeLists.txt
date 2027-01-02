@@ -10,6 +10,8 @@ set(NXT_ASSETS_TEST_SOURCES
     texture/async_texture_loader_test.cpp
     dataset/dataset_contract_test.cpp
     dataset/dataset_parser_test.cpp
+    dataset/dataset_service_test.cpp
+    dataset/dataset_volume_mapping_test.cpp
     loading/async_dataset_loader_test.cpp
 )
 

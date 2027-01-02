@@ -192,6 +192,8 @@ enum class DatasetErrorCode : std::uint8_t {
     InvalidSpacing,        ///< 복셀 간격이 3개 양의 유한수가 아니다.
     InvalidMetadata,       ///< unit·axes·transfer 지시자 값이 규칙에 맞지 않다.
     MemoryLimitExceeded,   ///< 복셀 수·디코딩 바이트 상한을 넘었다.
+    UploadFailed,          ///< GPU 볼륨 업로드를 시작하거나 완료하지 못했다 (6-C2).
+    Cancelled,             ///< 요청이 취소·교체로 폐기됐다 (6-C2).
     Count
 };
 
@@ -204,13 +206,16 @@ enum class DatasetErrorCategory : std::uint8_t {
     Unsupported,
     Data,
     Budget,
+    Upload,    ///< GPU 업로드 단계의 실패이다 (6-C2).
+    Cancelled, ///< 사용자 취소·교체로 인한 폐기이다 (6-C2).
     Count
 };
 
-/// @brief 오류가 발생한 단계이다. 6-C1은 파싱 단계만 보고한다.
+/// @brief 오류가 발생한 단계이다. 6-C1은 Parse, 6-C2는 Upload을 추가한다.
 enum class DatasetStage : std::uint8_t {
     None = 0,
     Parse,
+    Upload,
     Count
 };
 
@@ -246,6 +251,12 @@ constexpr DatasetErrorCategory categoryOf(DatasetErrorCode code) noexcept {
         case DatasetErrorCode::InvalidSpacing:
         case DatasetErrorCode::InvalidMetadata:
             return DatasetErrorCategory::Data;
+
+        case DatasetErrorCode::UploadFailed:
+            return DatasetErrorCategory::Upload;
+
+        case DatasetErrorCode::Cancelled:
+            return DatasetErrorCategory::Cancelled;
 
         case DatasetErrorCode::Count:
             break;
@@ -288,6 +299,10 @@ constexpr std::string_view toString(DatasetErrorCode code) noexcept {
             return "invalid_metadata";
         case DatasetErrorCode::MemoryLimitExceeded:
             return "memory_limit_exceeded";
+        case DatasetErrorCode::UploadFailed:
+            return "upload_failed";
+        case DatasetErrorCode::Cancelled:
+            return "cancelled";
         case DatasetErrorCode::Count:
             break;
     }
@@ -313,6 +328,10 @@ constexpr std::string_view toString(DatasetErrorCategory category) noexcept {
             return "data";
         case DatasetErrorCategory::Budget:
             return "budget";
+        case DatasetErrorCategory::Upload:
+            return "upload";
+        case DatasetErrorCategory::Cancelled:
+            return "cancelled";
         case DatasetErrorCategory::Count:
             break;
     }
@@ -328,6 +347,8 @@ constexpr std::string_view toString(DatasetStage stage) noexcept {
             return "none";
         case DatasetStage::Parse:
             return "parse";
+        case DatasetStage::Upload:
+            return "upload";
         case DatasetStage::Count:
             break;
     }
@@ -492,6 +513,120 @@ struct DatasetMetadata {
     /// @brief 결정성 비교용 동등 비교이다.
     [[nodiscard]]
     bool operator==(const DatasetMetadata&) const = default;
+};
+
+// ---------------------------------------------------------------------------
+// 데이터셋 생애주기·상태 스냅숏 (6-C2)
+// ---------------------------------------------------------------------------
+
+/// @brief 데이터셋 요청의 안정적 식별자이다. 0은 무효 식별자이다.
+struct DatasetId {
+    /// @brief 1부터 단조 증가하는 요청 번호이다.
+    std::uint64_t value{0};
+
+    [[nodiscard]]
+    constexpr bool valid() const noexcept {
+        return value != 0;
+    }
+
+    [[nodiscard]]
+    friend constexpr bool operator==(const DatasetId&, const DatasetId&) noexcept = default;
+};
+
+/// @brief 요청·교체·취소를 구분하는 세대 번호이다. 교체 때마다 1 증가한다.
+using DatasetGeneration = std::uint64_t;
+
+/**
+ * @brief 데이터셋 요청의 생애주기 상태이다 (§2.1 DatasetState).
+ *
+ * 정상 경로는 Idle → Queued → Loading → Uploading → Ready이고, 실패·취소는
+ * Failed·Cancelled로 끝난다. 교체 중 이전 활성 데이터셋은 Ready 상태 그대로
+ * 남고, 새 요청이 Ready가 되면 활성 데이터셋이 바뀐다.
+ */
+enum class DatasetState : std::uint8_t {
+    Idle = 0,     ///< 요청이 없다.
+    Queued,       ///< 요청을 받아 worker 제출을 기다린다.
+    Loading,      ///< worker가 파일을 읽고 파싱한다.
+    Uploading,    ///< CPU 데이터를 프레임 예산 안에서 GPU 볼륨으로 올린다.
+    Ready,        ///< 업로드가 끝나 활성 데이터셋이 됐다.
+    Failed,       ///< 구조적 오류로 실패했다.
+    Cancelled,    ///< 취소·교체·stale 완료로 폐기됐다.
+    Count,
+};
+
+/// @brief 상태를 로그·리포트 문자열로 바꾼다.
+[[nodiscard]]
+constexpr std::string_view toString(DatasetState state) noexcept {
+    switch (state) {
+        case DatasetState::Idle:
+            return "idle";
+        case DatasetState::Queued:
+            return "queued";
+        case DatasetState::Loading:
+            return "loading";
+        case DatasetState::Uploading:
+            return "uploading";
+        case DatasetState::Ready:
+            return "ready";
+        case DatasetState::Failed:
+            return "failed";
+        case DatasetState::Cancelled:
+            return "cancelled";
+        case DatasetState::Count:
+            break;
+    }
+    return "unknown";
+}
+
+/**
+ * @brief 한 데이터셋 요청의 읽기 전용 상태 스냅숏이다 (§2.1).
+ *
+ * UI·렌더러 타입을 참조하지 않는다. 로그·CLI·헤드리스·리포트가 같은 코드와
+ * 의미를 공유한다. 진행률은 분모를 알 때만 `progressKnown`이 참이다.
+ */
+struct DatasetStatus {
+    /// @brief 요청 식별자이다. 무효면 상태소 Idle이다.
+    DatasetId id{};
+
+    /// @brief 요청 세대 번호이다.
+    DatasetGeneration generation{0};
+
+    /// @brief 현재 생애주기 상태이다.
+    DatasetState state{DatasetState::Idle};
+
+    /// @brief 진행 중인 단계이다. Idle·Queued는 None이다.
+    DatasetStage stage{DatasetStage::None};
+
+    /// @brief 요청한 파일 경로이다.
+    std::string sourcePath{};
+
+    /// @brief 파싱이 끝났으면 메타데이터를 담는다.
+    std::optional<DatasetMetadata> metadata{};
+
+    /// @brief 진행률을 알 수 있는지 여부이다.
+    bool progressKnown{false};
+
+    /// @brief 0 이상 1 이하의 진행률이다. 모르면 0이다.
+    float progress{0.0f};
+
+    /// @brief 읽은 파일 바이트 수이다.
+    std::uint64_t readBytes{0};
+
+    /// @brief 예상 파일 바이트 수이다. 모르면 0이다.
+    std::uint64_t totalBytes{0};
+
+    /// @brief GPU로 올린 바이트 수이다.
+    std::uint64_t uploadedBytes{0};
+
+    /// @brief GPU로 올릴 전체 볼륨 바이트 수이다. 업로드 전에는 0이다.
+    std::uint64_t totalUploadBytes{0};
+
+    /// @brief Failed·Cancelled이면 원인 오류이다. 그 외에는 None이다.
+    DatasetError error{};
+
+    /// @brief 스냅숏 비교용 동등 비교이다.
+    [[nodiscard]]
+    bool operator==(const DatasetStatus&) const = default;
 };
 
 /// @brief 형식을 헤더·로그 문자열로 바꾼다.

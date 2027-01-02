@@ -94,6 +94,7 @@ BenchmarkResult Engine::runBenchmark(std::size_t warmupFrames, std::size_t frame
     benchmarkResult.summary = summary;
     benchmarkResult.graphStats = graphStats;
     benchmarkResult.assetTotals = assetLoader_->totals();
+    benchmarkResult.dataset = assetLoader_->latestDatasetStatus();
     benchmarkResult.peakCpuBytes = peakCpuBytes;
     benchmarkResult.peakGpuBytes = peakGpuBytes;
     benchmarkResult.peakMeshes = peakMeshes;
@@ -110,6 +111,7 @@ BenchmarkResult Engine::runBenchmark(std::size_t warmupFrames, std::size_t frame
         formatBenchmarkResultLine(benchmarkResult, graphStats, frameLoop_->profilerEnabled(), objectsPerSecond));
     NXT_LOG_INFO(Engine, FrameLoop, "{}", formatBenchmarkTimingLine(summary, graphStats));
     NXT_LOG_INFO(Engine, FrameLoop, "{}", formatBenchmarkAssetsLine(benchmarkResult));
+    NXT_LOG_INFO(Engine, FrameLoop, "{}", formatBenchmarkDatasetLine(benchmarkResult));
     NXT_LOG_INFO(Engine, FrameLoop, "{}", formatBenchmarkMemoryLine(benchmarkResult, graphStats));
 
     assetLoader_->clearTotals();
@@ -178,17 +180,19 @@ void Engine::logFrameSummary() {
 
     const auto& assetStats = assetLoader_->totals();
     if ((assetStats.loadEvents != 0) || (assetStats.uploads != 0) || (assetStats.uploadDropped != 0) ||
-        (assetStats.uploadDeferred != 0) || (assetStats.datasetCompleted != 0) || (assetStats.datasetFailed != 0)) {
+        (assetStats.uploadDeferred != 0) || (assetStats.datasetCompleted != 0) || (assetStats.datasetFailed != 0) ||
+        (assetStats.datasetUploads != 0)) {
         NXT_LOG_INFO(Assets, Loaders,
                      "assets: loadEvents={} completed={} meshCompleted={} textureCompleted={} datasetCompleted={} "
                      "failed={} meshFailed={} textureFailed={} datasetFailed={} unreferenced={} stale={} uploads={} "
-                     "meshUploads={} textureUploads={} bytes={} deferred={} dropped={}",
+                     "meshUploads={} textureUploads={} datasetUploads={} bytes={} datasetUploadBytes={} deferred={} "
+                     "dropped={}",
                      assetStats.loadEvents, assetStats.loadCompleted, assetStats.meshCompleted,
                      assetStats.textureCompleted, assetStats.datasetCompleted, assetStats.loadFailed,
                      assetStats.meshFailed, assetStats.textureFailed, assetStats.datasetFailed,
                      assetStats.textureUnreferenced, assetStats.loadStale, assetStats.uploads, assetStats.meshUploads,
-                     assetStats.textureUploads, assetStats.uploadBytes, assetStats.uploadDeferred,
-                     assetStats.uploadDropped);
+                     assetStats.textureUploads, assetStats.datasetUploads, assetStats.uploadBytes,
+                     assetStats.datasetUploadBytes, assetStats.uploadDeferred, assetStats.uploadDropped);
     }
     assetLoader_->clearTotals();
     eventTotals_ = {};

@@ -30,41 +30,55 @@ enum class DatasetOutcome : std::uint8_t {
 /// @brief 데이터셋 결과를 상태별로 로그에 남기고 결과를 분류한다.
 [[nodiscard]]
 DatasetOutcome reportDatasetResult(const engine::Engine& engine, const Options& options,
-                                   assets::DatasetHandle handle) {
-    if (!handle.valid()) {
+                                   assets::dataset::DatasetId id) {
+    if (!id.valid()) {
         return DatasetOutcome::None;
     }
 
-    if (const assets::CpuDataset* dataset = engine.dataset(handle)) {
-        const assets::dataset::DatasetMetadata& metadata = dataset->metadata;
-        const std::string_view unit =
-            metadata.unit.empty() ? std::string_view{"<none>"} : std::string_view{metadata.unit};
-        NXT_LOG_INFO(Assets, Loaders,
-                     "dataset metadata: path={} format={} dims={}x{}x{} scalar={} channels={} min={:.6g} max={:.6g} "
-                     "spacing={:.6g},{:.6g},{:.6g} unit={} axes={} coordinateSystem={} transfer={} fileBytes={} "
-                     "hash={:016x}",
-                     options.dataPath.string(), assets::dataset::toString(metadata.format), metadata.dims[0],
-                     metadata.dims[1], metadata.dims[2], assets::dataset::toString(metadata.scalarType),
-                     metadata.channels, metadata.valueMin, metadata.valueMax, metadata.voxelSpacing[0],
-                     metadata.voxelSpacing[1], metadata.voxelSpacing[2], unit,
-                     assets::dataset::toString(metadata.axisOrder),
-                     assets::dataset::toString(metadata.coordinateSystem), metadata.recommendedTransfer,
-                     metadata.fileBytes, metadata.contentHash);
+    const assets::dataset::DatasetStatus status = engine.datasetStatus(id);
+    const std::string path = status.sourcePath.empty() ? options.dataPath.string() : status.sourcePath;
+
+    if (status.state == assets::dataset::DatasetState::Ready) {
+        if (status.metadata.has_value()) {
+            const assets::dataset::DatasetMetadata& metadata = *status.metadata;
+            const std::string_view unit =
+                metadata.unit.empty() ? std::string_view{"<none>"} : std::string_view{metadata.unit};
+            NXT_LOG_INFO(Assets, Loaders,
+                         "dataset metadata: path={} format={} dims={}x{}x{} scalar={} channels={} min={:.6g} "
+                         "max={:.6g} spacing={:.6g},{:.6g},{:.6g} unit={} axes={} coordinateSystem={} transfer={} "
+                         "fileBytes={} hash={:016x} state=ready progressKnown={} progress={:.3f} readBytes={} "
+                         "uploadBytes={}",
+                         path, assets::dataset::toString(metadata.format), metadata.dims[0], metadata.dims[1],
+                         metadata.dims[2], assets::dataset::toString(metadata.scalarType), metadata.channels,
+                         metadata.valueMin, metadata.valueMax, metadata.voxelSpacing[0], metadata.voxelSpacing[1],
+                         metadata.voxelSpacing[2], unit, assets::dataset::toString(metadata.axisOrder),
+                         assets::dataset::toString(metadata.coordinateSystem), metadata.recommendedTransfer,
+                         metadata.fileBytes, metadata.contentHash, status.progressKnown ? "yes" : "no",
+                         status.progress, status.readBytes, status.uploadedBytes);
+        }
         return DatasetOutcome::Ready;
     }
 
-    if (const std::optional<assets::dataset::DatasetError> error = engine.datasetError(handle)) {
+    if ((status.state == assets::dataset::DatasetState::Failed) ||
+        (status.state == assets::dataset::DatasetState::Cancelled)) {
         NXT_LOG_ERROR(Assets, Loaders,
-                      "dataset failed: handle={} path={} error={} category={} stage={} messageKey={} recoverable={}",
-                      handle.index(), options.dataPath.string(), assets::dataset::toString(error->code),
-                      assets::dataset::toString(assets::dataset::categoryOf(error->code)),
-                      assets::dataset::toString(error->stage), error->messageKey(),
-                      error->recoverable() ? "yes" : "no");
+                      "dataset failed: id={} path={} state={} error={} category={} stage={} messageKey={} "
+                      "recoverable={} progressKnown={} progress={:.3f} readBytes={} uploadBytes={}",
+                      id.value, path, assets::dataset::toString(status.state),
+                      assets::dataset::toString(status.error.code),
+                      assets::dataset::toString(assets::dataset::categoryOf(status.error.code)),
+                      assets::dataset::toString(status.error.stage), status.error.messageKey(),
+                      status.error.recoverable() ? "yes" : "no", status.progressKnown ? "yes" : "no",
+                      status.progress, status.readBytes, status.uploadedBytes);
         return DatasetOutcome::Failed;
     }
 
-    NXT_LOG_WARN(Assets, Loaders, "dataset still loading at exit: handle={} path={}", handle.index(),
-                 options.dataPath.string());
+    NXT_LOG_WARN(Assets, Loaders,
+                 "dataset still loading at exit: id={} path={} state={} stage={} progressKnown={} progress={:.3f} "
+                 "readBytes={} uploadBytes={}",
+                 id.value, path, assets::dataset::toString(status.state),
+                 assets::dataset::toString(status.stage), status.progressKnown ? "yes" : "no", status.progress,
+                 status.readBytes, status.uploadedBytes);
     return DatasetOutcome::Pending;
 }
 

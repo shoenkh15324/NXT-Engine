@@ -146,17 +146,16 @@ int main(int argc, char* argv[]) {
         return 1;
     }
 
-    nxt::assets::DatasetHandle datasetHandle;
+    nxt::assets::dataset::DatasetId datasetId;
     if (options.features.data) {
-        datasetHandle = engineInstance->requestDataset(options.dataPath.string());
-        if (!datasetHandle.valid()) {
+        datasetId = engineInstance->requestDataset(options.dataPath.string());
+        if (!datasetId.valid()) {
             NXT_LOG_ERROR(Engine, None, "dataset request rejected: path={}", options.dataPath.string());
             return 1;
         }
-        NXT_LOG_INFO(Engine, None, "dataset request: handle={} path={}", datasetHandle.index(),
-                     options.dataPath.string());
+        NXT_LOG_INFO(Engine, None, "dataset request: id={} path={}", datasetId.value, options.dataPath.string());
     }
 
-    const nxt::sandbox::RunContext context{*engineInstance, options, sceneKind, fixtureHash, datasetHandle};
+    const nxt::sandbox::RunContext context{*engineInstance, options, sceneKind, fixtureHash, datasetId};
     return options.benchmark ? nxt::sandbox::runBenchmarkMode(context) : nxt::sandbox::runInteractiveMode(context);
 }

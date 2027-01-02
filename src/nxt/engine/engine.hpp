@@ -175,6 +175,9 @@ struct BenchmarkResult {
     /// @brief 로딩·업로드 누적 총계이다.
     AssetLoader::AssetTotals assetTotals{};
 
+    /// @brief 마지막 데이터셋 요청의 최종 상태 스냅숏이다 (6-C2).
+    assets::dataset::DatasetStatus dataset{};
+
     /// @brief 실행 중 최대 CPU 바이트(메시+텍스처)이다.
     std::uint64_t peakCpuBytes{0};
 
@@ -635,27 +638,33 @@ public:
                                          assets::AssetOwnership ownership = assets::AssetOwnership::App);
 
     /**
-     * @brief 과학 데이터셋 파일을 비동기로 파싱 요청한다 (6-C1).
+     * @brief 과학 데이터셋 파일을 비동기로 요청하고 상태 식별자를 반환한다 (6-C1·6-C2).
      *
-     * 파싱은 로딩 worker가 하고 완료 이벤트는 프레임 경계에서 반영된다.
-     * 씬 세대와 무관한 공유 자산으로 요청하므로 씬 전환에도 취소되지 않는다.
+     * 파싱은 로딩 worker가 하고 완료 이벤트는 프레임 경계에서 반영된다. 이어서
+     * CPU 데이터를 프레임 예산 안에서 GPU 볼륨 텍스처로 업로드하고 Ready가 되면
+     * 활성 볼륨을 원자적으로 교체한다. 교체 중에는 이전 활성 볼륨을 유지하며,
+     * 준비 전에는 초기 대체 볼륨이 보인다. 씬 세대와 무관한 공유 자산이다.
      *
      * @param[in] path 데이터셋 파일 경로(.raw 또는 .csv).
-     * @return CPU 데이터셋 요청 핸들. 거부되면 무효 핸들.
+     * @return 데이터셋 요청 식별자. 로더가 바쁘면 Failed 상태의 식별자이다.
      */
     [[nodiscard]]
-    assets::DatasetHandle requestDataset(std::string path);
+    assets::dataset::DatasetId requestDataset(std::string path);
 
-    /// @brief CpuReady인 데이터셋을 반환한다. 아니면 nullptr.
+    /// @brief 지정한 요청의 상태·진행률·바이트·오류 스냅숏을 반환한다 (6-C2).
     [[nodiscard]]
-    const assets::CpuDataset* dataset(assets::DatasetHandle handle) const noexcept;
+    assets::dataset::DatasetStatus datasetStatus(assets::dataset::DatasetId id) const noexcept;
 
-    /// @brief Failed 데이터셋의 구조적 오류를 반환한다. 아니면 nullopt.
+    /// @brief 마지막 요청의 상태 스냅숏을 반환한다.
     [[nodiscard]]
-    std::optional<assets::dataset::DatasetError> datasetError(assets::DatasetHandle handle) const noexcept;
+    assets::dataset::DatasetStatus latestDatasetStatus() const noexcept;
 
-    /// @brief 데이터셋 CPU 자산을 해제한다.
-    void unloadDataset(assets::DatasetHandle handle) noexcept;
+    /// @brief 현재 활성(Ready) 데이터셋의 상태 스냅숏을 반환한다.
+    [[nodiscard]]
+    assets::dataset::DatasetStatus activeDatasetStatus() const noexcept;
+
+    /// @brief 진행 중인 데이터셋 요청을 취소한다. 활성 볼륨은 유지한다.
+    bool cancelDataset(assets::dataset::DatasetId id) noexcept;
 
     /**
      * @brief glTF 메시를 비동기로 요청한다. 첫 프레임 전에 부른다.
