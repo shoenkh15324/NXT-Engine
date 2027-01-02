@@ -16,7 +16,7 @@
 | [render-graph.md](render-graph.md) | 렌더 그래프 적용 상세 — 자원 import/create, 패스 선언, 검증·위상 정렬, 수명·배리어 계획, transient 풀, 폴백 |
 | [batching-instancing.md](batching-instancing.md) | 배칭과 인스턴싱 — `BatchKey`, 두 번 훑기, `InstanceUploader` 슬롯, 배치당 draw 하나, 폴백 |
 | [async-asset-loading.md](async-asset-loading.md) | 비동기 에셋 로딩·업로드 — 로딩 worker, 완료 이벤트, 프레임 예산 업로드, World 게시, 씬 세대·취소·종료 |
-| [data-parameters.md](data-parameters.md) | 과학 데이터 상태·파라미터 계약 — DatasetService, DataParameter descriptor·provider, 프로젝트 참조, 7-A7/6-D/8-C 확장점 |
+| [data-parameters.md](data-parameters.md) | 과학 데이터 상태·파라미터 계약 — DatasetService, DataParameter descriptor·provider, 프로젝트 참조, 7-A7/7-D/8-C 확장점 |
 | [camera-and-input.md](camera-and-input.md) | 카메라와 입력 — 플랫폼 키·마우스, 환경 단축키, 캡처, 피킹, Free Fly 컨트롤러, 프레임 반영 |
 | [performance.md](performance.md) | 프레임 성능 표본 — Profiler, FrameStats, p50/p95, Phase 4·5 그래프·그림자·인스턴스·간접·IBL·후처리 지표 |
 | [lifecycle.md](lifecycle.md) | 리사이즈와 종료 — recreate, Phase 4·5 자원 해제 순서, Scheduler stop/join |

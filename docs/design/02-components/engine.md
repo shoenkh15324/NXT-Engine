@@ -229,7 +229,7 @@ FrameLoop는 그래픽스 command buffer 기록 뒤 `Renderer::flushCompute()`�
 시작 시 검증해 `volumeSize`·`rayMarchSteps`·TF 프리셋을 RenderFeatures/렌더러 생성에 반영하고,
 `Engine::setDataParameter`는 검증된 변경만 callback으로 적용합니다. 현재 callback은
 `rayMarchSteps`(다음 프레임 push constant)와 TF 프리셋·컬러맵(기존 예산 LUT 업로드)을 연결합니다.
-나머지 Live/Rebuild 항목의 렌더러 적용은 6-D2/D3/D4가 같은 descriptor·provider를 유지한 채 확장합니다.
+나머지 Live/Rebuild 항목의 렌더러 적용은 7-D2/D3/D4가 같은 descriptor·provider를 유지한 채 확장합니다.
 벤치마크 결과는 `dataParameters` 스냅숏을 남기고 `benchmark: data parameters` 로그·JSON
 `dataParameters`가 같은 키·값을 기록합니다.
 

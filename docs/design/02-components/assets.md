@@ -199,7 +199,7 @@ glTF 파일을 읽고 CpuMesh로 변환합니다.
   `DataParameterState`·`DataParameterProvider`를 제공합니다. 데이터 계층은 Editor/UI 타입을 참조하지 않습니다.
 - `dataset_reference.hpp/.cpp`가 7-A9 프로젝트 저장용 `DatasetReference`(경로·해시·메타데이터 요약)와
   `PresetReference`(key·출처·파라미터 해시) 스키마를 제공합니다.
-- 적용 분류와 7-A7/6-D/8-C 확장점은 [data-parameters.md](../03-pipeline/data-parameters.md)와
+- 적용 분류와 7-A7/7-D/8-C 확장점은 [data-parameters.md](../03-pipeline/data-parameters.md)와
   [dataset-contract.md](../../assets/dataset-contract.md) §11~§13에 정리했습니다.
 
 ## 7. 코드 위치

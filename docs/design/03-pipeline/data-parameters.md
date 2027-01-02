@@ -6,7 +6,7 @@
 
 ## 1. 역할과 경계
 
-6-C5는 6-D·Phase 8 UI가 데이터셋과 시각화 설정을 같은 의미로 다루도록
+6-C5는 7-D·Phase 8 UI가 데이터셋과 시각화 설정을 같은 의미로 다루도록
 **UI를 모르는 중립 계층**을 고정한다.
 
 ```text
@@ -46,8 +46,8 @@ assets::dataset::DataParameterProvider     descriptor 읽기 + 검증된 write
 
 | 분류 | 6-C5 의미 | 현재 연결 |
 |---|---|---|
-| Live | 다음 프레임 상태·유니폼·예산 업로드 | `rayMarchSteps`는 다음 프레임 push constant, `tf.preset`·`tf.colormap`은 기존 예산 LUT 업로드 경로. 나머지 Live 항목은 provider 상태·검증·직렬화를 먼저 고정하고 6-D2/D3/D4가 셰이더·매핑을 연결한다 |
-| Rebuild | 다음 프레임 경계에서 리소스 재생성·비동기 교체 | CLI 시작 설정은 Renderer/VolumeTexture 생성에 적용하고, 런타임 재생성은 6-D3가 구현한다 |
+| Live | 다음 프레임 상태·유니폼·예산 업로드 | `rayMarchSteps`는 다음 프레임 push constant, `tf.preset`·`tf.colormap`은 기존 예산 LUT 업로드 경로. 나머지 Live 항목은 provider 상태·검증·직렬화를 먼저 고정하고 7-D2/D3/D4가 셰이더·매핑을 연결한다 |
+| Rebuild | 다음 프레임 경계에서 리소스 재생성·비동기 교체 | CLI 시작 설정은 Renderer/VolumeTexture 생성에 적용하고, 런타임 재생성은 7-D3가 구현한다 |
 | SimRestart | 시뮬레이션 재시작 | 7-B 시뮬레이션 계약과 함께 후속 |
 | ProcessRestart | 프로세스 재시작 | 시작 설정·읽기 전용 표시 |
 
@@ -69,8 +69,8 @@ assets::dataset::DataParameterProvider     descriptor 읽기 + 검증된 write
 
 - **7-A7**: `DataParameterProvider::descriptors()`를 Property provider로 감싼다. 적용 분류·
   직렬화 키·범위·기본값은 중립 descriptor에서 그대로 옮긴다.
-- **6-D1**: Dataset Browser가 `DatasetService` 상태 스냅숏과 `DatasetReference`를 사용한다.
-- **6-D2/D3/D4**: provider callback 또는 Engine apply 경로에 렌더러 적용을 추가한다.
+- **7-D1**: Dataset Browser가 `DatasetService` 상태 스냅숏과 `DatasetReference`를 사용한다.
+- **7-D2/D3/D4**: provider callback 또는 Engine apply 경로에 렌더러 적용을 추가한다.
   기존 키·타입·기본값·분류는 유지한다.
 - **8-C**: 새 데이터 포맷은 `DatasetFormat`·`DatasetMetadataSummary`를 확장하고 기존
   참조·파라미터 계약을 재사용한다. 도메인 전용 파라미터는 새 `nxt.*` 키로 추가한다.

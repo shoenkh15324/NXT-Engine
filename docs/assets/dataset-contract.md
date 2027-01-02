@@ -16,7 +16,7 @@
 6-C1은 **텍스트 헤더 + 스칼라 3D 배열** 하나를 읽어 CPU 샘플과 메타데이터로 바꾸는 경계를 검증한다.
 6-C2는 그 CPU 데이터를 프레임 예산 안에서 GPU 볼륨 텍스처로 올려 볼류메트릭 패스에 연결하고,
 요청·교체·취소·진행률·오류 상태를 중립 계약으로 제공한다(§7).
-6-C5는 6-D·Phase 8 UI가 공유할 중립 파라미터·provider·프로젝트 참조 계약을 고정한다(§11~§13).
+6-C5는 7-D·Phase 8 UI가 공유할 중립 파라미터·provider·프로젝트 참조 계약을 고정한다(§11~§13).
 
 - 형식: `.raw`(raw3), `.csv`
 - 스칼라 타입: `uint8`, `uint16`, `int16`, `float32`
@@ -300,7 +300,7 @@ Editor/UI 라이브러리·위젯 타입을 포함하지 않는다. `DataParamet
   `Engine::setDataParameter`/`EngineDesc::dataParameters`가 CLI·헤드리스·향후 GUI의 공통 경로다.
 - 6-C5에서 즉시 엔진에 연결되는 Live 항목은 `rayMarchSteps`(다음 프레임 push constant),
   `tf.preset`·`tf.colormap`(기존 예산 LUT 업로드 경로)이다. 나머지 Live 항목과 Rebuild 항목은
-  중립 상태·검증·직렬화가 먼저 고정되고, 6-D2/D3/D4가 렌더러·정규화·재생성 경로를 이어 붙인다.
+  중립 상태·검증·직렬화가 먼저 고정되고, 7-D2/D3/D4가 렌더러·정규화·재생성 경로를 이어 붙인다.
   CLI·EngineDesc 초기화는 모든 descriptor 값을 검증해 시작 설정에 적용한다.
 
 ## 12. 프로젝트 데이터셋·프리셋 참조 스키마 (6-C5)
@@ -321,14 +321,14 @@ Editor/UI 라이브러리·위젯 타입을 포함하지 않는다. `DataParamet
   데이터셋 파일이 사라지거나 해시·요약이 다르면 프로젝트 로딩은 누락/불일치 오류를 표시하고
   나머지 씬 상태를 보존한다.
 
-## 13. 6-D·Phase 8 재사용 확장점 (6-C5)
+## 13. 7-D·Phase 8 재사용 확장점 (6-C5)
 
 - **7-A7 PropertyRegistry**: `DataParameterProvider::descriptors()`를 순회해 중립 descriptor를
   `PropertyDescriptor`(타입·단위·범위·열거·적용 분류·직렬화 키·설명)로 변환하고, `PropertyChange`는
   `provider.write(id, value)`로 보낸다. UI는 provider/상태만 참조하고 렌더러·GPU 핸들을 모른다.
-- **6-D1 Dataset Browser**: `DatasetService`의 `request/replace/cancel/snapshot`과
+- **7-D1 Dataset Browser**: `DatasetService`의 `request/replace/cancel/snapshot`과
   `DatasetStatus`의 state/stage/progress/error/metadata를 표시하고, 프로젝트에는 `DatasetReference`를 저장한다.
-- **6-D2/D3/D4**: TF/컬러맵·정규화·해상도 재생성·density/absorption/scattering·클리핑·샘플링 품질의
+- **7-D2/D3/D4**: TF/컬러맵·정규화·해상도 재생성·density/absorption/scattering·클리핑·샘플링 품질의
   렌더러 적용을 provider callback 또는 Engine apply 경로에 추가한다. 기존 descriptor 키·타입·기본값·
   적용 분류를 바꾸지 않고 적용 구현만 확장한다.
 - **8-C**: FITS·HDF5·DICOM 어댑터는 `DatasetFormat`·`DatasetMetadataSummary`·`DatasetService` 계약을

@@ -852,7 +852,7 @@ assets::dataset::DataParameterError Engine::applyDataParameter(assets::dataset::
             return {};
         }
         default:
-            // 6-D2/D3/D4가 정규화·해상도 재생성·density/absorption/scattering·클리핑·
+            // 7-D2/D3/D4가 정규화·해상도 재생성·density/absorption/scattering·클리핑·
             // 샘플링 품질의 렌더러 연결을 확장한다. 6-C5 state는 즉시 반영된다.
             return {};
     }

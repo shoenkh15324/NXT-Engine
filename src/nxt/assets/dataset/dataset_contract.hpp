@@ -450,7 +450,7 @@ constexpr std::uint64_t datasetVoxelCount(std::uint32_t x, std::uint32_t y, std:
  * @brief 파싱 결과에서 산출하는 데이터셋 서술이다 (§2.1 DatasetMetadata).
  *
  * 같은 입력 바이트에서 항상 같은 값이 나온다(결정적). 렌더러/GPU 타입을 참조하지
- * 않는다. 6-C2 업로드와 6-D Dataset Browser·Inspector가 이 값을 표시·검증한다.
+ * 않는다. 6-C2 업로드와 7-D Dataset Browser·Inspector가 이 값을 표시·검증한다.
  */
 struct DatasetMetadata {
     /// @brief 원본 파일 경로이다.
