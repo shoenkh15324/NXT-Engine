@@ -185,6 +185,7 @@ std::string settingsJson(const Options& options, const BenchmarkReportInfo& info
     object.number("workers", "{}", info.actualWorkers);
     object.number("loadWorkers", "{}", options.loadWorkerCount);
     object.number("uploadBytesPerFrame", "{}", options.uploadBytesPerFrame);
+    object.number("tfUploadBytesPerFrame", "{}", options.tfUploadBytesPerFrame);
     object.stringField("present", presentModeName(options.presentMode));
     object.stringField("skybox", renderer::skyboxModeName(options.features.skybox));
     object.stringField("ibl", options.features.ibl ? "on" : "off");
@@ -209,6 +210,23 @@ std::string settingsJson(const Options& options, const BenchmarkReportInfo& info
     object.number("rayMarchSteps", "{}", options.features.rayMarchSteps);
     object.number("volumeSize", "{}", options.features.volumeSize);
     object.stringField("transfer", renderer::volumeTransferPresetName(options.features.transferPreset));
+    return object.finish();
+}
+
+[[nodiscard]]
+std::string transferFunctionJson(const engine::BenchmarkResult& result) {
+    const renderer::TransferFunctionModel& model = result.transferFunction;
+    const std::string key = result.transferFunctionKey.empty() ? std::string{"custom"} : result.transferFunctionKey;
+    JsonObject object;
+    object.stringField("key", key);
+    object.stringField("hash", std::format("{:016x}", result.transferFunctionHash));
+    object.number("lutWidth", "{}", model.lutWidth);
+    object.number("gpuLutWidth", "{}", renderer::kVolumeTransferLutWidth);
+    object.stringField("colormap", renderer::colormapPresetName(model.colormap));
+    object.boolField("texelColor", model.texelColor);
+    object.boolField("uploadPending", result.transferFunctionUploadPending);
+    object.number("uploadedBytes", "{}", result.transferFunctionUploadedBytes);
+    object.number("totalUploadBytes", "{}", result.transferFunctionUploadTotalBytes);
     return object.finish();
 }
 
@@ -398,6 +416,7 @@ bool writeBenchmarkReportJson(const std::filesystem::path& path, const Options& 
     root.rawField("segments", segmentsArrayJson(summary));
     root.rawField("assets", assetsJson(result.assetTotals));
     root.rawField("dataset", datasetJson(result));
+    root.rawField("transferFunction", transferFunctionJson(result));
     root.rawField("peak", peakJson(result));
 
     std::ofstream output(path, std::ios::binary | std::ios::trunc);

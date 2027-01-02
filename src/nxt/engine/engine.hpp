@@ -23,6 +23,7 @@
 #include <nxt/platform/window/window.hpp>
 #include <nxt/renderer/camera/camera.hpp>
 #include <nxt/renderer/camera/camera_controller.hpp>
+#include <nxt/renderer/passes/volumetric/transfer_function_model.hpp>
 #include <nxt/renderer/renderer.hpp>
 #include <nxt/renderer/scene/batch_list.hpp>
 #include <nxt/renderer/scene/draw_list.hpp>
@@ -32,6 +33,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 namespace nxt::engine {
 
@@ -177,6 +179,24 @@ struct BenchmarkResult {
 
     /// @brief 마지막 데이터셋 요청의 최종 상태 스냅숏이다 (6-C2).
     assets::dataset::DatasetStatus dataset{};
+
+    /// @brief 활성 전송 함수(tf) 모델 스냅숏이다 (6-C3).
+    renderer::TransferFunctionModel transferFunction{};
+
+    /// @brief 활성 전송 함수 모델의 직렬화 해시이다 (6-C3).
+    std::uint64_t transferFunctionHash{0};
+
+    /// @brief 활성 전송 함수 프리셋 키이다. 커스텀 모델이면 `custom`이다 (6-C3).
+    std::string transferFunctionKey{};
+
+    /// @brief 벤치마크 종료 시점에 TF LUT 업로드가 남아 있는지 여부이다 (6-C3).
+    bool transferFunctionUploadPending{false};
+
+    /// @brief 진행 중이거나 완료한 TF LUT 업로드 바이트이다 (6-C3).
+    std::uint64_t transferFunctionUploadedBytes{0};
+
+    /// @brief TF LUT 업로드 전체 바이트이다 (6-C3).
+    std::uint64_t transferFunctionUploadTotalBytes{0};
 
     /// @brief 실행 중 최대 CPU 바이트(메시+텍스처)이다.
     std::uint64_t peakCpuBytes{0};
@@ -343,6 +363,10 @@ struct EngineDesc {
 
     /// @brief 프레임당 GPU 업로드 바이트 예산이다. 0이면 기본값(16MiB)을 쓴다.
     std::uint64_t uploadBytesPerFrame = 0;
+
+    /// @brief 프레임당 전송 함수 LUT 업로드 바이트 예산이다 (6-C3).
+    ///        0이면 기본값(kVolumeTransferLutBytes = 4096B, 한 프레임 완료)을 쓴다.
+    std::uint64_t tfUploadBytesPerFrame = 0;
 };
 
 /**
@@ -667,6 +691,52 @@ public:
     bool cancelDataset(assets::dataset::DatasetId id) noexcept;
 
     /**
+     * @brief 전송 함수(tf) 모델을 검증하고 프레임 예산 LUT 업로드를 예약한다 (6-C3).
+     *
+     * 잘못된 제어점·범위·LUT 해상도는 검증 오류로 거부하고 현재 활성 모델을
+     * 유지한다. 유효하면 진행 중인 TF 업로드를 교체하고, LUT 생성·업로드가
+     * 완료되는 프레임에 활성 모델을 원자적으로 바꾼다.
+     */
+    [[nodiscard]]
+    renderer::TransferFunctionError setTransferFunction(const renderer::TransferFunctionModel& model);
+
+    /// @brief 프리셋으로 전송 함수 모델을 예약한다.
+    [[nodiscard]]
+    renderer::TransferFunctionError setTransferFunctionPreset(renderer::TransferFunctionPreset preset);
+
+    /// @brief 현재 활성 전송 함수 모델이다 (업로드 완료 기준).
+    [[nodiscard]]
+    const renderer::TransferFunctionModel& transferFunction() const noexcept {
+        return activeTransferModel_;
+    }
+
+    /// @brief 활성 전송 함수 모델의 직렬화 해시이다.
+    [[nodiscard]]
+    std::uint64_t transferFunctionHash() const noexcept {
+        return activeTransferHash_;
+    }
+
+    /// @brief 활성 전송 함수 프리셋 키이다. 커스텀 모델이면 `custom`이다.
+    [[nodiscard]]
+    const std::string& transferFunctionKey() const noexcept {
+        return activeTransferKey_;
+    }
+
+    /// @brief TF LUT 업로드가 진행 중인지 반환한다.
+    [[nodiscard]]
+    bool transferFunctionUploadPending() const noexcept {
+        return pendingTransferFunction_.has_value();
+    }
+
+    /// @brief 진행 중인 TF LUT 업로드의 올린 바이트 수이다.
+    [[nodiscard]]
+    std::uint64_t transferFunctionUploadedBytes() const noexcept;
+
+    /// @brief 진행 중인 TF LUT 업로드의 전체 바이트 수이다.
+    [[nodiscard]]
+    std::uint64_t transferFunctionUploadTotalBytes() const noexcept;
+
+    /**
      * @brief glTF 메시를 비동기로 요청한다. 첫 프레임 전에 부른다.
      *
      * 파싱은 로딩 전용 worker가 한다. 완료 이벤트는 프레임 경계에서 소비되고,
@@ -752,6 +822,13 @@ private:
 
     /// @brief 1/2/3/4/Home/R 단축키를 처리한다 (카메라 이동 입력과 분리, 4-A5, 6-B3).
     void handleEnvironmentKeys(const platform::input::InputState& state) noexcept;
+
+    /// @brief 프레임 예산 안에서 예약된 TF LUT 생성·업로드를 진행한다 (6-C3).
+    void pumpTransferFunctionUpload();
+
+    /// @brief 검증된 TF 모델을 대기열에 넣고 진행 중인 TF 업로드를 교체한다.
+    [[nodiscard]]
+    renderer::TransferFunctionError queueTransferFunction(renderer::TransferFunctionModel model, std::string key);
 
     /**
      * @brief 이번 프레임의 환경 단축키와 카메라 입력을 렌더 직전에 반영한다.
@@ -868,6 +945,25 @@ private:
 
     /// @brief 6-B3 볼륨 전송 함수 순환의 실행 중 상태이다. 시작값은 RenderFeatures에서 온다.
     renderer::VolumeTransferPreset volumeTransferPreset_{renderer::VolumeTransferPreset::BlueRed};
+
+    /// @brief 현재 활성 전송 함수 모델·키·해시와 예약 업로드 상태이다 (6-C3).
+    struct PendingTransferFunction {
+        renderer::TransferFunctionModel model{};
+        std::uint64_t hash{0};
+        std::string key{};
+        std::uint64_t totalBytes{0};
+        std::uint64_t uploadedBytes{0};
+        bool uploadStarted{false};
+        core::time::Timer requestTimer{};
+        core::time::Timer uploadTimer{};
+        std::vector<float> scratch{};
+    };
+
+    renderer::TransferFunctionModel activeTransferModel_{};
+    std::uint64_t activeTransferHash_{0};
+    std::string activeTransferKey_{};
+    std::optional<PendingTransferFunction> pendingTransferFunction_{};
+    std::uint64_t tfUploadBytesPerFrame_{renderer::kVolumeTransferLutBytes};
 
     /// @brief 첫 pumpFrame에서 찍는 시작 카메라 자세이다. R 키 복귀처다.
     std::optional<renderer::CameraParameters> initialCamera_{};

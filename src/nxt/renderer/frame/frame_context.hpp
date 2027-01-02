@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <nxt/graphics/rhi/rhi.hpp>
 #include <nxt/math/mat4.hpp>
+#include <nxt/renderer/passes/volumetric/transfer_function_model.hpp>
 #include <nxt/renderer/world/scene_proxy.hpp>
 #include <span>
 
@@ -45,20 +46,16 @@ enum class SkyboxMode : std::uint8_t {
 const char* skyboxModeName(SkyboxMode mode) noexcept;
 
 /**
- * @brief 볼륨 전송 함수(tf) 프리셋이다. 4 키가 순환한다.
+ * @brief 볼륨 전송 함수(tf) 프리셋 별칭이다 (6-B3, 6-C3에서 프리셋 확장).
  *
  * EnvironmentPreset과 같은 자리에 두는 이유는 렌더러·엔진·CLI가 공유하는
- * 프레임 계약이기 때문이다. LUT 아틀라스의 행 순서가 이 열거 순서와 같다.
+ * 프레임 계약이기 때문이다. 실제 프리셋 정의·이름·키는
+ * transfer_function_model.hpp가 단일 출처이다.
  */
-enum class VolumeTransferPreset : std::uint8_t {
-    Texel,     ///< 6-B2 원본 매핑: 색은 볼륨 텍스처 GBA, 알파는 밀도 직선 ramp이다.
-    BlueRed,   ///< 밀도를 파랑→빨강 발산 컬러맵으로 매핑한다.
-    Blackbody, ///< 밀도를 흑체 복사(검정→빨강→노랑→흰색)로 매핑한다.
-    Grayscale, ///< 밀도를 무채색 ramp로 매핑한다.
-};
+using VolumeTransferPreset = TransferFunctionPreset;
 
-/// @brief 전송 함수 LUT 아틀라스의 행 수이다. 프리셋 열거 순서와 같다.
-inline constexpr std::uint32_t kVolumeTransferPresetCount = 4u;
+/// @brief 전송 함수 프리셋 수이다. 프리셋 열거 순서와 같다.
+inline constexpr std::uint32_t kVolumeTransferPresetCount = kTransferFunctionPresetCount;
 
 /// @brief 전송 함수 프리셋을 로그·CLI에 쓸 이름으로 바꾼다.
 [[nodiscard]]
@@ -158,9 +155,13 @@ struct FrameContext {
     /// @brief 이번 프레임의 기본 환경 상태이다 (4-A5).
     EnvironmentSettings environment{};
 
-    /// @brief 이번 프레임의 볼륨 전송 함수 프리셋이다 (6-B3). 시작값은 RenderFeatures에서
+    /// @brief 이번 프레임의 볼륨 전송 함수 프리셋 라벨이다 (6-B3). 시작값은 RenderFeatures에서
     ///        오고 실행 중 4 키 전환은 Engine이 갱신해 매 프레임 이 값으로 넘긴다.
     VolumeTransferPreset volumeTransfer = VolumeTransferPreset::BlueRed;
+
+    /// @brief 활성 전송 함수가 색을 볼륨 텍스처 GBA에서 읽을지 여부이다 (6-C3).
+    ///        GPU LUT가 현재 활성 모델을 담으므로 셰이더는 이 플래그와 LUT만 본다.
+    bool volumeTransferTexelColor = false;
 
     /**
      * @brief 이번 프레임에 그릴 visible 오브젝트 목록이다.

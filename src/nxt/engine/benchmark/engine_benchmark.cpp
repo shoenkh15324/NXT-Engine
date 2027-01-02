@@ -95,6 +95,12 @@ BenchmarkResult Engine::runBenchmark(std::size_t warmupFrames, std::size_t frame
     benchmarkResult.graphStats = graphStats;
     benchmarkResult.assetTotals = assetLoader_->totals();
     benchmarkResult.dataset = assetLoader_->latestDatasetStatus();
+    benchmarkResult.transferFunction = transferFunction();
+    benchmarkResult.transferFunctionHash = transferFunctionHash();
+    benchmarkResult.transferFunctionKey = transferFunctionKey();
+    benchmarkResult.transferFunctionUploadPending = transferFunctionUploadPending();
+    benchmarkResult.transferFunctionUploadedBytes = transferFunctionUploadedBytes();
+    benchmarkResult.transferFunctionUploadTotalBytes = transferFunctionUploadTotalBytes();
     benchmarkResult.peakCpuBytes = peakCpuBytes;
     benchmarkResult.peakGpuBytes = peakGpuBytes;
     benchmarkResult.peakMeshes = peakMeshes;
@@ -112,6 +118,7 @@ BenchmarkResult Engine::runBenchmark(std::size_t warmupFrames, std::size_t frame
     NXT_LOG_INFO(Engine, FrameLoop, "{}", formatBenchmarkTimingLine(summary, graphStats));
     NXT_LOG_INFO(Engine, FrameLoop, "{}", formatBenchmarkAssetsLine(benchmarkResult));
     NXT_LOG_INFO(Engine, FrameLoop, "{}", formatBenchmarkDatasetLine(benchmarkResult));
+    NXT_LOG_INFO(Engine, FrameLoop, "{}", formatBenchmarkTransferFunctionLine(benchmarkResult));
     NXT_LOG_INFO(Engine, FrameLoop, "{}", formatBenchmarkMemoryLine(benchmarkResult, graphStats));
 
     assetLoader_->clearTotals();

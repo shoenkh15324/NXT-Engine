@@ -413,9 +413,21 @@ sky의 역투영·구름·헤이즈·cubemap 샘플링과 grid의 교점·깊이
 그리드 파이프라인은 깊이 테스트를 `LessOrEqual`로 켜고 깊이 쓰기는 끄며, 알파 블렌딩을 켭니다.
 그래서 씬 오브젝트 뒤에 있는 그리드는 오브젝트에 가려지고, 바닥 위의 그리드는 바닥에 덮이지 않습니다.
 
-실행 중에는 `1`로 그리드, `2`로 skybox 모드(procedural·cubemap·off), `3`으로 프리셋을, `4`로 볼륨 전송 함수 프리셋을 바꿉니다.
+실행 중에는 `1`로 그리드, `2`로 skybox 모드(procedural·cubemap·off), `3`으로 프리셋을, `4`로 볼륨 전송 함수 프리셋(7종)을 바꿉니다.
 `Home`은 장면 전체가 보이게 카메라를 맞추고, `R`은 시작 카메라 자세와 속도 배율 1.0으로 되돌립니다.
 이 단축키들은 `CameraController`가 아니라 `Engine::handleEnvironmentKeys`가 처리합니다.
+
+### 6.1 볼륨 전송 함수(tf) 데이터 모델 (6-C3)
+
+`passes/volumetric/transfer_function_model.*`가 과학 데이터 값을 색·투명도로 매핑하는 중립 데이터 모델과 프리셋을 제공합니다.
+
+- `TransferFunctionModel`은 입력 정규화 범위(`minValue..maxValue`, `[0,1]`로 정규화·클램프), 1D LUT 해상도(기본 256, 16..1024), 컬러맵 프리셋, 위치 오름차순 제어점 목록(`position`, `opacity`, 최소 2·최대 32개), texel 색 모드 여부를 가집니다.
+- 컬러맵 프리셋은 `blue-red`, `blackbody`, `grayscale`, `viridis`입니다. TF 프리셋은 기존 `texel`, `blue-red`, `blackbody`, `grayscale`에 `bone`, `soft-tissue`, `air`를 더한 7종입니다.
+- `validateTransferFunctionModel()`은 범위·LUT 해상도·제어점 개수/위치/순서/투명도/유한성을 검사해 `TransferFunctionErrorCode`로 거부합니다.
+- `generateTransferFunctionLut()`와 `generateTransferFunctionLutRange()`가 결정적 LUT를 만들고 FNV-1a 64 해시를 계산합니다. `serializeTransferFunctionModel()`/`parseTransferFunctionModel()`은 `nxt-tf 1` 정규 문자열의 직렬화 왕복을 제공하며, 프리셋 키는 `nxt.tf.<name>`이고 모델 해시는 직렬화 문자열 해시입니다.
+- GPU `VolumeTransferFunction`은 256×1 RGBA32F 활성 LUT 이미지 하나를 소유합니다. `Engine::setTransferFunction()`/`setTransferFunctionPreset()`이 검증 후 예약하고 `Engine::pumpFrame()` 안의 `pumpTransferFunctionUpload()`가 `tfUploadBytesPerFrame` 예산 안에서 LUT를 생성·스테이징한다. 완료 프레임에 GPU 유휴를 기다려 LUT 이미지를 원자적으로 덮어쓰고 활성 모델·해시를 교체하며, 그 전까지 이전 LUT와 모델을 유지합니다. 잘못된 모델은 활성 상태를 바꾸지 않고 거부됩니다.
+- `--tf`가 7개 프리셋을, `--tf-upload-bytes`가 프레임당 LUT 예산(기본 4096B)을 정합니다. 벤치마크 로그 `benchmark: transfer function`과 JSON `transferFunction` 객체에 키·해시·LUT 해상도·컬러맵·업로드 상태를 기록합니다.
+- tf 제어점 UI 편집기는 6-D2 범위입니다.
 
 ---
 

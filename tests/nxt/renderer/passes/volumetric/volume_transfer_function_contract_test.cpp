@@ -9,23 +9,31 @@ TEST_CASE("volume transfer function lut is the 6-B3 preset contract") {
     using namespace nxt::renderer;
 
     CHECK(kVolumeTransferLutWidth == 256u);
-    CHECK(kVolumeTransferPresetCount == 4u);
+    CHECK(kVolumeTransferPresetCount == 7u);
     CHECK(kVolumeTransferChannels == 4u);
     CHECK(kVolumeTransferTexelBytes == 16u);
-    CHECK(kVolumeTransferLutFloatCount ==
+    CHECK(kVolumeTransferLutBytes == static_cast<std::uint64_t>(kVolumeTransferLutWidth) * kVolumeTransferTexelBytes);
+    CHECK(kVolumeTransferLutFloatCount == static_cast<std::size_t>(kVolumeTransferLutWidth) * kVolumeTransferChannels);
+    CHECK(kVolumeTransferPresetAtlasFloatCount ==
           static_cast<std::size_t>(kVolumeTransferLutWidth) * kVolumeTransferPresetCount * kVolumeTransferChannels);
 
-    // 프리셋 → LUT 행 변환이 열거 순서와 같다. 셰이더의 행 색인과 짝이 된다.
+    // 프리셋 → LUT 인덱스가 모델 열거 순서와 같다. 기존 6-B3 순서도 유지한다.
     CHECK(volumeTransferPresetIndex(VolumeTransferPreset::Texel) == 0u);
     CHECK(volumeTransferPresetIndex(VolumeTransferPreset::BlueRed) == 1u);
     CHECK(volumeTransferPresetIndex(VolumeTransferPreset::Blackbody) == 2u);
     CHECK(volumeTransferPresetIndex(VolumeTransferPreset::Grayscale) == 3u);
+    CHECK(volumeTransferPresetIndex(VolumeTransferPreset::Bone) == 4u);
+    CHECK(volumeTransferPresetIndex(VolumeTransferPreset::SoftTissue) == 5u);
+    CHECK(volumeTransferPresetIndex(VolumeTransferPreset::Air) == 6u);
 
     // 로그·CLI 이름이 고정되어 있다.
     CHECK(std::string_view(volumeTransferPresetName(VolumeTransferPreset::Texel)) == "texel");
     CHECK(std::string_view(volumeTransferPresetName(VolumeTransferPreset::BlueRed)) == "blue-red");
     CHECK(std::string_view(volumeTransferPresetName(VolumeTransferPreset::Blackbody)) == "blackbody");
     CHECK(std::string_view(volumeTransferPresetName(VolumeTransferPreset::Grayscale)) == "grayscale");
+    CHECK(std::string_view(volumeTransferPresetName(VolumeTransferPreset::Bone)) == "bone");
+    CHECK(std::string_view(volumeTransferPresetName(VolumeTransferPreset::SoftTissue)) == "soft-tissue");
+    CHECK(std::string_view(volumeTransferPresetName(VolumeTransferPreset::Air)) == "air");
 
     // 발산 매핑 끝점: 낮은 밀도가 파랑, 높은 밀도가 빨강이다.
     const std::array<float, 4> blueRedFirst = transferTexel(VolumeTransferPreset::BlueRed, 0u);
@@ -67,11 +75,11 @@ TEST_CASE("volume transfer function lut is the 6-B3 preset contract") {
         }
     }
 
-    // 아틀라스 데이터는 결정적이고 행 순서가 열거 순서다.
+    // CPU 프리뷰 아틀라스는 결정적이고 행 순서가 프리셋 열거 순서다.
     const std::vector<float> first = makeVolumeTransferLutData();
     const std::vector<float> second = makeVolumeTransferLutData();
     CHECK(first == second);
-    REQUIRE(first.size() == kVolumeTransferLutFloatCount);
+    REQUIRE(first.size() == kVolumeTransferPresetAtlasFloatCount);
     const std::size_t blackbodyLastBase =
         ((static_cast<std::size_t>(volumeTransferPresetIndex(VolumeTransferPreset::Blackbody)) *
           kVolumeTransferLutWidth) +

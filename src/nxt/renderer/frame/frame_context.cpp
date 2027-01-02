@@ -27,17 +27,7 @@ const char* skyboxModeName(SkyboxMode mode) noexcept {
 }
 
 const char* volumeTransferPresetName(VolumeTransferPreset preset) noexcept {
-    switch (preset) {
-        case VolumeTransferPreset::Texel:
-            return "texel";
-        case VolumeTransferPreset::BlueRed:
-            return "blue-red";
-        case VolumeTransferPreset::Blackbody:
-            return "blackbody";
-        case VolumeTransferPreset::Grayscale:
-            return "grayscale";
-    }
-    return "blue-red";
+    return transferFunctionPresetName(preset);
 }
 
 rhi::RenderPassDesc makeRenderPassDesc(const FrameContext& context, rhi::ClearColor clearColor) noexcept {
