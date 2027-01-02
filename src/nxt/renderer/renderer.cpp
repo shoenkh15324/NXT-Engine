@@ -150,6 +150,18 @@ PostProcessPassDesc makePostProcessPassDesc(const RendererDesc& desc) noexcept {
     };
 }
 
+/// @brief RendererDesc에서 UI 패스 기술서를 만든다.
+[[nodiscard]]
+UiPassDesc makeUiPassDesc(const RendererDesc& desc) noexcept {
+    return UiPassDesc{
+        .enabled = desc.uiEnabled && !desc.shaders.uiVertex.empty() && !desc.shaders.uiFragment.empty(),
+        .colorFormat = desc.target.colorFormat,
+        .depthFormat = desc.target.depthFormat,
+        .vertexShader = desc.shaders.uiVertex,
+        .fragmentShader = desc.shaders.uiFragment,
+    };
+}
+
 /// @brief 입자·볼륨 소비 그래픽스 패스의 셰이더가 모두 준비되었는지 반환한다 (6-A2).
 [[nodiscard]]
 bool particleRenderShadersPresent(const RendererDesc& desc) noexcept {
@@ -265,6 +277,7 @@ Renderer::Renderer(const rhi::Device& device, jobs::Scheduler& scheduler, const 
       perTexturePool_(desc.features.bindless ? rhi::DescriptorPool{} : createPerTexturePool(device)),
       iblProbe_(device, makeIblProbeDesc(desc)),
       postProcessPass_(device, makePostProcessPassDesc(desc)),
+      uiPass_(device, makeUiPassDesc(desc)),
       envPass_(device, makeEnvironmentPassDesc(desc, sceneColorFormat_, iblProbe_.skyCubemapLayout())),
       shadowPass_(device, makeShadowPassDesc(desc)),
       computePass_(device, desc.shaders.postProcessCompute),
@@ -387,6 +400,10 @@ void Renderer::reserveFrameResources(const RendererDesc& desc) {
     }
 }
 
+bool Renderer::setUiFontAtlas(const ui::UiFontAtlas& atlas) {
+    return uiPass_.setFontAtlas(atlas);
+}
+
 void Renderer::createScenePass(const RendererDesc& desc) {
     const rhi::DescriptorSetLayout& textureLayout = bindless_ ? bindlessMaterialSet_->layout() : perTextureSetLayout_;
     pass_ = std::make_unique<ScenePass>(device_, makeScenePassDesc(desc, bindless_), textureLayout, shadowParamsLayout_,
@@ -440,6 +457,7 @@ Renderer::~Renderer() {
     }
     envPass_.destroy();
     postProcessPass_.destroy();
+    uiPass_.destroy();
     // ScenePass·EnvironmentPass pipeline이 IBL set layout을 참조하므로 패스 뒤에 정리한다.
     iblProbe_.destroy();
     // ScenePass pipeline layout이 writer의 오브젝트 레코드 layout을 참조하므로

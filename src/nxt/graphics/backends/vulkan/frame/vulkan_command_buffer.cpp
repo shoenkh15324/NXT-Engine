@@ -190,6 +190,13 @@ public:
         commandBuffer_.setScissor(0, vk::Rect2D{vk::Offset2D{0, 0}, vk::Extent2D{extent.width, extent.height}});
     }
 
+    void setScissorRect(const rhi::ScissorRect& rect) override {
+        NXT_ASSERT_MSG(passActive_, "render pass 밖에서 scissor rect를 정하려 했다.");
+        NXT_ASSERT_MSG((rect.width > 0) && (rect.height > 0), "scissor rect의 크기가 0이다.");
+
+        commandBuffer_.setScissor(0, vk::Rect2D{vk::Offset2D{rect.x, rect.y}, vk::Extent2D{rect.width, rect.height}});
+    }
+
     void setVertexBuffer(std::uint32_t binding, const rhi::Buffer& buffer) override {
         NXT_ASSERT_MSG(passActive_, "render pass 밖에서 vertex buffer를 묶으려 했다.");
         NXT_ASSERT_MSG(buffer.valid(), "유효하지 않은 vertex buffer를 묶으려 했다.");

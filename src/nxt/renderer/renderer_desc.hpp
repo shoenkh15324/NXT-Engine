@@ -185,6 +185,12 @@ struct RendererShaderSet {
     /// @brief 볼륨 레이 마칭 fragment 셰이더 SPIR-V 워드 배열이다 (6-B2).
     ///        vertex 단계는 postProcessVertex의 fullscreen triangle를 재사용한다.
     std::span<const std::uint32_t> volumeRayMarchFragment;
+
+    /// @brief UI 버텍스 셰이더 SPIR-V 워드 배열이다 (7-A0).
+    std::span<const std::uint32_t> uiVertex;
+
+    /// @brief UI 프래그먼트 셰이더 SPIR-V 워드 배열이다 (7-A0).
+    std::span<const std::uint32_t> uiFragment;
 };
 
 /// @brief 방향광 그림자 맵 설정이다.
@@ -248,6 +254,7 @@ struct RendererDesc {
     RendererShadowDesc shadow{};
     RendererIblDesc ibl{};
     RendererPostProcessDesc postProcess{};
+    bool uiEnabled{false};
 };
 
 } // namespace nxt::renderer

@@ -43,6 +43,7 @@ enum class LogLayer : std::uint8_t {
     Renderer,
     Assets,
     Engine,
+    UI,
 };
 
 /**
@@ -87,6 +88,8 @@ enum class LogSubsystem : std::uint8_t {
     // engine
     FrameLoop,
     Scene,
+    // Ui
+    Backend,
 
     LogSubsystemCount
 };

@@ -146,6 +146,9 @@ struct RenderFeatures {
 
     /// @brief 과학 데이터셋 입력 경로를 사용할지 여부이다 (6-C1). 기본값은 off이다.
     bool data = false;
+
+    /// @brief UI 어댑터와 UI 패스를 켤지 여부이다 (7-A0). 기본값은 off이다.
+    bool ui = false;
 };
 
 /**

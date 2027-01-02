@@ -5,6 +5,7 @@
 #include <nxt/math/mat4.hpp>
 #include <nxt/renderer/passes/volumetric/transfer_function_model.hpp>
 #include <nxt/renderer/world/scene_proxy.hpp>
+#include <nxt/ui/ui_types.hpp>
 #include <span>
 
 namespace nxt::renderer {
@@ -216,6 +217,9 @@ struct FrameContext {
 
     /// @brief GPU 컬링 입력으로 올릴 전체 월드 오브젝트 목록이다 (5-C4).
     std::span<const SceneProxy> worldObjects{};
+
+    /// @brief 이번 프레임에 그릴 중립 UI draw 데이터이다. nullptr이면 UI 패스를 건너뛴다.
+    const ui::UiDrawData* uiDrawData{nullptr};
 };
 
 /**

@@ -26,6 +26,8 @@
 #include <nxt/renderer/camera/camera_controller.hpp>
 #include <nxt/renderer/passes/volumetric/transfer_function_model.hpp>
 #include <nxt/renderer/renderer.hpp>
+#include <nxt/ui/ui_backend.hpp>
+#include <nxt/ui/ui_types.hpp>
 #include <nxt/renderer/scene/batch_list.hpp>
 #include <nxt/renderer/scene/draw_list.hpp>
 #include <nxt/renderer/world/world.hpp>
@@ -349,6 +351,12 @@ struct EngineDesc {
     /// @brief 볼륨 레이 마칭 fragment 셰이더 SPIR-V이다 (6-B2). vertex는 postProcessVertexShader를 재사용한다.
     std::span<const std::uint32_t> volumeRayMarchFragmentShader;
 
+    /// @brief UI 버텍스 셰이더 SPIR-V 워드 배열이다 (7-A0).
+    std::span<const std::uint32_t> uiVertexShader;
+
+    /// @brief UI 프래그먼트 셰이더 SPIR-V 워드 배열이다 (7-A0).
+    std::span<const std::uint32_t> uiFragmentShader;
+
     /// @brief 컬링 잡을 실행할 worker 수이다. 0이면 hardware_concurrency()를 쓴다.
     std::size_t workerCount = 0;
 
@@ -384,6 +392,12 @@ struct EngineDesc {
     /// @brief CLI·헤드리스가 적용할 중립 데이터·시각화 파라미터이다 (6-C5).
     ///        nullopt이면 RenderFeatures와 TF 기본값에서 초기 상태를 만든다.
     std::optional<assets::dataset::DataParameterState> dataParameters{};
+
+    /// @brief UI 백엔드이다. nullptr이면 UI를 켜지 않는다 (7-A0).
+    ui::UiBackend* uiBackend{nullptr};
+
+    /// @brief UI 한글 폰트 경로이다. 비어 있으면 기본 폰트를 쓴다 (7-A0).
+    std::string uiFontPath{};
 };
 
 /**
@@ -972,6 +986,12 @@ private:
 
     /// @brief 생성 시점에 확정한 렌더링 측정 스위치 묶음이다. recordFrame()이 읽는다.
     RenderFeatures features_{};
+
+    /// @brief UI 백엔드이다. 앱이 소유하고 Engine보다 오래 살아야 한다 (7-A0).
+    ui::UiBackend* uiBackend_{nullptr};
+
+    /// @brief UI 백엔드가 만든 마지막 프레임 draw 데이터이다 (7-A0).
+    ui::UiDrawData uiDrawData_{};
 
     /// @brief 컬링을 켤지 여부이다. 생성 시점에 확정한다.
     bool cullingEnabled_{true};

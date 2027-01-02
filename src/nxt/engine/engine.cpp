@@ -210,6 +210,8 @@ renderer::RendererDesc makeRendererDesc(const EngineDesc& desc, const RenderFeat
                 .tonemapFragment = desc.tonemapFragmentShader,
                 .volumeSampleCompute = desc.volumeSampleComputeShader,
                 .volumeRayMarchFragment = desc.volumeRayMarchFragmentShader,
+                .uiVertex = desc.uiVertexShader,
+                .uiFragment = desc.uiFragmentShader,
             },
         .shadow =
             renderer::RendererShadowDesc{
@@ -230,6 +232,7 @@ renderer::RendererDesc makeRendererDesc(const EngineDesc& desc, const RenderFeat
                 .enabled = features.postprocess,
                 .exposure = features.exposure,
             },
+        .uiEnabled = features.ui,
     };
 }
 
@@ -376,6 +379,23 @@ Engine::Engine(const EngineDesc& desc, std::unique_ptr<platform::window::Window>
     }
     renderer_ = std::make_unique<renderer::Renderer>(
         *device_, scheduler_, makeRendererDesc(desc, effectiveFeatures, swapchain_->format(), multipassSupported));
+
+    if (effectiveFeatures.ui && (desc.uiBackend != nullptr)) {
+        ui::UiBackendDesc uiDesc{};
+        uiDesc.displayWidth = window_->width();
+        uiDesc.displayHeight = window_->height();
+        uiDesc.contentScale = 1.0f;
+        uiDesc.baseFontSize = 16.0f;
+        uiDesc.fontPath = desc.uiFontPath;
+        if (desc.uiBackend->initialize(uiDesc)) {
+            uiBackend_ = desc.uiBackend;
+            if (!renderer_->setUiFontAtlas(uiBackend_->fontAtlas())) {
+                NXT_LOG_WARN(Engine, None, "UI font atlas upload failed; UI pass disabled");
+            }
+        } else {
+            NXT_LOG_WARN(Engine, None, "UI backend initialization failed; UI disabled");
+        }
+    }
 
     // 애셋 로더는 renderer_·world_·scene_ 참조가 필요하다.
     // 3-C4: 배치 변환 on/off는 에셋 로더가 만드는 World 경계와 모델 행렬에 함께
@@ -606,6 +626,7 @@ std::uint32_t Engine::recordFrame(rhi::CommandEncoder& encoder, const FrameTarge
             .gpuCull = gpuCullActive_,
             .cullingEnabled = cullingEnabled_,
             .worldObjects = gpuCullActive_ ? world_.objects() : std::span<const renderer::SceneProxy>{},
+            .uiDrawData = (uiBackend_ != nullptr) ? &uiDrawData_ : nullptr,
         },
         world_);
 }
@@ -1154,6 +1175,25 @@ Engine::PumpResult Engine::pumpFrame() {
     // 4-A5/3-A5: 환경 단축키와 카메라 입력을 렌더 직전에 반영한다.
     const platform::input::InputState inputState = window_->inputState();
     handleFrameInput(inputState);
+
+    if (uiBackend_ != nullptr) {
+        ui::UiFrameInput uiInput{};
+        uiInput.displayWidth = window_->width();
+        uiInput.displayHeight = window_->height();
+        uiInput.contentScale = 1.0f;
+        uiInput.deltaSeconds = 1.0f / 60.0f;
+        const float width = static_cast<float>(std::max(1u, window_->width()));
+        const float height = static_cast<float>(std::max(1u, window_->height()));
+        uiInput.mouseX = (inputState.mouseNdcX * 0.5f + 0.5f) * width;
+        uiInput.mouseY = (0.5f - inputState.mouseNdcY * 0.5f) * height;
+        uiInput.mouseDown[0] = inputState.down(platform::input::MouseButton::Left);
+        uiInput.mouseDown[1] = inputState.down(platform::input::MouseButton::Right);
+        uiInput.mouseDown[2] = inputState.down(platform::input::MouseButton::Middle);
+        uiInput.wheelDelta = inputState.wheelDelta;
+        uiDrawData_.clear();
+        uiBackend_->beginFrame(uiInput);
+        uiBackend_->buildDrawData(uiDrawData_);
+    }
 
     // 3-D0-2: 예약한 제시 프레임에 프레임 루프가 캡처를 기록하게 한다.
     if (captureAtFrame_.has_value() && (*captureAtFrame_ == presentedFrames_)) {

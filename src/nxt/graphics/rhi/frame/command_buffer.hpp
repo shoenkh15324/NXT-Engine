@@ -489,6 +489,13 @@ public:
     virtual void setScissor(const Extent2D& extent) = 0;
 
     /**
+     * @brief scissor 사각형을 render area 일부로 정한다.
+     *
+     * UI draw 명령의 clip rect를 반영하는 데 쓴다.
+     */
+    virtual void setScissorRect(const ScissorRect& rect) = 0;
+
+    /**
      * @brief 정점 버퍼를 묶는다.
      *
      * @note 인덱스 버퍼는 아직 없다. Phase 0은 draw()로 정점만 그린다.

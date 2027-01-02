@@ -40,6 +40,8 @@ std::optional<ShaderSet> loadEngineShaders(const std::filesystem::path& shaderDi
     shaders.particleRenderFragment = app::loadSpirv(shaderDir / "particle_volume.frag.spv");
     shaders.volumeSampleCompute = app::loadSpirv(shaderDir / "volume_sample.comp.spv");
     shaders.volumeRayMarchFragment = app::loadSpirv(shaderDir / "volume_ray_march.frag.spv");
+    shaders.uiVertex = app::loadSpirv(shaderDir / "ui.vert.spv");
+    shaders.uiFragment = app::loadSpirv(shaderDir / "ui.frag.spv");
 
     if (shaders.vertex.empty() || shaders.fragment.empty() || shaders.instancedVertex.empty() ||
         shaders.indirectVertex.empty() || shaders.indirectFragment.empty() || shaders.perTextureVertex.empty() ||
@@ -54,14 +56,15 @@ std::optional<ShaderSet> loadEngineShaders(const std::filesystem::path& shaderDi
         shaders.particleRenderVertex.empty() || shaders.particleRenderFragment.empty() ||
         shaders.postProcessVertex.empty() || shaders.bloomExtractFragment.empty() ||
         shaders.bloomBlurFragment.empty() || shaders.tonemapFragment.empty() ||
-        shaders.volumeSampleCompute.empty() || shaders.volumeRayMarchFragment.empty()) {
+        shaders.volumeSampleCompute.empty() || shaders.volumeRayMarchFragment.empty() ||
+        shaders.uiVertex.empty() || shaders.uiFragment.empty()) {
         NXT_LOG_ERROR(Engine, None, "shader load failed: {}", shaderDir.string());
         return std::nullopt;
     }
     return shaders;
 }
 
-engine::EngineDesc makeEngineDesc(Options& options, const ShaderSet& shaders) {
+engine::EngineDesc makeEngineDesc(Options& options, const ShaderSet& shaders, ui::UiBackend* uiBackend) {
     // 인자 없이 실행하면 3D 데모(앱 콘텐츠)를 보여 준다. --mesh가 있으면 그 목록을,
     // --objects가 있으면 Phase 1의 clip 공간 10만 삼각형 회귀 월드를 만든다.
     // 앱 데모는 저장소 content/, 스트레스 회귀는 테스트용 tests/fixtures를 쓴다.
@@ -114,6 +117,8 @@ engine::EngineDesc makeEngineDesc(Options& options, const ShaderSet& shaders) {
         .tonemapFragmentShader = shaders.tonemapFragment,
         .volumeSampleComputeShader = shaders.volumeSampleCompute,
         .volumeRayMarchFragmentShader = shaders.volumeRayMarchFragment,
+        .uiVertexShader = shaders.uiVertex,
+        .uiFragmentShader = shaders.uiFragment,
         .workerCount = options.workerCount,
         .contentRoot = options.contentRoot,
         .loadWorkerCount = options.loadWorkerCount,
@@ -124,6 +129,8 @@ engine::EngineDesc makeEngineDesc(Options& options, const ShaderSet& shaders) {
         .uploadBytesPerFrame = options.uploadBytesPerFrame,
         .tfUploadBytesPerFrame = options.tfUploadBytesPerFrame,
         .dataParameters = options.dataParameters,
+        .uiBackend = uiBackend,
+        .uiFontPath = options.uiFontPath,
     };
 }
 

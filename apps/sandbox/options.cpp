@@ -194,6 +194,10 @@ bool validateOptions(const Options& options) {
         std::fprintf(stderr, "--data-path requires --data on\n");
         return false;
     }
+    if (!options.features.ui && !options.uiFontPath.empty()) {
+        std::fprintf(stderr, "--ui-font requires --ui on\n");
+        return false;
+    }
 
     // 모드를 섞으면 어떤 월드를 먼저 만들지 모호해진다. 스트레스는 자기가 씬을
     // 만들고 전환하므로 다른 월드 옵션과 함께 쓸 수 없다.
@@ -535,6 +539,16 @@ bool parseArguments(int argc, char* argv[], Options& options) {
              return setDataParameterFromText(options, "nxt.volume.resolution", values[0]);
          }},
         {"--data", 1, featureOnOff("--data", &engine::RenderFeatures::data)},
+        {"--ui", 1, featureOnOff("--ui", &engine::RenderFeatures::ui)},
+        {"--ui-font", 1,
+         [](Options& options, const std::vector<std::string_view>& values) {
+             if (values[0].empty()) {
+                 std::fprintf(stderr, "--ui-font requires a non-empty path\n");
+                 return false;
+             }
+             options.uiFontPath.assign(values[0]);
+             return true;
+         }},
         {"--data-path", 1,
          [](Options& options, const std::vector<std::string_view>& values) {
              if (values[0].empty()) {

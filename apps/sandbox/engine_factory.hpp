@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <nxt/engine/engine.hpp>
+#include <nxt/ui/ui_backend.hpp>
 #include <optional>
 #include <vector>
 
@@ -45,6 +46,8 @@ struct ShaderSet {
     std::vector<std::uint32_t> tonemapFragment;
     std::vector<std::uint32_t> volumeSampleCompute;
     std::vector<std::uint32_t> volumeRayMarchFragment;
+    std::vector<std::uint32_t> uiVertex;
+    std::vector<std::uint32_t> uiFragment;
 };
 
 /**
@@ -69,6 +72,6 @@ std::optional<ShaderSet> loadEngineShaders(const std::filesystem::path& shaderDi
  * @return 엔진 기술자.
  */
 [[nodiscard]]
-engine::EngineDesc makeEngineDesc(Options& options, const ShaderSet& shaders);
+engine::EngineDesc makeEngineDesc(Options& options, const ShaderSet& shaders, ui::UiBackend* uiBackend);
 
 } // namespace nxt::sandbox

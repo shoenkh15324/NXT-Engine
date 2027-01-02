@@ -25,6 +25,7 @@
 #include <nxt/renderer/passes/scene/scene_pass.hpp>
 #include <nxt/renderer/passes/shadow/shadow_pass.hpp>
 #include <nxt/renderer/passes/volumetric/volume_transfer_function.hpp>
+#include <nxt/renderer/passes/ui/ui_pass.hpp>
 #include <nxt/renderer/passes/volumetric/volumetric_ray_march_pass.hpp>
 #include <nxt/renderer/renderer_desc.hpp>
 #include <nxt/renderer/renderer_stats.hpp>
@@ -290,6 +291,16 @@ public:
     /// @brief 진행 중인 LUT 업로드를 취소하고 스테이징 자원을 해제한다.
     void cancelTransferFunctionUpload() noexcept;
 
+    /// @brief UI 폰트 아틀라스를 업로드한다 (7-A0).
+    [[nodiscard]]
+    bool setUiFontAtlas(const ui::UiFontAtlas& atlas);
+
+    /// @brief UI 패스가 활성 상태인지 반환한다 (7-A0).
+    [[nodiscard]]
+    bool uiEnabled() const noexcept {
+        return uiPass_.enabled();
+    }
+
     /**
      * @brief bindless 힙의 종류별 용량·할당·최대 사용량이다 (5-A1, 5-A2).
      *
@@ -514,6 +525,9 @@ private:
 
     /// @brief HDR bloom·tonemap 후처리 파이프라인과 descriptor를 소유한다 (5-D4).
     PostProcessPass postProcessPass_;
+
+    /// @brief 중립 UI draw 데이터를 소비하는 패스이다 (7-A0).
+    mutable UiPass uiPass_;
 
     /// @brief 메시를 그리는 패스이다. 셰이더 · 파이프라인 · 정점 버퍼를 소유한다.
     ///        그림자 layout이 만들어진 뒤 생성하므로 생성자 본문에서 할당한다.

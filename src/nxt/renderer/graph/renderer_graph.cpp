@@ -431,6 +431,31 @@ Renderer::GraphBuildResult Renderer::buildGraph(RenderGraph& graph, const FrameC
 
         const bool postProcessOn = postProcessPass_.enabled();
         const bool useOffscreenTarget = useOffscreen && !postProcessOn;
+        const bool uiOn = uiPass_.enabled() && (context.uiDrawData != nullptr) && !context.uiDrawData->empty();
+        const auto declareUiPass = [this, uiOn](RenderGraph& targetGraph, ResourceRef targetResource,
+                                                rhi::ImageLayout finalLayout) {
+            if (!uiOn) {
+                return;
+            }
+            (void)targetGraph.addPass(PassDesc{
+                .name = "ui",
+                .reads = {},
+                .writes = {ResourceAccess{.resource = targetResource, .usage = ResourceUsage::ColorAttachment}},
+                .callback = [this, targetResource, finalLayout](rhi::CommandEncoder& encoder,
+                                                                const FrameContext& frameContext,
+                                                                const PassResources& resources) {
+                    rhi::RenderPassDesc target = makeRenderPassDesc(frameContext, kClearColor);
+                    target.color = resources.view(targetResource);
+                    target.colorFormat = frameContext.colorFormat;
+                    target.extent = frameContext.extent;
+                    target.colorLoadOp = rhi::AttachmentLoadOp::Load;
+                    target.depthLoadOp = rhi::AttachmentLoadOp::DontCare;
+                    target.colorFinalLayout = finalLayout;
+                    target.storeDepth = false;
+                    uiPass_.record(encoder, target, frameContext.frameIndex, *frameContext.uiDrawData);
+                },
+            });
+        };
 
         std::optional<ResourceRef> color;
         std::optional<ResourceRef> sceneColor;
@@ -517,7 +542,7 @@ Renderer::GraphBuildResult Renderer::buildGraph(RenderGraph& graph, const FrameC
 
             const bool particleVolumeRenderOn = particleVolumeRenderPass_.enabled() && volumeDensity.has_value();
             const bool volumetricRayMarchOn = volumetricRayMarchPass_.enabled() && volumeTextureResource.has_value();
-            const rhi::ImageLayout consumerFinalLayout = (useOffscreenTarget || postProcessOn)
+            const rhi::ImageLayout consumerFinalLayout = (useOffscreenTarget || postProcessOn || uiOn)
                                                              ? rhi::ImageLayout::ColorAttachmentOptimal
                                                              : rhi::ImageLayout::PresentSrc;
             // 레이 마칭이 입자 패스 뒤에 이어지면 입자 패스는 중간 소비자다.
@@ -526,7 +551,8 @@ Renderer::GraphBuildResult Renderer::buildGraph(RenderGraph& graph, const FrameC
                 volumetricRayMarchOn ? rhi::ImageLayout::ColorAttachmentOptimal : consumerFinalLayout;
 
             const rhi::ImageLayout sceneFinalLayout =
-                (gridOn || particleVolumeRenderOn || volumetricRayMarchOn || useOffscreenTarget || postProcessOn)
+                (gridOn || particleVolumeRenderOn || volumetricRayMarchOn || useOffscreenTarget || postProcessOn ||
+                 uiOn)
                     ? rhi::ImageLayout::ColorAttachmentOptimal
                     : rhi::ImageLayout::PresentSrc;
             (void)pass_->declare(
@@ -673,16 +699,17 @@ Renderer::GraphBuildResult Renderer::buildGraph(RenderGraph& graph, const FrameC
 
                 (void)postProcessPass_.declareTonemap(
                     graph, hdrScene, bloomBlurTarget, finalColor,
-                    [this, hdrScene, bloomBlurTarget, finalColor, clearColor](rhi::CommandEncoder& encoder,
-                                                                              const FrameContext& frameContext,
-                                                                              const PassResources& resources) {
+                    [this, hdrScene, bloomBlurTarget, finalColor, clearColor, uiOn](rhi::CommandEncoder& encoder,
+                                                                                    const FrameContext& frameContext,
+                                                                                    const PassResources& resources) {
                         rhi::RenderPassDesc target = makeRenderPassDesc(frameContext, clearColor);
                         target.color = resources.view(finalColor);
                         target.colorFormat = frameContext.colorFormat;
                         target.extent = frameContext.extent;
                         target.colorLoadOp = rhi::AttachmentLoadOp::Clear;
                         target.depthLoadOp = rhi::AttachmentLoadOp::DontCare;
-                        target.colorFinalLayout = rhi::ImageLayout::PresentSrc;
+                        target.colorFinalLayout = uiOn ? rhi::ImageLayout::ColorAttachmentOptimal
+                                                       : rhi::ImageLayout::PresentSrc;
                         target.storeDepth = false;
                         postProcessPass_.recordTonemap(encoder, target, frameContext.frameIndex,
                                                        resources.view(hdrScene), resources.view(bloomBlurTarget));
@@ -690,7 +717,11 @@ Renderer::GraphBuildResult Renderer::buildGraph(RenderGraph& graph, const FrameC
                             encoder.writeTimestamp(frameContext.timestamps.pool, kTimestampPostProcessEnd);
                         }
                     });
+                if (uiOn) {
+                    declareUiPass(graph, finalColor, rhi::ImageLayout::PresentSrc);
+                }
             } else if (useOffscreenTarget) {
+                declareUiPass(graph, sceneTarget, rhi::ImageLayout::ColorAttachmentOptimal);
                 (void)copyPass_.declare(graph, sceneTarget, *color,
                                         [this, sceneTarget](rhi::CommandEncoder& encoder,
                                                             const FrameContext& frameContext,
@@ -698,6 +729,8 @@ Renderer::GraphBuildResult Renderer::buildGraph(RenderGraph& graph, const FrameC
                                             copyPass_.record(encoder, resources.image(sceneTarget),
                                                              frameContext.colorImage, frameContext.extent);
                                         });
+            } else if (uiOn) {
+                declareUiPass(graph, sceneTarget, rhi::ImageLayout::PresentSrc);
             }
             result.compiled = graph.compile();
         }

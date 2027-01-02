@@ -213,6 +213,9 @@ struct Options {
     /// @brief --data-path로 준 데이터셋 파일 경로이다 (6-C1).
     std::filesystem::path dataPath{};
 
+    /// @brief --ui-font로 준 UI 한글 폰트 경로이다. 비어 있으면 기본 폰트를 쓴다 (7-A0).
+    std::string uiFontPath{};
+
     /// @brief CLI가 검증·적용할 중립 데이터·시각화 파라미터 상태이다 (6-C5).
     assets::dataset::DataParameterState dataParameters{};
 

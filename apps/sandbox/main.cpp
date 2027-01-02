@@ -14,6 +14,7 @@
 #include <nxt/assets/types/asset_type.hpp>
 #include <nxt/core/diagnostics/log.hpp>
 #include <nxt/engine/engine.hpp>
+#include <nxt/ui/ui_backend.hpp>
 #include <vector>
 
 int main(int argc, char* argv[]) {
@@ -47,7 +48,15 @@ int main(int argc, char* argv[]) {
     // 인자 없이 실행하면 3D 데모 씬을 보여 준다. --mesh·--objects·--instances·
     // --scene 선택은 모두 resolveSceneKind()가 하나의 씬 종류로 해석한다.
     const nxt::sandbox::SceneKind sceneKind = nxt::sandbox::resolveSceneKind(options);
-    const nxt::engine::EngineDesc desc = nxt::sandbox::makeEngineDesc(options, *shaders);
+    std::unique_ptr<nxt::ui::UiBackend> uiBackend;
+    if (options.features.ui) {
+        uiBackend = nxt::ui::createDefaultUiBackend();
+        if (!uiBackend) {
+            NXT_LOG_ERROR(Engine, None, "UI requested but UI backend is unavailable in this build");
+            return 1;
+        }
+    }
+    const nxt::engine::EngineDesc desc = nxt::sandbox::makeEngineDesc(options, *shaders, uiBackend.get());
 
     // 2-C5: 정상·손상 씬 100회 전환과 로딩·업로드·전환 시점 종료 주입.
     if (options.stress) {

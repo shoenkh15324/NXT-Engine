@@ -81,6 +81,27 @@ endif()
 # find_package가 include 경로, 로더 라이브러리, glslang 경로를 모두 준다.
 find_package(Vulkan REQUIRED)
 
+option(NXT_USE_UI "Build neutral UI adapter and Dear ImGui backend" ON)
+if(NXT_USE_UI)
+    include(FetchContent)
+    FetchContent_Declare(
+        imgui
+        GIT_REPOSITORY https://github.com/ocornut/imgui.git
+        GIT_TAG v1.93.1
+        GIT_SHALLOW TRUE
+    )
+    FetchContent_MakeAvailable(imgui)
+
+    add_library(nxt_imgui STATIC
+        ${imgui_SOURCE_DIR}/imgui.cpp
+        ${imgui_SOURCE_DIR}/imgui_draw.cpp
+        ${imgui_SOURCE_DIR}/imgui_tables.cpp
+        ${imgui_SOURCE_DIR}/imgui_widgets.cpp
+    )
+    target_include_directories(nxt_imgui PUBLIC ${imgui_SOURCE_DIR})
+    target_compile_features(nxt_imgui PUBLIC cxx_std_20)
+endif()
+
 # ============================================================
 # CMake modules
 # ============================================================

@@ -22,6 +22,14 @@ struct Offset2D {
     std::uint32_t y = 0;
 };
 
+/// @brief 렌더 영역 안의 scissor 사각형이다. 픽셀 단위이다.
+struct ScissorRect {
+    std::int32_t x{0};
+    std::int32_t y{0};
+    std::uint32_t width{0};
+    std::uint32_t height{0};
+};
+
 /// @brief 3차원 이미지(볼륨 텍스처)나 3D 복사 영역의 크기이다. 복셀 단위이다.
 struct Extent3D {
     /// @brief 가로 길이.

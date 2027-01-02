@@ -144,6 +144,8 @@ std::string_view toString(const LogLayer layer) noexcept {
             return "Assets";
         case LogLayer::Engine:
             return "Engine";
+        case LogLayer::UI:
+            return "Ui";
     }
     return "Unknown";
 }
@@ -202,6 +204,8 @@ std::string_view toString(const LogSubsystem subsystem) noexcept {
             return "FrameLoop";
         case LogSubsystem::Scene:
             return "Scene";
+        case LogSubsystem::Backend:
+            return "Backend";
         case LogSubsystem::LogSubsystemCount:
             break;
     }
