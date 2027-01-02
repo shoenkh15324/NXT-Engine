@@ -1,4 +1,5 @@
 #include <doctest/doctest.h>
+#include <format>
 #include <nxt/engine/benchmark/benchmark_log.hpp>
 #include <nxt/engine/engine.hpp>
 
@@ -108,4 +109,32 @@ TEST_CASE("benchmark dataset line includes state progress bytes and error (6-C2)
     const std::string failed = nxt::engine::formatBenchmarkDatasetLine(result);
     CHECK(failed.find("state=failed") != std::string::npos);
     CHECK(failed.find("error=upload_failed") != std::string::npos);
+}
+
+TEST_CASE("benchmark transfer function line includes model key hash and upload state (6-C3)") {
+    using namespace nxt::renderer;
+
+    nxt::engine::BenchmarkResult result;
+    result.transferFunction = transferFunctionPresetModel(TransferFunctionPreset::Bone);
+    result.transferFunctionHash = hashTransferFunctionPreset(TransferFunctionPreset::Bone);
+    result.transferFunctionKey = "nxt.tf.bone";
+    result.transferFunctionUploadPending = false;
+    result.transferFunctionUploadedBytes = 4096;
+    result.transferFunctionUploadTotalBytes = 4096;
+
+    const std::string complete = nxt::engine::formatBenchmarkTransferFunctionLine(result);
+    CHECK(complete.starts_with("benchmark: transfer function key=nxt.tf.bone hash="));
+    CHECK(complete.find("lutWidth=256") != std::string::npos);
+    CHECK(complete.find("colormap=grayscale") != std::string::npos);
+    CHECK(complete.find("texelColor=off") != std::string::npos);
+    CHECK(complete.find("uploadPending=off") != std::string::npos);
+    CHECK(complete.find("uploadedBytes=4096") != std::string::npos);
+    CHECK(complete.find("totalUploadBytes=4096") != std::string::npos);
+    CHECK(complete.find(std::format("{:016x}", result.transferFunctionHash)) != std::string::npos);
+
+    result.transferFunctionUploadPending = true;
+    result.transferFunctionUploadedBytes = 1024;
+    const std::string pending = nxt::engine::formatBenchmarkTransferFunctionLine(result);
+    CHECK(pending.find("uploadPending=on") != std::string::npos);
+    CHECK(pending.find("uploadedBytes=1024") != std::string::npos);
 }

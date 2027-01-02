@@ -237,6 +237,21 @@ std::string formatBenchmarkDatasetLine(const BenchmarkResult& result) {
     return writer.finish();
 }
 
+std::string formatBenchmarkTransferFunctionLine(const BenchmarkResult& result) {
+    const renderer::TransferFunctionModel& model = result.transferFunction;
+    const std::string key = result.transferFunctionKey.empty() ? std::string{"custom"} : result.transferFunctionKey;
+    FieldWriter writer("benchmark: transfer function ");
+    writer.text("key", key)
+        .text("hash", std::format("{:016x}", result.transferFunctionHash))
+        .integer("lutWidth", model.lutWidth)
+        .text("colormap", renderer::colormapPresetName(model.colormap))
+        .boolean("texelColor", model.texelColor)
+        .boolean("uploadPending", result.transferFunctionUploadPending)
+        .integer("uploadedBytes", result.transferFunctionUploadedBytes)
+        .integer("totalUploadBytes", result.transferFunctionUploadTotalBytes);
+    return writer.finish();
+}
+
 std::string formatBenchmarkMemoryLine(const BenchmarkResult& result,
                                       const ::nxt::renderer::RendererGraphStats& graphStats) {
     FieldWriter writer("benchmark: memory ");

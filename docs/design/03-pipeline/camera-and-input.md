@@ -89,7 +89,7 @@ Wayland는 `keyboardLeave`에서, Win32는 `GetForegroundWindow() != hwnd`일 �
 | `1` | grid on/off 토글 | `environment: grid=on/off` |
 | `2` | IBL on이면 skybox 모드 `procedural → cubemap → off` 순환, IBL off이면 `procedural ↔ off` 토글 | `environment: skybox=procedural/cubemap/off` |
 | `3` | 환경 프리셋 순환 `Dark → Neutral → Scientific → Dark` | `environment: env=...` |
-| `4` | 볼륨 전송 함수 프리셋 순환 `texel → blue-red → blackbody → grayscale → texel` (6-B3) | `volume: tf=...` |
+| `4` | 볼륨 전송 함수 프리셋 순환 `texel → blue-red → blackbody → grayscale → bone → soft-tissue → air → texel` (6-B3·6-C3) | `volume: tf=<name> state=queued` |
 | `Home` | 카메라를 `eye=(0,3,10)`, `target=(0,0,0)`, `up=(0,1,0)`로 이동 | `camera framed (Home)` |
 | `R` | 첫 프레임에 저장한 시작 카메라 자세로 복원하고 속도 배율을 1.0으로 초기화 | `camera reset (R): speed=1.0x` |
 
@@ -98,7 +98,7 @@ Wayland는 `keyboardLeave`에서, Win32는 `GetForegroundWindow() != hwnd`일 �
 `Home`은 CLI 시작 자세와 무관하게 고정된 기본 구도로 이동합니다.
 
 환경 상태는 `skyboxMode_`, `gridEnabled_`, `environmentPreset_`, `gridScale_`에 저장되고, 매 프레임 `FrameContext::environment`로 Renderer에 전달됩니다.
-볼륨 전송 함수 프리셋은 `volumeTransferPreset_`에 저장되고 `FrameContext::volumeTransfer`로 전달됩니다 (6-B3).
+볼륨 전송 함수 프리셋은 `volumeTransferPreset_`에 저장되고, 6-C3부터 실제 렌더링은 프레임 예산 안에서 LUT를 교체해 완료된 활성 `TransferFunctionModel`의 `texelColor` 플래그를 `FrameContext::volumeTransferTexelColor`로 전달합니다. `volumeTransferPreset_`은 요청 프리셋 라벨과 키 순환에 씁니다.
 `skyboxMode_`의 시작값은 `--skybox procedural|cubemap|off`(기본 `cubemap`)이고, `--ibl off`이면 cubemap 요청은 경고와 함께 `procedural`로 폴백합니다.
 `gridScale`은 실행 중 바꾸지 않고 `--grid-scale` 시작값만 씁니다.
 

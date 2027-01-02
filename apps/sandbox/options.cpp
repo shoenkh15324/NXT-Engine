@@ -256,6 +256,10 @@ bool validateOptions(const Options& options) {
         std::fprintf(stderr, "--volume-size requires --volumetric on\n");
         return false;
     }
+    if (!options.features.volumetric && options.tfUploadBytesSpecified) {
+        std::fprintf(stderr, "--tf-upload-bytes requires --volumetric on\n");
+        return false;
+    }
 
     return true;
 }
@@ -474,20 +478,32 @@ bool parseArguments(int argc, char* argv[], Options& options) {
         {"--tf", 1,
          [](Options& options, const std::vector<std::string_view>& values) {
              const std::string_view text = values[0];
-             if (text == "texel") {
-                 options.features.transferPreset = renderer::VolumeTransferPreset::Texel;
-             } else if (text == "blue-red") {
-                 options.features.transferPreset = renderer::VolumeTransferPreset::BlueRed;
-             } else if (text == "blackbody") {
-                 options.features.transferPreset = renderer::VolumeTransferPreset::Blackbody;
-             } else if (text == "grayscale") {
-                 options.features.transferPreset = renderer::VolumeTransferPreset::Grayscale;
-             } else {
-                 std::fprintf(stderr, "invalid --tf: %.*s (expected texel, blue-red, blackbody, or grayscale)\n",
+             const std::optional<renderer::TransferFunctionPreset> preset =
+                 renderer::transferFunctionPresetFromName(text);
+             if (!preset.has_value()) {
+                 std::fprintf(stderr,
+                              "invalid --tf: %.*s (expected texel, blue-red, blackbody, grayscale, bone, "
+                              "soft-tissue, or air)\n",
                               static_cast<int>(text.size()), text.data());
                  return false;
              }
+             options.features.transferPreset = *preset;
              options.transferSpecified = true;
+             return true;
+         }},
+        {"--tf-upload-bytes", 1,
+         [](Options& options, const std::vector<std::string_view>& values) {
+             std::uint64_t parsed = 0;
+             if (!cli::parseUnsigned64(values[0], "--tf-upload-bytes", parsed)) {
+                 return false;
+             }
+             if (parsed < renderer::kVolumeTransferTexelBytes) {
+                 std::fprintf(stderr, "--tf-upload-bytes must be at least %u\n",
+                              renderer::kVolumeTransferTexelBytes);
+                 return false;
+             }
+             options.tfUploadBytesPerFrame = parsed;
+             options.tfUploadBytesSpecified = true;
              return true;
          }},
         {"--async-compute", 1, featureOnOff("--async-compute", &engine::RenderFeatures::asyncCompute)},

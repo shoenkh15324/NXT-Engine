@@ -266,6 +266,27 @@ public:
     /// @brief 진행 중인 볼륨 업로드를 취소하고 스테이징 자원을 해제한다.
     void cancelVolumeUpload() noexcept;
 
+    // --- 6-C3: 전송 함수 LUT 예산 업로드 ---
+
+    /// @brief 활성 전송 함수 LUT가 받을 전체 업로드 바이트이다 (256×1 RGBA32F = 4096).
+    [[nodiscard]]
+    std::uint64_t transferFunctionUploadBytes() const noexcept;
+
+    /// @brief 새 전송 함수 LUT 업로드를 시작한다. 기존 활성 LUT는 유지한다.
+    [[nodiscard]]
+    bool beginTransferFunctionUpload(std::uint64_t totalBytes);
+
+    /**
+     * @brief LUT 업로드 조각을 받아 스테이징에 쓰고, 마지막 조각이면 교체까지 완료한다.
+     *
+     * 마지막 조각에서 GPU 유휴를 기다린 뒤 LUT 이미지를 원자적으로 덮어쓴다.
+     */
+    [[nodiscard]]
+    TransferFunctionUploadResult appendTransferFunctionUpload(std::span<const std::byte> bytes);
+
+    /// @brief 진행 중인 LUT 업로드를 취소하고 스테이징 자원을 해제한다.
+    void cancelTransferFunctionUpload() noexcept;
+
     /**
      * @brief bindless 힙의 종류별 용량·할당·최대 사용량이다 (5-A1, 5-A2).
      *

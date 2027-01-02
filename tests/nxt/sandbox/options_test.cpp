@@ -187,8 +187,49 @@ TEST_CASE("sandbox volume transfer function is parsed (6-B3)") {
     }
     {
         nxt::sandbox::Options options;
+        REQUIRE(parse(storage, {"sandbox", "--tf", "bone"}, options));
+        CHECK(options.features.transferPreset == nxt::renderer::VolumeTransferPreset::Bone);
+    }
+    {
+        nxt::sandbox::Options options;
+        REQUIRE(parse(storage, {"sandbox", "--tf", "soft-tissue"}, options));
+        CHECK(options.features.transferPreset == nxt::renderer::VolumeTransferPreset::SoftTissue);
+    }
+    {
+        nxt::sandbox::Options options;
+        REQUIRE(parse(storage, {"sandbox", "--tf", "air"}, options));
+        CHECK(options.features.transferPreset == nxt::renderer::VolumeTransferPreset::Air);
+    }
+    {
+        nxt::sandbox::Options options;
         CHECK_FALSE(parse(storage, {"sandbox", "--tf", "rainbow"}, options));
         CHECK_FALSE(parse(storage, {"sandbox", "--volumetric", "off", "--tf", "blue-red"}, options));
+    }
+}
+
+TEST_CASE("sandbox TF LUT upload budget is parsed and validated (6-C3)") {
+    std::vector<std::string> storage;
+    {
+        nxt::sandbox::Options options;
+        REQUIRE(parse(storage, {"sandbox", "--volumetric", "on", "--tf-upload-bytes", "1024"}, options));
+        CHECK(options.tfUploadBytesPerFrame == 1024u);
+        CHECK(options.tfUploadBytesSpecified);
+    }
+    {
+        nxt::sandbox::Options options;
+        CHECK_FALSE(parse(storage, {"sandbox", "--volumetric", "on", "--tf-upload-bytes", "8"}, options));
+    }
+    {
+        nxt::sandbox::Options options;
+        CHECK_FALSE(parse(storage, {"sandbox", "--volumetric", "on", "--tf-upload-bytes", "0"}, options));
+    }
+    {
+        nxt::sandbox::Options options;
+        CHECK_FALSE(parse(storage, {"sandbox", "--volumetric", "on", "--tf-upload-bytes", "fast"}, options));
+    }
+    {
+        nxt::sandbox::Options options;
+        CHECK_FALSE(parse(storage, {"sandbox", "--volumetric", "off", "--tf-upload-bytes", "1024"}, options));
     }
 }
 
@@ -1143,4 +1184,48 @@ TEST_CASE("sandbox benchmark report json includes dataset upload state and count
     CHECK(json.find("\"error\":\"upload_failed\"") != std::string::npos);
     CHECK(json.find("\"stage\":\"upload\"") != std::string::npos);
     CHECK(json.find("\"progress\":0.500") != std::string::npos);
+}
+
+TEST_CASE("sandbox benchmark report json includes transfer function model state (6-C3)") {
+    std::vector<std::string> storage;
+    nxt::sandbox::Options options;
+    REQUIRE(parse(storage,
+                  {"sandbox", "--benchmark", "--scene", "demo", "--volumetric", "on", "--tf", "bone",
+                   "--tf-upload-bytes", "1024"},
+                  options));
+
+    nxt::engine::BenchmarkResult result;
+    result.transferFunction = nxt::renderer::transferFunctionPresetModel(nxt::renderer::TransferFunctionPreset::Bone);
+    result.transferFunctionHash = nxt::renderer::hashTransferFunctionPreset(nxt::renderer::TransferFunctionPreset::Bone);
+    result.transferFunctionKey = "nxt.tf.bone";
+    result.transferFunctionUploadPending = true;
+    result.transferFunctionUploadedBytes = 1024;
+    result.transferFunctionUploadTotalBytes = 4096;
+
+    nxt::sandbox::BenchmarkReportInfo info;
+    info.fixtureHash = 0x1234ULL;
+    const nxt::renderer::Camera camera;
+
+    const std::filesystem::path path =
+        std::filesystem::temp_directory_path() / "nxt_sandbox_report_6c3_tf_test.json";
+    REQUIRE(nxt::sandbox::writeBenchmarkReportJson(path, options, result, info, camera));
+
+    std::ifstream input(path, std::ios::binary);
+    REQUIRE(input.good());
+    std::string json((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
+    input.close();
+    std::filesystem::remove(path);
+
+    CHECK(json.starts_with("{\"status\":\"ok\""));
+    CHECK(json.find("\"transfer\":\"bone\"") != std::string::npos);
+    CHECK(json.find("\"tfUploadBytesPerFrame\":1024") != std::string::npos);
+    CHECK(json.find("\"transferFunction\":{") != std::string::npos);
+    CHECK(json.find("\"key\":\"nxt.tf.bone\"") != std::string::npos);
+    CHECK(json.find("\"colormap\":\"grayscale\"") != std::string::npos);
+    CHECK(json.find("\"lutWidth\":256") != std::string::npos);
+    CHECK(json.find("\"gpuLutWidth\":256") != std::string::npos);
+    CHECK(json.find("\"texelColor\":false") != std::string::npos);
+    CHECK(json.find("\"uploadPending\":true") != std::string::npos);
+    CHECK(json.find("\"uploadedBytes\":1024") != std::string::npos);
+    CHECK(json.find("\"totalUploadBytes\":4096") != std::string::npos);
 }

@@ -352,7 +352,7 @@ UI는 데이터 계층·렌더러 내부를 직접 호출하지 않고 Property/
 - UI·위젯·외부 UI 타입에 의존하지 않는다. GUI 연계는 중립 상태·파라미터 계약과 6-C5로 정의한다.
 - `--data on|off`, `--data-path <경로>`로 같은 빌드에서 비교한다. 헤드리스도 같은 경로를 쓴다.
 
-**순서**: 6-C1 (완료) → 6-C2 (완료) → 6-C3 → 6-C4 → 6-C5
+**순서**: 6-C1 (완료) → 6-C2 (완료) → 6-C3 (완료) → 6-C4 → 6-C5
 
 ### 6-C1 — 데이터 포맷 파서·메타데이터 (완료)
 
@@ -380,7 +380,7 @@ UI는 데이터 계층·렌더러 내부를 직접 호출하지 않고 Property/
   실패가 구조적 오류로 남고 검증 오류가 0이다.
 - **구현:** `dataset_contract.hpp`에 `DatasetState`·`DatasetStatus`·`DatasetId`/`DatasetGeneration`, `UploadFailed`/`Cancelled` 오류 코드와 `Upload` 단계를 추가하고, 중립 상태 기계 `DatasetService`(`src/nxt/assets/dataset/dataset_service.*`)와 스칼라 정규화·정육면체 리샘플 매핑(`dataset_volume_mapping.*`, `valueMin/valueMax` 정규화·상수 범위 0.5·R=밀도/GBA=회색)을 만들었다. `VolumeTexture`·`Renderer`는 스테이징 버퍼에 프레임 예산 슬라이스로 데이터를 받고 완료 시 새 3D 이미지를 복사·샘플링 검증한 뒤 `device.waitIdle()` 후 활성 이미지·뷰를 원자적으로 교체하며 `VolumetricRayMarchPass` descriptor를 재바인딩한다(검증 불일치·취소 시 새 자원만 정리하고 이전 볼륨 유지). `AssetLoader::requestDataset()`이 `DatasetId`를 반환하고 `pumpDatasets()`가 `AssetLoader::pump()` 예산 안에서 매핑·업로드·진행률 갱신·취소/교체/stale 폐기·CPU 해제를 수행하며, 준비 전에는 초기 절차적 볼륨이 대체 값으로 유지된다. `Engine::datasetStatus()`·`cancelDataset()`과 `--data` 경로 로그·벤치마크 `benchmark: dataset` 줄·JSON `dataset` 객체(`state`/`error`/`stage`/`progress`/`readBytes`/`uploadedBytes`) 및 `datasetUploads`/`datasetUploadBytes` 자산 총계를 연결했고, 계약·상태·매핑·리포트 테스트를 추가했다. 계약 상세는 [dataset-contract.md](../assets/dataset-contract.md) §7에 있다.
 
-### 6-C3 — 전송 함수(tf)·컬러맵 데이터 모델
+### 6-C3 — 전송 함수(tf)·컬러맵 데이터 모델 (완료)
 
 - **목표:** 과학 데이터 값을 색·투명도로 매핑하는 전송 함수(tf)의 데이터 모델·프리셋·결정적 LUT 생성을 제공한다.
 - **작업 내용:** 확률값 범위·정규화·클램프, 제어점 목록, 컬러맵(예: 파랑→빨강, 흑체 복사 등), 1D LUT 해상도를 가진 TF 모델을 만든다.
@@ -390,6 +390,7 @@ UI는 데이터 계층·렌더러 내부를 직접 호출하지 않고 Property/
 - **완료 조건:** 같은 데이터·같은 tf 모델/프리셋이 같은 LUT·화면 해시를 내고,
   tf 변경이 다음 프레임(또는 예산 분할 완료 프레임)에 반영되며,
   잘못된 제어점·범위가 검증 오류로 거부되고, 프리셋 직렬화 왕복이 일치한다.
+- **구현:** `transfer_function_model.hpp/.cpp`에 `TransferFunctionModel`(정규화 범위·LUT 해상도 16..1024·컬러맵·제어점 목록·texel 색 모드), `ColormapPreset`(blue-red·blackbody·grayscale·viridis), `TransferFunctionPreset`(기존 4 + bone·soft-tissue·air), `validateTransferFunctionModel` 검증 오류 코드, 정규화/클램프, 결정적 LUT 생성(`generateTransferFunctionLut`·예산 슬라이스용 `generateTransferFunctionLutRange`), FNV-1a 64 LUT/모델 해시, 정규 직렬화(`nxt-tf 1`)·파싱 왕복, 프리셋 키(`nxt.tf.*`)를 추가했다. `VolumeTransferFunction`은 256×1 RGBA32F 활성 LUT와 스테이징 예산 업로드를 소유하고 `Renderer::begin/append/cancelTransferFunctionUpload`로 프레임 예산 안에서 교체하며, `Engine::setTransferFunction`·`setTransferFunctionPreset`·`pumpTransferFunctionUpload`가 검증·교체 취소·완료 프레임 원자적 모델 교체를 담당한다. `--tf`가 새 프리셋을 받고 `--tf-upload-bytes`(기본 4096B = 한 프레임, 16B 이상)로 분할을 조절하며, 벤치마크 `benchmark: transfer function` 줄·JSON `transferFunction` 객체에 키·해시·LUT 해상도·컬러맵·업로드 상태를 기록한다. 모델·LUT·직렬화 계약 테스트는 `tests/nxt/renderer/passes/volumetric/transfer_function_model_test.cpp`에 있다.
 
 ### 6-C4 — 과학 데이터 측정
 

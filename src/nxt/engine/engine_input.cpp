@@ -136,11 +136,17 @@ void Engine::handleEnvironmentKeys(const platform::input::InputState& state) noe
         NXT_LOG_INFO(Engine, None, "environment: env={}", renderer::environmentPresetName(environmentPreset_));
     }
     if (state.pressed(platform::input::Key::Digit4)) {
-        // 6-B3: 전송 함수는 미리 올린 LUT 행 선택이라 다음 프레임에 즉시 외관이 바뀐다.
-        const auto next = static_cast<int>(volumeTransferPreset_) + 1;
-        volumeTransferPreset_ = static_cast<renderer::VolumeTransferPreset>(
-            next % static_cast<int>(renderer::kVolumeTransferPresetCount));
-        NXT_LOG_INFO(Engine, None, "volume: tf={}", renderer::volumeTransferPresetName(volumeTransferPreset_));
+        // 6-C3: 전송 함수 변경은 예산 안에서 LUT를 다시 올려 완료 프레임부터 외관이 바뀐다.
+        const auto next = (static_cast<int>(volumeTransferPreset_) + 1) %
+                          static_cast<int>(renderer::kTransferFunctionPresetCount);
+        const auto preset = static_cast<renderer::VolumeTransferPreset>(next);
+        const renderer::TransferFunctionError error = setTransferFunctionPreset(preset);
+        if (error.ok()) {
+            NXT_LOG_INFO(Engine, None, "volume: tf={} state=queued", renderer::volumeTransferPresetName(preset));
+        } else {
+            NXT_LOG_WARN(Engine, None, "volume: tf={} rejected error={}",
+                         renderer::volumeTransferPresetName(preset), renderer::toString(error.code));
+        }
     }
     if (state.pressed(platform::input::Key::Home)) {
         camera_.eye = {0.0f, 3.0f, 10.0f};

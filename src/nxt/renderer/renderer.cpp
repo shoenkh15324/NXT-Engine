@@ -360,13 +360,13 @@ void Renderer::logStartupState(const RendererDesc& desc) {
                  volumeTexture_.gpuBytes(), volumeTexture_.validationMatches(), kVolumeSampleProbeCount,
                  volumeTexture_.validationMismatches(), volumeTexture_.validationMaxDelta());
 
-    // 6-B3: 전송 함수 LUT 아틀라스는 모든 프리셋 행을 미리 올려 둔다. 실행 중
-    // 전환은 descriptor 갱신 없이 push constant 행 선택으로 끝난다.
+    // 6-C3: GPU LUT는 현재 활성 tf 모델 한 행(256×1)을 담는다. 런타임 변경은
+    // Engine이 프레임 예산만큼 LUT를 다시 올려 원자적으로 교체한다.
     NXT_LOG_INFO(Renderer, Texture,
-                 "volume transfer function: presets={} lut={}x{} format=rgba32f channels=rgba(color,opacity) "
-                 "gpuBytes={} filter=linear wrap=clampToEdge",
-                 kVolumeTransferPresetCount, kVolumeTransferLutWidth, kVolumeTransferPresetCount,
-                 volumeTransferFunction_.gpuBytes());
+                 "volume transfer function: presets={} lut={}x1 format=rgba32f channels=rgba(color,opacity) "
+                 "gpuBytes={} filter=linear wrap=clampToEdge default=blue-red hash={:016x}",
+                 kTransferFunctionPresetCount, kVolumeTransferLutWidth, volumeTransferFunction_.gpuBytes(),
+                 hashTransferFunctionPreset(TransferFunctionPreset::BlueRed));
 
     // 6-B2: 레이 마칭 패스의 최종 상태를 남긴다. 셰이더·볼륨이 준비되지 않아
     // 스스로 꺼진 경우를 기능 요청과 비교해 보이게 한다.
@@ -700,6 +700,36 @@ VolumeUploadResult Renderer::appendVolumeUpload(std::span<const std::byte> bytes
 
 void Renderer::cancelVolumeUpload() noexcept {
     volumeTexture_.cancelUpload();
+}
+
+std::uint64_t Renderer::transferFunctionUploadBytes() const noexcept {
+    return volumeTransferFunction_.memoryBytesFor();
+}
+
+bool Renderer::beginTransferFunctionUpload(std::uint64_t totalBytes) {
+    return volumeTransferFunction_.beginUpload(totalBytes);
+}
+
+TransferFunctionUploadResult Renderer::appendTransferFunctionUpload(std::span<const std::byte> bytes) {
+    TransferFunctionUploadResult result{};
+    if (!volumeTransferFunction_.appendUpload(bytes)) {
+        return result;
+    }
+    result.ok = true;
+    result.consumedBytes = static_cast<std::uint64_t>(bytes.size());
+    if (!volumeTransferFunction_.uploadComplete()) {
+        return result;
+    }
+    if (!volumeTransferFunction_.commitUpload()) {
+        result.ok = false;
+        return result;
+    }
+    result.completed = true;
+    return result;
+}
+
+void Renderer::cancelTransferFunctionUpload() noexcept {
+    volumeTransferFunction_.cancelUpload();
 }
 
 void Renderer::destroyMeshDeferred(MeshHandle handle, std::optional<std::uint32_t> frameIndex) noexcept {

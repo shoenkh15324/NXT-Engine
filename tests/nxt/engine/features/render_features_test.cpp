@@ -116,4 +116,7 @@ TEST_CASE("describeRenderFeatures is the single settings line (3-D0-1)") {
     CHECK(nxt::engine::describeRenderFeatures(custom).find("tf=blackbody") != std::string::npos);
     CHECK(nxt::engine::describeRenderFeatures(custom).find("exposure=2.5") != std::string::npos);
     CHECK(nxt::engine::describeRenderFeatures(custom).find("data=on") != std::string::npos);
+
+    custom.transferPreset = nxt::renderer::VolumeTransferPreset::Bone; // 6-C3
+    CHECK(nxt::engine::describeRenderFeatures(custom).find("tf=bone") != std::string::npos);
 }

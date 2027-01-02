@@ -93,6 +93,12 @@ struct Options {
     /// @brief --volume-size를 명시했는지 여부이다 (6-B4). --volumetric off 조합 검사에 쓴다.
     bool volumeSizeSpecified = false;
 
+    /// @brief --tf-upload-bytes로 준 프레임당 TF LUT 업로드 예산이다 (6-C3). 0이면 기본값이다.
+    std::uint64_t tfUploadBytesPerFrame = 0;
+
+    /// @brief --tf-upload-bytes를 명시했는지 여부이다 (6-C3). --volumetric off 조합 검사에 쓴다.
+    bool tfUploadBytesSpecified = false;
+
     /// @brief --camera-move로 준 월드 축 이동량이다.
     math::Vec3 cameraMove{};
 

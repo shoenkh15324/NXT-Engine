@@ -122,6 +122,7 @@ engine::EngineDesc makeEngineDesc(Options& options, const ShaderSet& shaders) {
         .cameraLookSensitivity = options.cameraSensitivity,
         .features = options.features,
         .uploadBytesPerFrame = options.uploadBytesPerFrame,
+        .tfUploadBytesPerFrame = options.tfUploadBytesPerFrame,
     };
 }
 

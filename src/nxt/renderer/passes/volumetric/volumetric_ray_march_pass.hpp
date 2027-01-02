@@ -70,14 +70,15 @@ struct VolumetricRayMarchPassDesc {
 };
 
 /**
- * @brief 정적 볼륨 텍스처를 픽셀 광선 보행으로 시각화한다 (6-B2, 6-B3).
+ * @brief 정적 볼륨 텍스처를 픽셀 광선 보행으로 시각화한다 (6-B2, 6-B3, 6-C3).
  *
  * fullscreen triangle 한 번의 draw로 화면 전체를 덮고, 프래그먼트 셰이더가
  * 근평면·원평면 역투영으로 픽셀 광선을 만들어 월드 박스와 슬랩 교차한 뒤
  * 앞→뒤 알파 합성으로 색을 누적한다. 볼륨 뷰·샘플러와 전송 함수 LUT는 각각
  * VolumeTexture·VolumeTransferFunction이 소유한 것을 생성 때 한 번 descriptor
- * set에 묶는다 — 정적 자원이라 프레임마다 갱신할 내용이 없다. 프리셋 전환은
- * FrameContext.volumeTransfer에서 push constant 행 색인으로 즉시 반영된다.
+ * set에 묶는다. 6-C3부터 GPU LUT는 현재 활성 tf 모델 한 행을 담고, 모델
+ * 변경은 Engine이 프레임 예산 안에서 LUT를 다시 올려 교체한다.
+ * FrameContext.volumeTransferTexelColor는 texel 프리셋의 GBA 색 모드를 고른다.
  * 출력은 표준 알파 블렌드로 씬 색 위에 합성된다.
  */
 class VolumetricRayMarchPass final {
@@ -128,7 +129,8 @@ private:
      *
      * volumeMin.w는 LUT 색인 앞 밀도 배율, volumeMax.w는 LUT 알파 뒤 불투명도
      * 배율, march는 x=화면 폭, y=화면 높이, z=스텝 수, w=0(예약), transfer는
-     * x=LUT 행(프리셋), y=텍셀 색 모드(1=볼륨 텍스처 GBA, 0=LUT 색)이다.
+     * x=LUT 행(0: 단일 행), y=텍셀 색 모드(1=볼륨 텍스처 GBA, 0=LUT 색),
+     * z=LUT 행 수(1)이다.
      */
     struct alignas(16) RayMarchPushConstants {
         math::Mat4 inverseViewProjection{};

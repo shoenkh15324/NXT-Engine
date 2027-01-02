@@ -133,17 +133,16 @@ void VolumetricRayMarchPass::record(rhi::CommandEncoder& encoder, const rhi::Ren
         return;
     }
 
-    // 6-B3: 이번 프레임의 프리셋이 LUT 행과 텍셀 색 모드를 정한다. 모든 행이
-    // 이미 올라와 있으므로 descriptor는 그대로 두고 push constant만 바꾼다.
-    const std::uint32_t presetIndex = volumeTransferPresetIndex(context.volumeTransfer);
-    const bool texelColor = context.volumeTransfer == VolumeTransferPreset::Texel;
+    // 6-C3: GPU LUT는 현재 활성 tf 모델 한 행(256×1)을 담는다. 프레임에는
+    // 텍셀 색 모드만 push constant로 넘기고 행 좌표는 0으로 고정한다.
+    const bool texelColor = context.volumeTransferTexelColor;
     const RayMarchPushConstants constants{
         .inverseViewProjection = math::inverse(context.projection * context.view),
         .volumeMin = math::Vec4{kVolumeWorldMin, kVolumeWorldMin, kVolumeWorldMin, kVolumeTransferDensityScale},
         .volumeMax = math::Vec4{kVolumeWorldMax, kVolumeWorldMax, kVolumeWorldMax, kVolumeTransferOpacityScale},
         .march = math::Vec4{static_cast<float>(target.extent.width), static_cast<float>(target.extent.height),
                             static_cast<float>(rayMarchSteps_), 0.0f},
-        .transfer = math::Vec4{static_cast<float>(presetIndex), texelColor ? 1.0f : 0.0f, 0.0f, 0.0f},
+        .transfer = math::Vec4{0.0f, texelColor ? 1.0f : 0.0f, 1.0f, 0.0f},
     };
     encoder.beginRenderPass(target);
     encoder.setViewport(target.extent);

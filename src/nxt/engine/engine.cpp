@@ -26,6 +26,11 @@ namespace {
 /// @brief 프레임 요약을 로그로 남기는 주기(밀리초)이다.
 constexpr std::uint64_t kReportIntervalMs = 1000;
 
+/// @brief 나노초를 밀리초 실수로 바꾼다. TF LUT 업로드 시간 로그에 쓴다.
+constexpr double nsToMs(std::uint64_t nanoseconds) noexcept {
+    return static_cast<double>(nanoseconds) / 1.0e6;
+}
+
 /**
  * @brief 이벤트 큐가 보관할 수 있는 최대 이벤트 수이다.
  *
@@ -332,6 +337,22 @@ Engine::Engine(const EngineDesc& desc, std::unique_ptr<platform::window::Window>
     environmentPreset_ = desc.features.environmentPreset;
     gridScale_ = desc.features.gridScale;
     volumeTransferPreset_ = desc.features.transferPreset;
+
+    // 6-C3: 렌더러 기본 LUT는 blue-red 모델이다. 다른 초기 프리셋은 프레임
+    // 예산 업로드로 교체하고, 완료 전까지 blue-red 대체 LUT를 유지한다.
+    tfUploadBytesPerFrame_ = (desc.tfUploadBytesPerFrame == 0)
+                                 ? renderer::kVolumeTransferLutBytes
+                                 : desc.tfUploadBytesPerFrame;
+    if (tfUploadBytesPerFrame_ < renderer::kVolumeTransferTexelBytes) {
+        tfUploadBytesPerFrame_ = renderer::kVolumeTransferTexelBytes;
+    }
+    activeTransferModel_ = renderer::transferFunctionPresetModel(renderer::VolumeTransferPreset::BlueRed);
+    activeTransferHash_ = renderer::hashTransferFunctionModel(activeTransferModel_);
+    activeTransferKey_ = std::string{renderer::transferFunctionPresetKey(renderer::VolumeTransferPreset::BlueRed)};
+    if (desc.features.transferPreset != renderer::VolumeTransferPreset::BlueRed) {
+        (void)setTransferFunctionPreset(desc.features.transferPreset);
+    }
+
     cachedView_ = camera_.view();
     cachedProjection_ = makeProjection(camera_, features_);
     cachedFrustum_ = math::Frustum::fromViewProjection(cachedProjection_ * cachedView_);
@@ -465,6 +486,7 @@ std::uint32_t Engine::recordFrame(rhi::CommandEncoder& encoder, const FrameTarge
             .projection = projection,
             .environment = {skyboxMode_, gridEnabled_, environmentPreset_, gridScale_},
             .volumeTransfer = volumeTransferPreset_,
+            .volumeTransferTexelColor = activeTransferModel_.texelColor,
             .drawList = drawList_.objects(),
             .batchList = (features_.instancing && !features_.multiIndirect) ? &batchList_ : nullptr,
             .lightDirection = lightDirView,
@@ -631,6 +653,161 @@ bool Engine::cancelDataset(assets::dataset::DatasetId id) noexcept {
     return assetLoader_->cancelDataset(id);
 }
 
+std::uint64_t Engine::transferFunctionUploadedBytes() const noexcept {
+    if (pendingTransferFunction_.has_value()) {
+        return pendingTransferFunction_->uploadedBytes;
+    }
+    return (activeTransferHash_ != 0) ? renderer::kVolumeTransferLutBytes : 0u;
+}
+
+std::uint64_t Engine::transferFunctionUploadTotalBytes() const noexcept {
+    if (pendingTransferFunction_.has_value()) {
+        return pendingTransferFunction_->totalBytes;
+    }
+    return (activeTransferHash_ != 0) ? renderer::kVolumeTransferLutBytes : 0u;
+}
+
+renderer::TransferFunctionError Engine::setTransferFunction(const renderer::TransferFunctionModel& model) {
+    std::string key{"custom"};
+    for (std::uint32_t index = 0; index < renderer::kTransferFunctionPresetCount; ++index) {
+        const auto preset = static_cast<renderer::TransferFunctionPreset>(index);
+        if (model == renderer::transferFunctionPresetModel(preset)) {
+            key = std::string{renderer::transferFunctionPresetKey(preset)};
+            break;
+        }
+    }
+    return queueTransferFunction(model, std::move(key));
+}
+
+renderer::TransferFunctionError Engine::setTransferFunctionPreset(renderer::TransferFunctionPreset preset) {
+    if (static_cast<std::uint32_t>(preset) >= renderer::kTransferFunctionPresetCount) {
+        return renderer::TransferFunctionError{.code = renderer::TransferFunctionErrorCode::UnknownPreset};
+    }
+    const renderer::TransferFunctionError error = queueTransferFunction(
+        renderer::transferFunctionPresetModel(preset), std::string{renderer::transferFunctionPresetKey(preset)});
+    if (error.ok()) {
+        volumeTransferPreset_ = preset;
+    }
+    return error;
+}
+
+renderer::TransferFunctionError Engine::queueTransferFunction(renderer::TransferFunctionModel model, std::string key) {
+    const renderer::TransferFunctionError validation = renderer::validateTransferFunctionModel(model);
+    if (!validation.ok()) {
+        NXT_LOG_WARN(Engine, None, "volume: tf rejected error={} messageKey={}",
+                     renderer::toString(validation.code), validation.messageKey());
+        return validation;
+    }
+
+    const std::uint64_t hash = renderer::hashTransferFunctionModel(model);
+    if (!pendingTransferFunction_.has_value() && (hash == activeTransferHash_) && (model == activeTransferModel_)) {
+        return renderer::TransferFunctionError{};
+    }
+
+    if (pendingTransferFunction_.has_value() && pendingTransferFunction_->uploadStarted) {
+        renderer_->cancelTransferFunctionUpload();
+    }
+
+    PendingTransferFunction pending{};
+    pending.model = std::move(model);
+    pending.hash = hash;
+    pending.key = key.empty() ? std::string{"custom"} : std::move(key);
+    pending.totalBytes = renderer_->transferFunctionUploadBytes();
+    pending.uploadedBytes = 0;
+    pending.uploadStarted = false;
+    pending.uploadTimer = core::time::Timer{};
+    pendingTransferFunction_ = std::move(pending);
+
+    NXT_LOG_INFO(Engine, None, "volume: tf upload queued key={} hash={:016x} lut={} gpuLut={}",
+                 pendingTransferFunction_->key, hash, pendingTransferFunction_->model.lutWidth,
+                 renderer::kVolumeTransferLutWidth);
+    return renderer::TransferFunctionError{};
+}
+
+void Engine::pumpTransferFunctionUpload() {
+    if (!pendingTransferFunction_.has_value()) {
+        return;
+    }
+
+    PendingTransferFunction& pending = *pendingTransferFunction_;
+    if (!pending.uploadStarted) {
+        const std::uint64_t total = renderer_->transferFunctionUploadBytes();
+        if ((total == 0u) || !renderer_->beginTransferFunctionUpload(total)) {
+            NXT_LOG_ERROR(Engine, None, "volume: tf upload start failed key={} bytes={}", pending.key, total);
+            pendingTransferFunction_.reset();
+            return;
+        }
+        pending.totalBytes = total;
+        pending.uploadedBytes = 0;
+        pending.uploadStarted = true;
+        pending.uploadTimer.reset();
+        NXT_LOG_INFO(Engine, None,
+                     "volume: tf upload start key={} hash={:016x} lut={} gpuLut={} totalBytes={}",
+                     pending.key, pending.hash, pending.model.lutWidth, renderer::kVolumeTransferLutWidth, total);
+    }
+
+    std::uint64_t budget = std::max(tfUploadBytesPerFrame_, static_cast<std::uint64_t>(renderer::kVolumeTransferTexelBytes));
+    while (pending.uploadedBytes < pending.totalBytes) {
+        if (budget < renderer::kVolumeTransferTexelBytes) {
+            break;
+        }
+        const std::uint64_t remaining = pending.totalBytes - pending.uploadedBytes;
+        const std::uint64_t chunkBudget = std::min(budget, remaining);
+        const std::uint64_t texels = chunkBudget / renderer::kVolumeTransferTexelBytes;
+        if (texels == 0u) {
+            break;
+        }
+
+        const std::uint32_t firstIndex =
+            static_cast<std::uint32_t>(pending.uploadedBytes / renderer::kVolumeTransferTexelBytes);
+        const std::size_t floatCount =
+            static_cast<std::size_t>(texels) * renderer::kVolumeTransferChannels;
+        pending.scratch.resize(floatCount);
+        const renderer::TransferFunctionError generated = renderer::generateTransferFunctionLutRange(
+            pending.model, renderer::kVolumeTransferLutWidth, firstIndex, static_cast<std::uint32_t>(texels),
+            pending.scratch);
+        if (!generated.ok()) {
+            NXT_LOG_ERROR(Engine, None, "volume: tf lut generation failed error={} messageKey={}",
+                          renderer::toString(generated.code), generated.messageKey());
+            renderer_->cancelTransferFunctionUpload();
+            pendingTransferFunction_.reset();
+            return;
+        }
+
+        const renderer::TransferFunctionUploadResult appended =
+            renderer_->appendTransferFunctionUpload(std::as_bytes(std::span{pending.scratch}));
+        if (!appended.ok || (appended.consumedBytes == 0u)) {
+            NXT_LOG_ERROR(Engine, None, "volume: tf upload append failed key={} uploadedBytes={}", pending.key,
+                          pending.uploadedBytes);
+            renderer_->cancelTransferFunctionUpload();
+            pendingTransferFunction_.reset();
+            return;
+        }
+
+        pending.uploadedBytes += appended.consumedBytes;
+        budget -= appended.consumedBytes;
+
+        if (appended.completed) {
+            const double uploadMs = nsToMs(pending.uploadTimer.elapsedNs());
+            const double requestToReadyMs = nsToMs(pending.requestTimer.elapsedNs());
+            const std::uint64_t uploadedBytes = pending.uploadedBytes;
+            const std::uint32_t lutWidth = pending.model.lutWidth;
+            activeTransferModel_ = pending.model;
+            activeTransferHash_ = pending.hash;
+            activeTransferKey_ = pending.key;
+            const std::string key = activeTransferKey_;
+            pendingTransferFunction_.reset();
+
+            NXT_LOG_INFO(Engine, None,
+                         "volume: tf upload complete key={} hash={:016x} lut={} gpuLut={} uploadBytes={} "
+                         "upload={:.3f}ms requestToReady={:.3f}ms",
+                         key, activeTransferHash_, lutWidth, renderer::kVolumeTransferLutWidth, uploadedBytes,
+                         uploadMs, requestToReadyMs);
+            return;
+        }
+    }
+}
+
 std::size_t Engine::unloadScene() noexcept {
     // 1. World에서 모든 SceneProxy 제거 (draw 대상에서 제외).
     world_.clear();
@@ -709,6 +886,9 @@ Engine::PumpResult Engine::pumpFrame() {
 
     // 완료된 파싱을 반영하고, 예산 안에서 GPU 업로드·World 게시를 한다.
     assetLoader_->pump();
+
+    // 6-C3: 전송 함수 LUT 생성·업로드도 프레임 예산 안에서 진행한다.
+    pumpTransferFunctionUpload();
 
     // 최소화. 그릴 영역이 없어 acquire가 계속 실패하므로 프레임을 부르지 않는다.
     // pollEvents는 이벤트를 기다리지 않고 즉시 돌아오므로, 여기서 쉬지 않으면 CPU를 100% 쓴다.

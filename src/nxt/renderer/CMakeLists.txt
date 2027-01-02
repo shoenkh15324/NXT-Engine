@@ -29,6 +29,7 @@ add_library(nxt_renderer STATIC
     passes/particle/particle_volume_pass.cpp
     passes/particle/particle_volume_render_pass.cpp
     passes/volumetric/volumetric_ray_march_pass.cpp
+    passes/volumetric/transfer_function_model.cpp
     passes/postprocess/compute_pass.cpp
     passes/postprocess/post_process_pass.cpp
     passes/volumetric/volume_transfer_function.cpp
@@ -95,6 +96,7 @@ target_sources(nxt_renderer
             passes/particle/particle_volume_pass.hpp
             passes/particle/particle_volume_render_pass.hpp
             passes/volumetric/volumetric_ray_march_pass.hpp
+            passes/volumetric/transfer_function_model.hpp
             passes/postprocess/compute_pass.hpp
             passes/postprocess/post_process_pass.hpp
             passes/volumetric/volume_transfer_function.hpp

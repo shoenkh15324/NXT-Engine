@@ -176,7 +176,8 @@ Options:
   --volumetric on|off   정적 볼륨 레이 마칭 패스 (기본: on, 6-B2)
   --ray-march-steps N   픽셀당 레이 마칭 스텝 수 (기본: 64, 8..512, 6-B2)
   --volume-size N       볼륨 텍스처 한 변 복셀 수 (기본: 32, 8..128, 6-B4)
-  --tf PRESET           볼륨 전송 함수 프리셋 texel|blue-red|blackbody|grayscale (기본: blue-red, 6-B3)
+  --tf PRESET           볼륨 전송 함수 프리셋 texel|blue-red|blackbody|grayscale|bone|soft-tissue|air (기본: blue-red, 6-B3·6-C3)
+  --tf-upload-bytes N   프레임당 TF LUT 업로드 예산 바이트 (기본: 4096, 최소 16, 6-C3)
   --data on|off         과학 데이터셋 비동기 로딩 (기본: off, 6-C1)
   --data-path PATH      로딩할 데이터셋 파일 경로 (--data on과 함께 필요, 6-C1)
   --culling on|off      프러스텀 컬링 (기본: on)
@@ -339,7 +340,7 @@ Debug 빌드는 검증 레이어를 자동으로 켭니다.
 > 캡처 중이 아닐 때는 마우스 회전이 적용되지 않습니다.
 > 환경 단축키는 카메라 입력과 분리돼 있습니다 (4-A5): `1` 그리드 토글, `2` skybox 모드 순환
 > (IBL on이면 procedural→cubemap→off, off이면 procedural↔off),
-> `3` 프리셋 순환(dark→neutral→scientific), `4` 볼륨 전송 함수 순환(texel→blue-red→blackbody→grayscale, 6-B3),
+> `3` 프리셋 순환(dark→neutral→scientific), `4` 볼륨 전송 함수 순환(texel→blue-red→blackbody→grayscale→bone→soft-tissue→air, 6-B3·6-C3),
 > `Home` 전체 프레이밍, `R` 시작 자세와 속도 배율 1.0 복귀.
 
 ### 4.5 출력 이해하기
