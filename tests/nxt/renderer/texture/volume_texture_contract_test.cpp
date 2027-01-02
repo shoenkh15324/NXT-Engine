@@ -193,4 +193,5 @@ TEST_CASE("volume upload result defaults to not started (6-C2)") {
     CHECK_FALSE(result.ok);
     CHECK_FALSE(result.completed);
     CHECK(result.consumedBytes == 0u);
+    CHECK(result.commitNs == 0u);
 }

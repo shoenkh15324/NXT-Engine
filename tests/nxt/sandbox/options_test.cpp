@@ -1063,7 +1063,10 @@ TEST_CASE("sandbox data options are parsed and validated (6-C1)") {
     }
     {
         nxt::sandbox::Options options;
-        CHECK_FALSE(parse(storage, {"sandbox", "--stress", "--data", "on", "--data-path", "x.raw"}, options));
+        REQUIRE(parse(storage, {"sandbox", "--stress", "--data", "on", "--data-path", "x.raw"}, options));
+        CHECK(options.stress);
+        CHECK(options.features.data);
+        CHECK(options.dataPath == "x.raw");
     }
     {
         nxt::sandbox::Options options;
@@ -1184,6 +1187,73 @@ TEST_CASE("sandbox benchmark report json includes dataset upload state and count
     CHECK(json.find("\"error\":\"upload_failed\"") != std::string::npos);
     CHECK(json.find("\"stage\":\"upload\"") != std::string::npos);
     CHECK(json.find("\"progress\":0.500") != std::string::npos);
+}
+
+TEST_CASE("sandbox benchmark report json includes dataset timing and peak memory (6-C4)") {
+    std::vector<std::string> storage;
+    nxt::sandbox::Options options;
+    REQUIRE(parse(storage,
+                  {"sandbox", "--benchmark", "--scene", "demo", "--data", "on", "--data-path",
+                   "fixtures/dataset/scalar_4x3x2.csv"},
+                  options));
+
+    nxt::engine::BenchmarkResult result;
+    result.assetTotals.datasetCompleted = 1;
+    result.assetTotals.datasetUploads = 1;
+    result.assetTotals.datasetUploadBytes = 524288;
+    result.assetTotals.uploadDeferred = 4;
+    result.assetTotals.datasetUploadDeferred = 3;
+    result.dataset.id = nxt::assets::dataset::DatasetId{1};
+    result.dataset.state = nxt::assets::dataset::DatasetState::Ready;
+    result.dataset.readBytes = 4096;
+    result.dataset.totalBytes = 4096;
+    result.dataset.uploadedBytes = 524288;
+    result.dataset.totalUploadBytes = 524288;
+    nxt::assets::dataset::DatasetMetadata metadata;
+    metadata.format = nxt::assets::dataset::DatasetFormat::Raw3;
+    metadata.scalarType = nxt::assets::dataset::DatasetScalarType::UInt8;
+    metadata.dims = {16u, 16u, 16u};
+    metadata.fileBytes = 4096;
+    result.dataset.metadata = metadata;
+    result.datasetTiming.requestLatencyNs = 250000;
+    result.datasetTiming.requestToCpuReadyNs = 2500000;
+    result.datasetTiming.requestToReadyNs = 5000000;
+    result.datasetTiming.uploadNs = 2500000;
+    result.datasetTiming.uploadCpuNs = 1500000;
+    result.datasetTiming.uploadGpuNs = 800000;
+    result.datasetTiming.uploadFrames = 4;
+    result.peakDatasetCpuBytes = 65536;
+    result.peakVolumeMemoryBytes = 528384;
+
+    nxt::sandbox::BenchmarkReportInfo info;
+    info.fixtureHash = 0x1234ULL;
+    const nxt::renderer::Camera camera;
+
+    const std::filesystem::path path =
+        std::filesystem::temp_directory_path() / "nxt_sandbox_report_6c4_dataset_test.json";
+    REQUIRE(nxt::sandbox::writeBenchmarkReportJson(path, options, result, info, camera));
+
+    std::ifstream input(path, std::ios::binary);
+    REQUIRE(input.good());
+    std::string json((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
+    input.close();
+    std::filesystem::remove(path);
+
+    CHECK(json.starts_with("{\"status\":\"ok\""));
+    CHECK(json.find("\"datasetDeferred\":3") != std::string::npos);
+    CHECK(json.find("\"format\":\"raw3\"") != std::string::npos);
+    CHECK(json.find("\"scalarType\":\"uint8\"") != std::string::npos);
+    CHECK(json.find("\"dimX\":16") != std::string::npos);
+    CHECK(json.find("\"fileBytes\":4096") != std::string::npos);
+    CHECK(json.find("\"requestLatencyMs\":0.250") != std::string::npos);
+    CHECK(json.find("\"requestToCpuReadyMs\":2.500") != std::string::npos);
+    CHECK(json.find("\"readyMs\":5.000") != std::string::npos);
+    CHECK(json.find("\"uploadMs\":2.500") != std::string::npos);
+    CHECK(json.find("\"uploadCpuMs\":1.500") != std::string::npos);
+    CHECK(json.find("\"uploadGpuMs\":0.800") != std::string::npos);
+    CHECK(json.find("\"uploadFrames\":4") != std::string::npos);
+    CHECK(json.find("\"datasetCpuBytes\":65536") != std::string::npos);
+    CHECK(json.find("\"volumeMemoryBytes\":528384") != std::string::npos);
 }
 
 TEST_CASE("sandbox benchmark report json includes transfer function model state (6-C3)") {

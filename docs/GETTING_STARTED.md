@@ -227,12 +227,13 @@ Options:
   --capture PATH        캡처 PPM 출력 경로
   --capture-json PATH   캡처 정보 JSON 출력 경로
   --frame-hash          캡처 프레임 해시만 출력
-  --stress              전환·종료·300프레임 수명 stress 실행
+  --stress              전환·종료·300프레임 수명 stress 실행 (--data on --data-path로 데이터셋 포함 가능)
   --transitions N       전환 stress 횟수 (기본: 100, --stress 필요)
 ```
 
 `--data on`과 `--data-path PATH`는 반드시 함께 써야 합니다. `--data off`여도 `--data-path`만
-주면 거부되며, `--stress`·`--feature-report`와는 함께 쓸 수 없습니다. 데이터셋 형식·오류 코드·
+주면 거부되며, `--feature-report`와는 함께 쓸 수 없습니다. `--stress`는 `--data on --data-path PATH`와
+함께 써서 frame-lifetime 구간에 데이터셋 로딩·300프레임 수명 검증을 포함할 수 있습니다. 데이터셋 형식·오류 코드·
 fixture 해시는 [assets/dataset-contract.md](assets/dataset-contract.md)에 정리되어 있습니다.
 
 `--feature-report PATH`는 디바이스 기능 판정(`DeviceFeatures`)을 JSON으로 남기고

@@ -645,6 +645,10 @@ assets::dataset::DatasetStatus Engine::latestDatasetStatus() const noexcept {
     return assetLoader_->latestDatasetStatus();
 }
 
+const AssetLoader::DatasetTiming& Engine::lastDatasetTiming() const noexcept {
+    return assetLoader_->lastDatasetTiming();
+}
+
 assets::dataset::DatasetStatus Engine::activeDatasetStatus() const noexcept {
     return assetLoader_->activeDatasetStatus();
 }

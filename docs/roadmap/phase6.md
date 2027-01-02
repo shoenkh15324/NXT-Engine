@@ -352,7 +352,7 @@ UI는 데이터 계층·렌더러 내부를 직접 호출하지 않고 Property/
 - UI·위젯·외부 UI 타입에 의존하지 않는다. GUI 연계는 중립 상태·파라미터 계약과 6-C5로 정의한다.
 - `--data on|off`, `--data-path <경로>`로 같은 빌드에서 비교한다. 헤드리스도 같은 경로를 쓴다.
 
-**순서**: 6-C1 (완료) → 6-C2 (완료) → 6-C3 (완료) → 6-C4 → 6-C5
+**순서**: 6-C1 (완료) → 6-C2 (완료) → 6-C3 (완료) → 6-C4 (완료) → 6-C5
 
 ### 6-C1 — 데이터 포맷 파서·메타데이터 (완료)
 
@@ -392,7 +392,7 @@ UI는 데이터 계층·렌더러 내부를 직접 호출하지 않고 Property/
   잘못된 제어점·범위가 검증 오류로 거부되고, 프리셋 직렬화 왕복이 일치한다.
 - **구현:** `transfer_function_model.hpp/.cpp`에 `TransferFunctionModel`(정규화 범위·LUT 해상도 16..1024·컬러맵·제어점 목록·texel 색 모드), `ColormapPreset`(blue-red·blackbody·grayscale·viridis), `TransferFunctionPreset`(기존 4 + bone·soft-tissue·air), `validateTransferFunctionModel` 검증 오류 코드, 정규화/클램프, 결정적 LUT 생성(`generateTransferFunctionLut`·예산 슬라이스용 `generateTransferFunctionLutRange`), FNV-1a 64 LUT/모델 해시, 정규 직렬화(`nxt-tf 1`)·파싱 왕복, 프리셋 키(`nxt.tf.*`)를 추가했다. `VolumeTransferFunction`은 256×1 RGBA32F 활성 LUT와 스테이징 예산 업로드를 소유하고 `Renderer::begin/append/cancelTransferFunctionUpload`로 프레임 예산 안에서 교체하며, `Engine::setTransferFunction`·`setTransferFunctionPreset`·`pumpTransferFunctionUpload`가 검증·교체 취소·완료 프레임 원자적 모델 교체를 담당한다. `--tf`가 새 프리셋을 받고 `--tf-upload-bytes`(기본 4096B = 한 프레임, 16B 이상)로 분할을 조절하며, 벤치마크 `benchmark: transfer function` 줄·JSON `transferFunction` 객체에 키·해시·LUT 해상도·컬러맵·업로드 상태를 기록한다. 모델·LUT·직렬화 계약 테스트는 `tests/nxt/renderer/passes/volumetric/transfer_function_model_test.cpp`에 있다.
 
-### 6-C4 — 과학 데이터 측정
+### 6-C4 — 과학 데이터 측정 (완료)
 
 - **목표:** 데이터 크기·볼륨 해상도·로딩 예산이 비용에 미치는 영향을 잰다.
 - **작업 내용:** 데이터 크기 스윕, 볼륨 해상도 스윕을 잰다.
@@ -400,6 +400,7 @@ UI는 데이터 계층·렌더러 내부를 직접 호출하지 않고 Property/
   데이터 크기·포맷·업로드 예산을 함께 기록하고, GUI 반응성(요청 반환·프레임 진행)을 확인한다.
 - **완료 조건:** 비교 표와 기본값이 정해지고, 대용량 데이터도 메모리 상한 안에서 동작하며,
   요청 반환 지연이 데이터 크기와 무관하고, 로딩 중 프레임 정지가 없으며, 300프레임 뒤 자원이 기준 상태로 돌아온다.
+- **구현:** `AssetLoader::DatasetTiming`으로 `requestLatency`·`requestToCpuReady`·`dataset ready`·`dataset upload`·`upload CPU/GPU`·`uploadFrames`를 계측하고 `AssetTotals::datasetUploadDeferred`, `peakDatasetCpuBytes`(CpuReady 고수위), `peakVolumeMemoryBytes`를 추가해 `benchmark: dataset timing` 로그·JSON `dataset`/`assets`/`peak`에 기록했다. `tools/make_dataset_sweep.py`로 8³~128³ raw3 float32·256³ uint8(64MiB decoded)·32³ CSV/131KiB 스윕을 생성하고, `--stress --data on --data-path PATH`로 데이터셋 로딩 프레임·Ready 후 기준선·300프레임 수명을 검증하도록 확장했다. 측정에서 발견한 업로드마다 검증 compute 파이프라인을 재생성하는 비용은 `VolumeTexture`의 검증 파이프라인·descriptor·출력 buffer 재사용으로 줄였다. RelWithDebInfo 30/60 및 Debug 90/300 측정 결과는 [phase6-c4.md](../benchmarks/phase6/phase6-c4.md)에 표로 기록했다(요청 반환 0.004~0.005ms 데이터 크기 무관, 64MiB 디코딩 Ready 129ms·dropped 0, 16³~128³ volGpu 0.13~0.15ms 고정, 64KiB~16MiB 예산 uploadFrames 64→1·deferred 63→0, 로딩 중 fps 57.8/정상 60.9, 300프레임 stress baselineRestored=true·검증 오류 0). 기본값은 업로드 예산 16MiB·`--volume-size 32`·`DatasetLimits` 유지로 정했다.
 
 ### 6-C5 — 데이터 상태·파라미터 UI 연계 계약
 

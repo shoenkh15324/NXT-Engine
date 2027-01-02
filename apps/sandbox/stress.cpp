@@ -2,7 +2,10 @@
 
 #include "scene.hpp"
 
+#include <algorithm>
+#include <chrono>
 #include <cstdint>
+#include <nxt/assets/dataset/dataset_contract.hpp>
 #include <nxt/assets/types/asset_type.hpp>
 #include <nxt/core/diagnostics/log.hpp>
 #include <nxt/engine/engine.hpp>
@@ -39,6 +42,14 @@ constexpr std::uint32_t kFrameLifetimeFrames = 300;
 
 /// @brief 프레임 수명 stress 월드의 인스턴스 수이다.
 constexpr std::uint32_t kFrameLifetimeInstances = 64;
+
+/// @brief 데이터셋이 Ready 될 때까지 기다리는 최대 프레임 수이다 (6-C4).
+constexpr std::uint32_t kDatasetReadyMaxFrames = 300;
+
+/// @brief 나노초를 밀리초 실수로 바꾼다.
+constexpr double nsToMs(std::uint64_t nanoseconds) noexcept {
+    return static_cast<double>(nanoseconds) / 1.0e6;
+}
 
 [[nodiscard]]
 math::Mat4 placementTransform(std::uint32_t index) noexcept {
@@ -95,10 +106,11 @@ bool sameResources(const eng::ResourceSnapshot& lhs, const eng::ResourceSnapshot
     return (lhs.liveMeshRequests == rhs.liveMeshRequests) && (lhs.cpuReadyMeshes == rhs.cpuReadyMeshes) &&
            (lhs.meshCpuBytes == rhs.meshCpuBytes) && (lhs.liveTextureRequests == rhs.liveTextureRequests) &&
            (lhs.cpuReadyTextures == rhs.cpuReadyTextures) && (lhs.textureCpuBytes == rhs.textureCpuBytes) &&
-           (lhs.gpuMeshes == rhs.gpuMeshes) && (lhs.gpuMeshBytes == rhs.gpuMeshBytes) &&
-           (lhs.gpuTextures == rhs.gpuTextures) && (lhs.reservedGpuTextures == rhs.reservedGpuTextures) &&
-           (lhs.gpuTextureBytes == rhs.gpuTextureBytes) && (lhs.sceneObjects == rhs.sceneObjects) &&
-           (lhs.worldObjects == rhs.worldObjects);
+           (lhs.liveDatasetRequests == rhs.liveDatasetRequests) && (lhs.cpuReadyDatasets == rhs.cpuReadyDatasets) &&
+           (lhs.datasetCpuBytes == rhs.datasetCpuBytes) && (lhs.gpuMeshes == rhs.gpuMeshes) &&
+           (lhs.gpuMeshBytes == rhs.gpuMeshBytes) && (lhs.gpuTextures == rhs.gpuTextures) &&
+           (lhs.reservedGpuTextures == rhs.reservedGpuTextures) && (lhs.gpuTextureBytes == rhs.gpuTextureBytes) &&
+           (lhs.sceneObjects == rhs.sceneObjects) && (lhs.worldObjects == rhs.worldObjects);
 }
 
 void logSnapshot(const char* label, const eng::ResourceSnapshot& snapshot) {
@@ -116,10 +128,12 @@ bool sameFrameResources(const eng::ResourceSnapshot& lhs, const eng::ResourceSna
     return (lhs.liveMeshRequests == rhs.liveMeshRequests) && (lhs.cpuReadyMeshes == rhs.cpuReadyMeshes) &&
            (lhs.meshCpuBytes == rhs.meshCpuBytes) && (lhs.liveTextureRequests == rhs.liveTextureRequests) &&
            (lhs.cpuReadyTextures == rhs.cpuReadyTextures) && (lhs.textureCpuBytes == rhs.textureCpuBytes) &&
-           (lhs.gpuMeshes == rhs.gpuMeshes) && (lhs.gpuMeshBytes == rhs.gpuMeshBytes) &&
-           (lhs.gpuTextures == rhs.gpuTextures) && (lhs.reservedGpuTextures == rhs.reservedGpuTextures) &&
-           (lhs.gpuTextureBytes == rhs.gpuTextureBytes) && (lhs.sceneObjects == rhs.sceneObjects) &&
-           (lhs.worldObjects == rhs.worldObjects) && (lhs.transientBytes == rhs.transientBytes) &&
+           (lhs.liveDatasetRequests == rhs.liveDatasetRequests) && (lhs.cpuReadyDatasets == rhs.cpuReadyDatasets) &&
+           (lhs.datasetCpuBytes == rhs.datasetCpuBytes) && (lhs.gpuMeshes == rhs.gpuMeshes) &&
+           (lhs.gpuMeshBytes == rhs.gpuMeshBytes) && (lhs.gpuTextures == rhs.gpuTextures) &&
+           (lhs.reservedGpuTextures == rhs.reservedGpuTextures) && (lhs.gpuTextureBytes == rhs.gpuTextureBytes) &&
+           (lhs.sceneObjects == rhs.sceneObjects) && (lhs.worldObjects == rhs.worldObjects) &&
+           (lhs.transientBytes == rhs.transientBytes) &&
            (lhs.descriptorUpdates == rhs.descriptorUpdates) && (lhs.pipelineCount == rhs.pipelineCount) &&
            (lhs.pipelineCreations == rhs.pipelineCreations) && (lhs.shadowResolution == rhs.shadowResolution) &&
            (lhs.shadowMemoryBytes == rhs.shadowMemoryBytes) && (lhs.instanceBufferCount == rhs.instanceBufferCount) &&
@@ -242,7 +256,7 @@ bool runTransitionStress(eng::Engine& engine, const Options& options) {
     return true;
 }
 
-bool runFrameLifetimeStress(eng::Engine& engine) {
+bool runFrameLifetimeStress(eng::Engine& engine, const Options& options) {
     if (!buildInstancedWorld(engine, kFrameLifetimeInstances)) {
         NXT_LOG_ERROR(Engine, None, "stress: failed to build frame-lifetime world");
         return false;
@@ -255,6 +269,67 @@ bool runFrameLifetimeStress(eng::Engine& engine) {
 
     const eng::ResourceSnapshot baseline = engine.resourceSnapshot();
     logFrameSnapshot("frame-baseline", baseline);
+
+    std::uint32_t datasetLoadingFrames = 0;
+    std::uint64_t datasetMaxFrameNs = 0;
+    if (options.features.data) {
+        const assets::dataset::DatasetId datasetId = engine.requestDataset(options.dataPath.string());
+        if (!datasetId.valid()) {
+            NXT_LOG_ERROR(Engine, None, "stress: dataset request rejected path={}", options.dataPath.string());
+            return false;
+        }
+        NXT_LOG_INFO(Engine, None, "stress: dataset request id={} path={} requestLatency={:.3f}ms", datasetId.value,
+                     options.dataPath.string(), nsToMs(engine.lastDatasetTiming().requestLatencyNs));
+
+        bool datasetReady = false;
+        while (datasetLoadingFrames < kDatasetReadyMaxFrames) {
+            const auto frameStart = std::chrono::steady_clock::now();
+            if (engine.runFrames(1) != 1) {
+                NXT_LOG_ERROR(Engine, None, "stress: dataset loading frame interrupted: frame={}",
+                              datasetLoadingFrames);
+                return false;
+            }
+            const auto frameElapsed = std::chrono::steady_clock::now() - frameStart;
+            const std::uint64_t frameNs =
+                static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(frameElapsed).count());
+            datasetMaxFrameNs = std::max(datasetMaxFrameNs, frameNs);
+            ++datasetLoadingFrames;
+
+            const assets::dataset::DatasetStatus status = engine.datasetStatus(datasetId);
+            if ((status.state == assets::dataset::DatasetState::Failed) ||
+                (status.state == assets::dataset::DatasetState::Cancelled)) {
+                NXT_LOG_ERROR(Engine, None, "stress: dataset failed during loading state={} error={}",
+                              assets::dataset::toString(status.state),
+                              assets::dataset::toString(status.error.code));
+                return false;
+            }
+            if (status.state == assets::dataset::DatasetState::Ready) {
+                datasetReady = true;
+                break;
+            }
+        }
+        if (!datasetReady) {
+            NXT_LOG_ERROR(Engine, None, "stress: dataset not ready within {} frames", kDatasetReadyMaxFrames);
+            return false;
+        }
+
+        const eng::AssetLoader::DatasetTiming& timing = engine.lastDatasetTiming();
+        const eng::ResourceSnapshot readySnapshot = engine.resourceSnapshot();
+        NXT_LOG_INFO(Engine, None,
+                     "stress: dataset ready loadingFrames={} requestLatency={:.3f}ms ready={:.3f}ms upload={:.3f}ms "
+                     "uploadCpu={:.3f}ms uploadGpu={:.3f}ms uploadFrames={} maxLoadingFrame={:.3f}ms "
+                     "datasetCpuBytes={} volumeBytes={}",
+                     datasetLoadingFrames, nsToMs(timing.requestLatencyNs), nsToMs(timing.requestToReadyNs),
+                     nsToMs(timing.uploadNs), nsToMs(timing.uploadCpuNs), nsToMs(timing.uploadGpuNs),
+                     timing.uploadFrames, nsToMs(datasetMaxFrameNs), readySnapshot.datasetCpuBytes,
+                     readySnapshot.volumeMemoryBytes);
+        if (!sameFrameResources(readySnapshot, baseline)) {
+            logFrameSnapshot("frame-ready", readySnapshot);
+            logFrameSnapshot("frame-expected", baseline);
+            NXT_LOG_ERROR(Engine, None, "stress: resources did not return to baseline after dataset ready");
+            return false;
+        }
+    }
 
     for (std::uint32_t frame = 0; frame < kFrameLifetimeFrames; ++frame) {
         if (engine.runFrames(1) != 1) {
@@ -276,9 +351,16 @@ bool runFrameLifetimeStress(eng::Engine& engine) {
         }
     }
 
-    NXT_LOG_INFO(Engine, None,
-                 "stress: frame-lifetime warmup={} frames={} pipelineCreations=0 baselineRestored=true",
-                 kFrameLifetimeWarmupFrames, kFrameLifetimeFrames);
+    if (options.features.data) {
+        NXT_LOG_INFO(Engine, None,
+                     "stress: frame-lifetime warmup={} frames={} datasetLoadingFrames={} pipelineCreations=0 "
+                     "baselineRestored=true",
+                     kFrameLifetimeWarmupFrames, kFrameLifetimeFrames, datasetLoadingFrames);
+    } else {
+        NXT_LOG_INFO(Engine, None,
+                     "stress: frame-lifetime warmup={} frames={} pipelineCreations=0 baselineRestored=true",
+                     kFrameLifetimeWarmupFrames, kFrameLifetimeFrames);
+    }
     return true;
 }
 

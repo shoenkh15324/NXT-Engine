@@ -118,11 +118,10 @@ bool validateOptions(const Options& options) {
          options.transitionSpecified || options.cameraMoveSpecified || !options.features.cameraEnabled ||
          options.cameraMotionSpecified || options.fovSpecified || options.nearSpecified || options.farSpecified ||
          options.transformSpecified || options.sceneKind.has_value() || options.cameraEyeSpecified ||
-         options.cameraTargetSpecified || options.cameraUpSpecified || options.features.data ||
-         !options.dataPath.empty())) {
+         options.cameraTargetSpecified || options.cameraUpSpecified)) {
         std::fprintf(stderr, "--stress cannot be combined with --mesh, --texture, --objects, --instances, --benchmark, "
                              "--transition-at, --camera-move, --camera, --camera-motion, --fov, --near, --far, "
-                             "--scene, --camera-eye/target/up, --transform, or --data\n");
+                             "--scene, --camera-eye/target/up, or --transform\n");
         return false;
     }
 

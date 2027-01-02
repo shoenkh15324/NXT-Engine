@@ -186,18 +186,22 @@ assets::TextureHandle AssetLoader::requestTexture(std::string path, assets::Asse
 }
 
 assets::dataset::DatasetId AssetLoader::requestDataset(std::string path) {
+    core::time::Timer requestTimer;
+    datasetTiming_ = DatasetTiming{};
+
     // 교체: 진행 중인 이전 요청만 취소한다. 활성 볼륨은 새 요청이 Ready가 될 때까지 유지된다.
     if (pendingDataset_.has_value()) {
         cancelPendingDataset();
     }
 
     const assets::dataset::DatasetId id = datasetService_.beginRequest(path);
-    core::time::Timer requestTimer;
 
     // 데이터셋은 씬에 묶지 않는다(세대 0). 씬 전환과 무관하게 완료를 반영한다.
     const assets::DatasetHandle handle = assetLoader_->requestDataset(path, 0);
     if (!handle.valid()) {
-        NXT_LOG_ERROR(Assets, Loaders, "dataset request rejected: id={} loader busy path={}", id.value, path);
+        datasetTiming_.requestLatencyNs = requestTimer.elapsedNs();
+        NXT_LOG_ERROR(Assets, Loaders, "dataset request rejected: id={} loader busy path={} requestLatency={:.3f}ms",
+                      id.value, path, nsToMs(datasetTiming_.requestLatencyNs));
         (void)datasetService_.markFailed(id, assets::dataset::DatasetError{
                                                    .code = assets::dataset::DatasetErrorCode::MemoryLimitExceeded,
                                                    .stage = assets::dataset::DatasetStage::Parse,
@@ -207,15 +211,19 @@ assets::dataset::DatasetId AssetLoader::requestDataset(std::string path) {
 
     (void)assetManager_.setOwnership<assets::CpuDataset>(handle, assets::AssetOwnership::App);
     (void)datasetService_.markLoading(id);
+    datasetTiming_.requestLatencyNs = requestTimer.elapsedNs();
     pendingDataset_ = PendingDataset{
         .id = id,
         .handle = handle,
+        .uploadCpuNs = 0,
+        .uploadGpuNs = 0,
         .requestTimer = requestTimer,
         .uploadTimer = core::time::Timer{},
     };
 
-    NXT_LOG_INFO(Assets, Loaders, "dataset request: id={} generation={} path={} state=loading stage=parse",
-                 id.value, datasetService_.generation(), path);
+    NXT_LOG_INFO(Assets, Loaders,
+                 "dataset request: id={} generation={} path={} state=loading stage=parse requestLatency={:.3f}ms",
+                 id.value, datasetService_.generation(), path, nsToMs(datasetTiming_.requestLatencyNs));
     return id;
 }
 
@@ -445,10 +453,12 @@ void AssetLoader::pumpDatasets(UploadBudget& budget) {
     if (dataset == nullptr) {
         return;
     }
+    peakDatasetCpuBytes_ = std::max(peakDatasetCpuBytes_, dataset->byteSize());
 
     if (!pending.uploadStarted) {
         if (budget.bytesLeft < kDatasetVolumeTexelBytes) {
             ++assetTotals_.uploadDeferred;
+            ++assetTotals_.datasetUploadDeferred;
             return;
         }
         const std::uint64_t totalUploadBytes = renderer_.volumeUploadBytes();
@@ -469,18 +479,25 @@ void AssetLoader::pumpDatasets(UploadBudget& budget) {
         pending.uploadStarted = true;
         pending.totalUploadBytes = totalUploadBytes;
         pending.uploadedBytes = 0;
+        pending.uploadCpuNs = 0;
+        pending.uploadGpuNs = 0;
         pending.uploadTimer.reset();
+        datasetTiming_.requestToCpuReadyNs = pending.requestTimer.elapsedNs();
 
         NXT_LOG_INFO(Assets, Loaders,
                      "dataset upload start: id={} path={} state=uploading stage=upload dims={}x{}x{} "
-                     "totalUploadBytes={} targetSize={}",
+                     "totalUploadBytes={} targetSize={} requestToCpuReady={:.3f}ms",
                      pending.id.value, metadata.sourcePath.string(), metadata.dims[0], metadata.dims[1],
-                     metadata.dims[2], totalUploadBytes, renderer_.volumeTextureSize());
+                     metadata.dims[2], totalUploadBytes, renderer_.volumeTextureSize(),
+                     nsToMs(datasetTiming_.requestToCpuReadyNs));
     }
+
+    ++datasetTiming_.uploadFrames;
 
     while (pending.uploadedBytes < pending.totalUploadBytes) {
         if (budget.bytesLeft < kDatasetVolumeTexelBytes) {
             ++assetTotals_.uploadDeferred;
+            ++assetTotals_.datasetUploadDeferred;
             return;
         }
 
@@ -489,6 +506,7 @@ void AssetLoader::pumpDatasets(UploadBudget& budget) {
         const std::uint64_t chunkVoxels = budgetChunkBytes / kDatasetVolumeTexelBytes;
         if (chunkVoxels == 0) {
             ++assetTotals_.uploadDeferred;
+            ++assetTotals_.datasetUploadDeferred;
             return;
         }
 
@@ -496,8 +514,10 @@ void AssetLoader::pumpDatasets(UploadBudget& budget) {
             static_cast<std::size_t>(chunkVoxels) * assets::dataset::kDatasetVolumeChannels;
         datasetScratch_.resize(floatCount);
         const std::uint64_t firstVoxel = pending.uploadedBytes / kDatasetVolumeTexelBytes;
+        core::time::Timer mapTimer;
         const std::size_t mapped = assets::dataset::mapDatasetVolumeRange(
             *dataset, renderer_.volumeTextureSize(), firstVoxel, chunkVoxels, datasetScratch_);
+        const std::uint64_t mapNs = mapTimer.elapsedNs();
         if (mapped != chunkVoxels) {
             ++assetTotals_.datasetFailed;
             ++assetTotals_.uploadDropped;
@@ -509,8 +529,10 @@ void AssetLoader::pumpDatasets(UploadBudget& budget) {
             return;
         }
 
+        core::time::Timer appendTimer;
         const nxt::renderer::VolumeUploadResult appended =
             renderer_.appendVolumeUpload(std::as_bytes(std::span{datasetScratch_}));
+        const std::uint64_t appendNs = appendTimer.elapsedNs();
         if (!appended.ok || (appended.consumedBytes == 0)) {
             ++assetTotals_.datasetFailed;
             ++assetTotals_.uploadDropped;
@@ -522,6 +544,10 @@ void AssetLoader::pumpDatasets(UploadBudget& budget) {
             return;
         }
 
+        const std::uint64_t gpuCommitNs = appended.commitNs;
+        const std::uint64_t appendCpuNs = (appendNs > gpuCommitNs) ? (appendNs - gpuCommitNs) : 0u;
+        pending.uploadCpuNs += mapNs + appendCpuNs;
+        pending.uploadGpuNs += gpuCommitNs;
         pending.uploadedBytes += appended.consumedBytes;
         budget.bytesLeft -= appended.consumedBytes;
         (void)datasetService_.markUploadProgress(pending.id, pending.uploadedBytes);
@@ -530,8 +556,12 @@ void AssetLoader::pumpDatasets(UploadBudget& budget) {
             const assets::dataset::DatasetId id = pending.id;
             const std::string path{datasetService_.status(id).sourcePath};
             const std::uint64_t uploadedBytes = pending.uploadedBytes;
-            const double uploadMs = nsToMs(pending.uploadTimer.elapsedNs());
-            const double requestToReadyMs = nsToMs(pending.requestTimer.elapsedNs());
+            datasetTiming_.requestToReadyNs = pending.requestTimer.elapsedNs();
+            datasetTiming_.uploadNs = pending.uploadTimer.elapsedNs();
+            datasetTiming_.uploadCpuNs = pending.uploadCpuNs;
+            datasetTiming_.uploadGpuNs = pending.uploadGpuNs;
+            const double uploadMs = nsToMs(datasetTiming_.uploadNs);
+            const double requestToReadyMs = nsToMs(datasetTiming_.requestToReadyNs);
             (void)datasetService_.markReady(id);
 
             NXT_LOG_INFO(Assets, Loaders,
@@ -539,6 +569,13 @@ void AssetLoader::pumpDatasets(UploadBudget& budget) {
                          "readBytes={} uploadBytes={} upload={:.3f}ms requestToReady={:.3f}ms",
                          id.value, path, datasetService_.status(id).readBytes, uploadedBytes, uploadMs,
                          requestToReadyMs);
+            NXT_LOG_INFO(Assets, Loaders,
+                         "dataset timing: id={} requestLatency={:.3f}ms requestToCpuReady={:.3f}ms ready={:.3f}ms "
+                         "upload={:.3f}ms uploadCpu={:.3f}ms uploadGpu={:.3f}ms uploadFrames={}",
+                         id.value, nsToMs(datasetTiming_.requestLatencyNs),
+                         nsToMs(datasetTiming_.requestToCpuReadyNs), requestToReadyMs, uploadMs,
+                         nsToMs(datasetTiming_.uploadCpuNs), nsToMs(datasetTiming_.uploadGpuNs),
+                         datasetTiming_.uploadFrames);
 
             ++assetTotals_.uploads;
             ++assetTotals_.datasetUploads;
@@ -836,6 +873,7 @@ const AssetLoader::AssetTotals& AssetLoader::totals() const noexcept {
 
 void AssetLoader::clearTotals() noexcept {
     assetTotals_ = {};
+    peakDatasetCpuBytes_ = 0;
 }
 
 std::size_t AssetLoader::workerCount() const noexcept {

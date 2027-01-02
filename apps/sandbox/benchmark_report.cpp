@@ -337,8 +337,14 @@ std::string assetsJson(const engine::AssetLoader::AssetTotals& totals) {
     object.number("bytes", "{}", totals.uploadBytes);
     object.number("datasetUploadBytes", "{}", totals.datasetUploadBytes);
     object.number("deferred", "{}", totals.uploadDeferred);
+    object.number("datasetDeferred", "{}", totals.datasetUploadDeferred);
     object.number("dropped", "{}", totals.uploadDropped);
     return object.finish();
+}
+
+[[nodiscard]]
+constexpr double nsToMs(std::uint64_t nanoseconds) noexcept {
+    return static_cast<double>(nanoseconds) / 1.0e6;
 }
 
 [[nodiscard]]
@@ -354,6 +360,23 @@ std::string datasetJson(const engine::BenchmarkResult& result) {
     object.number("uploadedBytes", "{}", status.uploadedBytes);
     object.number("totalBytes", "{}", status.totalBytes);
     object.number("totalUploadBytes", "{}", status.totalUploadBytes);
+    if (status.metadata.has_value()) {
+        const ::nxt::assets::dataset::DatasetMetadata& metadata = *status.metadata;
+        object.stringField("format", ::nxt::assets::dataset::toString(metadata.format));
+        object.stringField("scalarType", ::nxt::assets::dataset::toString(metadata.scalarType));
+        object.number("dimX", "{}", metadata.dims[0]);
+        object.number("dimY", "{}", metadata.dims[1]);
+        object.number("dimZ", "{}", metadata.dims[2]);
+        object.number("fileBytes", "{}", metadata.fileBytes);
+    }
+    const engine::AssetLoader::DatasetTiming& timing = result.datasetTiming;
+    object.number("requestLatencyMs", "{:.3f}", nsToMs(timing.requestLatencyNs));
+    object.number("requestToCpuReadyMs", "{:.3f}", nsToMs(timing.requestToCpuReadyNs));
+    object.number("readyMs", "{:.3f}", nsToMs(timing.requestToReadyNs));
+    object.number("uploadMs", "{:.3f}", nsToMs(timing.uploadNs));
+    object.number("uploadCpuMs", "{:.3f}", nsToMs(timing.uploadCpuNs));
+    object.number("uploadGpuMs", "{:.3f}", nsToMs(timing.uploadGpuNs));
+    object.number("uploadFrames", "{}", timing.uploadFrames);
     return object.finish();
 }
 
@@ -362,6 +385,8 @@ std::string peakJson(const engine::BenchmarkResult& result) {
     JsonObject object;
     object.number("cpuBytes", "{}", result.peakCpuBytes);
     object.number("gpuBytes", "{}", result.peakGpuBytes);
+    object.number("datasetCpuBytes", "{}", result.peakDatasetCpuBytes);
+    object.number("volumeMemoryBytes", "{}", result.peakVolumeMemoryBytes);
     object.number("meshes", "{}", result.peakMeshes);
     object.number("textures", "{}", result.peakTextures);
     object.number("reservedTextures", "{}", result.peakReservedTextures);

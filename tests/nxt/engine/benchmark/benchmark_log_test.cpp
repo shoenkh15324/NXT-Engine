@@ -75,12 +75,39 @@ TEST_CASE("benchmark assets line includes dataset counters (6-C1)") {
     result.assetTotals.datasetFailed = 1;
     result.assetTotals.datasetUploads = 2;
     result.assetTotals.datasetUploadBytes = 1048576;
+    result.assetTotals.datasetUploadDeferred = 3;
 
     const std::string line = nxt::engine::formatBenchmarkAssetsLine(result);
     CHECK(line.find("datasetCompleted=2") != std::string::npos);
     CHECK(line.find("datasetFailed=1") != std::string::npos);
     CHECK(line.find("datasetUploads=2") != std::string::npos);
     CHECK(line.find("datasetUploadBytes=1048576") != std::string::npos);
+    CHECK(line.find("datasetDeferred=3") != std::string::npos);
+}
+
+TEST_CASE("benchmark dataset timing line includes request ready and upload phases (6-C4)") {
+    nxt::engine::BenchmarkResult result;
+    result.datasetTiming.requestLatencyNs = 250000;
+    result.datasetTiming.requestToCpuReadyNs = 2500000;
+    result.datasetTiming.requestToReadyNs = 5000000;
+    result.datasetTiming.uploadNs = 2500000;
+    result.datasetTiming.uploadCpuNs = 1500000;
+    result.datasetTiming.uploadGpuNs = 800000;
+    result.datasetTiming.uploadFrames = 4;
+
+    const std::string line = nxt::engine::formatBenchmarkDatasetTimingLine(result);
+    CHECK(line.starts_with("benchmark: dataset timing requestLatency=0.250ms"));
+    CHECK(line.find("requestToCpuReady=2.500ms") != std::string::npos);
+    CHECK(line.find("ready=5.000ms") != std::string::npos);
+    CHECK(line.find("upload=2.500ms") != std::string::npos);
+    CHECK(line.find("uploadCpu=1.500ms") != std::string::npos);
+    CHECK(line.find("uploadGpu=0.800ms") != std::string::npos);
+    CHECK(line.find("uploadFrames=4") != std::string::npos);
+
+    result.peakDatasetCpuBytes = 65536;
+    const std::string memoryLine =
+        nxt::engine::formatBenchmarkMemoryLine(result, nxt::renderer::RendererGraphStats{});
+    CHECK(memoryLine.find("datasetCpuBytes=65536") != std::string::npos);
 }
 
 TEST_CASE("benchmark dataset line includes state progress bytes and error (6-C2)") {

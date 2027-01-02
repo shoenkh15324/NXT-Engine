@@ -32,6 +32,8 @@ BenchmarkResult Engine::runBenchmark(std::size_t warmupFrames, std::size_t frame
     // frame()이 끝난 뒤에 읽으므로 프레임 CPU 시간에 섞이지 않는다.
     std::uint64_t peakCpuBytes = 0;
     std::uint64_t peakGpuBytes = 0;
+    std::uint64_t peakDatasetCpuBytes = 0;
+    std::uint64_t peakVolumeMemoryBytes = 0;
     std::size_t peakMeshes = 0;
     std::size_t peakTextures = 0;
     std::size_t peakReservedTextures = 0;
@@ -54,6 +56,8 @@ BenchmarkResult Engine::runBenchmark(std::size_t warmupFrames, std::size_t frame
         const ResourceSnapshot sample = resourceSnapshot();
         peakCpuBytes = std::max(peakCpuBytes, sample.meshCpuBytes + sample.textureCpuBytes);
         peakGpuBytes = std::max(peakGpuBytes, sample.gpuMeshBytes + sample.gpuTextureBytes);
+        peakDatasetCpuBytes = std::max(peakDatasetCpuBytes, sample.datasetCpuBytes);
+        peakVolumeMemoryBytes = std::max(peakVolumeMemoryBytes, sample.volumeMemoryBytes);
         peakMeshes = std::max(peakMeshes, sample.gpuMeshes);
         peakTextures = std::max(peakTextures, sample.gpuTextures);
         peakReservedTextures = std::max(peakReservedTextures, sample.reservedGpuTextures);
@@ -73,6 +77,7 @@ BenchmarkResult Engine::runBenchmark(std::size_t warmupFrames, std::size_t frame
         }
     }
     const core::time::Timestamp measureEnd = core::time::now();
+    peakDatasetCpuBytes = std::max(peakDatasetCpuBytes, assetLoader_->peakDatasetCpuBytes());
 
     // 마지막 레인 수만큼의 표본은 fence 신호를 기다려야 통계에 들어간다. 여기서
     // 비우지 않으면 리포트가 마지막 2~3프레임을 빠뜨린다.
@@ -95,6 +100,7 @@ BenchmarkResult Engine::runBenchmark(std::size_t warmupFrames, std::size_t frame
     benchmarkResult.graphStats = graphStats;
     benchmarkResult.assetTotals = assetLoader_->totals();
     benchmarkResult.dataset = assetLoader_->latestDatasetStatus();
+    benchmarkResult.datasetTiming = assetLoader_->lastDatasetTiming();
     benchmarkResult.transferFunction = transferFunction();
     benchmarkResult.transferFunctionHash = transferFunctionHash();
     benchmarkResult.transferFunctionKey = transferFunctionKey();
@@ -103,6 +109,8 @@ BenchmarkResult Engine::runBenchmark(std::size_t warmupFrames, std::size_t frame
     benchmarkResult.transferFunctionUploadTotalBytes = transferFunctionUploadTotalBytes();
     benchmarkResult.peakCpuBytes = peakCpuBytes;
     benchmarkResult.peakGpuBytes = peakGpuBytes;
+    benchmarkResult.peakDatasetCpuBytes = peakDatasetCpuBytes;
+    benchmarkResult.peakVolumeMemoryBytes = peakVolumeMemoryBytes;
     benchmarkResult.peakMeshes = peakMeshes;
     benchmarkResult.peakTextures = peakTextures;
     benchmarkResult.peakReservedTextures = peakReservedTextures;
@@ -118,6 +126,7 @@ BenchmarkResult Engine::runBenchmark(std::size_t warmupFrames, std::size_t frame
     NXT_LOG_INFO(Engine, FrameLoop, "{}", formatBenchmarkTimingLine(summary, graphStats));
     NXT_LOG_INFO(Engine, FrameLoop, "{}", formatBenchmarkAssetsLine(benchmarkResult));
     NXT_LOG_INFO(Engine, FrameLoop, "{}", formatBenchmarkDatasetLine(benchmarkResult));
+    NXT_LOG_INFO(Engine, FrameLoop, "{}", formatBenchmarkDatasetTimingLine(benchmarkResult));
     NXT_LOG_INFO(Engine, FrameLoop, "{}", formatBenchmarkTransferFunctionLine(benchmarkResult));
     NXT_LOG_INFO(Engine, FrameLoop, "{}", formatBenchmarkMemoryLine(benchmarkResult, graphStats));
 

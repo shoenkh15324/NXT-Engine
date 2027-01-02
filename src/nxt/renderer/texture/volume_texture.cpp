@@ -3,6 +3,7 @@
 #include <cmath>
 #include <cstring>
 #include <functional>
+#include <nxt/core/diagnostics/assert.hpp>
 #include <nxt/core/diagnostics/log.hpp>
 #include <nxt/renderer/texture/volume_texture.hpp>
 #include <span>
@@ -87,6 +88,7 @@ VolumeTexture::VolumeTexture(const rhi::Device& device, std::span<const std::uin
     sampler_ = rhi::createSampler(device_, volumeSamplerDesc());
 
     uploadInitialData();
+    createSampleResources();
     ProbeExpectation initialExpected{};
     for (std::uint32_t probe = 0u; probe < kVolumeSampleProbeCount; ++probe) {
         const VolumeProbeTexel texel = volumeProbeTexel(probe, size_);
@@ -171,7 +173,7 @@ void VolumeTexture::uploadInitialData() {
     rhi::destroyBuffer(device_, staging);
 }
 
-void VolumeTexture::validateSamples(rhi::ImageView targetView, const ProbeExpectation& expected) {
+void VolumeTexture::createSampleResources() {
     const rhi::Shader shader = rhi::createShader(device_, samplerShader_);
     const std::array<rhi::DescriptorBinding, 2> bindings{{
         {.binding = kVolumeSampleSamplerBinding,
@@ -183,26 +185,25 @@ void VolumeTexture::validateSamples(rhi::ImageView targetView, const ProbeExpect
          .stage = rhi::ShaderStage::Compute,
          .count = 1},
     }};
-    const rhi::DescriptorSetLayout setLayout =
-        rhi::createDescriptorSetLayout(device_, rhi::DescriptorSetLayoutDesc{.bindings = bindings});
-    const rhi::DescriptorPool pool = rhi::createDescriptorPool(device_, rhi::DescriptorPoolDesc{
-                                                                            .maxSets = 1u,
-                                                                            .combinedImageSamplers = 1u,
-                                                                            .storageBuffers = 1u,
-                                                                        });
-    const rhi::DescriptorSet set = rhi::allocateDescriptorSet(device_, pool, setLayout);
+    sampleSetLayout_ = rhi::createDescriptorSetLayout(device_, rhi::DescriptorSetLayoutDesc{.bindings = bindings});
+    samplePool_ = rhi::createDescriptorPool(device_, rhi::DescriptorPoolDesc{
+                                                          .maxSets = 1u,
+                                                          .combinedImageSamplers = 1u,
+                                                          .storageBuffers = 1u,
+                                                      });
+    sampleSet_ = rhi::allocateDescriptorSet(device_, samplePool_, sampleSetLayout_);
 
-    const rhi::BufferAllocation output = rhi::createBuffer(
+    sampleOutput_ = rhi::createBuffer(
         device_, rhi::BufferDesc{
                      .size = kVolumeSampleOutputBytes,
                      .usage = rhi::BufferUsage::Storage,
                      .memoryProperty = rhi::MemoryProperty::HostVisible | rhi::MemoryProperty::HostCoherent,
                  });
-    void* mapped = rhi::mapMemory(device_, output.memory, 0, static_cast<std::size_t>(kVolumeSampleOutputBytes));
-    std::memset(mapped, 0, static_cast<std::size_t>(kVolumeSampleOutputBytes));
-
-    rhi::updateCombinedImageSampler(device_, set, kVolumeSampleSamplerBinding, targetView, sampler_);
-    rhi::updateStorageBuffer(device_, set, kVolumeSampleOutputBinding, output.buffer, 0, kVolumeSampleOutputBytes);
+    sampleOutputMapped_ =
+        rhi::mapMemory(device_, sampleOutput_.memory, 0, static_cast<std::size_t>(kVolumeSampleOutputBytes));
+    std::memset(sampleOutputMapped_, 0, static_cast<std::size_t>(kVolumeSampleOutputBytes));
+    rhi::updateStorageBuffer(device_, sampleSet_, kVolumeSampleOutputBinding, sampleOutput_.buffer, 0,
+                             kVolumeSampleOutputBytes);
 
     const std::array<rhi::PushConstantRange, 1> pushConstantRanges{{
         rhi::PushConstantRange{
@@ -211,12 +212,50 @@ void VolumeTexture::validateSamples(rhi::ImageView targetView, const ProbeExpect
             .size = static_cast<std::uint32_t>(sizeof(VolumeSamplePushConstants)),
         },
     }};
-    const std::array<rhi::DescriptorSetLayout, 1> setLayouts{setLayout};
-    const rhi::ComputePipeline pipeline = rhi::createComputePipeline(device_, rhi::ComputePipelineDesc{
-                                                                                  .computeShader = shader,
-                                                                                  .pushConstants = pushConstantRanges,
-                                                                                  .descriptorSetLayouts = setLayouts,
-                                                                              });
+    const std::array<rhi::DescriptorSetLayout, 1> setLayouts{sampleSetLayout_};
+    samplePipeline_ = rhi::createComputePipeline(device_, rhi::ComputePipelineDesc{
+                                                              .computeShader = shader,
+                                                              .pushConstants = pushConstantRanges,
+                                                              .descriptorSetLayouts = setLayouts,
+                                                          });
+    rhi::destroyShader(device_, shader);
+}
+
+void VolumeTexture::destroySampleResources() noexcept {
+    if (samplePipeline_.valid()) {
+        rhi::destroyComputePipeline(device_, samplePipeline_);
+        samplePipeline_ = {};
+    }
+    if (samplePool_.valid()) {
+        if (sampleSet_.valid()) {
+            rhi::freeDescriptorSet(device_, samplePool_, sampleSet_);
+            sampleSet_ = {};
+        }
+        rhi::destroyDescriptorPool(device_, samplePool_);
+        samplePool_ = {};
+    }
+    if (sampleSetLayout_.valid()) {
+        rhi::destroyDescriptorSetLayout(device_, sampleSetLayout_);
+        sampleSetLayout_ = {};
+    }
+    if ((sampleOutputMapped_ != nullptr) && sampleOutput_.buffer.valid()) {
+        rhi::unmapMemory(device_, sampleOutput_.memory);
+        sampleOutputMapped_ = nullptr;
+    }
+    if (sampleOutput_.buffer.valid()) {
+        rhi::destroyBuffer(device_, sampleOutput_);
+        sampleOutput_ = {};
+    }
+}
+
+void VolumeTexture::validateSamples(rhi::ImageView targetView, const ProbeExpectation& expected) {
+    NXT_ASSERT_MSG(samplePipeline_.valid() && sampleSet_.valid() && (sampleOutputMapped_ != nullptr),
+                   "volume sample validation resources are missing");
+    if (!samplePipeline_.valid() || !sampleSet_.valid() || (sampleOutputMapped_ == nullptr)) {
+        return;
+    }
+
+    rhi::updateCombinedImageSampler(device_, sampleSet_, kVolumeSampleSamplerBinding, targetView, sampler_);
 
     const VolumeSamplePushConstants constants{
         .width = size_,
@@ -225,13 +264,13 @@ void VolumeTexture::validateSamples(rhi::ImageView targetView, const ProbeExpect
         .probeCount = kVolumeSampleProbeCount,
     };
     submitOnce([&](rhi::CommandEncoder& encoder) {
-        encoder.setComputePipeline(pipeline);
-        encoder.bindDescriptorSet(set, kVolumeSampleSet);
+        encoder.setComputePipeline(samplePipeline_);
+        encoder.bindDescriptorSet(sampleSet_, kVolumeSampleSet);
         encoder.pushConstants(rhi::ShaderStage::Compute, std::as_bytes(std::span{&constants, 1}));
         encoder.dispatch(1u, 1u, 1u);
     });
 
-    const float* observed = static_cast<const float*>(mapped);
+    const float* observed = static_cast<const float*>(sampleOutputMapped_);
     std::uint32_t matches = 0u;
     std::uint32_t mismatches = 0u;
     float maxDelta = 0.0f;
@@ -261,14 +300,6 @@ void VolumeTexture::validateSamples(rhi::ImageView targetView, const ProbeExpect
     validationMatches_ = matches;
     validationMismatches_ = mismatches;
     validationMaxDelta_ = maxDelta;
-
-    rhi::unmapMemory(device_, output.memory);
-    rhi::destroyComputePipeline(device_, pipeline);
-    rhi::freeDescriptorSet(device_, pool, set);
-    rhi::destroyDescriptorPool(device_, pool);
-    rhi::destroyDescriptorSetLayout(device_, setLayout);
-    rhi::destroyBuffer(device_, output);
-    rhi::destroyShader(device_, shader);
 
     NXT_LOG_INFO(Renderer, Texture,
                  "volume sample validation: probes={} matched={} mismatched={} maxDelta={:.6f} tolerance={:.6f} "
@@ -473,6 +504,7 @@ void VolumeTexture::destroy() noexcept {
     destroyed_ = true;
 
     cancelUpload();
+    destroySampleResources();
 
     // 검증용 descriptor set은 생성 안에서 이미 해제했다. 여기에는 장수 자원만 남는다.
     if (sampler_.valid()) {
