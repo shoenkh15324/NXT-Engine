@@ -133,6 +133,9 @@ ResourceSnapshot Engine::resourceSnapshot() const noexcept {
         .liveTextureRequests = cpu.liveTextureRequests,
         .cpuReadyTextures = cpu.cpuImages,
         .textureCpuBytes = cpu.cpuImageBytes,
+        .liveDatasetRequests = cpu.liveDatasetRequests,
+        .cpuReadyDatasets = cpu.cpuDatasets,
+        .datasetCpuBytes = cpu.cpuDatasetBytes,
         .gpuMeshes = meshes.count,
         .gpuMeshBytes = meshes.gpuBytes,
         .gpuTextures = textures.count,
@@ -175,16 +178,17 @@ void Engine::logFrameSummary() {
 
     const auto& assetStats = assetLoader_->totals();
     if ((assetStats.loadEvents != 0) || (assetStats.uploads != 0) || (assetStats.uploadDropped != 0) ||
-        (assetStats.uploadDeferred != 0)) {
+        (assetStats.uploadDeferred != 0) || (assetStats.datasetCompleted != 0) || (assetStats.datasetFailed != 0)) {
         NXT_LOG_INFO(Assets, Loaders,
-                     "assets: loadEvents={} completed={} meshCompleted={} textureCompleted={} failed={} "
-                     "meshFailed={} textureFailed={} unreferenced={} stale={} uploads={} meshUploads={} "
-                     "textureUploads={} bytes={} deferred={} dropped={}",
+                     "assets: loadEvents={} completed={} meshCompleted={} textureCompleted={} datasetCompleted={} "
+                     "failed={} meshFailed={} textureFailed={} datasetFailed={} unreferenced={} stale={} uploads={} "
+                     "meshUploads={} textureUploads={} bytes={} deferred={} dropped={}",
                      assetStats.loadEvents, assetStats.loadCompleted, assetStats.meshCompleted,
-                     assetStats.textureCompleted, assetStats.loadFailed, assetStats.meshFailed,
-                     assetStats.textureFailed, assetStats.textureUnreferenced, assetStats.loadStale, assetStats.uploads,
-                     assetStats.meshUploads, assetStats.textureUploads, assetStats.uploadBytes,
-                     assetStats.uploadDeferred, assetStats.uploadDropped);
+                     assetStats.textureCompleted, assetStats.datasetCompleted, assetStats.loadFailed,
+                     assetStats.meshFailed, assetStats.textureFailed, assetStats.datasetFailed,
+                     assetStats.textureUnreferenced, assetStats.loadStale, assetStats.uploads, assetStats.meshUploads,
+                     assetStats.textureUploads, assetStats.uploadBytes, assetStats.uploadDeferred,
+                     assetStats.uploadDropped);
     }
     assetLoader_->clearTotals();
     eventTotals_ = {};

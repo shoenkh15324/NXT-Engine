@@ -1,0 +1,6 @@
+nxt-dataset 1
+format=raw3
+dims=2,2,2
+scalar=uint8
+
+

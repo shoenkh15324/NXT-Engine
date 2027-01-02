@@ -1,6 +1,7 @@
 # 비동기 에셋 로딩·업로드 시퀀스
 
-이 문서는 glTF 메시와 텍스처 요청이 로딩 worker에서 파싱·디코딩되고, 메인 스레드의 프레임 경계에서 GPU 업로드와 World 게시까지 이어지는 **시간 순서와 스레드 경계**를 설명합니다.
+이 문서는 glTF 메시·텍스처·데이터셋 요청이 로딩 worker에서 파싱·디코딩되고, 메인 스레드의 프레임 경계에서 완료 반영·GPU 업로드·World 게시로 이어지는 **시간 순서와 스레드 경계**를 설명합니다.
+데이터셋은 6-C1에서 CPU 완료 반영까지 연결하며, GPU 볼륨 업로드·교체는 6-C2에서 이 경로의 `pump()` 예산에 추가합니다.
 
 파일이 어떤 형식으로 변환되는지는 [04-data-flow/mesh-loading.md](../04-data-flow/mesh-loading.md)와 [04-data-flow/texture-loading.md](../04-data-flow/texture-loading.md)에서 다룹니다.
 이 문서는 "언제, 어느 스레드가, 어떤 수명으로 처리하는가"에 집중합니다.
@@ -42,10 +43,10 @@ flowchart TB
 | 객체 | 소유자 | 스레드 | 역할 |
 |---|---|---|---|
 | `AssetManager` | `AssetLoader` | 메인 스레드만 | CPU 요청 슬롯, 상태, 오류, CPU 데이터 소유 |
-| `AsyncAssetLoader` | `AssetLoader` | 요청·pump는 메인, 파싱은 전용 worker | 파싱 잡 제출, 완료 이벤트 큐, pending 결과 저장소 |
+| `AsyncAssetLoader` | `AssetLoader` | 요청·pump는 메인, 파싱은 전용 worker | 메시·텍스처·데이터셋 파싱 잡 제출, 완료 이벤트 큐, pending 결과 저장소 |
 | `AssetLoader` | `Engine` | 메인 스레드 | 로딩 오케스트레이션, 예산 내 GPU 업로드, World 게시, 소유권 추적 |
 | `MaterialRegistry` | `AssetLoader` | 메인 스레드 | CPU `MaterialDesc` 슬롯 |
-| 로딩 worker Scheduler | `AsyncAssetLoader` | 전용 스레드 | 파일 읽기·glTF 파싱·이미지 디코딩 |
+| 로딩 worker Scheduler | `AsyncAssetLoader` | 전용 스레드 | 파일 읽기·glTF 파싱·이미지 디코딩·데이터셋 파싱 |
 | 프레임 worker Scheduler | `Engine` | 프레임 worker | 컬링만 수행. 로딩과 분리되어 `cull()`의 `waitIdle()`이 파싱을 기다리지 않음 |
 
 로딩 worker와 프레임 worker를 나누는 이유는 긴 파일 파싱이 컬링 잡 대기 시간에 섞이지 않게 하기 위해서입니다.
@@ -99,11 +100,26 @@ flowchart TB
 메시 요청 시점에는 `SceneProxy`가 아직 World에 없습니다.
 World 게시는 로딩과 GPU 업로드가 모두 끝난 `pump()`에서 일어납니다.
 
+### 2.3 데이터셋 요청: `Engine::requestDataset()` → `AssetLoader::requestDataset()` (6-C1)
+
+데이터셋은 GPU 핸들을 예약하지 않고 App 소유 CPU 요청으로 등록합니다.
+
+1. `AsyncAssetLoader::requestDataset(path)`으로 worker 파싱 잡을 제출합니다.
+   - 데이터셋 in-flight 한도(8)와 슬롯 고갈을 확인합니다.
+   - 성공하면 `AssetManager` 슬롯을 `Queued → Loading`으로 옮기고 `datasetHandles_`에 기록합니다.
+2. 요청 세대는 항상 0(App 소유)이라 씬 전환과 무관하게 완료됩니다.
+3. 파일 경로는 `contentRoot` 기준 상대 경로가 아니라 호출자가 준 파일시스템 경로를 그대로 씁니다.
+4. CPU 완료는 `AssetLoader::pump()`가 `AssetManager`의 `CpuReady`/`Failed`로 반영합니다.
+
+`Engine::dataset(handle)`은 `AssetManager::resolve<CpuDataset>()`가 준비된 경우에만
+`DatasetMetadata`와 float32 샘플을 노출합니다. `unloadDataset(handle)`은 요청을 unload하고
+목록에서 제거하며, 그 뒤 도착한 완료는 stale로 폐기합니다.
+
 ---
 
 ## 3. 로딩 worker 안의 파싱
 
-`AsyncAssetLoader::requestMesh()`와 `requestTexture()`는 각각 `submitMesh()`/`submitTexture()`로 전용 `Scheduler`에 잡을 하나 제출합니다.
+`AsyncAssetLoader::requestMesh()`·`requestTexture()`·`requestDataset()`은 각각 `submitMesh()`/`submitTexture()`/`submitDataset()`로 전용 `Scheduler`에 잡을 하나 제출합니다.
 
 ```mermaid
 sequenceDiagram
@@ -129,13 +145,15 @@ worker가 하는 일은 다음과 같습니다.
 
 - `meshParse_`가 주입되어 있으면 그 함수를, 아니면 `gltf::loadGltfFile(contentRoot, path)`를 호출합니다.
 - `textureParse_`가 주입되어 있으면 그 함수를, 아니면 `gltf::loadGltfTexture(contentRoot, path)`를 호출합니다.
-- 성공하면 CPU 결과(`CpuMesh`/`CpuImage`)와 sampler 정보를 요청 전용 `PendingMeshLoad`/`PendingTextureLoad`에 저장합니다.
-- 실패하면 오류 enum과 상세 문자열을 저장합니다.
+- `datasetParse_`가 주입되어 있으면 그 함수를, 아니면 `dataset::loadDatasetFile(path)`를 호출합니다.
+- 성공하면 CPU 결과(`CpuMesh`/`CpuImage`/`CpuDataset`)와 sampler·메타데이터를 요청 전용 `PendingMeshLoad`/`PendingTextureLoad`/`PendingDatasetLoad`에 저장합니다.
+- 실패하면 오류 코드와 상세 문자열을 저장합니다.
 - 읽기·파싱 시간(`readNs`, `parseNs`/`decodeNs`)과 시작·종료 시각을 기록합니다.
-- 완료 이벤트 `MeshLoadCompleted{handle, error, sceneGeneration}` 또는 `TextureLoadCompleted{...}`를 `EventQueue`에 게시합니다.
+- 완료 이벤트 `MeshLoadCompleted{handle, error, sceneGeneration}`, `TextureLoadCompleted{...}`, `DatasetLoadCompleted{...}`를 `EventQueue`에 게시합니다.
 
 worker는 `AssetManager`를 직접 건드리지 않습니다.
-완료 이벤트 큐 용량은 메시·텍스처 in-flight 한도 합의 두 배보다 크게 잡아, 최대 `2 × limit` 완료 이벤트가 쌓여도 publish가 실패하지 않게 합니다.
+완료 이벤트 큐와 잡 큐 용량은 메시·텍스처·데이터셋 in-flight 한도 합(기본 24)의 세 배보다 크게 잡아, 최대 `3 × limit` 완료 이벤트가 쌓여도 publish가 실패하지 않게 합니다.
+기본 `jobQueueCapacity`는 `3 * gltf::kGltfBudgets.inFlightRequests`(=24)이고 `eventCapacity` 기본 32는 이 조건을 만족합니다.
 그래도 queue가 가득 차면 worker는 `publish()`가 성공할 때까지 `yield()`로 재시도합니다.
 
 `AsyncAssetLoader`는 완료 이벤트 핸들러를 생성자에서 `Dispatcher`에 등록합니다.
@@ -271,6 +289,7 @@ CPU는 업로드 fence를 기다리지 않으며 업로드 슬롯 fence 대기�
 | 텍스처 파싱 실패 | `Failed` → unload | 예약 GPU 슬롯 파괴, pending 제거 | 단색 `baseColorFactor` |
 | `NoTextureReference` | `Failed` → unload | 예약 슬롯 파괴, dropped 카운트 안 함 | 단색 `baseColorFactor` |
 | 텍스처 업로드 상한·실패 | unload | 예약 슬롯 파괴(또는 `fillTexture`가 정리) | 단색 `baseColorFactor` |
+| 데이터셋 파싱 실패 | `Failed` → unload | 해당 없음 | 기존 데이터·씬 유지, 오류 코드·로그 기록 |
 | 세대 불일치(stale) | 반영하지 않음 | pending 소유자가 정리 | 새 씬에 영향 없음 |
 
 실패는 그 요청의 씬·월드만 영향하고 기존에 그려지던 씬은 유지됩니다.
@@ -313,8 +332,8 @@ CPU는 업로드 fence를 기다리지 않으며 업로드 슬롯 fence 대기�
 
 1. 로딩 worker를 stop하고 join합니다.
 2. 아직 예약만 된 텍스처 슬롯을 `destroyTexture()`로 파괴하고 CPU 이미지 요청을 unload합니다.
-3. GPU 게시 전인 pending 메시의 CPU 요청을 unload합니다.
-4. `AssetManager` 통계에서 살아 있는 요청·`CpuReady` 수·CPU 바이트가 모두 0인지 assert와 로그로 확인합니다.
+3. GPU 게시 전인 pending 메시의 CPU 요청과 `datasetHandles_`의 데이터셋 요청을 unload합니다.
+4. `AssetManager` 통계에서 살아 있는 메시·텍스처·데이터셋 요청·`CpuReady` 수·CPU 바이트가 모두 0인지 assert와 로그로 확인합니다.
 
 `AssetLoader` 소멸자도 `AsyncAssetLoader`를 stop/join합니다.
 그 뒤 `FrameLoop`이 fence와 `waitIdle`을 마치고, Renderer가 남은 GPU mesh·texture·instance slot·pass 자원을 해제합니다.
@@ -328,10 +347,11 @@ CPU는 업로드 fence를 기다리지 않으며 업로드 슬롯 fence 대기�
 | 구분 | 필드 |
 |---|---|
 | 로딩 | `loadEvents`, `loadCompleted`, `loadFailed`, `loadStale` |
-| 타입별 완료·실패 | `meshCompleted`, `textureCompleted`, `meshFailed`, `textureFailed`, `textureUnreferenced` |
+| 타입별 완료·실패 | `meshCompleted`, `textureCompleted`, `datasetCompleted`, `meshFailed`, `textureFailed`, `textureUnreferenced`, `datasetFailed` |
 | 업로드 | `uploads`, `meshUploads`, `textureUploads`, `uploadBytes`, `uploadDeferred`, `uploadDropped` |
 
-`AssetManager::stats()`는 종료·전환 검증용으로 `liveRequests`, `cpuReady`, `cpuBytes`, `liveTextureRequests`, `cpuImages`, `cpuImageBytes`를 제공합니다.
+`AssetManager::stats()`는 종료·전환 검증용으로 `liveRequests`, `cpuReady`, `cpuBytes`, `liveTextureRequests`, `cpuImages`, `cpuImageBytes`, `liveDatasetRequests`, `cpuDatasets`, `cpuDatasetBytes`를 제공합니다.
+데이터셋 요청 완료 로그는 `dataset load timing:`과 실패 시 `dataset load failed:`를 남기며, `AssetLoader::totals()`는 `datasetCompleted`/`datasetFailed`를 누적합니다.
 
 요청별 로그에는 다음 시간이 남습니다.
 
@@ -352,7 +372,9 @@ CPU는 업로드 fence를 기다리지 않으며 업로드 슬롯 fence 대기�
 | [`src/nxt/engine/asset_loader.hpp`](../../../src/nxt/engine/asset_loader.hpp), [`asset_loader.cpp`](../../../src/nxt/engine/asset_loader.cpp) | 요청·pending 목록·pump 예산·World 게시·씬 취소·종료 정리 |
 | [`src/nxt/assets/loading/async_asset_loader.hpp`](../../../src/nxt/assets/loading/async_asset_loader.hpp), [`async_asset_loader.cpp`](../../../src/nxt/assets/loading/async_asset_loader.cpp) | 전용 worker Scheduler, 파싱 잡, 완료 이벤트, 세대 검사 |
 | [`src/nxt/assets/loading/asset_manager.hpp`](../../../src/nxt/assets/loading/asset_manager.hpp) | CPU 요청·상태·소유권·데이터 슬롯 |
-| [`src/nxt/assets/loading/events.hpp`](../../../src/nxt/assets/loading/events.hpp) | 완료 이벤트 payload |
+| [`src/nxt/assets/loading/events.hpp`](../../../src/nxt/assets/loading/events.hpp) | 완료 이벤트 payload (메시·텍스처·데이터셋) |
+| [`src/nxt/assets/dataset/dataset_parser.cpp`](../../../src/nxt/assets/dataset/dataset_parser.cpp), [`dataset_contract.hpp`](../../../src/nxt/assets/dataset/dataset_contract.hpp) | 데이터셋 파싱·메타데이터·구조적 오류 계약 (6-C1) |
+| [`src/nxt/assets/types/cpu_dataset.hpp`](../../../src/nxt/assets/types/cpu_dataset.hpp) | CPU 데이터셋 결과 타입 |
 | [`src/nxt/renderer/mesh/mesh_upload.cpp`](../../../src/nxt/renderer/mesh/mesh_upload.cpp) | staging→GPU 버퍼 업로드와 fence 동기화 |
 | [`src/nxt/renderer/texture/texture_upload.cpp`](../../../src/nxt/renderer/texture/texture_upload.cpp) | 이미지 업로드·mipmap·descriptor set 기록 |
 | [`src/nxt/engine/engine.cpp`](../../../src/nxt/engine/engine.cpp) | `pumpFrame()` 순서, `unloadScene()`, `switchScene()`, `~Engine()` |

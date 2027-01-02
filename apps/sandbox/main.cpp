@@ -125,6 +125,10 @@ int main(int argc, char* argv[]) {
         case nxt::sandbox::SceneKind::Objects:
             break;
     }
+    if (!options.dataPath.empty()) {
+        // 6-C1: 같은 데이터셋 파일일 때 fixtureHash가 같도록 경로의 바이트도 섞는다.
+        fixtureFiles.push_back(options.dataPath);
+    }
     const std::uint64_t fixtureHash = nxt::app::hashFiles(fixtureFiles);
     NXT_LOG_INFO(Engine, None, "fixture hash: {:016x} files={}", fixtureHash, fixtureFiles.size());
 
@@ -142,6 +146,17 @@ int main(int argc, char* argv[]) {
         return 1;
     }
 
-    const nxt::sandbox::RunContext context{*engineInstance, options, sceneKind, fixtureHash};
+    nxt::assets::DatasetHandle datasetHandle;
+    if (options.features.data) {
+        datasetHandle = engineInstance->requestDataset(options.dataPath.string());
+        if (!datasetHandle.valid()) {
+            NXT_LOG_ERROR(Engine, None, "dataset request rejected: path={}", options.dataPath.string());
+            return 1;
+        }
+        NXT_LOG_INFO(Engine, None, "dataset request: handle={} path={}", datasetHandle.index(),
+                     options.dataPath.string());
+    }
+
+    const nxt::sandbox::RunContext context{*engineInstance, options, sceneKind, fixtureHash, datasetHandle};
     return options.benchmark ? nxt::sandbox::runBenchmarkMode(context) : nxt::sandbox::runInteractiveMode(context);
 }

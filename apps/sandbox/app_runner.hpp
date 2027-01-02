@@ -14,6 +14,7 @@ struct RunContext {
     const Options& options;
     SceneKind sceneKind = SceneKind::Demo;
     std::uint64_t fixtureHash = 0;
+    assets::DatasetHandle dataset{};
 };
 
 /**

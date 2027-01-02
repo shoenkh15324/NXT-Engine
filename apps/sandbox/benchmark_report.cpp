@@ -137,7 +137,8 @@ std::string stageGpuTimingJson(double p50, double p95, bool timed) {
 [[nodiscard]]
 bool hasAssetFailure(const engine::BenchmarkResult& result) noexcept {
     const engine::AssetLoader::AssetTotals& totals = result.assetTotals;
-    return (totals.loadFailed != 0) || (totals.meshFailed != 0) || (totals.textureFailed != 0);
+    return (totals.loadFailed != 0) || (totals.meshFailed != 0) || (totals.textureFailed != 0) ||
+           (totals.datasetFailed != 0);
 }
 
 /// @brief 결과 상태 문자열을 정한다.
@@ -173,6 +174,8 @@ std::string settingsJson(const Options& options, const BenchmarkReportInfo& info
     JsonObject object;
     object.stringField("scene", sceneKindName(sceneKind));
     object.stringField("content", options.contentRoot.string());
+    object.stringField("data", options.features.data ? "on" : "off");
+    object.stringField("dataPath", options.dataPath.string());
     object.number("objects", "{}", options.objectsSpecified ? options.objectCount : 0u);
     object.number("instances", "{}", (sceneKind == SceneKind::Instances) ? options.instanceCount : 0u);
     object.number("meshes", "{}", info.meshCount);
@@ -304,8 +307,10 @@ std::string assetsJson(const engine::AssetLoader::AssetTotals& totals) {
     object.number("loadStale", "{}", totals.loadStale);
     object.number("meshCompleted", "{}", totals.meshCompleted);
     object.number("textureCompleted", "{}", totals.textureCompleted);
+    object.number("datasetCompleted", "{}", totals.datasetCompleted);
     object.number("meshFailed", "{}", totals.meshFailed);
     object.number("textureFailed", "{}", totals.textureFailed);
+    object.number("datasetFailed", "{}", totals.datasetFailed);
     object.number("textureUnreferenced", "{}", totals.textureUnreferenced);
     object.number("uploads", "{}", totals.uploads);
     object.number("meshUploads", "{}", totals.meshUploads);

@@ -1,9 +1,11 @@
 #pragma once
 
 #include <deque>
+#include <nxt/assets/dataset/dataset_contract.hpp>
 #include <nxt/assets/gltf/gltf_contract.hpp>
 #include <nxt/assets/texture/texture_contract.hpp>
 #include <nxt/assets/types/asset_type.hpp>
+#include <nxt/assets/types/cpu_dataset.hpp>
 #include <nxt/assets/types/cpu_image.hpp>
 #include <nxt/assets/types/cpu_mesh.hpp>
 #include <nxt/core/diagnostics/assert.hpp>
@@ -39,6 +41,13 @@ struct AssetTraits<CpuImage> {
     static constexpr Error kNone = Error::None;
 };
 
+template <>
+struct AssetTraits<CpuDataset> {
+    using Handle = DatasetHandle;
+    using Error = dataset::DatasetError;
+    static constexpr Error kNone = Error{};
+};
+
 /**
  * @brief 살아 있는 요청과 CPU 데이터가 차지하는 양이다.
  *
@@ -57,6 +66,15 @@ struct AssetManagerStats {
 
     /// @brief CpuReady 이미지가 차지하는 픽셀 바이트 수이다.
     std::uint64_t cpuImageBytes{0};
+
+    /// @brief 살아 있는 데이터셋 요청 수이다.
+    std::size_t liveDatasetRequests{0};
+
+    /// @brief CpuReady 상태인 데이터셋 수이다.
+    std::size_t cpuDatasets{0};
+
+    /// @brief CpuReady 데이터셋이 차지하는 샘플 바이트 수이다.
+    std::uint64_t cpuDatasetBytes{0};
 };
 
 /**
@@ -199,7 +217,8 @@ public:
      */
     [[nodiscard]]
     std::size_t unloadByOwnership(AssetOwnership ownership) noexcept {
-        return meshes_.unloadByOwnership(ownership) + textures_.unloadByOwnership(ownership);
+        return meshes_.unloadByOwnership(ownership) + textures_.unloadByOwnership(ownership) +
+               datasets_.unloadByOwnership(ownership);
     }
 
     /**
@@ -213,6 +232,7 @@ public:
         return AssetManagerStats{
             meshes_.liveCount(),   meshes_.readyCount(),   meshes_.bytes(),
             textures_.liveCount(), textures_.readyCount(), textures_.bytes(),
+            datasets_.liveCount(), datasets_.readyCount(), datasets_.bytes(),
         };
     }
 
@@ -490,9 +510,11 @@ private:
     auto& table() noexcept {
         if constexpr (std::is_same_v<Asset, CpuMesh>) {
             return meshes_;
-        } else {
-            static_assert(std::is_same_v<Asset, CpuImage>, "AssetManager: unsupported asset type");
+        } else if constexpr (std::is_same_v<Asset, CpuImage>) {
             return textures_;
+        } else {
+            static_assert(std::is_same_v<Asset, CpuDataset>, "AssetManager: unsupported asset type");
+            return datasets_;
         }
     }
 
@@ -501,14 +523,17 @@ private:
     const auto& table() const noexcept {
         if constexpr (std::is_same_v<Asset, CpuMesh>) {
             return meshes_;
-        } else {
-            static_assert(std::is_same_v<Asset, CpuImage>, "AssetManager: unsupported asset type");
+        } else if constexpr (std::is_same_v<Asset, CpuImage>) {
             return textures_;
+        } else {
+            static_assert(std::is_same_v<Asset, CpuDataset>, "AssetManager: unsupported asset type");
+            return datasets_;
         }
     }
 
     SlotTable<MeshTag, CpuMesh, gltf::GltfError, gltf::GltfError::None> meshes_;
     SlotTable<TextureTag, CpuImage, texture::TextureError, texture::TextureError::None> textures_;
+    SlotTable<DatasetTag, CpuDataset, dataset::DatasetError, dataset::DatasetError{}> datasets_;
 };
 
 } // namespace nxt::assets

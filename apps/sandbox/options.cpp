@@ -101,6 +101,16 @@ bool validateOptions(const Options& options) {
         return false;
     }
 
+    // 6-C1: --data on은 데이터셋 파일 경로가 있어야 의미가 있고, 경로는 켤 때만 쓴다.
+    if (options.features.data && options.dataPath.empty()) {
+        std::fprintf(stderr, "--data on requires --data-path\n");
+        return false;
+    }
+    if (!options.features.data && !options.dataPath.empty()) {
+        std::fprintf(stderr, "--data-path requires --data on\n");
+        return false;
+    }
+
     // 모드를 섞으면 어떤 월드를 먼저 만들지 모호해진다. 스트레스는 자기가 씬을
     // 만들고 전환하므로 다른 월드 옵션과 함께 쓸 수 없다.
     if (options.stress &&
@@ -108,10 +118,11 @@ bool validateOptions(const Options& options) {
          options.transitionSpecified || options.cameraMoveSpecified || !options.features.cameraEnabled ||
          options.cameraMotionSpecified || options.fovSpecified || options.nearSpecified || options.farSpecified ||
          options.transformSpecified || options.sceneKind.has_value() || options.cameraEyeSpecified ||
-         options.cameraTargetSpecified || options.cameraUpSpecified)) {
+         options.cameraTargetSpecified || options.cameraUpSpecified || options.features.data ||
+         !options.dataPath.empty())) {
         std::fprintf(stderr, "--stress cannot be combined with --mesh, --texture, --objects, --instances, --benchmark, "
                              "--transition-at, --camera-move, --camera, --camera-motion, --fov, --near, --far, "
-                             "--scene, --camera-eye/target/up, or --transform\n");
+                             "--scene, --camera-eye/target/up, --transform, or --data\n");
         return false;
     }
 
@@ -213,8 +224,10 @@ bool validateOptions(const Options& options) {
          options.captureFrame.has_value() || !options.capturePath.empty() || !options.captureJsonPath.empty() ||
          options.frameHash || options.transitionSpecified || options.cameraMotionSpecified ||
          options.cameraMoveSpecified || options.cameraEyeSpecified || options.cameraTargetSpecified ||
-         options.cameraUpSpecified || options.transformSpecified)) {
-        std::fprintf(stderr, "--feature-report cannot be combined with benchmark, stress, scene, or capture options\n");
+         options.cameraUpSpecified || options.transformSpecified || options.features.data ||
+         !options.dataPath.empty())) {
+        std::fprintf(stderr,
+                     "--feature-report cannot be combined with benchmark, stress, scene, capture, or data options\n");
         return false;
     }
 
@@ -446,6 +459,16 @@ bool parseArguments(int argc, char* argv[], Options& options) {
              }
              options.features.volumeSize = parsed;
              options.volumeSizeSpecified = true;
+             return true;
+         }},
+        {"--data", 1, featureOnOff("--data", &engine::RenderFeatures::data)},
+        {"--data-path", 1,
+         [](Options& options, const std::vector<std::string_view>& values) {
+             if (values[0].empty()) {
+                 std::fprintf(stderr, "--data-path requires a non-empty path\n");
+                 return false;
+             }
+             options.dataPath = values[0];
              return true;
          }},
         {"--tf", 1,

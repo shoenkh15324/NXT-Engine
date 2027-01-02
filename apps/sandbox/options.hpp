@@ -203,6 +203,9 @@ struct Options {
     /// @brief --content를 명시했는지 여부이다. 기본 데모는 fixture 디렉터리를 쓴다.
     bool contentSpecified = false;
 
+    /// @brief --data-path로 준 데이터셋 파일 경로이다 (6-C1).
+    std::filesystem::path dataPath{};
+
     /// @brief 전환·종료 스트레스 모드로 실행할지 여부이다 (2-C5).
     bool stress = false;
 

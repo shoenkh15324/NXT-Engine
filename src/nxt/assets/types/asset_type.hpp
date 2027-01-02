@@ -8,6 +8,7 @@ namespace nxt::assets {
 struct MeshTag;
 struct TextureTag;
 struct MaterialTag;
+struct DatasetTag;
 
 /// @brief CPU 메시 요청을 가리키는 세대 핸들이다.
 using MeshHandle = nxt::core::handle::Handle<MeshTag>;
@@ -17,6 +18,9 @@ using TextureHandle = nxt::core::handle::Handle<TextureTag>;
 
 /// @brief CPU 재질 서술을 가리키는 세대 핸들이다.
 using MaterialHandle = nxt::core::handle::Handle<MaterialTag>;
+
+/// @brief CPU 데이터셋 요청을 가리키는 세대 핸들이다.
+using DatasetHandle = nxt::core::handle::Handle<DatasetTag>;
 
 /**
  * @brief AssetManager가 추적하는 CPU 요청 상태이다.

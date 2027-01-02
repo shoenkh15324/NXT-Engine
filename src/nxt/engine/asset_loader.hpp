@@ -4,9 +4,11 @@
 #include <cstdint>
 #include <filesystem>
 #include <memory>
+#include <nxt/assets/dataset/dataset_contract.hpp>
 #include <nxt/assets/loading/asset_manager.hpp>
 #include <nxt/assets/loading/async_asset_loader.hpp>
 #include <nxt/assets/types/asset_type.hpp>
+#include <nxt/assets/types/cpu_dataset.hpp>
 #include <nxt/core/time/timer.hpp>
 #include <nxt/engine/material_registry.hpp>
 #include <nxt/engine/scene/material_snapshot.hpp>
@@ -103,6 +105,29 @@ public:
     assets::TextureHandle requestTexture(std::string path,
                                          assets::AssetOwnership ownership = assets::AssetOwnership::App,
                                          uint32_t sceneGeneration = 0);
+
+    /**
+     * @brief 데이터셋 파일을 비동기로 파싱 요청한다 (6-C1).
+     *
+     * 경로는 contentRoot 기준이 아니라 호출자가 준 파일시스템 경로를 그대로 쓴다.
+     * 씬 세대에 묶지 않으므로 씬 전환과 무관하게 완료를 반영한다.
+     *
+     * @param[in] path 데이터셋 파일 경로(.raw 또는 .csv).
+     * @return CPU 데이터셋 요청 핸들. 거부되면 무효 핸들.
+     */
+    [[nodiscard]]
+    assets::DatasetHandle requestDataset(std::string path);
+
+    /// @brief CpuReady인 데이터셋을 반환한다. 아니면 nullptr.
+    [[nodiscard]]
+    const assets::CpuDataset* resolveDataset(assets::DatasetHandle handle) const noexcept;
+
+    /// @brief Failed 데이터셋의 오류를 반환한다. 아니면 nullopt.
+    [[nodiscard]]
+    std::optional<assets::dataset::DatasetError> datasetError(assets::DatasetHandle handle) const noexcept;
+
+    /// @brief 지정한 데이터셋 핸들의 CPU 자산을 해제한다.
+    void unloadDataset(assets::DatasetHandle handle) noexcept;
 
     /**
      * @brief CPU 재질 서술을 등록하고 핸들을 반환한다.
@@ -202,8 +227,10 @@ public:
 
         std::uint64_t meshCompleted{0};
         std::uint64_t textureCompleted{0};
+        std::uint64_t datasetCompleted{0};
         std::uint64_t meshFailed{0};
         std::uint64_t textureFailed{0};
+        std::uint64_t datasetFailed{0};
         std::uint64_t textureUnreferenced{0};
 
         std::uint64_t uploads{0};
@@ -296,6 +323,10 @@ private:
     std::vector<PendingMesh> pendingMeshes_;
     std::vector<PendingTexture> pendingTextures_;
     std::vector<TextureBinding> textureBindings_;
+
+    /// @brief 요청한 데이터셋 핸들이다 (6-C1). 종료 시 남은 자산을 정리한다.
+    std::vector<assets::DatasetHandle> datasetHandles_;
+
     AssetTotals assetTotals_{};
 
     /// @brief 씬이 소유한 GPU Mesh 핸들 목록이다. 씬 언로드 시 지연 파괴한다.

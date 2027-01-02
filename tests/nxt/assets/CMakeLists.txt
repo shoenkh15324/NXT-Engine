@@ -8,6 +8,9 @@ set(NXT_ASSETS_TEST_SOURCES
     texture/texture_contract_test.cpp
     texture/texture_loader_test.cpp
     texture/async_texture_loader_test.cpp
+    dataset/dataset_contract_test.cpp
+    dataset/dataset_parser_test.cpp
+    loading/async_dataset_loader_test.cpp
 )
 
 add_executable(nxt_assets_tests

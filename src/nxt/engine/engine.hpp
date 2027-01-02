@@ -5,7 +5,9 @@
 #include <filesystem>
 #include <functional>
 #include <memory>
+#include <nxt/assets/dataset/dataset_contract.hpp>
 #include <nxt/assets/types/asset_type.hpp>
+#include <nxt/assets/types/cpu_dataset.hpp>
 #include <nxt/core/event/dispatcher.hpp>
 #include <nxt/core/event/event.hpp>
 #include <nxt/core/event/event_queue.hpp>
@@ -62,6 +64,15 @@ struct ResourceSnapshot {
 
     /// @brief CPU 이미지 데이터 바이트 수이다.
     std::uint64_t textureCpuBytes{0};
+
+    /// @brief 살아 있는 CPU 데이터셋 요청 수이다 (6-C1).
+    std::size_t liveDatasetRequests{0};
+
+    /// @brief CPU 샘플이 준비된 데이터셋 수이다 (6-C1).
+    std::size_t cpuReadyDatasets{0};
+
+    /// @brief CPU 데이터셋 샘플 바이트 수이다 (6-C1).
+    std::uint64_t datasetCpuBytes{0};
 
     /// @brief GPU 레지스트리가 소유한 메시 수이다.
     std::size_t gpuMeshes{0};
@@ -622,6 +633,29 @@ public:
     [[nodiscard]]
     assets::TextureHandle requestTexture(std::string path,
                                          assets::AssetOwnership ownership = assets::AssetOwnership::App);
+
+    /**
+     * @brief 과학 데이터셋 파일을 비동기로 파싱 요청한다 (6-C1).
+     *
+     * 파싱은 로딩 worker가 하고 완료 이벤트는 프레임 경계에서 반영된다.
+     * 씬 세대와 무관한 공유 자산으로 요청하므로 씬 전환에도 취소되지 않는다.
+     *
+     * @param[in] path 데이터셋 파일 경로(.raw 또는 .csv).
+     * @return CPU 데이터셋 요청 핸들. 거부되면 무효 핸들.
+     */
+    [[nodiscard]]
+    assets::DatasetHandle requestDataset(std::string path);
+
+    /// @brief CpuReady인 데이터셋을 반환한다. 아니면 nullptr.
+    [[nodiscard]]
+    const assets::CpuDataset* dataset(assets::DatasetHandle handle) const noexcept;
+
+    /// @brief Failed 데이터셋의 구조적 오류를 반환한다. 아니면 nullopt.
+    [[nodiscard]]
+    std::optional<assets::dataset::DatasetError> datasetError(assets::DatasetHandle handle) const noexcept;
+
+    /// @brief 데이터셋 CPU 자산을 해제한다.
+    void unloadDataset(assets::DatasetHandle handle) noexcept;
 
     /**
      * @brief glTF 메시를 비동기로 요청한다. 첫 프레임 전에 부른다.
