@@ -143,6 +143,9 @@ struct RenderFeatures {
 
     /// @brief 볼륨 전송 함수(tf) 프리셋이다 (6-B3). 시작값이고 실행 중 4 키가 순환한다.
     renderer::VolumeTransferPreset transferPreset = renderer::VolumeTransferPreset::BlueRed;
+
+    /// @brief 과학 데이터셋 입력 경로를 사용할지 여부이다 (6-C1). 기본값은 off이다.
+    bool data = false;
 };
 
 /**

@@ -176,6 +176,32 @@ assets::TextureHandle AssetLoader::requestTexture(std::string path, assets::Asse
     return handle;
 }
 
+assets::DatasetHandle AssetLoader::requestDataset(std::string path) {
+    // 데이터셋은 씬에 묶지 않는다(세대 0). 씬 전환과 무관하게 완료를 반영한다.
+    const assets::DatasetHandle handle = assetLoader_->requestDataset(std::move(path), 0);
+    if (!handle.valid()) {
+        NXT_LOG_ERROR(Assets, Loaders, "dataset request rejected: loader busy");
+        return handle;
+    }
+
+    (void)assetManager_.setOwnership<assets::CpuDataset>(handle, assets::AssetOwnership::App);
+    datasetHandles_.push_back(handle);
+    return handle;
+}
+
+const assets::CpuDataset* AssetLoader::resolveDataset(assets::DatasetHandle handle) const noexcept {
+    return assetManager_.resolve<assets::CpuDataset>(handle);
+}
+
+std::optional<assets::dataset::DatasetError> AssetLoader::datasetError(assets::DatasetHandle handle) const noexcept {
+    return assetManager_.error<assets::CpuDataset>(handle);
+}
+
+void AssetLoader::unloadDataset(assets::DatasetHandle handle) noexcept {
+    (void)assetManager_.unload<assets::CpuDataset>(handle);
+    std::erase(datasetHandles_, handle);
+}
+
 renderer::TextureHandle AssetLoader::findGpuTexture(assets::TextureHandle handle) const noexcept {
     if (!handle.valid()) {
         return {};
@@ -250,6 +276,15 @@ void AssetLoader::shutdown() {
         pendingMeshes_.clear();
     }
 
+    // 데이터셋은 GPU 업로드가 없으므로(6-C1) 요청해 둔 CPU 자산을 여기서 정리한다.
+    if (!datasetHandles_.empty()) {
+        NXT_LOG_INFO(Assets, Loaders, "shutdown: unloading datasets={}", datasetHandles_.size());
+        for (const assets::DatasetHandle handle : datasetHandles_) {
+            (void)assetManager_.unload<assets::CpuDataset>(handle);
+        }
+        datasetHandles_.clear();
+    }
+
     const assets::AssetManagerStats assetStats = assetManager_.stats();
     NXT_ASSERT(assetStats.liveRequests == 0);
     NXT_ASSERT(assetStats.cpuReady == 0);
@@ -257,11 +292,15 @@ void AssetLoader::shutdown() {
     NXT_ASSERT(assetStats.liveTextureRequests == 0);
     NXT_ASSERT(assetStats.cpuImages == 0);
     NXT_ASSERT(assetStats.cpuImageBytes == 0);
+    NXT_ASSERT(assetStats.liveDatasetRequests == 0);
+    NXT_ASSERT(assetStats.cpuDatasets == 0);
+    NXT_ASSERT(assetStats.cpuDatasetBytes == 0);
     NXT_LOG_INFO(Assets, Loaders,
                  "assets shutdown: meshLive={} meshCpuReady={} meshBytes={} textureLive={} textureCpuReady={} "
-                 "textureBytes={}",
+                 "textureBytes={} datasetLive={} datasetCpuReady={} datasetBytes={}",
                  assetStats.liveRequests, assetStats.cpuReady, assetStats.cpuBytes, assetStats.liveTextureRequests,
-                 assetStats.cpuImages, assetStats.cpuImageBytes);
+                 assetStats.cpuImages, assetStats.cpuImageBytes, assetStats.liveDatasetRequests,
+                 assetStats.cpuDatasets, assetStats.cpuDatasetBytes);
 }
 
 void AssetLoader::pump() {
@@ -276,8 +315,10 @@ void AssetLoader::pump() {
     assetTotals_.loadStale += loaded.stale;
     assetTotals_.meshCompleted += loaded.meshCompleted;
     assetTotals_.textureCompleted += loaded.textureCompleted;
+    assetTotals_.datasetCompleted += loaded.datasetCompleted;
     assetTotals_.meshFailed += loaded.meshFailed;
     assetTotals_.textureFailed += loaded.textureFailed;
+    assetTotals_.datasetFailed += loaded.datasetFailed;
     assetTotals_.textureUnreferenced += loaded.textureUnreferenced;
 
     UploadBudget budget{.bytesLeft = uploadBytesPerFrame_,

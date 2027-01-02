@@ -55,6 +55,8 @@ TEST_CASE("sandbox options default to the latest product features (3-D0-1)") {
     CHECK(options.features.rayMarchSteps == 64u); // 6-B2
     CHECK(options.features.volumeSize == 32u); // 6-B4
     CHECK(options.features.transferPreset == nxt::renderer::VolumeTransferPreset::BlueRed); // 6-B3
+    CHECK_FALSE(options.features.data); // 6-C1
+    CHECK(options.dataPath.empty()); // 6-C1
 }
 
 TEST_CASE("sandbox feature switches share one definition (3-D0-1)") {
@@ -422,6 +424,10 @@ TEST_CASE("benchmarkFailed distinguishes success and failure (3-D2)") {
     nxt::engine::BenchmarkResult textureFailed;
     textureFailed.assetTotals.textureFailed = 1;
     CHECK(nxt::sandbox::benchmarkFailed(textureFailed));
+
+    nxt::engine::BenchmarkResult datasetFailed;
+    datasetFailed.assetTotals.datasetFailed = 1;
+    CHECK(nxt::sandbox::benchmarkFailed(datasetFailed));
 }
 
 TEST_CASE("sandbox view mode is parsed (3-D3)") {
@@ -981,4 +987,91 @@ TEST_CASE("sandbox benchmark report json includes volumetric metrics (6-B4)") {
     CHECK(json.find("\"rayMarchSteps\":128") != std::string::npos);
     CHECK(json.find("\"volumeSize\":64") != std::string::npos);
     CHECK(json.find("\"transfer\":\"blackbody\"") != std::string::npos);
+}
+
+TEST_CASE("sandbox data options are parsed and validated (6-C1)") {
+    std::vector<std::string> storage;
+    {
+        nxt::sandbox::Options options;
+        REQUIRE(parse(storage,
+                      {"sandbox", "--data", "on", "--data-path", "fixtures/dataset/scalar_4x3x2.csv"}, options));
+        CHECK(options.features.data);
+        CHECK(options.dataPath == "fixtures/dataset/scalar_4x3x2.csv");
+    }
+    {
+        nxt::sandbox::Options options;
+        REQUIRE(parse(storage, {"sandbox", "--data", "off"}, options));
+        CHECK_FALSE(options.features.data);
+        CHECK(options.dataPath.empty());
+    }
+    {
+        nxt::sandbox::Options options;
+        CHECK_FALSE(parse(storage, {"sandbox", "--data", "on"}, options));
+    }
+    {
+        nxt::sandbox::Options options;
+        CHECK_FALSE(parse(storage, {"sandbox", "--data-path", "x.raw"}, options));
+    }
+    {
+        nxt::sandbox::Options options;
+        CHECK_FALSE(parse(storage, {"sandbox", "--data", "on", "--data-path", ""}, options));
+    }
+    {
+        nxt::sandbox::Options options;
+        CHECK_FALSE(parse(storage, {"sandbox", "--data", "maybe", "--data-path", "x.raw"}, options));
+    }
+    {
+        nxt::sandbox::Options options;
+        CHECK_FALSE(parse(storage, {"sandbox", "--stress", "--data", "on", "--data-path", "x.raw"}, options));
+    }
+    {
+        nxt::sandbox::Options options;
+        CHECK_FALSE(parse(storage, {"sandbox", "--feature-report", "report.json", "--data", "on", "--data-path",
+                                    "x.raw"},
+                          options));
+    }
+}
+
+TEST_CASE("sandbox benchmark report json includes dataset settings and counters (6-C1)") {
+    std::vector<std::string> storage;
+    nxt::sandbox::Options options;
+    REQUIRE(parse(storage,
+                  {"sandbox", "--benchmark", "--scene", "demo", "--data", "on", "--data-path",
+                   "fixtures/dataset/scalar_4x3x2.csv"},
+                  options));
+
+    nxt::engine::BenchmarkResult result;
+    result.assetTotals.datasetCompleted = 1;
+    result.assetTotals.datasetFailed = 0;
+
+    nxt::sandbox::BenchmarkReportInfo info;
+    info.fixtureHash = 0x1234ULL;
+    const nxt::renderer::Camera camera;
+
+    const std::filesystem::path path =
+        std::filesystem::temp_directory_path() / "nxt_sandbox_report_6c1_dataset_test.json";
+    REQUIRE(nxt::sandbox::writeBenchmarkReportJson(path, options, result, info, camera));
+
+    std::ifstream input(path, std::ios::binary);
+    REQUIRE(input.good());
+    std::string json((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
+    input.close();
+    std::filesystem::remove(path);
+
+    CHECK(json.starts_with("{\"status\":\"ok\""));
+    CHECK(json.find("\"data\":\"on\"") != std::string::npos);
+    CHECK(json.find("\"dataPath\":\"fixtures/dataset/scalar_4x3x2.csv\"") != std::string::npos);
+    CHECK(json.find("\"datasetCompleted\":1") != std::string::npos);
+    CHECK(json.find("\"datasetFailed\":0") != std::string::npos);
+
+    result.assetTotals.datasetFailed = 1;
+    REQUIRE(nxt::sandbox::writeBenchmarkReportJson(path, options, result, info, camera));
+    std::ifstream failedInput(path, std::ios::binary);
+    REQUIRE(failedInput.good());
+    json.assign((std::istreambuf_iterator<char>(failedInput)), std::istreambuf_iterator<char>());
+    failedInput.close();
+    std::filesystem::remove(path);
+
+    CHECK(json.starts_with("{\"status\":\"asset-failed\""));
+    CHECK(json.find("\"datasetFailed\":1") != std::string::npos);
 }

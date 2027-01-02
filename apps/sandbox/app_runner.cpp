@@ -6,12 +6,69 @@
 #include "scene.hpp"
 
 #include <chrono>
+#include <cstdint>
 #include <format>
 #include <functional>
+#include <nxt/assets/dataset/dataset_contract.hpp>
 #include <nxt/assets/types/asset_type.hpp>
 #include <nxt/core/diagnostics/log.hpp>
+#include <optional>
+#include <string_view>
 
 namespace nxt::sandbox {
+
+namespace {
+
+/// @brief 실행 종료 시점의 데이터셋 상태이다 (6-C1).
+enum class DatasetOutcome : std::uint8_t {
+    None,    ///< 데이터셋 요청이 없다.
+    Ready,   ///< CpuReady이며 메타데이터를 기록했다.
+    Failed,  ///< 구조적 오류로 실패했다.
+    Pending, ///< 요청했지만 종료까지 완료되지 않았다.
+};
+
+/// @brief 데이터셋 결과를 상태별로 로그에 남기고 결과를 분류한다.
+[[nodiscard]]
+DatasetOutcome reportDatasetResult(const engine::Engine& engine, const Options& options,
+                                   assets::DatasetHandle handle) {
+    if (!handle.valid()) {
+        return DatasetOutcome::None;
+    }
+
+    if (const assets::CpuDataset* dataset = engine.dataset(handle)) {
+        const assets::dataset::DatasetMetadata& metadata = dataset->metadata;
+        const std::string_view unit =
+            metadata.unit.empty() ? std::string_view{"<none>"} : std::string_view{metadata.unit};
+        NXT_LOG_INFO(Assets, Loaders,
+                     "dataset metadata: path={} format={} dims={}x{}x{} scalar={} channels={} min={:.6g} max={:.6g} "
+                     "spacing={:.6g},{:.6g},{:.6g} unit={} axes={} coordinateSystem={} transfer={} fileBytes={} "
+                     "hash={:016x}",
+                     options.dataPath.string(), assets::dataset::toString(metadata.format), metadata.dims[0],
+                     metadata.dims[1], metadata.dims[2], assets::dataset::toString(metadata.scalarType),
+                     metadata.channels, metadata.valueMin, metadata.valueMax, metadata.voxelSpacing[0],
+                     metadata.voxelSpacing[1], metadata.voxelSpacing[2], unit,
+                     assets::dataset::toString(metadata.axisOrder),
+                     assets::dataset::toString(metadata.coordinateSystem), metadata.recommendedTransfer,
+                     metadata.fileBytes, metadata.contentHash);
+        return DatasetOutcome::Ready;
+    }
+
+    if (const std::optional<assets::dataset::DatasetError> error = engine.datasetError(handle)) {
+        NXT_LOG_ERROR(Assets, Loaders,
+                      "dataset failed: handle={} path={} error={} category={} stage={} messageKey={} recoverable={}",
+                      handle.index(), options.dataPath.string(), assets::dataset::toString(error->code),
+                      assets::dataset::toString(assets::dataset::categoryOf(error->code)),
+                      assets::dataset::toString(error->stage), error->messageKey(),
+                      error->recoverable() ? "yes" : "no");
+        return DatasetOutcome::Failed;
+    }
+
+    NXT_LOG_WARN(Assets, Loaders, "dataset still loading at exit: handle={} path={}", handle.index(),
+                 options.dataPath.string());
+    return DatasetOutcome::Pending;
+}
+
+} // namespace
 
 std::string finishCapture(const RunContext& context) {
     const Options& options = context.options;
@@ -60,19 +117,21 @@ int runBenchmarkMode(const RunContext& context) {
             options.transitionSpecified ? std::to_string(options.transitionAt) : std::string{"none"};
         NXT_LOG_INFO(Engine, None,
                      "benchmark: settings scene={} objects={} instances={} meshes={} materials={} content={} "
-                     "frames={} warmup={} workers={} loadWorkers={} transitionAt={} motion={} fov={:.1f} near={} "
-                     "far={} iblIrradianceSize={} iblPrefilterSize={} iblPrefilterMips={} iblBrdfSize={} "
-                     "particles={} volumetric={} rayMarchSteps={} volumeSize={} features={} present={} build={}",
+                     "data={} dataPath={} frames={} warmup={} workers={} loadWorkers={} transitionAt={} motion={} "
+                     "fov={:.1f} near={} far={} iblIrradianceSize={} iblPrefilterSize={} iblPrefilterMips={} "
+                     "iblBrdfSize={} particles={} volumetric={} rayMarchSteps={} volumeSize={} features={} present={} "
+                     "build={}",
                      sceneKindName(sceneKind), objectCount, instanceCount, meshCount, materialCount,
-                     options.contentRoot.string(), options.benchmarkFrames, options.benchmarkWarmup,
-                     engine.workerCount(), options.loadWorkerCount, transitionAt,
-                     cameraMotionName(options.cameraMotion), options.fovYRadians * kRadiansToDegrees,
-                     options.nearPlane, options.farPlane, options.features.iblIrradianceSize,
-                     options.features.iblPrefilterSize, options.features.iblPrefilterMipLevels,
-                     options.features.iblBrdfLutSize, options.features.particleCount,
-                     options.features.volumetric ? "on" : "off", options.features.rayMarchSteps,
-                     options.features.volumeSize, engine::describeRenderFeatures(options.features),
-                     presentModeName(options.presentMode), NXT_BUILD_TYPE);
+                     options.contentRoot.string(), options.features.data ? "on" : "off", options.dataPath.string(),
+                     options.benchmarkFrames, options.benchmarkWarmup, engine.workerCount(),
+                     options.loadWorkerCount, transitionAt, cameraMotionName(options.cameraMotion),
+                     options.fovYRadians * kRadiansToDegrees, options.nearPlane, options.farPlane,
+                     options.features.iblIrradianceSize, options.features.iblPrefilterSize,
+                     options.features.iblPrefilterMipLevels, options.features.iblBrdfLutSize,
+                     options.features.particleCount, options.features.volumetric ? "on" : "off",
+                     options.features.rayMarchSteps, options.features.volumeSize,
+                     engine::describeRenderFeatures(options.features), presentModeName(options.presentMode),
+                     NXT_BUILD_TYPE);
     }
 
     // 3-A4: 측정 프레임마다 카메라 동작을 주입한다. 이동·회전·줌을 매 프레임
@@ -112,11 +171,14 @@ int runBenchmarkMode(const RunContext& context) {
     const engine::BenchmarkResult result =
         engine.runBenchmark(options.benchmarkWarmup, options.benchmarkFrames, onMeasuredFrame);
     const std::string frameHash = finishCapture(context);
+    const DatasetOutcome datasetOutcome = reportDatasetResult(engine, options, context.dataset);
 
     const bool captureRequested = options.captureFrame.has_value() || !options.capturePath.empty() ||
                                   !options.captureJsonPath.empty() || options.frameHash;
     // 3-D2: 창 닫힘·자산 실패·캡처 누락은 성공으로 보고하지 않는다.
-    if (benchmarkFailed(result) || (captureRequested && frameHash.empty())) {
+    const bool datasetIncomplete =
+        (datasetOutcome == DatasetOutcome::Failed) || (datasetOutcome == DatasetOutcome::Pending);
+    if (benchmarkFailed(result) || (captureRequested && frameHash.empty()) || datasetIncomplete) {
         exitCode = 1;
     }
     if (!options.reportPath.empty() &&
@@ -144,11 +206,14 @@ int runBenchmarkMode(const RunContext& context) {
 int runInteractiveMode(const RunContext& context) {
     context.engine.run();
     const std::string frameHash = finishCapture(context);
+    const DatasetOutcome datasetOutcome = reportDatasetResult(context.engine, context.options, context.dataset);
 
     const Options& options = context.options;
     const bool captureRequested = options.captureFrame.has_value() || !options.capturePath.empty() ||
                                   !options.captureJsonPath.empty() || options.frameHash;
-    return (captureRequested && frameHash.empty()) ? 1 : 0;
+    const bool datasetIncomplete =
+        (datasetOutcome == DatasetOutcome::Failed) || (datasetOutcome == DatasetOutcome::Pending);
+    return ((captureRequested && frameHash.empty()) || datasetIncomplete) ? 1 : 0;
 }
 
 } // namespace nxt::sandbox

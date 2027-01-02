@@ -6,7 +6,7 @@
 
 **상태**: 계획 초안.
 Phase 5 완료(5-D6 게이트 통과)로 6-A 착수 조건이 충족됐고, **6-A1~6-A4와 6-B1~6-B4는 완료**되었다.
-6-C는 6-B 게이트 B 뒤 바로 착수할 수 있다. 6-D는 **6-C 게이트 C와 Phase 7-A/B 게이트 A/B**가 모두 닫힌 뒤 착수한다.
+**6-C1(데이터 포맷 파서·메타데이터)도 완료**되었고, 6-C2부터 이어간다. 6-D는 **6-C 게이트 C와 Phase 7-A/B 게이트 A/B**가 모두 닫힌 뒤 착수한다.
 도메인 확장(천문학·FITS/HDF5/DICOM·고급 볼륨)은 Phase 8이다.
 아래에서 `(완료)`가 없는 항목은 완료된 기능을 뜻하지 않는다.
 
@@ -38,7 +38,7 @@ Phase 5 완료(5-D6 게이트 통과)로 6-A 착수 조건이 충족됐고, **6-
     - [6-B3 — 전송 함수(tf) · 컬러맵 (완료)](#6-b3--전송-함수tf--컬러맵-완료)
     - [6-B4 — 볼류메트릭 측정 (완료)](#6-b4--볼류메트릭-측정-완료)
   - [6. 6-C — 과학 데이터 파이프라인](#6-6-c--과학-데이터-파이프라인)
-    - [6-C1 — 데이터 포맷 파서·메타데이터](#6-c1--데이터-포맷-파서메타데이터)
+    - [6-C1 — 데이터 포맷 파서·메타데이터 (완료)](#6-c1--데이터-포맷-파서메타데이터-완료)
     - [6-C2 — 볼륨 데이터 → 볼류메트릭 패스 연결·로딩 상태](#6-c2--볼륨-데이터--볼류메트릭-패스-연결로딩-상태)
     - [6-C3 — 전송 함수(tf)·컬러맵 데이터 모델](#6-c3--전송-함수tf컬러맵-데이터-모델)
     - [6-C4 — 과학 데이터 측정](#6-c4--과학-데이터-측정)
@@ -352,9 +352,9 @@ UI는 데이터 계층·렌더러 내부를 직접 호출하지 않고 Property/
 - UI·위젯·외부 UI 타입에 의존하지 않는다. GUI 연계는 중립 상태·파라미터 계약과 6-C5로 정의한다.
 - `--data on|off`, `--data-path <경로>`로 같은 빌드에서 비교한다. 헤드리스도 같은 경로를 쓴다.
 
-**순서**: 6-C1 → 6-C2 → 6-C3 → 6-C4 → 6-C5
+**순서**: 6-C1 (완료) → 6-C2 → 6-C3 → 6-C4 → 6-C5
 
-### 6-C1 — 데이터 포맷 파서·메타데이터
+### 6-C1 — 데이터 포맷 파서·메타데이터 (완료)
 
 - **목표:** 과학 데이터 포맷을 읽어 CPU 볼륨/입자 데이터와 메타데이터로 변환한다.
 - **작업 내용:** 최소한의 데이터 포맷(raw 3D, CSV)을 파싱하는 모듈을 만든다.
@@ -365,6 +365,7 @@ UI는 데이터 계층·렌더러 내부를 직접 호출하지 않고 Property/
 - **완료 조건:** 테스트 데이터 파일을 읽어 볼륨 데이터·메타데이터로 변환하고,
   잘못된 파일이 명시적 `DatasetError`로 끝나며, 검증 오류가 0이고,
   메인 스레드가 파일 크기에 비례해 멈추지 않으며, 메타데이터가 동일 입력에 결정적이다.
+- **구현:** `src/nxt/assets/dataset/dataset_contract.hpp`·`dataset_parser.hpp/.cpp`에 텍스트 헤더 + raw3/CSV 파서, `DatasetMetadata`·`DatasetError`·`DatasetLimits` 계약을 추가하고 `CpuDataset`을 `AssetManager`·`AsyncAssetLoader`의 worker/완료 이벤트/`AssetLoader::pump()` 경로에 연결했다(요청은 App 소유·세대 0, unload 후 완료는 stale 폐기). `Engine::requestDataset()`·`AssetLoader::pump()`·`--data on|off`/`--data-path PATH` CLI와 벤치마크 로그·JSON(`datasetCompleted`/`datasetFailed`, `data`/`dataPath`)을 연결했으며, `datasetFailed > 0`이면 리포트 상태가 `asset-failed`가 된다. 계약·fixture 안내는 [dataset-contract.md](../assets/dataset-contract.md), fixture 17종과 해시는 `tests/fixtures/dataset/`, 테스트는 `tests/nxt/assets/dataset/`·`loading/async_dataset_loader_test.cpp`에 있다.
 
 ### 6-C2 — 볼륨 데이터 → 볼류메트릭 패스 연결·로딩 상태
 

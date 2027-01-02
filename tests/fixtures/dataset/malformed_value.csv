@@ -1,0 +1,6 @@
+nxt-dataset 1
+format=csv
+dims=2,1,1
+scalar=float32
+
+0,oops

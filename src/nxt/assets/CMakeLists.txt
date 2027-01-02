@@ -44,6 +44,7 @@ add_library(nxt_assets STATIC
     gltf/gltf_texture.cpp
     image/image_decoder.cpp
     ibl/ibl_probe_data.cpp
+    dataset/dataset_parser.cpp
 )
 
 target_sources(nxt_assets
@@ -61,9 +62,12 @@ target_sources(nxt_assets
             types/cpu_mesh.hpp
             types/cpu_image.hpp
             types/cpu_material.hpp
+            types/cpu_dataset.hpp
             texture/texture_contract.hpp
             image/image_decoder.hpp
             ibl/ibl_probe_data.hpp
+            dataset/dataset_contract.hpp
+            dataset/dataset_parser.hpp
 )
 
 # gltf 구현 파일들이 공유하는 내부 헤더다. 공개 계약이 아니므로 PRIVATE으로 둔다.

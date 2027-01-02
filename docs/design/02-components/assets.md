@@ -2,8 +2,8 @@
 
 애셋 로딩은 glTF 파일을 읽어 CPU 메시·이미지로 파싱하고, GPU에 올릴 준비를 하는 모듈입니다.
 
-이 문서는 AssetManager, AsyncAssetLoader, glTF 로더의 책임을 설명합니다.
-2-A(메시 로딩), 2-A7(오류·종료 검증), 2-B(비동기 텍스처 디코딩)의 핵심 영역입니다.
+이 문서는 AssetManager, AsyncAssetLoader, glTF 로더, 데이터셋 파서의 책임을 설명합니다.
+2-A(메시 로딩), 2-A7(오류·종료 검증), 2-B(비동기 텍스처 디코딩), 6-C1(데이터 포맷 파서·메타데이터)의 핵심 영역입니다.
 
 ---
 
@@ -38,6 +38,9 @@ flowchart LR
 | **GltfError** | 오류 분류 (파일 없음, 손상 JSON, 미지원 등) | `src/nxt/assets/gltf/gltf_contract.hpp` |
 | **CpuImage** | 디코딩된 CPU 이미지 데이터 (RGBA8 픽셀) | `src/nxt/assets/types/cpu_image.hpp` |
 | **TextureError** | 텍스처 디코딩·참조 오류 분류 | `src/nxt/assets/texture/texture_contract.hpp` |
+| **dataset_contract / dataset_parser** | raw3·CSV 데이터셋 파싱, 메타데이터·상한·구조적 오류 계약 (6-C1) | `src/nxt/assets/dataset/dataset_contract.hpp`, `dataset_parser.hpp/.cpp` |
+| **CpuDataset** | 파싱된 CPU 데이터셋(float32 x-fastest 샘플 + `DatasetMetadata`, 이동 전용) | `src/nxt/assets/types/cpu_dataset.hpp` |
+| **DatasetError** | 데이터셋 오류 코드·단계·메시지 키·복구 가능 여부 | `src/nxt/assets/dataset/dataset_contract.hpp` |
 | **generateIblProbeData** | 정적 환경 큐브맵·irradiance map·pre-filtered 밉 체인·BRDF LUT CPU 데이터를 절차적으로 생성 (5-D1). 5-D3부터 렌더러 업로드가 아니라 GPU 적분 셰이더(`shaders/ibl/*.comp`)와 같은 수식의 CPU 참조·테스트 기준이며, 환경 큐브맵에는 태양 성분이 없다. | `src/nxt/assets/ibl/ibl_probe_data.hpp/.cpp` |
 
 ---
@@ -68,7 +71,7 @@ stateDiagram-v2
 | `resolve(handle)` | CpuReady인 경우 CPU 메시 포인터 반환 |
 | `state(handle)` | 현재 상태 반환 |
 | `error(handle)` | Failed인 경우 오류 코드 반환 |
-| `stats()` | liveRequests, cpuReady, cpuBytes와 텍스처 보유량 반환 (2-A7·2-B 추가) |
+| `stats()` | liveRequests, cpuReady, cpuBytes, 텍스처·데이터셋 보유량 반환 (2-A7·2-B·6-C1 추가) |
 
 ### 2-A7 추가: 보유량 카운터
 
@@ -80,15 +83,19 @@ stateDiagram-v2
 - `liveTextureRequests`: 살아 있는 텍스처 요청 수
 - `cpuImages`: CpuReady 상태인 이미지 수
 - `cpuImageBytes`: CpuReady 이미지가 차지하는 픽셀 바이트 수
+- `liveDatasetRequests`: 살아 있는 데이터셋 요청 수 (6-C1)
+- `cpuDatasets`: CpuReady 상태인 데이터셋 수 (6-C1)
+- `cpuDatasetBytes`: CpuReady 데이터셋의 float32 샘플 바이트 수 (6-C1)
 
-종료 시 메시·텍스처 관련 값이 모두 0이어야 합니다.
+종료 시 메시·텍스처·데이터셋 관련 값이 모두 0이어야 합니다.
 
 ---
 
-## 4. AsyncAssetLoader — 메시·텍스처 비동기 로딩
+## 4. AsyncAssetLoader — 메시·텍스처·데이터셋 비동기 로딩
 
-AsyncAssetLoader는 메시 파일 읽기·파싱과 텍스처 파일 읽기·디코딩을 **별도 worker 스레드**에서 수행합니다.
-메시와 텍스처는 각각 독립된 in-flight 카운터를 써서 한쪽이 다른 쪽을 굶기지 않습니다.
+AsyncAssetLoader는 메시 파일 읽기·파싱, 텍스처 파일 읽기·디코딩, 데이터셋 파일 읽기·파싱을 **별도 worker 스레드**에서 수행합니다.
+메시·텍스처·데이터셋은 각각 독립된 in-flight 카운터를 써서 한쪽이 다른 쪽을 굶기지 않습니다.
+스케줄러의 잡 큐·이벤트 큐 용량은 세 종류의 in-flight 한도 합(기본 8+8+8=24)에 맞춰 3배 이상으로 잡습니다.
 
 ```mermaid
 sequenceDiagram
@@ -105,8 +112,8 @@ sequenceDiagram
 
 `join()`은 worker가 끝난 뒤 다음을 수행합니다.
 
-- `pendingMeshes_`/`pendingTextures_`(미완료 요청 목록) 비우기
-- `meshInFlight_`/`textureInFlight_`를 0으로 리셋
+- `pendingMeshes_`/`pendingTextures_`/`pendingDatasets_`(미완료 요청 목록) 비우기
+- `meshInFlight_`/`textureInFlight_`/`datasetInFlight_`를 0으로 리셋
 - 완료 이벤트 큐 drain
 - discarded(폐기된 요청 수), drained(소비된 이벤트 수), wait 시간 로그
 - 종료 중 실패한 로드는 `discarding failed load`로 원인 로그
@@ -165,7 +172,25 @@ glTF 파일을 읽고 CpuMesh로 변환합니다.
 
 ---
 
-## 6. 코드 위치
+## 6. 데이터셋 파서 — raw3/CSV와 메타데이터 (6-C1)
+
+`dataset_parser`는 ASCII 헤더(`nxt-dataset 1`, `key=value` 지시자)와 페이로드로 된 단일 파일을 읽어
+`CpuDataset`(x-fastest float32 샘플)과 `DatasetMetadata`(차원, 스칼라 타입, 채널, 범위, 복셀 간격, 단위,
+축·좌표계, 권장 전송 함수, 파일 크기·FNV-1a 64 해시)로 변환합니다.
+
+- 형식: `.raw`(raw3 리틀엔디언), `.csv`(`H*D`행 × `W`열)
+- 지원 스칼라: `uint8`, `uint16`, `int16`, `float32`
+- 상한: 파일 64MiB, 축 1024, 복셀 16,777,216, 디코딩 64MiB, 헤더 1024B/16줄
+- 실패는 부분 성공 없이 첫 `DatasetError` 하나로 보고하고, 상세 문자열은 결과·로그의 `detail`에 남깁니다.
+- 같은 바이트 입력은 항상 같은 메타데이터·샘플과 해시를 만듭니다.
+- 계약과 fixture 목록은 [dataset-contract.md](../../assets/dataset-contract.md)에 있습니다.
+
+비동기 경로는 `Engine::requestDataset()` → `AssetLoader` → `AsyncAssetLoader::requestDataset()`으로 연결합니다.
+데이터셋 요청은 App 소유·세대 0이며, worker는 `loadDatasetFile(path)`를 호출하고
+`DatasetLoadCompleted{handle, error, sceneGeneration}` 이벤트만 게시합니다. `AssetLoader::pump()`가 이를 소비해
+`CpuReady`/`Failed`를 반영하고, unload 뒤 도착한 완료는 stale로 폐기합니다.
+
+## 7. 코드 위치
 
 | 파일 | 역할 |
 |---|---|
@@ -182,4 +207,7 @@ glTF 파일을 읽고 CpuMesh로 변환합니다.
 | `src/nxt/assets/texture/texture_contract.hpp` | TextureError, 크기·색 공간·sampler 계약 |
 | `src/nxt/assets/types/cpu_mesh.hpp` | CpuMesh 선언 |
 | `src/nxt/assets/types/cpu_image.hpp` | CpuImage 선언 |
+| `src/nxt/assets/dataset/dataset_contract.hpp` | DatasetFormat·ScalarType·Error·Limits·Metadata 계약 (6-C1) |
+| `src/nxt/assets/dataset/dataset_parser.hpp/.cpp` | raw3·CSV 파서와 파일 로더 (6-C1) |
+| `src/nxt/assets/types/cpu_dataset.hpp` | CpuDataset 선언 (6-C1) |
 | `src/nxt/assets/ibl/ibl_probe_data.hpp/.cpp` | irradiance·pre-filtered cubemap·BRDF LUT CPU 데이터 생성자 (5-D1, 5-D3부터는 GPU IBL 패스 계약의 CPU 참조 구현) |

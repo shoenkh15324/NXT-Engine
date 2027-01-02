@@ -67,3 +67,13 @@ TEST_CASE("benchmark log formatter preserves timing tokens (5-C2)") {
     const std::string segments = nxt::engine::formatSegmentsLine(summary, 2);
     CHECK(segments == "record p50=1.00 p95=2.00ms");
 }
+
+TEST_CASE("benchmark assets line includes dataset counters (6-C1)") {
+    nxt::engine::BenchmarkResult result;
+    result.assetTotals.datasetCompleted = 2;
+    result.assetTotals.datasetFailed = 1;
+
+    const std::string line = nxt::engine::formatBenchmarkAssetsLine(result);
+    CHECK(line.find("datasetCompleted=2") != std::string::npos);
+    CHECK(line.find("datasetFailed=1") != std::string::npos);
+}

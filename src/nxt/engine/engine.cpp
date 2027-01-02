@@ -611,6 +611,22 @@ assets::TextureHandle Engine::requestTexture(std::string path, assets::AssetOwne
     return assetLoader_->requestTexture(std::move(path), ownership, sceneGeneration_);
 }
 
+assets::DatasetHandle Engine::requestDataset(std::string path) {
+    return assetLoader_->requestDataset(std::move(path));
+}
+
+const assets::CpuDataset* Engine::dataset(assets::DatasetHandle handle) const noexcept {
+    return assetLoader_->resolveDataset(handle);
+}
+
+std::optional<assets::dataset::DatasetError> Engine::datasetError(assets::DatasetHandle handle) const noexcept {
+    return assetLoader_->datasetError(handle);
+}
+
+void Engine::unloadDataset(assets::DatasetHandle handle) noexcept {
+    assetLoader_->unloadDataset(handle);
+}
+
 std::size_t Engine::unloadScene() noexcept {
     // 1. World에서 모든 SceneProxy 제거 (draw 대상에서 제외).
     world_.clear();

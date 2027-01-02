@@ -177,6 +177,8 @@ Options:
   --ray-march-steps N   픽셀당 레이 마칭 스텝 수 (기본: 64, 8..512, 6-B2)
   --volume-size N       볼륨 텍스처 한 변 복셀 수 (기본: 32, 8..128, 6-B4)
   --tf PRESET           볼륨 전송 함수 프리셋 texel|blue-red|blackbody|grayscale (기본: blue-red, 6-B3)
+  --data on|off         과학 데이터셋 비동기 로딩 (기본: off, 6-C1)
+  --data-path PATH      로딩할 데이터셋 파일 경로 (--data on과 함께 필요, 6-C1)
   --culling on|off      프러스텀 컬링 (기본: on)
   --workers N           프레임 worker 스레드 수, 0 = 자동 (기본: 0)
   --load-workers N      로딩 worker 스레드 수 (기본: 1)
@@ -227,6 +229,10 @@ Options:
   --stress              전환·종료·300프레임 수명 stress 실행
   --transitions N       전환 stress 횟수 (기본: 100, --stress 필요)
 ```
+
+`--data on`과 `--data-path PATH`는 반드시 함께 써야 합니다. `--data off`여도 `--data-path`만
+주면 거부되며, `--stress`·`--feature-report`와는 함께 쓸 수 없습니다. 데이터셋 형식·오류 코드·
+fixture 해시는 [assets/dataset-contract.md](assets/dataset-contract.md)에 정리되어 있습니다.
 
 `--feature-report PATH`는 디바이스 기능 판정(`DeviceFeatures`)을 JSON으로 남기고
 장면·프레임 루프를 실행하지 않고 종료합니다. 시작 로그의 `device features:` 줄,

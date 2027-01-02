@@ -17,18 +17,19 @@ constexpr double nsToMs(std::uint64_t ns) noexcept {
 } // namespace
 
 AsyncAssetLoader::AsyncAssetLoader(AssetManager& manager, AsyncLoadConfig config, MeshParseFunction meshParse,
-                                   TextureParseFunction textureParse)
+                                   TextureParseFunction textureParse, DatasetParseFunction datasetParse)
     : manager_(manager),
       config_(std::move(config)),
       meshParse_(std::move(meshParse)),
       textureParse_(std::move(textureParse)),
+      datasetParse_(std::move(datasetParse)),
       scheduler_((config_.workerCount == 0) ? 1 : config_.workerCount, config_.jobQueueCapacity),
       events_(config_.eventCapacity) {
     NXT_ASSERT_MSG(config_.inFlightLimit > 0, "로딩 in-flight 한도는 1 이상이어야 한다.");
-    NXT_ASSERT_MSG(config_.jobQueueCapacity >= (2 * config_.inFlightLimit),
-                   "로딩 잡 큐 용량은 메시·텍스처 in-flight 한도 합 이상이어야 한다.");
-    NXT_ASSERT_MSG(config_.eventCapacity > (2 * config_.inFlightLimit),
-                   "완료 이벤트 큐 용량은 메시·텍스처 in-flight 한도 합보다 커야 한다(무손실 게시).");
+    NXT_ASSERT_MSG(config_.jobQueueCapacity >= (3 * config_.inFlightLimit),
+                   "로딩 잡 큐 용량은 메시·텍스처·데이터셋 in-flight 한도 합 이상이어야 한다.");
+    NXT_ASSERT_MSG(config_.eventCapacity > (3 * config_.inFlightLimit),
+                   "완료 이벤트 큐 용량은 메시·텍스처·데이터셋 in-flight 한도 합보다 커야 한다(무손실 게시).");
 
     const bool meshRegistered = dispatcher_.addHandler<MeshLoadCompleted>(
         [this](const MeshLoadCompleted& completed) { onMeshCompleted(completed); });
@@ -39,6 +40,11 @@ AsyncAssetLoader::AsyncAssetLoader(AssetManager& manager, AsyncLoadConfig config
         [this](const TextureLoadCompleted& completed) { onTextureCompleted(completed); });
     NXT_ASSERT(textureRegistered);
     (void)textureRegistered;
+
+    const bool datasetRegistered = dispatcher_.addHandler<DatasetLoadCompleted>(
+        [this](const DatasetLoadCompleted& completed) { onDatasetCompleted(completed); });
+    NXT_ASSERT(datasetRegistered);
+    (void)datasetRegistered;
 }
 
 AsyncAssetLoader::~AsyncAssetLoader() {
@@ -106,13 +112,28 @@ void AsyncAssetLoader::join() {
     pendingTextures_.clear();
     textureInFlight_ = 0;
 
+    const std::size_t discardedDatasets = pendingDatasets_.size();
+    for (const std::shared_ptr<PendingDatasetLoad>& load : pendingDatasets_) {
+        if (load->error.ok()) {
+            continue;
+        }
+        NXT_LOG_WARN(Assets, Loaders,
+                     "discarding failed dataset load: handle={} path={} error={} category={} detail={}",
+                     load->handle.index(), manager_.path<CpuDataset>(load->handle),
+                     dataset::toString(load->error.code), dataset::toString(dataset::categoryOf(load->error.code)),
+                     load->detail);
+    }
+    pendingDatasets_.clear();
+    datasetInFlight_ = 0;
+
     // 이미 게시된 완료 이벤트도 비운다. worker가 모두 끝났으므로 경쟁이 없다.
     const event::EventFrameStats drained = events_.consumeAvailable(dispatcher_);
     frameStats_ = {};
 
     NXT_LOG_INFO(Assets, Loaders,
-                 "async asset loader joined: discardedMeshes={} discardedTextures={} drained={} wait={:.3f}ms",
-                 discardedMeshes, discardedTextures, drained.processed, nsToMs(timer.elapsedNs()));
+                 "async asset loader joined: discardedMeshes={} discardedTextures={} discardedDatasets={} "
+                 "drained={} wait={:.3f}ms",
+                 discardedMeshes, discardedTextures, discardedDatasets, drained.processed, nsToMs(timer.elapsedNs()));
 }
 
 MeshHandle AsyncAssetLoader::requestMesh(std::string path, uint32_t sceneGeneration) {
@@ -158,6 +179,29 @@ TextureHandle AsyncAssetLoader::requestTexture(std::string path, uint32_t sceneG
 
     ++textureInFlight_;
     submitTexture(handle, std::string{manager_.path<CpuImage>(handle)}, sceneGeneration);
+    return handle;
+}
+
+DatasetHandle AsyncAssetLoader::requestDataset(std::string path, uint32_t sceneGeneration) {
+    NXT_ASSERT(started_);
+    if (!accepting_ || (datasetInFlight_ >= config_.inFlightLimit)) {
+        return DatasetHandle::invalid();
+    }
+
+    DatasetHandle handle = manager_.request<CpuDataset>(std::move(path));
+    if (!handle.valid()) {
+        return DatasetHandle::invalid();
+    }
+
+    if (!manager_.beginLoad<CpuDataset>(handle)) {
+        const bool unloaded = manager_.unload<CpuDataset>(handle);
+        NXT_ASSERT(unloaded);
+        (void)unloaded;
+        return DatasetHandle::invalid();
+    }
+
+    ++datasetInFlight_;
+    submitDataset(handle, std::string{manager_.path<CpuDataset>(handle)}, sceneGeneration);
     return handle;
 }
 
@@ -215,6 +259,41 @@ void AsyncAssetLoader::submitTexture(TextureHandle handle, std::string path, uin
         }
 
         const event::Event completed = event::makeEvent(TextureLoadCompleted{
+            .handle = pending->handle, .error = pending->error, .sceneGeneration = pending->sceneGeneration});
+
+        while (!events_.publish(completed)) {
+            std::this_thread::yield();
+        }
+    });
+}
+
+void AsyncAssetLoader::submitDataset(DatasetHandle handle, std::string path, uint32_t sceneGeneration) {
+    auto pending = std::make_shared<PendingDatasetLoad>();
+    pending->handle = handle;
+    pending->requestedAt = core::time::now();
+    pending->sceneGeneration = sceneGeneration;
+    pendingDatasets_.push_back(pending);
+
+    scheduler_.submit([this, pending, path = std::move(path)] {
+        pending->parseStartedAt = core::time::now();
+        dataset::DatasetParseResult loaded;
+        if (datasetParse_) {
+            loaded = datasetParse_(path);
+        } else {
+            loaded = dataset::loadDatasetFile(std::filesystem::path{path});
+        }
+        pending->parseFinishedAt = core::time::now();
+
+        pending->readNs = loaded.readNs;
+        pending->parseNs = loaded.parseNs;
+        if (loaded.ok()) {
+            pending->dataset = std::move(loaded.dataset);
+        } else {
+            pending->error = loaded.error;
+            pending->detail = std::move(loaded.detail);
+        }
+
+        const event::Event completed = event::makeEvent(DatasetLoadCompleted{
             .handle = pending->handle, .error = pending->error, .sceneGeneration = pending->sceneGeneration});
 
         while (!events_.publish(completed)) {
@@ -334,6 +413,61 @@ void AsyncAssetLoader::onTextureCompleted(const TextureLoadCompleted& completed)
                      nsToMs(requestToCpuReadyNs));
         ++frameStats_.completed;
         ++frameStats_.textureCompleted;
+    } else {
+        ++frameStats_.stale;
+    }
+}
+
+void AsyncAssetLoader::onDatasetCompleted(const DatasetLoadCompleted& completed) noexcept {
+    const auto found = std::find_if(
+        pendingDatasets_.begin(), pendingDatasets_.end(),
+        [&completed](const std::shared_ptr<PendingDatasetLoad>& load) { return load->handle == completed.handle; });
+    if (found == pendingDatasets_.end()) {
+        ++frameStats_.stale;
+        return;
+    }
+
+    const std::shared_ptr<PendingDatasetLoad> load = std::move(*found);
+    pendingDatasets_.erase(found);
+    NXT_ASSERT(datasetInFlight_ > 0);
+    --datasetInFlight_;
+
+    // 세대 0은 "씬에 묶이지 않은 공유 자산"이다. 데이터셋 요청은 기본적으로 세대 0을 쓴다.
+    if ((completed.sceneGeneration != 0) && (completed.sceneGeneration != currentSceneGeneration_)) {
+        ++frameStats_.stale;
+        return;
+    }
+
+    const core::time::Timestamp now = core::time::now();
+    const std::uint64_t requestToCpuReadyNs = load->requestedAt ? (now - *load->requestedAt).ns() : 0;
+    const std::uint64_t queueNs =
+        (load->requestedAt && load->parseStartedAt) ? (*load->parseStartedAt - *load->requestedAt).ns() : 0;
+    const std::uint64_t publishNs = load->parseFinishedAt ? (now - *load->parseFinishedAt).ns() : 0;
+
+    if (!completed.error.ok()) {
+        if (manager_.fail<CpuDataset>(completed.handle, completed.error)) {
+            NXT_LOG_ERROR(Assets, Loaders,
+                          "dataset load failed: handle={} path={} error={} category={} detail={} request={:.3f}ms",
+                          completed.handle.index(), manager_.path<CpuDataset>(completed.handle),
+                          dataset::toString(completed.error.code),
+                          dataset::toString(dataset::categoryOf(completed.error.code)), load->detail,
+                          nsToMs(requestToCpuReadyNs));
+            ++frameStats_.failed;
+            ++frameStats_.datasetFailed;
+        } else {
+            ++frameStats_.stale;
+        }
+        return;
+    }
+
+    if (manager_.complete<CpuDataset>(completed.handle, std::move(load->dataset))) {
+        NXT_LOG_INFO(Assets, Loaders,
+                     "dataset load timing: handle={} path={} queue={:.3f}ms read={:.3f}ms parse={:.3f}ms "
+                     "publish={:.3f}ms requestToCpuReady={:.3f}ms",
+                     completed.handle.index(), manager_.path<CpuDataset>(completed.handle), nsToMs(queueNs),
+                     nsToMs(load->readNs), nsToMs(load->parseNs), nsToMs(publishNs), nsToMs(requestToCpuReadyNs));
+        ++frameStats_.completed;
+        ++frameStats_.datasetCompleted;
     } else {
         ++frameStats_.stale;
     }
