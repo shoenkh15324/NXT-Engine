@@ -255,8 +255,47 @@ public:
         std::uint64_t uploadBytes{0};
         std::uint64_t datasetUploadBytes{0};
         std::uint64_t uploadDeferred{0};
+        std::uint64_t datasetUploadDeferred{0};
         std::uint64_t uploadDropped{0};
     };
+
+    /// @brief 마지막 데이터셋 요청의 단계별 시간이다 (6-C4).
+    struct DatasetTiming {
+        /// @brief requestDataset() 동기 호출 반환 지연(ns)이다.
+        std::uint64_t requestLatencyNs{0};
+
+        /// @brief 요청 호출부터 CPU 파싱 완료(CpuReady)까지의 시간(ns)이다.
+        std::uint64_t requestToCpuReadyNs{0};
+
+        /// @brief 요청 호출부터 GPU 업로드 완료(Ready)까지의 시간(ns)이다.
+        std::uint64_t requestToReadyNs{0};
+
+        /// @brief 업로드 시작부터 완료까지의 wall 시간(ns)이다. 프레임 예산 대기를 포함한다.
+        std::uint64_t uploadNs{0};
+
+        /// @brief 업로드 중 CPU 매핑·스테이징 복사 시간의 합(ns)이다.
+        std::uint64_t uploadCpuNs{0};
+
+        /// @brief 업로드 완료 시 GPU commit(복사·검증·대기) 시간(ns)이다.
+        std::uint64_t uploadGpuNs{0};
+
+        /// @brief 업로드가 진행된 프레임 수이다. 완료 프레임을 포함한다.
+        std::uint32_t uploadFrames{0};
+    };
+
+    /**
+     * @brief 마지막 데이터셋 요청의 단계별 시간을 반환한다 (6-C4).
+     */
+    [[nodiscard]]
+    const DatasetTiming& lastDatasetTiming() const noexcept {
+        return datasetTiming_;
+    }
+
+    /// @brief 실행 중 관찰한 데이터셋 CPU 샘플 바이트 최댓값이다 (6-C4).
+    [[nodiscard]]
+    std::uint64_t peakDatasetCpuBytes() const noexcept {
+        return peakDatasetCpuBytes_;
+    }
 
     /**
      * @brief 로딩·업로드 누적 통계를 반환한다. Engine::logFrameSummary가 소비한다.
@@ -316,6 +355,8 @@ private:
         bool uploadStarted{false};
         std::uint64_t totalUploadBytes{0};
         std::uint64_t uploadedBytes{0};
+        std::uint64_t uploadCpuNs{0};
+        std::uint64_t uploadGpuNs{0};
         core::time::Timer requestTimer;
         core::time::Timer uploadTimer;
     };
@@ -365,6 +406,8 @@ private:
     assets::dataset::DatasetService datasetService_;
     std::optional<PendingDataset> pendingDataset_;
     std::vector<float> datasetScratch_;
+    DatasetTiming datasetTiming_{};
+    std::uint64_t peakDatasetCpuBytes_{0};
 
     AssetTotals assetTotals_{};
 

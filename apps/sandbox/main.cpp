@@ -69,7 +69,7 @@ int main(int argc, char* argv[]) {
             if (!engineInstance) {
                 return 1;
             }
-            ok = nxt::sandbox::runFrameLifetimeStress(*engineInstance);
+            ok = nxt::sandbox::runFrameLifetimeStress(*engineInstance, options);
         }
 
         NXT_LOG_INFO(Engine, None, "stress: result status={}", ok ? "pass" : "fail");

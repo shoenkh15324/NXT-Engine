@@ -4,6 +4,7 @@
 #include <memory>
 #include <nxt/core/diagnostics/assert.hpp>
 #include <nxt/core/diagnostics/log.hpp>
+#include <nxt/core/time/timer.hpp>
 #include <nxt/renderer/passes/shadow/shadow_pass.hpp>
 #include <nxt/renderer/renderer.hpp>
 #include <nxt/renderer/scene/batch_list.hpp>
@@ -689,7 +690,10 @@ VolumeUploadResult Renderer::appendVolumeUpload(std::span<const std::byte> bytes
     if (!volumeTexture_.uploadComplete()) {
         return result;
     }
-    if (!volumeTexture_.commitUpload()) {
+    core::time::Timer commitTimer;
+    const bool committed = volumeTexture_.commitUpload();
+    result.commitNs = commitTimer.elapsedNs();
+    if (!committed) {
         result.ok = false;
         return result;
     }

@@ -180,6 +180,9 @@ struct BenchmarkResult {
     /// @brief 마지막 데이터셋 요청의 최종 상태 스냅숏이다 (6-C2).
     assets::dataset::DatasetStatus dataset{};
 
+    /// @brief 마지막 데이터셋 요청의 단계별 시간이다 (6-C4).
+    AssetLoader::DatasetTiming datasetTiming{};
+
     /// @brief 활성 전송 함수(tf) 모델 스냅숏이다 (6-C3).
     renderer::TransferFunctionModel transferFunction{};
 
@@ -203,6 +206,12 @@ struct BenchmarkResult {
 
     /// @brief 실행 중 최대 GPU 바이트(메시+텍스처)이다.
     std::uint64_t peakGpuBytes{0};
+
+    /// @brief 실행 중 최대 데이터셋 CPU 샘플 바이트이다 (6-C4).
+    std::uint64_t peakDatasetCpuBytes{0};
+
+    /// @brief 실행 중 최대 볼륨 텍스처·전송 함수 LUT GPU 바이트이다 (6-C4).
+    std::uint64_t peakVolumeMemoryBytes{0};
 
     /// @brief 실행 중 최대 메시 수이다.
     std::size_t peakMeshes{0};
@@ -682,6 +691,10 @@ public:
     /// @brief 마지막 요청의 상태 스냅숏을 반환한다.
     [[nodiscard]]
     assets::dataset::DatasetStatus latestDatasetStatus() const noexcept;
+
+    /// @brief 마지막 데이터셋 요청의 단계별 시간을 반환한다 (6-C4).
+    [[nodiscard]]
+    const AssetLoader::DatasetTiming& lastDatasetTiming() const noexcept;
 
     /// @brief 현재 활성(Ready) 데이터셋의 상태 스냅숏을 반환한다.
     [[nodiscard]]

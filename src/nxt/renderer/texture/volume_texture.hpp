@@ -120,6 +120,10 @@ struct VolumeUploadResult {
 
     /// @brief 실제로 받아들인 바이트 수이다.
     std::uint64_t consumedBytes{0};
+
+    /// @brief 이번 호출이 commitUpload()까지 수행한 경우 그 wall 시간(ns)이다 (6-C4).
+    ///        GPU 복사·검증·대기 구간을 포함한다.
+    std::uint64_t commitNs{0};
 };
 
 static_assert(kVolumeSampleWorkgroupSize >= kVolumeSampleProbeCount, "volume sample workgroup must cover every probe.");
@@ -361,6 +365,8 @@ private:
     using ProbeExpectation = std::array<std::array<float, kVolumeTextureChannels>, kVolumeSampleProbeCount>;
 
     void uploadInitialData();
+    void createSampleResources();
+    void destroySampleResources() noexcept;
     void validateSamples(rhi::ImageView targetView, const ProbeExpectation& expected);
     void submitOnce(const std::function<void(rhi::CommandEncoder&)>& record);
     void destroyPendingImage() noexcept;
@@ -390,6 +396,14 @@ private:
     /// @brief 교체 대기 중인 새 이미지와 뷰이다.
     rhi::ImageAllocation pendingAllocation_{};
     rhi::ImageView pendingView_{};
+
+    /// @brief 런타임 업로드 검증에 재사용하는 compute 파이프라인·descriptor·출력 buffer이다 (6-C4).
+    rhi::ComputePipeline samplePipeline_{};
+    rhi::DescriptorSetLayout sampleSetLayout_{};
+    rhi::DescriptorPool samplePool_{};
+    rhi::DescriptorSet sampleSet_{};
+    rhi::BufferAllocation sampleOutput_{};
+    void* sampleOutputMapped_{nullptr};
 };
 
 } // namespace nxt::renderer

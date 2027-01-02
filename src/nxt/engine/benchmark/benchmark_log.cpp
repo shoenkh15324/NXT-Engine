@@ -70,6 +70,11 @@ private:
 };
 
 [[nodiscard]]
+constexpr double nsToMs(std::uint64_t nanoseconds) noexcept {
+    return static_cast<double>(nanoseconds) / 1.0e6;
+}
+
+[[nodiscard]]
 std::string timingText(double p50, double p95, int precision) {
     return std::format("p50={:.{}f} p95={:.{}f}ms", p50, precision, p95, precision);
 }
@@ -218,6 +223,7 @@ std::string formatBenchmarkAssetsLine(const BenchmarkResult& result) {
         .integer("bytes", totals.uploadBytes)
         .integer("datasetUploadBytes", totals.datasetUploadBytes)
         .integer("deferred", totals.uploadDeferred)
+        .integer("datasetDeferred", totals.datasetUploadDeferred)
         .integer("dropped", totals.uploadDropped);
     return writer.finish();
 }
@@ -234,6 +240,19 @@ std::string formatBenchmarkDatasetLine(const BenchmarkResult& result) {
         .integer("uploadBytes", status.uploadedBytes)
         .integer("totalBytes", status.totalBytes)
         .integer("totalUploadBytes", status.totalUploadBytes);
+    return writer.finish();
+}
+
+std::string formatBenchmarkDatasetTimingLine(const BenchmarkResult& result) {
+    const AssetLoader::DatasetTiming& timing = result.datasetTiming;
+    FieldWriter writer("benchmark: dataset timing ");
+    writer.real("requestLatency", nsToMs(timing.requestLatencyNs), 3, "ms")
+        .real("requestToCpuReady", nsToMs(timing.requestToCpuReadyNs), 3, "ms")
+        .real("ready", nsToMs(timing.requestToReadyNs), 3, "ms")
+        .real("upload", nsToMs(timing.uploadNs), 3, "ms")
+        .real("uploadCpu", nsToMs(timing.uploadCpuNs), 3, "ms")
+        .real("uploadGpu", nsToMs(timing.uploadGpuNs), 3, "ms")
+        .integer("uploadFrames", timing.uploadFrames);
     return writer.finish();
 }
 
@@ -257,6 +276,7 @@ std::string formatBenchmarkMemoryLine(const BenchmarkResult& result,
     FieldWriter writer("benchmark: memory ");
     writer.integer("peakCpuBytes", result.peakCpuBytes)
         .integer("peakGpuBytes", result.peakGpuBytes)
+        .integer("datasetCpuBytes", result.peakDatasetCpuBytes)
         .integer("bindlessBytes", graphStats.bindlessMemoryBytes)
         .integer("meshes", result.peakMeshes)
         .integer("textures", result.peakTextures)
