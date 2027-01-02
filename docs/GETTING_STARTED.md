@@ -181,6 +181,8 @@ Options:
   --data on|off         과학 데이터셋 비동기 로딩 (기본: off, 6-C1)
   --data-path PATH      로딩할 데이터셋 파일 경로 (--data on과 함께 필요, 6-C1)
   --data-param KEY=VALUE 중립 데이터·시각화 파라미터 적용 (반복 가능, 6-C5)
+  --ui on|off           ImGui UI 어댑터와 UI 패스 (기본: off, 7-A0)
+  --ui-font PATH        UI 한글 폰트(.ttf/.otf) 경로 (--ui on 필요, 7-A0)
   --culling on|off      프러스텀 컬링 (기본: on)
   --workers N           프레임 worker 스레드 수, 0 = 자동 (기본: 0)
   --load-workers N      로딩 worker 스레드 수 (기본: 1)
@@ -236,6 +238,11 @@ Options:
 주면 거부되며, `--feature-report`와는 함께 쓸 수 없습니다. `--stress`는 `--data on --data-path PATH`와
 함께 써서 frame-lifetime 구간에 데이터셋 로딩·300프레임 수명 검증을 포함할 수 있습니다. 데이터셋 형식·오류 코드·
 fixture 해시는 [assets/dataset-contract.md](assets/dataset-contract.md)에 정리되어 있습니다.
+
+7-A0의 UI는 `--ui on`으로 켭니다. 기본값이 `off`인 이유는 기존 3D 렌더 기준선과 화면 해시를 그대로 보존하기 위해서입니다.
+`--ui on`을 주면 Dear ImGui 백엔드가 왼쪽 위에 작은 진단 창을 그리고, `--ui-font PATH`로 한글 폰트를 지정할 수 있습니다.
+이 창은 7-A0 계약 검증용 최소 UI이며, 실제 Editor 셸·패널·Inspector는 7-A2 이후에 추가됩니다.
+UI를 빌드에서 빼려면 CMake 옵션 `-DNXT_USE_UI=OFF`를 사용합니다.
 
 `--data-param KEY=VALUE`는 6-C5의 중립 데이터·시각화 파라미터 계약을 CLI에서 직접 검증·적용합니다.
 예를 들어 `--data-param nxt.volume.rayMarchSteps=128`은 `--ray-march-steps 128`과 같은 validator·상태 경로를

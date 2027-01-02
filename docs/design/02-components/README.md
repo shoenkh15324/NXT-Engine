@@ -17,3 +17,4 @@
 | [math.md](math.md) | Vec3, Mat4, Transform, Aabb, Frustum — 좌표 변환과 검사 |
 | [core.md](core.md) | 진단·메모리·동시성·이벤트·핸들·시간 — 코어 개요 |
 | [jobs.md](jobs.md) | Scheduler, WorkerPool, Worker, JobCounter, Job, ThreadSource — 병렬 잡 시스템 |
+| [ui.md](ui.md) | `nxt::ui` 중립 UI 계약, Dear ImGui 백엔드, 폰트 아틀라스, UI 패스 연결 (7-A0) |

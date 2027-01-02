@@ -6,7 +6,7 @@ Renderer는 월드에 있는 오브젝트를 GPU로 그리는 역할을 맡습�
 
 이 문서에서 자주 쓰는 말을 먼저 정리하면 다음과 같습니다.
 
-- **패스(pass)** 는 한 번에 하는 그리기 단계입니다. 이 엔진에는 `ComputePass`, `ShadowPass`, `EnvironmentPass`의 sky/grid, `ScenePass`, `PostProcessPass`, `CopyPass`가 있습니다.
+- **패스(pass)** 는 한 번에 하는 그리기 단계입니다. 이 엔진에는 `ComputePass`, `ShadowPass`, `EnvironmentPass`의 sky/grid, `ScenePass`, `PostProcessPass`, `CopyPass`, `UiPass`가 있습니다.
 - **렌더 그래프(RenderGraph)** 는 패스가 어떤 자원을 읽고 쓰는지 선언하면 실행 순서와 배리어를 정해 주는 장치입니다.
 - **파이프라인(pipeline)** 은 셰이더와 깊이 테스트·블렌딩·정점 배치를 묶은 그리기 규칙입니다.
 - **descriptor set** 은 셰이더가 텍스처와 uniform buffer를 찾도록 묶어 둔 주소록입니다.
@@ -35,6 +35,7 @@ Vulkan 타입과 호출은 Renderer가 아니라 `graphics` 계층의 Vulkan 백
 | **IBL 환경 조명** | `IBLProbe`가 persistent IBL 큐브맵·BRDF LUT 자원과 set 5·cubemap sky set 0 descriptor, GPU IBL 생성 파이프라인을 소유합니다. 픽셀 데이터는 첫 프레임 그래프의 GPU IBL 패스가 1회 기록합니다 (5-D1, 5-D3). |
 | **HDR 후처리** | `--postprocess on`이면 transient HDR `hdrScene`에 bloom 추출·blur·ACES tonemap을 적용해 swapchain에 출력합니다 (5-D4). 후처리 off이면 기존 `CopyPass`/직접 그리기 경로를 씁니다. |
 | **offscreen 복사** | 후처리 off의 `multipass` 경로에서 transient offscreen 색을 swapchain 이미지로 복사합니다. |
+| **UI 패스** | `--ui on`일 때 중립 `UiDrawData`를 알파 블렌딩·draw별 scissor로 최종 화면에 그립니다. UI 라이브러리 타입은 `nxt::ui` 백엔드 안에만 있습니다 (7-A0). |
 | **메시 GPU 등록·해제** | `MeshRegistry`와 핸들로 GPU 메시 버퍼의 수명을 관리합니다. |
 | **텍스처 GPU 등록·해제** | `TextureRegistry`와 핸들로 GPU 텍스처 image·view를 관리하고 bindless 텍스처 인덱스를 반환합니다. |
 | **Sampler·descriptor 소유** | base color·IBL sampler, texture descriptor layout·pool, 그림자 descriptor layout·pool, IBL descriptor layout·pool을 소유합니다. |

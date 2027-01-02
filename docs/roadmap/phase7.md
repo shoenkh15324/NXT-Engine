@@ -4,7 +4,7 @@
 > 최종 산출물은 "완전한 게임 엔진"이 아니라, **공통 Editor UX(셸·패널·Inspector·Property/Command·설정·프리셋) → 입력 → 선택 → 명령 → 시뮬레이션 스텝 → 렌더 갱신**의 계약과, 외부 UI·물리 라이브러리를 엔진 경계 뒤에 두는 통합 구조다.
 > 7-D(과학 데이터 탐색 환경)와 Phase 8(도메인 확장)은 이 Phase에서 만든 공통 Editor를 **재사용**한다. 별도 UI를 만들지 않는다.
 
-**상태**: 계획 초안.
+**상태**: 진행 중. 7-A0(UI 어댑터·렌더 통합 계약)을 완료했고, 7-A1 이후는 계획 초안이다.
 Phase 3-D와 3-E1이 완료되어 7-A 착수 가능하다. 7-A2는 3-E2(룩·팬·돌리 카메라) 완료를 전제로 한다.
 7-A는 Phase 4~6을 기다리지 않는다. UI 렌더 통합은 Phase 4의 패스 그래프 계약 위에 붙이되, 입력·선택·씬 모델은 독립적으로 검증한다.
 Phase 7은 7-A → 7-B → 7-C → 7-D(과학 데이터 탐색) → 7-E(Editor 통합 검증) 순서로 진행한다.
@@ -34,7 +34,7 @@ Phase 7은 7-A → 7-B → 7-C → 7-D(과학 데이터 탐색) → 7-E(Editor �
     - [2.7 외부 라이브러리 경계 (Jolt·UI)](#27-외부-라이브러리-경계-joltui)
   - [3. 지표와 판정](#3-지표와-판정)
   - [4. 7-A — Editor 공통 기반](#4-7-a--editor-공통-기반)
-    - [7-A0 — UI 어댑터·렌더 통합 계약](#7-a0--ui-어댑터렌더-통합-계약)
+    - [7-A0 — UI 어댑터·렌더 통합 계약 (완료)](#7-a0--ui-어댑터렌더-통합-계약-완료)
     - [7-A1 — 입력 액션·포커스 계약](#7-a1--입력-액션포커스-계약)
     - [7-A2 — Editor 셸·패널·레이아웃](#7-a2--editor-셸패널레이아웃)
     - [7-A3 — Viewport 통합과 입력 포커스 라우팅](#7-a3--viewport-통합과-입력-포커스-라우팅)
@@ -462,7 +462,7 @@ UI는 분류를 사용자에게 보여 주고, 엔진은 분류별 적용 경로
 
 **순서**: 7-A0 → 7-A1 → 7-A2 → 7-A3 → 7-A4 → 7-A5 → 7-A6 → 7-A7 → 7-A8 → 7-A9 → 7-A10 → 7-A11
 
-### 7-A0 — UI 어댑터·렌더 통합 계약
+### 7-A0 — UI 어댑터·렌더 통합 계약 (완료)
 
 - **목표:** UI 라이브러리를 결정하고, 외부 타입을 숨기는 어댑터와 RenderGraph UI 패스 계약을 고정한다.
 - **작업 내용:** §2.2.1의 기준으로 후보를 비교해 결정 문서를 남긴다.
@@ -473,6 +473,7 @@ UI는 분류를 사용자에게 보여 주고, 엔진은 분류별 적용 경로
 - **완료 조건:** UI 라이브러리 타입이 엔진·렌더러 공개 헤더에 0이고, UI off 빌드가 컴파일되며,
   같은 Viewport 타깃·카메라에서 `--ui on|off` 3D 화면 해시가 같고, UI 패스에서 프레임 중 파이프라인이 새로 만들어지지 않으며,
   검증 오류가 0이다.
+- **구현:** UI 라이브러리로 Dear ImGui(v1.93.1, docking 후보)를 `FetchContent`로 고정하고 `docs/design/decisions/0001-ui-library.md`에 결정을 남겼다. `src/nxt/ui/`에 `UiDrawData`·`UiFrameInput`·`UiTextureId`·`UiBackend`·`UiFontAtlas` 중립 계약과 ImGui 백엔드 어댑터를 추가했고, 공개 헤더에는 ImGui 타입을 노출하지 않는다. `src/nxt/renderer/passes/ui/ui_pass.*`와 `shaders/ui/ui.vert|frag`가 중립 draw 데이터를 알파 블렌딩·draw별 scissor로 그리며, 폰트 아틀라스는 기존 `TextureUploader` 경로로 업로드한다. `UiPass`는 프레임 슬롯별 persistent vertex/index 버퍼와 생성 시 파이프라인 캐시를 쓴다. RHI에 `ScissorRect`/`setScissorRect()`를 추가했고, `RenderFeatures::ui`·`EngineDesc::uiBackend`·`--ui on|off`·`--ui-font PATH`를 엔진·샌드박스에 연결했다. `NXT_USE_UI=OFF` 빌드 경로와 `tests/nxt/ui` 계약 테스트를 추가했다. 기본값은 기존 기준선 보존을 위해 `--ui off`이며, `--ui on`에서 왼쪽 위에 7-A0 진단용 최소 창을 그린다. 상세는 [ui.md](../design/02-components/ui.md), [ui-pass.md](../design/03-pipeline/passes/ui-pass.md)에 있다.
 
 ### 7-A1 — 입력 액션·포커스 계약
 

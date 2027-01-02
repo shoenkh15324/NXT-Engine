@@ -24,11 +24,11 @@
 | 1 | [phase1.md](phase1.md) | (완료) | CPU 런타임, 10만 삼각형, 잡 시스템 |
 | 2 | [phase2.md](phase2.md) | (완료) | glTF·텍스처·씬 수명·비동기 로딩 |
 | 3 | [phase3.md](phase3.md) | (진행 중) | 3D 카메라·투영·변환·깊이·컬링 |
-| 3-E | [phase3.md](phase3.md) | (초안) | 창 조작 UX 1차: 버튼 입력, 룩·팬·돌리, 제목 HUD |
+| 3-E | [phase3.md](phase3.md) | (진행 중) | 창 조작 UX 1차: 버튼 입력, 룩·팬·돌리, 제목 HUD |
 | 4 | [phase4.md](phase4.md) | (완료) | 패스 그래프·재질·조명·그림자·인스턴싱 |
-| 5 | [phase5.md](phase5.md) | (초안) | 바인드리스·간접·비동기·IBL·후처리 |
-| 6 | [phase6.md](phase6.md) | (초안) | 과학 시각화 기반: Compute·볼류메트릭·데이터·탐색 |
-| 7 | [phase7.md](phase7.md) | (초안) | 상호작용·시뮬레이션 코어·Bullet 물리 |
+| 5 | [phase5.md](phase5.md) | (완료) | 바인드리스·간접·비동기·IBL·후처리 |
+| 6 | [phase6.md](phase6.md) | (완료) | 과학 시각화 기반: Compute·볼류메트릭·데이터·탐색 |
+| 7 | [phase7.md](phase7.md) | (진행 중) | 상호작용·시뮬레이션 코어·Bullet 물리 (7-A0 완료) |
 | 8 | [phase8.md](phase8.md) | (초안) | 도메인 확장: 천문학·고급 볼륨·FITS/HDF5/DICOM |
 
 > 아래 트랙을 따른다.

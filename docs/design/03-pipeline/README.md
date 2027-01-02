@@ -34,6 +34,8 @@
 | [passes/compute-pass.md](passes/compute-pass.md) | ComputePass — 후처리 gain 이미지 compute 생성 (5-C3) |
 | [passes/post-process-pass.md](passes/post-process-pass.md) | PostProcessPass — HDR bloom 추출·blur·ACES tonemap (5-D4) |
 | [passes/ibl-pass.md](passes/ibl-pass.md) | IBL 생성 패스 — irradiance·prefilter·BRDF LUT GPU 생성 (5-D3) |
+| [passes/ui-pass.md](passes/ui-pass.md) | UiPass — 중립 UiDrawData 소비, 알파 블렌딩·scissor·폰트 아틀라스 (7-A0) |
+| [passes/volumetric-pass.md](passes/volumetric-pass.md) | VolumetricRayMarchPass — 3D 볼륨 레이 마칭, VolumeTexture, TF LUT, 데이터셋 업로드 연결 (6-B/6-C) |
 
 ## 추천 읽기 순서
 
