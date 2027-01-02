@@ -1256,6 +1256,90 @@ TEST_CASE("sandbox benchmark report json includes dataset timing and peak memory
     CHECK(json.find("\"volumeMemoryBytes\":528384") != std::string::npos);
 }
 
+TEST_CASE("sandbox data parameters are parsed through the neutral descriptor contract (6-C5)") {
+    std::vector<std::string> storage;
+    {
+        nxt::sandbox::Options options;
+        REQUIRE(parse(storage,
+                      {"sandbox", "--data-param", "nxt.volume.rayMarchSteps=128", "--data-param",
+                       "nxt.volume.densityScale=2.5", "--data-param", "nxt.volume.clipping.enabled=on",
+                       "--data-param", "nxt.volume.clipping.planeNormal=0,1,0"},
+                      options));
+        CHECK(options.features.rayMarchSteps == 128u);
+        CHECK(options.rayMarchStepsSpecified);
+        nxt::assets::dataset::DataParameterValue value{};
+        REQUIRE(options.dataParameters.get(nxt::assets::dataset::DataParameterId::DensityScale, value).ok());
+        CHECK(std::get<double>(value) == doctest::Approx(2.5));
+        REQUIRE(options.dataParameters.get(nxt::assets::dataset::DataParameterId::ClippingEnabled, value).ok());
+        CHECK(std::get<bool>(value));
+    }
+    {
+        nxt::sandbox::Options options;
+        REQUIRE(parse(storage, {"sandbox", "--data-param", "nxt.volume.rayMarchSteps=96"}, options));
+        CHECK(options.features.rayMarchSteps == 96u);
+        CHECK(options.dataParameters.value(nxt::assets::dataset::DataParameterId::RayMarchSteps) ==
+              nxt::assets::dataset::DataParameterValue{std::int64_t{96}});
+    }
+    {
+        nxt::sandbox::Options options;
+        CHECK_FALSE(parse(storage, {"sandbox", "--data-param", "nxt.unknown=1"}, options));
+        CHECK_FALSE(parse(storage, {"sandbox", "--data-param", "nxt.volume.rayMarchSteps=4"}, options));
+        CHECK_FALSE(parse(storage, {"sandbox", "--data-param", "nxt.volume.rayMarchSteps"}, options));
+        CHECK_FALSE(parse(storage, {"sandbox", "--data-param", "nxt.data.normalization.min=2"}, options));
+        CHECK_FALSE(parse(storage, {"sandbox", "--volumetric", "off", "--data-param",
+                                    "nxt.volume.rayMarchSteps=128"},
+                          options));
+    }
+}
+
+TEST_CASE("sandbox benchmark report json includes data parameters and full dataset status (6-C5)") {
+    std::vector<std::string> storage;
+    nxt::sandbox::Options options;
+    REQUIRE(parse(storage, {"sandbox", "--benchmark", "--scene", "demo"}, options));
+
+    nxt::engine::BenchmarkResult result;
+    result.dataset.id = nxt::assets::dataset::DatasetId{7};
+    result.dataset.generation = 3;
+    result.dataset.state = nxt::assets::dataset::DatasetState::Failed;
+    result.dataset.stage = nxt::assets::dataset::DatasetStage::Upload;
+    result.dataset.error = nxt::assets::dataset::DatasetError{
+        .code = nxt::assets::dataset::DatasetErrorCode::UploadFailed,
+        .stage = nxt::assets::dataset::DatasetStage::Upload,
+    };
+    result.dataset.sourcePath = "fixtures/dataset/scalar_4x3x2.csv";
+    result.dataset.totalBytes = 168;
+    result.dataset.totalUploadBytes = 524288;
+    result.dataset.uploadedBytes = 1024;
+    result.assetTotals.datasetFailed = 1;
+    REQUIRE(result.dataParameters.set(nxt::assets::dataset::DataParameterId::RayMarchSteps,
+                                      std::int64_t{128})
+                .ok());
+    REQUIRE(result.dataParameters.set(nxt::assets::dataset::DataParameterId::ClippingEnabled, true).ok());
+
+    nxt::sandbox::BenchmarkReportInfo info;
+    info.fixtureHash = 0x1234ULL;
+    const nxt::renderer::Camera camera;
+    const std::filesystem::path path =
+        std::filesystem::temp_directory_path() / "nxt_sandbox_report_6c5_test.json";
+    REQUIRE(nxt::sandbox::writeBenchmarkReportJson(path, options, result, info, camera));
+
+    std::ifstream input(path, std::ios::binary);
+    REQUIRE(input.good());
+    const std::string json((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
+    input.close();
+    std::filesystem::remove(path);
+
+    CHECK(json.find("\"dataParameters\":{") != std::string::npos);
+    CHECK(json.find("\"nxt.volume.rayMarchSteps\":128") != std::string::npos);
+    CHECK(json.find("\"nxt.volume.clipping.enabled\":true") != std::string::npos);
+    CHECK(json.find("\"sourcePath\":\"fixtures/dataset/scalar_4x3x2.csv\"") != std::string::npos);
+    CHECK(json.find("\"id\":7") != std::string::npos);
+    CHECK(json.find("\"generation\":3") != std::string::npos);
+    CHECK(json.find("\"errorCategory\":\"upload\"") != std::string::npos);
+    CHECK(json.find("\"messageKey\":\"upload_failed\"") != std::string::npos);
+    CHECK(json.find("\"recoverable\":true") != std::string::npos);
+}
+
 TEST_CASE("sandbox benchmark report json includes transfer function model state (6-C3)") {
     std::vector<std::string> storage;
     nxt::sandbox::Options options;

@@ -16,7 +16,8 @@ Engine은 다음과 같은 일을 합니다.
 | **프레임 루프 실행** | `run()`으로 창이 닫힐 때까지 `pumpFrame()`을 반복 |
 | **메시 요청** | `requestMesh()`로 비동기 메시 로딩을 요청 |
 | **텍스처 요청** | `requestTexture()`로 base color 텍스처를 비동기 요청하고 예약 GPU 핸들 반환 |
-| **애셋 처리** | `AssetLoader::pump()`로 완료된 메시·텍스처 결과를 CPU·GPU에 반영 |
+| **애셋 처리** | `AssetLoader::pump()`로 완료된 메시·텍스처·데이터셋 결과를 CPU·GPU에 반영 |
+| **중립 파라미터 provider** | `DataParameterProvider`를 소유하고 Live 변경을 엔진 apply 경로로 연결 (6-C5) |
 | **프레임 렌더 입력 구성** | 카메라·컬링·배치 목록·조명·환경 설정을 `FrameContext`로 묶어 Renderer에 넘김 |
 | **자원 해제** | 소멸자에서 모든 서브시스템을 역순으로 해제 |
 
@@ -221,6 +222,17 @@ FrameLoop는 그래픽스 command buffer 기록 뒤 `Renderer::flushCompute()`�
 
 `ResourceSnapshot`과 stress frame-lifetime 검증이 `indirectBufferCount/Bytes/AllocationCount`와 5-D6에서 추가한 `bindlessAllocations/Reallocations/MemoryBytes`, `iblMemoryBytes`, `postprocessMemoryBytes`를 함께 비교하도록 확장해 300프레임 동안 GPU cull·multi 슬롯, bindless 힙, IBL·후처리 자원과 인스턴스·transient·descriptor·pipeline 상태가 늘지 않는지 확인한다. 벤치마크 리포트의 `indirectBuffers/Bytes/Allocations`에는 CPU 간접 업로더와 GPU cull·multi writer 슬롯이 합산된다. 5-C6 측정 결과와 기본값·게이트 C 판정은 `docs/benchmarks/phase5/phase5-c6.md`에 기록했고, 5-C5 GPU 컬링 부채 해소에서 100k GPU 컬링 compute·메모리 부채를 해결해 슬롯 36버퍼·190,840,896B(182.0MiB), 100k compute 2.53ms로 갱신했다. `recordCompute`가 cull 3단계 dispatch 수를 반환하므로 `computeDispatches`에도 반영된다.
 
+## 6-C5 데이터 상태·파라미터 provider
+
+`Engine`은 `assets::dataset::DataParameterProvider`를 소유하고 `dataParameterProvider()`·
+`dataParameterState()`·`setDataParameter()`를 공개합니다. `EngineDesc::dataParameters`가 주어지면
+시작 시 검증해 `volumeSize`·`rayMarchSteps`·TF 프리셋을 RenderFeatures/렌더러 생성에 반영하고,
+`Engine::setDataParameter`는 검증된 변경만 callback으로 적용합니다. 현재 callback은
+`rayMarchSteps`(다음 프레임 push constant)와 TF 프리셋·컬러맵(기존 예산 LUT 업로드)을 연결합니다.
+나머지 Live/Rebuild 항목의 렌더러 적용은 6-D2/D3/D4가 같은 descriptor·provider를 유지한 채 확장합니다.
+벤치마크 결과는 `dataParameters` 스냅숏을 남기고 `benchmark: data parameters` 로그·JSON
+`dataParameters`가 같은 키·값을 기록합니다.
+
 ## 5-D1·5-D2 IBL 옵션과 시점 의존 반사
 
 `RenderFeatures::ibl`(기본 on)과 `RenderFeatures::skybox`(기본 `SkyboxMode::Cubemap`)를 `--ibl on|off`, `--skybox procedural|cubemap|off`로 정한다. `--ibl off`이면 `RendererIblDesc::enabled=false`로 전달되어 zero cubemap·zero BRDF LUT·최대 LOD 0이 바인딩되고, cubemap skybox 요청은 경고 후 `procedural`로 폴백한다. `2` 키는 IBL on이면 `procedural → cubemap → off`를 순환하고, off이면 `procedural ↔ off`를 토글하며 `environment: skybox=...` 로그를 남긴다. Engine은 매 프레임 카메라 월드 위치를 `FrameContext::cameraPosition`으로 넘기고, `Renderer`/`ScenePass`가 정적 IBL 자원을 재생성하지 않은 채 `FrameUniforms::cameraPosition`과 view 행렬만 갱신해 반사를 시점에 맞춘다.
@@ -231,8 +243,8 @@ FrameLoop는 그래픽스 command buffer 기록 뒤 `Renderer::flushCompute()`�
 
 | 파일 | 역할 |
 |---|---|
-| `src/nxt/engine/engine.hpp` | Engine 클래스 선언 |
-| `src/nxt/engine/engine.cpp` | Engine 수명·프레임 기록·장면 전환 구현 |
+| `src/nxt/engine/engine.hpp` | Engine 클래스·BenchmarkResult·DataParameter provider 공개 API 선언 |
+| `src/nxt/engine/engine.cpp` | Engine 수명·프레임 기록·장면 전환·중립 파라미터 apply 구현 |
 | `src/nxt/engine/engine_input.cpp` | Engine 입력 번역·픽킹·환경 단축키 처리 |
 | `src/nxt/engine/frame/frame_loop.hpp` | FrameLoop 클래스 선언 |
 | `src/nxt/engine/frame/frame_loop.cpp` | FrameLoop 구현 (acquire·submit·present) |

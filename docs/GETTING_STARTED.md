@@ -180,6 +180,7 @@ Options:
   --tf-upload-bytes N   프레임당 TF LUT 업로드 예산 바이트 (기본: 4096, 최소 16, 6-C3)
   --data on|off         과학 데이터셋 비동기 로딩 (기본: off, 6-C1)
   --data-path PATH      로딩할 데이터셋 파일 경로 (--data on과 함께 필요, 6-C1)
+  --data-param KEY=VALUE 중립 데이터·시각화 파라미터 적용 (반복 가능, 6-C5)
   --culling on|off      프러스텀 컬링 (기본: on)
   --workers N           프레임 worker 스레드 수, 0 = 자동 (기본: 0)
   --load-workers N      로딩 worker 스레드 수 (기본: 1)
@@ -235,6 +236,12 @@ Options:
 주면 거부되며, `--feature-report`와는 함께 쓸 수 없습니다. `--stress`는 `--data on --data-path PATH`와
 함께 써서 frame-lifetime 구간에 데이터셋 로딩·300프레임 수명 검증을 포함할 수 있습니다. 데이터셋 형식·오류 코드·
 fixture 해시는 [assets/dataset-contract.md](assets/dataset-contract.md)에 정리되어 있습니다.
+
+`--data-param KEY=VALUE`는 6-C5의 중립 데이터·시각화 파라미터 계약을 CLI에서 직접 검증·적용합니다.
+예를 들어 `--data-param nxt.volume.rayMarchSteps=128`은 `--ray-march-steps 128`과 같은 validator·상태 경로를
+쓰고, `nxt.tf.preset`, `nxt.tf.colormap`, `nxt.volume.resolution`, `nxt.volume.densityScale`,
+`nxt.volume.clipping.enabled`, `nxt.data.normalization.min` 같은 키를 쓸 수 있습니다. 키·타입·범위·기본값·
+적용 분류 표는 [assets/dataset-contract.md](assets/dataset-contract.md) §11에 있습니다.
 
 `--feature-report PATH`는 디바이스 기능 판정(`DeviceFeatures`)을 JSON으로 남기고
 장면·프레임 루프를 실행하지 않고 종료합니다. 시작 로그의 `device features:` 줄,

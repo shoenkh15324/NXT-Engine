@@ -351,9 +351,16 @@ constexpr double nsToMs(std::uint64_t nanoseconds) noexcept {
 std::string datasetJson(const engine::BenchmarkResult& result) {
     const ::nxt::assets::dataset::DatasetStatus& status = result.dataset;
     JsonObject object;
+    object.number("id", "{}", status.id.value);
+    object.number("generation", "{}", status.generation);
     object.stringField("state", ::nxt::assets::dataset::toString(status.state));
     object.stringField("error", ::nxt::assets::dataset::toString(status.error.code));
+    object.stringField("errorCategory",
+                       ::nxt::assets::dataset::toString(::nxt::assets::dataset::categoryOf(status.error.code)));
     object.stringField("stage", ::nxt::assets::dataset::toString(status.stage));
+    object.stringField("messageKey", status.error.messageKey());
+    object.boolField("recoverable", status.error.recoverable());
+    object.stringField("sourcePath", status.sourcePath);
     object.boolField("progressKnown", status.progressKnown);
     object.number("progress", "{:.3f}", status.progress);
     object.number("readBytes", "{}", status.readBytes);
@@ -362,12 +369,27 @@ std::string datasetJson(const engine::BenchmarkResult& result) {
     object.number("totalUploadBytes", "{}", status.totalUploadBytes);
     if (status.metadata.has_value()) {
         const ::nxt::assets::dataset::DatasetMetadata& metadata = *status.metadata;
+        object.stringField("path", metadata.sourcePath.string());
         object.stringField("format", ::nxt::assets::dataset::toString(metadata.format));
         object.stringField("scalarType", ::nxt::assets::dataset::toString(metadata.scalarType));
         object.number("dimX", "{}", metadata.dims[0]);
         object.number("dimY", "{}", metadata.dims[1]);
         object.number("dimZ", "{}", metadata.dims[2]);
+        object.number("channels", "{}", metadata.channels);
+        object.number("valueMin", "{:.6g}", metadata.valueMin);
+        object.number("valueMax", "{:.6g}", metadata.valueMax);
+        object.number("spacingX", "{:.6g}", metadata.voxelSpacing[0]);
+        object.number("spacingY", "{:.6g}", metadata.voxelSpacing[1]);
+        object.number("spacingZ", "{:.6g}", metadata.voxelSpacing[2]);
+        object.stringField("unit", metadata.unit);
+        object.stringField("axes", ::nxt::assets::dataset::toString(metadata.axisOrder));
+        object.stringField("coordinateSystem",
+                           ::nxt::assets::dataset::toString(metadata.coordinateSystem));
+        object.stringField("transfer", metadata.recommendedTransfer);
+        object.number("formatVersion", "{}", metadata.formatVersion);
         object.number("fileBytes", "{}", metadata.fileBytes);
+        object.stringField("hash", std::format("{:016x}", metadata.contentHash));
+        object.number("voxelCount", "{}", metadata.voxelCount());
     }
     const engine::AssetLoader::DatasetTiming& timing = result.datasetTiming;
     object.number("requestLatencyMs", "{:.3f}", nsToMs(timing.requestLatencyNs));
@@ -377,6 +399,36 @@ std::string datasetJson(const engine::BenchmarkResult& result) {
     object.number("uploadCpuMs", "{:.3f}", nsToMs(timing.uploadCpuNs));
     object.number("uploadGpuMs", "{:.3f}", nsToMs(timing.uploadGpuNs));
     object.number("uploadFrames", "{}", timing.uploadFrames);
+    return object.finish();
+}
+
+[[nodiscard]]
+std::string dataParameterValueJson(const ::nxt::assets::dataset::DataParameterValue& value) {
+    if (const auto* boolean = std::get_if<bool>(&value)) {
+        return *boolean ? "true" : "false";
+    }
+    if (const auto* integer = std::get_if<std::int64_t>(&value)) {
+        return std::to_string(*integer);
+    }
+    if (const auto* number = std::get_if<double>(&value)) {
+        return std::format("{:.9g}", *number);
+    }
+    if (const auto* vector = std::get_if<::nxt::assets::dataset::DataParameterVec3>(&value)) {
+        return std::format("[{:.9g},{:.9g},{:.9g}]", (*vector)[0], (*vector)[1], (*vector)[2]);
+    }
+    if (const auto* text = std::get_if<std::string>(&value)) {
+        return "\"" + jsonEscape(*text) + "\"";
+    }
+    return "null";
+}
+
+[[nodiscard]]
+std::string dataParametersJson(const engine::BenchmarkResult& result) {
+    JsonObject object;
+    for (const ::nxt::assets::dataset::DataParameterDescriptor& descriptor :
+         ::nxt::assets::dataset::dataParameterDescriptors()) {
+        object.rawField(descriptor.key, dataParameterValueJson(result.dataParameters.value(descriptor.id)));
+    }
     return object.finish();
 }
 
@@ -441,6 +493,7 @@ bool writeBenchmarkReportJson(const std::filesystem::path& path, const Options& 
     root.rawField("segments", segmentsArrayJson(summary));
     root.rawField("assets", assetsJson(result.assetTotals));
     root.rawField("dataset", datasetJson(result));
+    root.rawField("dataParameters", dataParametersJson(result));
     root.rawField("transferFunction", transferFunctionJson(result));
     root.rawField("peak", peakJson(result));
 

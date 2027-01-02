@@ -5,6 +5,7 @@
 #include <filesystem>
 #include <functional>
 #include <memory>
+#include <nxt/assets/dataset/data_parameter.hpp>
 #include <nxt/assets/dataset/dataset_contract.hpp>
 #include <nxt/assets/types/asset_type.hpp>
 #include <nxt/assets/types/cpu_dataset.hpp>
@@ -182,6 +183,9 @@ struct BenchmarkResult {
 
     /// @brief 마지막 데이터셋 요청의 단계별 시간이다 (6-C4).
     AssetLoader::DatasetTiming datasetTiming{};
+
+    /// @brief 실행 종료 시점의 중립 데이터·시각화 파라미터 스냅숏이다 (6-C5).
+    assets::dataset::DataParameterState dataParameters{};
 
     /// @brief 활성 전송 함수(tf) 모델 스냅숏이다 (6-C3).
     renderer::TransferFunctionModel transferFunction{};
@@ -376,6 +380,10 @@ struct EngineDesc {
     /// @brief 프레임당 전송 함수 LUT 업로드 바이트 예산이다 (6-C3).
     ///        0이면 기본값(kVolumeTransferLutBytes = 4096B, 한 프레임 완료)을 쓴다.
     std::uint64_t tfUploadBytesPerFrame = 0;
+
+    /// @brief CLI·헤드리스가 적용할 중립 데이터·시각화 파라미터이다 (6-C5).
+    ///        nullopt이면 RenderFeatures와 TF 기본값에서 초기 상태를 만든다.
+    std::optional<assets::dataset::DataParameterState> dataParameters{};
 };
 
 /**
@@ -703,6 +711,29 @@ public:
     /// @brief 진행 중인 데이터셋 요청을 취소한다. 활성 볼륨은 유지한다.
     bool cancelDataset(assets::dataset::DatasetId id) noexcept;
 
+    // --- 6-C5: 중립 데이터·시각화 파라미터 provider ---
+
+    /// @brief 7-A7 PropertyRegistry가 소비할 중립 provider 어댑터이다.
+    [[nodiscard]]
+    assets::dataset::DataParameterProvider& dataParameterProvider() noexcept;
+
+    [[nodiscard]]
+    const assets::dataset::DataParameterProvider& dataParameterProvider() const noexcept;
+
+    /// @brief 현재 파라미터 상태 스냅숏을 반환한다.
+    [[nodiscard]]
+    assets::dataset::DataParameterState dataParameterState() const;
+
+    /// @brief id로 파라미터 값을 검증·적용한다. 실패하면 상태를 바꾸지 않는다.
+    [[nodiscard]]
+    assets::dataset::DataParameterError setDataParameter(assets::dataset::DataParameterId id,
+                                                         const assets::dataset::DataParameterValue& value);
+
+    /// @brief 직렬화 키로 파라미터 값을 검증·적용한다.
+    [[nodiscard]]
+    assets::dataset::DataParameterError setDataParameter(std::string_view key,
+                                                         const assets::dataset::DataParameterValue& value);
+
     /**
      * @brief 전송 함수(tf) 모델을 검증하고 프레임 예산 LUT 업로드를 예약한다 (6-C3).
      *
@@ -843,6 +874,14 @@ private:
     [[nodiscard]]
     renderer::TransferFunctionError queueTransferFunction(renderer::TransferFunctionModel model, std::string key);
 
+    /// @brief 중립 DataParameter 변경을 엔진의 기존 적용 경로로 연결한다 (6-C5).
+    [[nodiscard]]
+    assets::dataset::DataParameterError applyDataParameter(assets::dataset::DataParameterId id,
+                                                           const assets::dataset::DataParameterValue& value);
+
+    /// @brief 엔진 상태 변경을 provider 스냅숏에 callback 없이 반영한다.
+    void syncDataParameter(assets::dataset::DataParameterId id, const assets::dataset::DataParameterValue& value) noexcept;
+
     /**
      * @brief 이번 프레임의 환경 단축키와 카메라 입력을 렌더 직전에 반영한다.
      *
@@ -977,6 +1016,9 @@ private:
     std::string activeTransferKey_{};
     std::optional<PendingTransferFunction> pendingTransferFunction_{};
     std::uint64_t tfUploadBytesPerFrame_{renderer::kVolumeTransferLutBytes};
+
+    /// @brief 중립 데이터·시각화 파라미터 provider와 적용 상태이다 (6-C5).
+    std::unique_ptr<assets::dataset::DataParameterProvider> dataParameterProvider_;
 
     /// @brief 첫 pumpFrame에서 찍는 시작 카메라 자세이다. R 키 복귀처다.
     std::optional<renderer::CameraParameters> initialCamera_{};

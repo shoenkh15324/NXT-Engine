@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <format>
+#include <limits>
 #include <nxt/core/diagnostics/assert.hpp>
 #include <nxt/core/diagnostics/log.hpp>
 #include <nxt/core/diagnostics/profiler.hpp>
@@ -59,6 +60,70 @@ constexpr std::size_t kJobQueueCapacity = 64;
 [[nodiscard]]
 std::size_t resolveWorkerCount(std::size_t requested) noexcept {
     return (requested == 0) ? jobs::defaultWorkerCount() : requested;
+}
+
+[[nodiscard]]
+std::optional<std::int64_t> parameterInteger(const assets::dataset::DataParameterState& state,
+                                             assets::dataset::DataParameterId id) {
+    assets::dataset::DataParameterValue value{};
+    if (!state.get(id, value).ok()) {
+        return std::nullopt;
+    }
+    const auto* integer = std::get_if<std::int64_t>(&value);
+    return (integer != nullptr) ? std::optional<std::int64_t>{*integer} : std::nullopt;
+}
+
+[[nodiscard]]
+std::optional<std::string> parameterString(const assets::dataset::DataParameterState& state,
+                                           assets::dataset::DataParameterId id) {
+    assets::dataset::DataParameterValue value{};
+    if (!state.get(id, value).ok()) {
+        return std::nullopt;
+    }
+    const auto* text = std::get_if<std::string>(&value);
+    return (text != nullptr) ? std::optional<std::string>{*text} : std::nullopt;
+}
+
+/// @brief CLI·헤드리스가 넘긴 DataParameterState를 시작 RenderFeatures에 반영한다 (6-C5).
+void applyDataParametersToFeatures(const assets::dataset::DataParameterState& state, RenderFeatures& features) {
+    if (const std::optional<std::int64_t> volumeSize =
+            parameterInteger(state, assets::dataset::DataParameterId::VolumeSize);
+        volumeSize.has_value() && (*volumeSize >= 0) &&
+        (*volumeSize <= static_cast<std::int64_t>(std::numeric_limits<std::uint32_t>::max()))) {
+        features.volumeSize = static_cast<std::uint32_t>(*volumeSize);
+    }
+    if (const std::optional<std::int64_t> raySteps =
+            parameterInteger(state, assets::dataset::DataParameterId::RayMarchSteps);
+        raySteps.has_value() && (*raySteps >= 0) &&
+        (*raySteps <= static_cast<std::int64_t>(std::numeric_limits<std::uint32_t>::max()))) {
+        features.rayMarchSteps = static_cast<std::uint32_t>(*raySteps);
+    }
+    if (const std::optional<std::string> presetName =
+            parameterString(state, assets::dataset::DataParameterId::TransferFunctionPreset);
+        presetName.has_value()) {
+        if (const std::optional<renderer::TransferFunctionPreset> preset =
+                renderer::transferFunctionPresetFromName(*presetName);
+            preset.has_value()) {
+            features.transferPreset = *preset;
+        }
+    }
+}
+
+/// @brief RenderFeatures와 기본 TF 모델에서 중립 파라미터 초기 상태를 만든다 (6-C5).
+[[nodiscard]]
+assets::dataset::DataParameterState makeInitialDataParameterState(const RenderFeatures& features) {
+    assets::dataset::DataParameterState state;
+    (void)state.set(assets::dataset::DataParameterId::VolumeSize,
+                    std::int64_t{static_cast<std::int64_t>(features.volumeSize)});
+    (void)state.set(assets::dataset::DataParameterId::RayMarchSteps,
+                    std::int64_t{static_cast<std::int64_t>(features.rayMarchSteps)});
+    (void)state.set(assets::dataset::DataParameterId::TransferFunctionPreset,
+                    std::string{renderer::volumeTransferPresetName(features.transferPreset)});
+    const renderer::TransferFunctionModel presetModel =
+        renderer::transferFunctionPresetModel(features.transferPreset);
+    (void)state.set(assets::dataset::DataParameterId::ColormapPreset,
+                    std::string{renderer::colormapPresetName(presetModel.colormap)});
+    return state;
 }
 
 /// @brief RenderFeatures에 따라 투영 행렬을 만든다 (3-B4, 3-D3).
@@ -195,6 +260,18 @@ Engine::Engine(const EngineDesc& desc, std::unique_ptr<platform::window::Window>
 
     // 5-C1: 전용 큐를 요청했지만 장치가 지원하지 않으면 단일 그래픽스 큐로 폴백한다.
     RenderFeatures effectiveFeatures = desc.features;
+    bool dataParametersValid = false;
+    if (desc.dataParameters.has_value()) {
+        const assets::dataset::DataParameterError validation =
+            assets::dataset::validateDataParameterState(*desc.dataParameters);
+        if (validation.ok()) {
+            dataParametersValid = true;
+            applyDataParametersToFeatures(*desc.dataParameters, effectiveFeatures);
+        } else {
+            NXT_LOG_WARN(Engine, None, "data parameters rejected error={} key={}",
+                         assets::dataset::toString(validation.code), validation.key);
+        }
+    }
     if (effectiveFeatures.asyncCompute && !device_->features().hasDedicatedComputeQueue()) {
         NXT_LOG_WARN(Engine, None,
                      "async compute requested but no dedicated compute queue; falling back to graphics queue");
@@ -336,7 +413,7 @@ Engine::Engine(const EngineDesc& desc, std::unique_ptr<platform::window::Window>
     gridEnabled_ = desc.features.grid;
     environmentPreset_ = desc.features.environmentPreset;
     gridScale_ = desc.features.gridScale;
-    volumeTransferPreset_ = desc.features.transferPreset;
+    volumeTransferPreset_ = effectiveFeatures.transferPreset;
 
     // 6-C3: 렌더러 기본 LUT는 blue-red 모델이다. 다른 초기 프리셋은 프레임
     // 예산 업로드로 교체하고, 완료 전까지 blue-red 대체 LUT를 유지한다.
@@ -349,9 +426,38 @@ Engine::Engine(const EngineDesc& desc, std::unique_ptr<platform::window::Window>
     activeTransferModel_ = renderer::transferFunctionPresetModel(renderer::VolumeTransferPreset::BlueRed);
     activeTransferHash_ = renderer::hashTransferFunctionModel(activeTransferModel_);
     activeTransferKey_ = std::string{renderer::transferFunctionPresetKey(renderer::VolumeTransferPreset::BlueRed)};
-    if (desc.features.transferPreset != renderer::VolumeTransferPreset::BlueRed) {
-        (void)setTransferFunctionPreset(desc.features.transferPreset);
+    if (effectiveFeatures.transferPreset != renderer::VolumeTransferPreset::BlueRed) {
+        (void)setTransferFunctionPreset(effectiveFeatures.transferPreset);
     }
+    if (dataParametersValid && desc.dataParameters.has_value()) {
+        const std::optional<std::string> colormapName =
+            parameterString(*desc.dataParameters, assets::dataset::DataParameterId::ColormapPreset);
+        if (colormapName.has_value()) {
+            const std::optional<renderer::ColormapPreset> colormap =
+                renderer::colormapPresetFromName(*colormapName);
+            if (colormap.has_value()) {
+                renderer::TransferFunctionModel model = pendingTransferFunction_.has_value()
+                                                            ? pendingTransferFunction_->model
+                                                            : activeTransferModel_;
+                if (model.colormap != *colormap) {
+                    model.colormap = *colormap;
+                    (void)setTransferFunction(model);
+                }
+            }
+        }
+    }
+
+    assets::dataset::DataParameterState initialParameters =
+        (dataParametersValid && desc.dataParameters.has_value())
+            ? *desc.dataParameters
+            : makeInitialDataParameterState(effectiveFeatures);
+    dataParameterProvider_ = std::make_unique<assets::dataset::DataParameterProvider>(
+        std::move(initialParameters),
+        [this](assets::dataset::DataParameterId id, const assets::dataset::DataParameterValue& value) {
+            return applyDataParameter(id, value);
+        });
+    NXT_LOG_INFO(Engine, None, "data parameters: {}",
+                 assets::dataset::formatDataParameterStateInline(dataParameterProvider_->state()));
 
     cachedView_ = camera_.view();
     cachedProjection_ = makeProjection(camera_, features_);
@@ -657,6 +763,113 @@ bool Engine::cancelDataset(assets::dataset::DatasetId id) noexcept {
     return assetLoader_->cancelDataset(id);
 }
 
+assets::dataset::DataParameterProvider& Engine::dataParameterProvider() noexcept {
+    return *dataParameterProvider_;
+}
+
+const assets::dataset::DataParameterProvider& Engine::dataParameterProvider() const noexcept {
+    return *dataParameterProvider_;
+}
+
+assets::dataset::DataParameterState Engine::dataParameterState() const {
+    return dataParameterProvider_->state();
+}
+
+assets::dataset::DataParameterError Engine::setDataParameter(assets::dataset::DataParameterId id,
+                                                             const assets::dataset::DataParameterValue& value) {
+    if (!dataParameterProvider_) {
+        return assets::dataset::DataParameterError{
+            .code = assets::dataset::DataParameterErrorCode::ApplyRejected,
+            .id = id,
+        };
+    }
+    return dataParameterProvider_->write(id, value);
+}
+
+assets::dataset::DataParameterError Engine::setDataParameter(std::string_view key,
+                                                             const assets::dataset::DataParameterValue& value) {
+    if (!dataParameterProvider_) {
+        return assets::dataset::DataParameterError{
+            .code = assets::dataset::DataParameterErrorCode::ApplyRejected,
+            .key = std::string{key},
+        };
+    }
+    return dataParameterProvider_->writeByKey(key, value);
+}
+
+assets::dataset::DataParameterError Engine::applyDataParameter(assets::dataset::DataParameterId id,
+                                                               const assets::dataset::DataParameterValue& value) {
+    const assets::dataset::DataParameterDescriptor* descriptor = assets::dataset::findDataParameterDescriptor(id);
+    const auto applyError = [descriptor, id](assets::dataset::DataParameterErrorCode code) {
+        return assets::dataset::DataParameterError{
+            .code = code,
+            .id = id,
+            .key = (descriptor != nullptr) ? std::string{descriptor->key} : std::string{},
+        };
+    };
+
+    switch (id) {
+        case assets::dataset::DataParameterId::RayMarchSteps: {
+            const auto* steps = std::get_if<std::int64_t>(&value);
+            if (steps == nullptr) {
+                return applyError(assets::dataset::DataParameterErrorCode::TypeMismatch);
+            }
+            renderer_->setVolumeRayMarchSteps(static_cast<std::uint32_t>(*steps));
+            features_.rayMarchSteps = static_cast<std::uint32_t>(*steps);
+            return {};
+        }
+        case assets::dataset::DataParameterId::TransferFunctionPreset: {
+            const auto* name = std::get_if<std::string>(&value);
+            if (name == nullptr) {
+                return applyError(assets::dataset::DataParameterErrorCode::TypeMismatch);
+            }
+            const std::optional<renderer::TransferFunctionPreset> preset =
+                renderer::transferFunctionPresetFromName(*name);
+            if (!preset.has_value()) {
+                return applyError(assets::dataset::DataParameterErrorCode::InvalidEnum);
+            }
+            const renderer::TransferFunctionError error = setTransferFunctionPreset(*preset);
+            if (!error.ok()) {
+                return applyError(assets::dataset::DataParameterErrorCode::ApplyRejected);
+            }
+            return {};
+        }
+        case assets::dataset::DataParameterId::ColormapPreset: {
+            const auto* name = std::get_if<std::string>(&value);
+            if (name == nullptr) {
+                return applyError(assets::dataset::DataParameterErrorCode::TypeMismatch);
+            }
+            const std::optional<renderer::ColormapPreset> colormap = renderer::colormapPresetFromName(*name);
+            if (!colormap.has_value()) {
+                return applyError(assets::dataset::DataParameterErrorCode::InvalidEnum);
+            }
+            renderer::TransferFunctionModel model = transferFunction();
+            model.colormap = *colormap;
+            const renderer::TransferFunctionError error = setTransferFunction(model);
+            if (!error.ok()) {
+                return applyError(assets::dataset::DataParameterErrorCode::ApplyRejected);
+            }
+            return {};
+        }
+        default:
+            // 6-D2/D3/D4가 정규화·해상도 재생성·density/absorption/scattering·클리핑·
+            // 샘플링 품질의 렌더러 연결을 확장한다. 6-C5 state는 즉시 반영된다.
+            return {};
+    }
+}
+
+void Engine::syncDataParameter(assets::dataset::DataParameterId id,
+                               const assets::dataset::DataParameterValue& value) noexcept {
+    if (!dataParameterProvider_) {
+        return;
+    }
+    const assets::dataset::DataParameterError error = dataParameterProvider_->sync(id, value);
+    if (!error.ok()) {
+        NXT_LOG_DEBUG(Engine, None, "data parameter sync skipped error={} key={}",
+                      assets::dataset::toString(error.code), error.key);
+    }
+}
+
 std::uint64_t Engine::transferFunctionUploadedBytes() const noexcept {
     if (pendingTransferFunction_.has_value()) {
         return pendingTransferFunction_->uploadedBytes;
@@ -673,14 +886,25 @@ std::uint64_t Engine::transferFunctionUploadTotalBytes() const noexcept {
 
 renderer::TransferFunctionError Engine::setTransferFunction(const renderer::TransferFunctionModel& model) {
     std::string key{"custom"};
+    std::optional<renderer::TransferFunctionPreset> matchedPreset;
     for (std::uint32_t index = 0; index < renderer::kTransferFunctionPresetCount; ++index) {
         const auto preset = static_cast<renderer::TransferFunctionPreset>(index);
         if (model == renderer::transferFunctionPresetModel(preset)) {
             key = std::string{renderer::transferFunctionPresetKey(preset)};
+            matchedPreset = preset;
             break;
         }
     }
-    return queueTransferFunction(model, std::move(key));
+    const renderer::TransferFunctionError error = queueTransferFunction(model, std::move(key));
+    if (error.ok()) {
+        syncDataParameter(assets::dataset::DataParameterId::ColormapPreset,
+                          std::string{renderer::colormapPresetName(model.colormap)});
+        if (matchedPreset.has_value()) {
+            syncDataParameter(assets::dataset::DataParameterId::TransferFunctionPreset,
+                              std::string{renderer::volumeTransferPresetName(*matchedPreset)});
+        }
+    }
+    return error;
 }
 
 renderer::TransferFunctionError Engine::setTransferFunctionPreset(renderer::TransferFunctionPreset preset) {
@@ -691,6 +915,11 @@ renderer::TransferFunctionError Engine::setTransferFunctionPreset(renderer::Tran
         renderer::transferFunctionPresetModel(preset), std::string{renderer::transferFunctionPresetKey(preset)});
     if (error.ok()) {
         volumeTransferPreset_ = preset;
+        syncDataParameter(assets::dataset::DataParameterId::TransferFunctionPreset,
+                          std::string{renderer::volumeTransferPresetName(preset)});
+        syncDataParameter(assets::dataset::DataParameterId::ColormapPreset,
+                          std::string{renderer::colormapPresetName(
+                              renderer::transferFunctionPresetModel(preset).colormap)});
     }
     return error;
 }
@@ -801,6 +1030,15 @@ void Engine::pumpTransferFunctionUpload() {
             activeTransferKey_ = pending.key;
             const std::string key = activeTransferKey_;
             pendingTransferFunction_.reset();
+            syncDataParameter(assets::dataset::DataParameterId::ColormapPreset,
+                              std::string{renderer::colormapPresetName(activeTransferModel_.colormap)});
+            if (activeTransferKey_.starts_with("nxt.tf.")) {
+                const std::string_view presetName(activeTransferKey_.substr(7u));
+                if (renderer::transferFunctionPresetFromName(presetName).has_value()) {
+                    syncDataParameter(assets::dataset::DataParameterId::TransferFunctionPreset,
+                                      std::string{presetName});
+                }
+            }
 
             NXT_LOG_INFO(Engine, None,
                          "volume: tf upload complete key={} hash={:016x} lut={} gpuLut={} uploadBytes={} "

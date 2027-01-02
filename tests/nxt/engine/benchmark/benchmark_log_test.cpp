@@ -136,6 +136,28 @@ TEST_CASE("benchmark dataset line includes state progress bytes and error (6-C2)
     const std::string failed = nxt::engine::formatBenchmarkDatasetLine(result);
     CHECK(failed.find("state=failed") != std::string::npos);
     CHECK(failed.find("error=upload_failed") != std::string::npos);
+    CHECK(failed.find("errorCategory=upload") != std::string::npos);
+    CHECK(failed.find("messageKey=upload_failed") != std::string::npos);
+    CHECK(failed.find("recoverable=on") != std::string::npos);
+    CHECK(failed.find("id=") != std::string::npos);
+    CHECK(failed.find("generation=") != std::string::npos);
+}
+
+TEST_CASE("benchmark data parameters line exposes neutral keys and values (6-C5)") {
+    nxt::engine::BenchmarkResult result;
+    REQUIRE(result.dataParameters.set(nxt::assets::dataset::DataParameterId::RayMarchSteps,
+                                      std::int64_t{128})
+                .ok());
+    REQUIRE(result.dataParameters.set(nxt::assets::dataset::DataParameterId::ColormapPreset,
+                                      std::string{"viridis"})
+                .ok());
+    REQUIRE(result.dataParameters.set(nxt::assets::dataset::DataParameterId::ClippingEnabled, true).ok());
+
+    const std::string line = nxt::engine::formatBenchmarkDataParametersLine(result);
+    CHECK(line.starts_with("benchmark: data parameters nxt.data.normalization.min=0"));
+    CHECK(line.find("nxt.volume.rayMarchSteps=128") != std::string::npos);
+    CHECK(line.find("nxt.tf.colormap=viridis") != std::string::npos);
+    CHECK(line.find("nxt.volume.clipping.enabled=on") != std::string::npos);
 }
 
 TEST_CASE("benchmark transfer function line includes model key hash and upload state (6-C3)") {

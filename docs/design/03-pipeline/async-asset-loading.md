@@ -353,6 +353,7 @@ CPU는 업로드 fence를 기다리지 않으며 업로드 슬롯 fence 대기�
 `AssetManager::stats()`는 종료·전환 검증용으로 `liveRequests`, `cpuReady`, `cpuBytes`, `liveTextureRequests`, `cpuImages`, `cpuImageBytes`, `liveDatasetRequests`, `cpuDatasets`, `cpuDatasetBytes`를 제공합니다.
 데이터셋 요청 완료 로그는 `dataset load timing:`과 실패 시 `dataset load failed:`를 남기며, `AssetLoader::totals()`는 `datasetCompleted`/`datasetFailed`를 누적합니다.
 6-C4부터 데이터셋은 `dataset request`(동기 반환 지연), `dataset upload complete`(업로드·Ready 시간), `dataset timing`(request latency·requestToCpuReady·ready·upload·upload CPU/GPU·uploadFrames) 로그를 남기고, `AssetLoader::lastDatasetTiming()`·`peakDatasetCpuBytes()`와 벤치마크 `benchmark: dataset timing` 줄·JSON `dataset`/`assets`/`peak`에 같은 값을 기록합니다.
+6-C5부터 `DatasetService`의 `request/replace/cancel/snapshot` 의미 API와 `DatasetStatus`의 오류 범주·메시 키·복구 가능 여부·전체 메타데이터를 `benchmark: dataset` 로그와 JSON `dataset`·헤드리스 로그에 같은 필드로 기록하고, `benchmark: data parameters`·JSON `dataParameters`가 중립 파라미터 상태를 남깁니다.
 
 요청별 로그에는 다음 시간이 남습니다.
 

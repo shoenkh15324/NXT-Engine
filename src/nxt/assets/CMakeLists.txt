@@ -47,6 +47,8 @@ add_library(nxt_assets STATIC
     dataset/dataset_parser.cpp
     dataset/dataset_service.cpp
     dataset/dataset_volume_mapping.cpp
+    dataset/data_parameter.cpp
+    dataset/dataset_reference.cpp
 )
 
 target_sources(nxt_assets
@@ -72,6 +74,8 @@ target_sources(nxt_assets
             dataset/dataset_parser.hpp
             dataset/dataset_service.hpp
             dataset/dataset_volume_mapping.hpp
+            dataset/data_parameter.hpp
+            dataset/dataset_reference.hpp
 )
 
 # gltf 구현 파일들이 공유하는 내부 헤더다. 공개 계약이 아니므로 PRIVATE으로 둔다.

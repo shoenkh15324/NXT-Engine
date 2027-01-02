@@ -5,6 +5,7 @@
 #include <nxt/assets/dataset/dataset_contract.hpp>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace nxt::assets::dataset {
@@ -43,6 +44,24 @@ public:
      */
     [[nodiscard]]
     DatasetId beginRequest(std::string path);
+
+    /// @brief 새 요청의 의미 API이다(6-C5). beginRequest와 같은 교체·세대 규칙을 쓴다.
+    [[nodiscard]]
+    DatasetId request(std::string path) {
+        return beginRequest(std::move(path));
+    }
+
+    /// @brief 활성 데이터셋을 유지한 채 진행 중 요청을 새 요청으로 교체한다(6-C5).
+    [[nodiscard]]
+    DatasetId replace(std::string path) {
+        return beginRequest(std::move(path));
+    }
+
+    /// @brief 진행 중 요청을 취소한다(6-C5). 활성 데이터셋은 유지한다.
+    [[nodiscard]]
+    bool cancel(DatasetId id) noexcept {
+        return markCancelled(id);
+    }
 
     /// @brief Queued 요청을 Loading(parse 단계)으로 옮긴다.
     [[nodiscard]]
@@ -100,6 +119,18 @@ public:
     /// @brief 현재 활성(Ready) 데이터셋의 상태 스냅숏을 반환한다. 없으면 Idle이다.
     [[nodiscard]]
     DatasetStatus activeStatus() const noexcept;
+
+    /// @brief 마지막 요청 상태 스냅숏의 의미 API이다(6-C5).
+    [[nodiscard]]
+    DatasetStatus snapshot() const noexcept {
+        return latestStatus();
+    }
+
+    /// @brief 활성 데이터셋 상태 스냅숏의 의미 API이다(6-C5).
+    [[nodiscard]]
+    DatasetStatus activeSnapshot() const noexcept {
+        return activeStatus();
+    }
 
     /// @brief 현재 활성 데이터셋 식별자이다. 없으면 무효 식별자다.
     [[nodiscard]]

@@ -42,6 +42,12 @@ std::string formatBenchmarkDatasetLine(const BenchmarkResult& result);
 std::string formatBenchmarkDatasetTimingLine(const BenchmarkResult& result);
 
 /**
+ * @brief 중립 데이터·시각화 파라미터의 직렬화 키와 값을 key=value 한 줄로 만든다 (6-C5).
+ */
+[[nodiscard]]
+std::string formatBenchmarkDataParametersLine(const BenchmarkResult& result);
+
+/**
  * @brief 활성 전송 함수(tf) 모델 키·해시·해상도·업로드 상태를 key=value 한 줄로 만든다 (6-C3).
  */
 [[nodiscard]]

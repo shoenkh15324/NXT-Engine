@@ -190,6 +190,18 @@ glTF 파일을 읽고 CpuMesh로 변환합니다.
 `DatasetLoadCompleted{handle, error, sceneGeneration}` 이벤트만 게시합니다. `AssetLoader::pump()`가 이를 소비해
 `CpuReady`/`Failed`를 반영하고, unload 뒤 도착한 완료는 stale로 폐기합니다.
 
+## 6.1 중립 데이터 상태·파라미터·참조 (6-C5)
+
+- `DatasetService`가 `request/replace/cancel/snapshot/activeSnapshot` 의미 API와 기존 상태 전이 API를
+  함께 제공합니다. `DatasetStatus`의 상태·단계·진행률·바이트·오류는 로그·JSON·헤드리스에서 같은 코드로 읽습니다.
+- `data_parameter.hpp/.cpp`가 정규화·TF/컬러맵 참조·볼륨 해상도·ray march·density/absorption/scattering·
+  클리핑·샘플링 품질의 중립 descriptor, 값 타입, 범위, 기본값, 적용 분류, 직렬화 키, 검증 규칙과
+  `DataParameterState`·`DataParameterProvider`를 제공합니다. 데이터 계층은 Editor/UI 타입을 참조하지 않습니다.
+- `dataset_reference.hpp/.cpp`가 7-A9 프로젝트 저장용 `DatasetReference`(경로·해시·메타데이터 요약)와
+  `PresetReference`(key·출처·파라미터 해시) 스키마를 제공합니다.
+- 적용 분류와 7-A7/6-D/8-C 확장점은 [data-parameters.md](../03-pipeline/data-parameters.md)와
+  [dataset-contract.md](../../assets/dataset-contract.md) §11~§13에 정리했습니다.
+
 ## 7. 코드 위치
 
 | 파일 | 역할 |
@@ -209,5 +221,9 @@ glTF 파일을 읽고 CpuMesh로 변환합니다.
 | `src/nxt/assets/types/cpu_image.hpp` | CpuImage 선언 |
 | `src/nxt/assets/dataset/dataset_contract.hpp` | DatasetFormat·ScalarType·Error·Limits·Metadata 계약 (6-C1) |
 | `src/nxt/assets/dataset/dataset_parser.hpp/.cpp` | raw3·CSV 파서와 파일 로더 (6-C1) |
+| `src/nxt/assets/dataset/dataset_service.hpp/.cpp` | DatasetId·상태 전이·request/replace/cancel·스냅숏 (6-C2, 6-C5 의미 API) |
+| `src/nxt/assets/dataset/dataset_volume_mapping.hpp/.cpp` | 스칼라 정규화·정육면체 볼륨 매핑 (6-C2) |
+| `src/nxt/assets/dataset/data_parameter.hpp/.cpp` | 중립 DataParameter descriptor·상태·검증·직렬화·provider (6-C5) |
+| `src/nxt/assets/dataset/dataset_reference.hpp/.cpp` | 프로젝트 DatasetReference·PresetReference 스키마 (6-C5) |
 | `src/nxt/assets/types/cpu_dataset.hpp` | CpuDataset 선언 (6-C1) |
 | `src/nxt/assets/ibl/ibl_probe_data.hpp/.cpp` | irradiance·pre-filtered cubemap·BRDF LUT CPU 데이터 생성자 (5-D1, 5-D3부터는 GPU IBL 패스 계약의 CPU 참조 구현) |

@@ -123,6 +123,7 @@ engine::EngineDesc makeEngineDesc(Options& options, const ShaderSet& shaders) {
         .features = options.features,
         .uploadBytesPerFrame = options.uploadBytesPerFrame,
         .tfUploadBytesPerFrame = options.tfUploadBytesPerFrame,
+        .dataParameters = options.dataParameters,
     };
 }
 

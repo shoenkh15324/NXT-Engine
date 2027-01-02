@@ -239,7 +239,12 @@ std::string formatBenchmarkDatasetLine(const BenchmarkResult& result) {
         .integer("readBytes", status.readBytes)
         .integer("uploadBytes", status.uploadedBytes)
         .integer("totalBytes", status.totalBytes)
-        .integer("totalUploadBytes", status.totalUploadBytes);
+        .integer("totalUploadBytes", status.totalUploadBytes)
+        .integer("id", status.id.value)
+        .integer("generation", status.generation)
+        .text("errorCategory", assets::dataset::toString(assets::dataset::categoryOf(status.error.code)))
+        .text("messageKey", status.error.messageKey())
+        .boolean("recoverable", status.error.recoverable());
     return writer.finish();
 }
 
@@ -253,6 +258,16 @@ std::string formatBenchmarkDatasetTimingLine(const BenchmarkResult& result) {
         .real("uploadCpu", nsToMs(timing.uploadCpuNs), 3, "ms")
         .real("uploadGpu", nsToMs(timing.uploadGpuNs), 3, "ms")
         .integer("uploadFrames", timing.uploadFrames);
+    return writer.finish();
+}
+
+std::string formatBenchmarkDataParametersLine(const BenchmarkResult& result) {
+    FieldWriter writer("benchmark: data parameters ");
+    for (const assets::dataset::DataParameterDescriptor& descriptor :
+         assets::dataset::dataParameterDescriptors()) {
+        writer.text(descriptor.key,
+                    assets::dataset::formatDataParameterValue(result.dataParameters.value(descriptor.id)));
+    }
     return writer.finish();
 }
 

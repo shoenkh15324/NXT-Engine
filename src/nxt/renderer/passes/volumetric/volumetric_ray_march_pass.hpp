@@ -104,6 +104,11 @@ public:
         return rayMarchSteps_;
     }
 
+    /// @brief 다음 프레임부터 쓸 보행 스텝 수를 갱신한다 (6-C5 Live 파라미터).
+    ///
+    /// 파이프라인·descriptor를 다시 만들지 않고 push constant만 바꾼다.
+    void setRayMarchSteps(std::uint32_t steps) noexcept;
+
     /**
      * @brief 볼륨 descriptor binding을 새 이미지 뷰·샘플러로 다시 묶는다 (6-C2).
      *

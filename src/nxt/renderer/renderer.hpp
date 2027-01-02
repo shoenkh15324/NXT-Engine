@@ -266,6 +266,9 @@ public:
     /// @brief 진행 중인 볼륨 업로드를 취소하고 스테이징 자원을 해제한다.
     void cancelVolumeUpload() noexcept;
 
+    /// @brief 레이 마칭 스텝 수를 다음 프레임부터 반영한다 (6-C5 Live 파라미터).
+    void setVolumeRayMarchSteps(std::uint32_t steps) noexcept;
+
     // --- 6-C3: 전송 함수 LUT 예산 업로드 ---
 
     /// @brief 활성 전송 함수 LUT가 받을 전체 업로드 바이트이다 (256×1 RGBA32F = 4096).

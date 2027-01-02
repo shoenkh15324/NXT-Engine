@@ -231,6 +231,27 @@ TEST_CASE("DatasetService는 취소와 구조적 실패를 기록하고 활성 �
     CHECK(stateOf(service.status(DatasetId{99999u}).state) == stateOf(DatasetState::Idle));
 }
 
+TEST_CASE("DatasetService는 request·replace·cancel·snapshot 의미 API를 제공한다 (6-C5)") {
+    DatasetService service;
+    const DatasetId first = service.request("first.csv");
+    REQUIRE(first.valid());
+    CHECK(service.snapshot().sourcePath == "first.csv");
+    REQUIRE(service.markLoading(first));
+    REQUIRE(service.markUploading(first, sampleMetadata("first.csv"), 168, 168, 1024));
+    REQUIRE(service.markReady(first));
+    CHECK(service.activeSnapshot() == service.activeStatus());
+
+    const DatasetId second = service.replace("second.csv");
+    CHECK(second != first);
+    CHECK(service.activeId() == first);
+    REQUIRE(service.markLoading(second));
+    CHECK(service.cancel(second));
+    CHECK(stateOf(service.status(second).state) == stateOf(DatasetState::Cancelled));
+    CHECK(service.activeId() == first);
+    CHECK_FALSE(service.cancel(second));
+    CHECK(stateOf(service.snapshot().state) == stateOf(DatasetState::Cancelled));
+}
+
 TEST_CASE("DatasetService clear는 모든 상태를 초기화한다 (6-C2)") {
     DatasetService service;
     const DatasetId id = service.beginRequest("a.csv");
